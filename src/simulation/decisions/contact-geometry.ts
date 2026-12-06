@@ -1,0 +1,46 @@
+import type { Random } from '#helpers/random';
+import type { FieldingPosition } from '#models/exhibition';
+import type { BattedBall, ContactKind, ContactOutcome, FairBall, FieldPoint } from '#models/game-result';
+import type { ContactTuning } from '#simulation/models/tuning';
+
+const outsByContact: Record<ContactKind, FairBall> = {
+  groundBall: 'groundout', lineDrive: 'lineout', flyBall: 'flyout', popup: 'popout',
+};
+
+export function classifyContact(angle: number, tuning: ContactTuning): ContactKind {
+  if (angle > tuning.popupAngle) return 'popup';
+  if (angle >= tuning.flyBallAngle) return 'flyBall';
+  if (angle >= tuning.lineDriveAngle) return 'lineDrive';
+  return 'groundBall';
+}
+
+export function resolveContact(outcome: ContactOutcome, tuning: ContactTuning, random: Random): { outcome: FairBall; contact: BattedBall } {
+  const { angle, distance } = tuning.profiles[outcome];
+  const roundedAngle = Math.round(sample(angle, random));
+  const launchAngle = roundedAngle === 0 ? 0 : roundedAngle;
+  const kind = classifyContact(launchAngle, tuning);
+  const range = sample(distance, random) * (kind === 'popup' ? tuning.popupRange : 1);
+  const spray = (random() * 2 - 1) * (Math.PI / 4);
+  const point = { x: Math.sin(spray) * range, y: Math.cos(spray) * range };
+  if (outcome !== 'groundout' && outcome !== 'flyout') {
+    return { outcome, contact: { ...point, launchAngle, kind } };
+  }
+  return { outcome: outsByContact[kind], contact: { ...point, launchAngle, kind, fielder: fieldingPosition(point, range) } };
+}
+
+function sample([low, high]: readonly [number, number], random: Random): number {
+  return low + (high - low) * random();
+}
+
+function fieldingPosition({ x, y }: FieldPoint, range: number): FieldingPosition {
+  const direction = x / y;
+  if (range >= 0.55) {
+    if (direction < -0.28) return 'LF';
+    if (direction > 0.28) return 'RF';
+    return 'CF';
+  }
+  if (range < 0.32 && Math.abs(direction) < 0.25) return 'P';
+  if (direction < -0.58) return '3B';
+  if (direction > 0.58) return '1B';
+  return direction < 0 ? 'SS' : '2B';
+}
