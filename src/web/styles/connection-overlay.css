@@ -1,0 +1,23 @@
+.connection-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: var(--overlay-backdrop);
+  pointer-events: none;
+}
+
+.connection-message {
+  width: min(22rem, calc(100% - 2rem));
+  padding: 1.25rem 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-dialog);
+  background: var(--card);
+  color: var(--primary);
+  text-align: center;
+  box-shadow: 0 0.75rem 2rem var(--overlay-shadow);
+}
+
+.connection-message p { margin-top: 0.25rem; color: var(--muted-foreground); }

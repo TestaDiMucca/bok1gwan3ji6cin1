@@ -1,0 +1,136 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { exhibitionTuning } from '#data/simulation/exhibition-tuning';
+import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
+import type { ExhibitionUpdate } from '#models/exhibition';
+import { buildApp } from '#server/app';
+import { simulateGame } from '#simulation/game';
+
+describe('the test exhibition', () => {
+  let app: ReturnType<typeof buildApp>;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    app = buildApp({ exhibitionPitchMs: 20 });
+  });
+
+  afterEach(async () => {
+    await app.close();
+    vi.useRealTimers();
+  });
+
+  it('serves a health check without starting the exhibition', async () => {
+    const health = await app.inject('/api/health');
+    expect(health.statusCode).toBe(200);
+    expect(health.json()).toEqual({ status: 'ok' });
+
+    const startViaGet = await app.inject('/api/exhibition/start');
+    expect(startViaGet.statusCode).toBe(404);
+    const first = await app.inject('/api/exhibition');
+    const second = await app.inject('/api/exhibition');
+    expect(first.statusCode).toBe(200);
+    expect(first.headers['cache-control']).toBe('no-store');
+    const initial = first.json<ExhibitionUpdate>();
+    const fixture = initial.snapshot;
+    expect(fixture.status).toBe('waiting');
+    expect(fixture.away.lineup).toHaveLength(9);
+    expect(fixture.home.lineup).toHaveLength(9);
+    expect(second.json()).toEqual(initial);
+    expect(initial.cursor).toBe(0);
+  });
+
+  it('starts one runner and sends only events after the requested cursor', async () => {
+    const start = () => app.inject({ method: 'POST', url: '/api/exhibition/start' });
+    const [first, second] = await Promise.all([start(), start()]);
+    const initial = first.json<ExhibitionUpdate>();
+    expect(first.statusCode).toBe(200);
+    expect(second.statusCode).toBe(200);
+    expect(initial).toMatchObject({ cursor: 0, events: [], snapshot: { status: 'playing' } });
+    expect(initial.snapshot).toMatchObject({
+      lineScore: { away: { runs: 0, hits: 0, errors: 0 }, home: { runs: 0, hits: 0, errors: 0 } },
+      lastBallInPlay: null,
+    });
+    expect(second.json()).toEqual(initial);
+    expect((await start()).json()).toEqual(initial);
+
+    await vi.advanceTimersByTimeAsync(20);
+    const firstPitch = (await app.inject('/api/exhibition?after=0')).json<ExhibitionUpdate>();
+    expect(firstPitch.cursor).toBe(1);
+    expect(firstPitch.events.map(({ sequence }) => sequence)).toEqual([1]);
+    expect(firstPitch.snapshot).toMatchObject({ status: 'playing', atBat: { pitches: [firstPitch.events[0].pitch] } });
+    expect((await app.inject('/api/exhibition?after=1')).json<ExhibitionUpdate>().events).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(100);
+    const rejoined = (await app.inject('/api/exhibition')).json<ExhibitionUpdate>();
+    const catchUp = (await app.inject('/api/exhibition?after=1')).json<ExhibitionUpdate>();
+    expect(rejoined.cursor).toBeGreaterThan(1);
+    expect(rejoined.events).toEqual([]);
+    expect(rejoined.snapshot).toEqual(catchUp.snapshot);
+    expect(catchUp.events.map(({ sequence }) => sequence)).toEqual(
+      Array.from({ length: rejoined.cursor - 1 }, (_, index) => index + 2),
+    );
+    expect((await app.inject('/api/exhibition?after=-1')).statusCode).toBe(400);
+  });
+
+  it('finishes without any viewers and matches the unpaced result', async () => {
+    await app.inject({ method: 'POST', url: '/api/exhibition/start' });
+    await vi.runAllTimersAsync();
+    const final = (await app.inject('/api/exhibition?after=0')).json<ExhibitionUpdate>();
+    const expected = simulateGame(exhibitionFixture, exhibitionPitching, exhibitionTuning);
+    expect(final.snapshot).toMatchObject({ status: 'final', result: expected, atBat: { pitches: expected.plays.at(-1)?.pitches } });
+    expect(final.snapshot).toMatchObject({ lastBallInPlay: final.events.findLast(({ contact }) => contact !== undefined) });
+    expect([expected.away.runs, expected.home.runs]).toEqual([3, 1]);
+    expect(final.events.flatMap(({ play }) => play ? [play] : [])).toEqual(expected.plays);
+    expect(final.events.every(({ contact, pitch }) => Boolean(contact) === (pitch.outcome === 'inPlay'))).toBe(true);
+    expect(final.events.some(({ contact }) => contact !== undefined)).toBe(true);
+    expect(final.events.map(({ sequence }) => sequence)).toEqual(
+      Array.from({ length: final.cursor }, (_, index) => index + 1),
+    );
+  });
+
+  it('uses progressively longer pauses between pitches, batters, and half innings', async () => {
+    await app.inject({ method: 'POST', url: '/api/exhibition/start' });
+    const observed = new Set<number>();
+    let delay = 20;
+
+    for (let cursor = 0; cursor < 60 && observed.size < 3; cursor++) {
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      const before = (await app.inject(`/api/exhibition?after=${cursor}`)).json<ExhibitionUpdate>();
+      expect(before.cursor).toBe(cursor);
+      expect(before.events).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(1);
+      const after = (await app.inject(`/api/exhibition?after=${cursor}`)).json<ExhibitionUpdate>();
+      expect(after.cursor).toBe(cursor + 1);
+      expect(after.events).toHaveLength(1);
+      if (after.snapshot.status !== 'playing') throw new Error('Expected the exhibition to still be playing.');
+
+      // The opening delay precedes the first pitch, so it does not count as a between-play pause.
+      if (cursor > 0) observed.add(delay);
+      const [event] = after.events;
+      delay = after.snapshot.position.batting !== event.batting ? 80 : event.play ? 40 : 20;
+    }
+
+    expect(observed).toEqual(new Set([20, 40, 80]));
+  });
+
+  it('resets to waiting when a new server instance is created', async () => {
+    await app.inject({ method: 'POST', url: '/api/exhibition/start' });
+    const freshApp = buildApp();
+    try {
+      const result = await freshApp.inject('/api/exhibition');
+      expect(result.json<ExhibitionUpdate>()).toMatchObject({ cursor: 0, snapshot: { status: 'waiting' } });
+      expect((await app.inject('/api/exhibition')).json<ExhibitionUpdate>().snapshot.status).toBe('playing');
+    } finally {
+      await freshApp.close();
+    }
+  });
+
+  it('clears the pending pitch when the app closes', async () => {
+    const disposable = buildApp({ exhibitionPitchMs: 20 });
+    const timers = vi.getTimerCount();
+    await disposable.inject({ method: 'POST', url: '/api/exhibition/start' });
+    expect(vi.getTimerCount()).toBe(timers + 1);
+    await disposable.close();
+    expect(vi.getTimerCount()).toBe(timers);
+  });
+});
