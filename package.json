@@ -1,0 +1,77 @@
+{
+  "name": "the-baseball",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^24.22.3"
+  },
+  "imports": {
+    "#api/*": "./src/web/api/*.ts",
+    "#components/*": "./src/web/components/*.tsx",
+    "#copy/*": "./src/web/copy/*.ts",
+    "#data/*": {
+      "source": "./src/data/*.ts",
+      "default": "./dist/data/*.js"
+    },
+    "#fixtures/*": {
+      "source": "./src/fixtures/*.ts",
+      "default": "./dist/fixtures/*.js"
+    },
+    "#helpers/*": {
+      "source": "./src/shared/helpers/*.ts",
+      "default": "./dist/shared/helpers/*.js"
+    },
+    "#hooks/*": "./src/web/hooks/*.ts",
+    "#models/*": {
+      "source": "./src/shared/models/*.ts",
+      "default": "./dist/shared/models/*.js"
+    },
+    "#pages/*": "./src/web/pages/*.tsx",
+    "#server/*": {
+      "source": "./src/server/*.ts",
+      "default": "./dist/server/*.js"
+    },
+    "#simulation/*": {
+      "source": "./src/simulation/*.ts",
+      "default": "./dist/simulation/*.js"
+    },
+    "#styles/*": "./src/web/styles/*"
+  },
+  "scripts": {
+    "predev": "node scripts/dev-help.mjs",
+    "dev": "concurrently --kill-others --names api,web --prefix-colors cyan,magenta npm:dev:api npm:dev:web",
+    "dev:api": "node --conditions=source --watch src/server/index.ts --api-only",
+    "dev:web": "vite",
+    "build": "tsc -p tsconfig.server.json && vite build",
+    "start": "node dist/server/index.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run",
+    "test:e2e": "npm run build && playwright test",
+    "check": "npm run typecheck && npm run lint && npm test && npm run build"
+  },
+  "dependencies": {
+    "@fastify/static": "^11.0.0",
+    "fastify": "^5.6.2",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.56.1",
+    "@types/node": "^24.10.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "concurrently": "^9.2.1",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "pino-pretty": "^13.2.0",
+    "terminal-link": "^5.0.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.46.0",
+    "vite": "^8.0.0",
+    "vitest": "^5.1.2"
+  }
+}

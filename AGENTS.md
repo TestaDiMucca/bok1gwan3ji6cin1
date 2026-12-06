@@ -1,0 +1,54 @@
+# Repository guidance
+
+## Development principles
+
+- Make the smallest change that fulfills the request and works through the feature's normal entry points. Reuse existing behavior, components, and tests where they fit. Keep unrelated refactors, formatting, dependencies, and features out of the change. Add focused coverage for the behavior that changed or a regression the current checks would miss.
+- Model baseball rules as explicit inputs, state transitions, and observable outcomes. Keep rule and scoring functions small, deterministic, and independently testable. Pass in the seed, clock, or dependencies when a caller needs them. Keep calculation helpers stateless and make state ownership explicit.
+- Split files, services, and UI components by responsibility. Keep route handlers, orchestration, persistence, game rules, and rendering in focused modules. Extract a boundary when it makes the code easier to reason about or test, and keep one-off logic near its caller.
+- Use shared, serializable TypeScript models for the game snapshots and events exchanged by server and client. Validate data at boundaries, keep private engine and database representations local, and derive displayed baseball outcomes from the server's recorded events.
+- Use `async` for I/O and orchestration that waits. Keep pure calculations synchronous. Keep database transactions short, batch long simulation runs to keep the server responsive, and make updates safe to retry where records could otherwise be duplicated.
+- Run the project's type, lint, complexity, and test checks as they become available. Use deterministic fixtures for rules and scoring, integration tests for persistence and recovery, and browser tests for important user flows. Use an injected clock for automated pacing checks. Resolve complexity findings by clarifying responsibilities and control flow.
+- Use the [roadmap](IMPLEMENTATION_PLAN.md) for project scope. When present, `.slice-plans/` holds local-only breakdowns and context for the current work.
+
+## Source layout and imports
+
+Keep startup and composition at each layer's root. Put feature code in named subfolders and keep tests beside the code they cover. Keep generic helpers stateless and independent of baseball rules. Keep authored data and tuning defaults separate from repeatable test and demo fixtures.
+
+| Location | Alias | Responsibility |
+| --- | --- | --- |
+| `src/server/` | `#server/*` | Startup and app wiring. Put route handlers and their tests under `routes/<feature>/`. Keep server-side feature logic in named feature folders as it grows. |
+| `src/web/pages/` | `#pages/*` | Route-level screens that compose feature UI. |
+| `src/web/components/` | `#components/*` | UI pieces, grouped by feature when they belong to one. |
+| `src/web/copy/` | `#copy/*` | UI message catalogs grouped by language and feature. |
+| `src/web/api/`, `src/web/hooks/`, `src/web/styles/` | `#api/*`, `#hooks/*`, `#styles/*` | HTTP clients, React state and effects, and browser styles. |
+| `src/shared/models/` | `#models/*` | Serializable contracts shared by the browser and server. |
+| `src/shared/helpers/` | `#helpers/*` | Domain-independent utilities such as seeded randomness. |
+| `src/simulation/` | `#simulation/*` | Game orchestration and domain modules under `decisions/`, `rules/`, `scoring/`, and `models/`. |
+| `src/data/` | `#data/*` | Authored configuration and custom data, including simulation tuning profiles. |
+| `src/fixtures/` | `#fixtures/*` | Stable test and demo inputs, including preset exhibition rosters. |
+
+Use aliases when crossing folders and relative imports for files in the same folder. Import the specific file you need. Omit `.ts` and `.tsx` on aliased imports and include asset extensions such as `.css`. Define aliases in `package.json` under `imports`. The `source` condition resolves TypeScript for development, the browser build, and tests. The built Node server uses the default compiled targets.
+
+Keep the browser dependent on browser modules and shared contracts or helpers. The server composes simulation, data, and fixtures. Keep the simulation independent of server routes and fixture data by passing inputs and tuning through its public entry points.
+
+## Frontend design
+
+- Compose pages from focused feature components and place reusable UI primitives under `src/web/components/` once they have multiple consumers. Keep API calls in clients and subscriptions, timers, or other effects in hooks. Give components typed props and render the server's recorded state as the source of truth.
+- Use semantic HTML and existing accessible library primitives where they fit. For complex controls such as dialogs, menus, or toasts, prefer a maintained accessible library that works with the project's shared styles. Reuse color, typography, spacing, and focus styles. Design for narrow screens and keyboards first, with local scrolling for wide data tables. [WAI modal dialog pattern](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)
+- Keep interface copy, accessible labels, and interpolated messages in the English catalogs under `src/web/copy/en/`. Pass complete messages to components and keep player names, team names, and domain codes in their data models. Use semantic CSS custom properties from `src/web/styles/tokens.css` for colors, typography, and shared spacing and radii. Keep component-specific geometry in the component's styles.
+- Keep rendering responsive. Bound work per update, cancel stale requests and clean up timers and listeners. Run heavy computation on the server or in a Web Worker. Use CSS animations for visual movement and prefer transforms and opacity. Render the latest snapshot when catching up to live play, and keep the score and play outcomes readable with reduced motion enabled. [Animation performance](https://web.dev/articles/animations-and-performance) · [Reduced motion](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/%40media/prefers-reduced-motion)
+- Put actionable errors and persistent status beside the affected control or content. Use deduplicated, nonblocking toasts for brief confirmations or background feedback with polite announcements. Keep important errors visible until resolved or dismissed. Use a modal for decisions that require a response before continuing, with managed focus, Escape handling where appropriate, and focus restoration after closing. Keep routine polling updates within the relevant view. [WAI alert pattern](https://www.w3.org/WAI/ARIA/apg/patterns/alert/) · [WAI modal dialog pattern](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)
+- Verify key flows with keyboard interaction and at narrow and wide widths. Give charts and field views descriptive labels and a readable text equivalent for essential information. Keep visual rendering separate from the rules and scoring that produce the data.
+
+## Baseball simulation modules
+
+- Work with a baseball expert sub-agent on every change involving baseball rules, scoring, or simulation. Ask the expert to review the intended behavior and edge cases before implementation, then verify the resulting logic and tests before calling it complete.
+- Give game flow, pitch selection and execution, batter decisions and contact, play resolution, and scoring distinct responsibilities. Game flow owns state and sequences the steps. Pitching produces a pitch, the batter module responds to it, play resolution determines what happens on the field, and scoring derives stats from the resulting events.
+- Give each module a small typed input and output. Pass the relevant game context, player traits, tuning values, and seeded randomness explicitly. Keep calculations independent of storage, wall-clock time, and mutable global state so each module can be exercised through its public interface with fixed fixtures and controlled random draws. Use focused functions or classes as the responsibility warrants.
+- Keep tunable probabilities, coefficients, and thresholds in named, typed profiles organized by simulation stage. Keep those profiles separate from baseball rules and player ratings. Let tests and calibration runs supply overrides without changing module code. Record the tuning profile for each started game so restoring it uses the same values after defaults change.
+
+## Baseball simulation calibration
+
+- Tune simulation factors and weights to league-wide outcomes from the **2025 MLB regular season**. Check runs per game, strikeout and walk rates, home runs, and hit mix. Use **2019** as a separate reference for play before the universal designated hitter, particularly when evaluating leagues where pitchers bat.
+- Compare tuning changes with the same fixtures and seeds, then check the candidate profile with fresh seeds. Record the reference season, league rules, metrics, seeds, and observed effects when changing weights. Use the same simulation modules in live play, accelerated schedules, and calibration runs. Keep the rules and active profile consistent for equivalent games across viewing and scheduling modes.
+- Use the [implementation plan](IMPLEMENTATION_PLAN.md) for the slice order and source references. Keep scoring, scheduling, and restart behavior covered as the simulation grows.
