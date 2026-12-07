@@ -2,6 +2,27 @@
 
 ## 2026-12-06 · Unreleased
 
+- Added generated season names and abbreviations. Scouting reports show numeric ratings, and career and league stat tables use team abbreviations.
+- Added player bios, five-trait scouting reports, and admin regeneration for profiles with neutral or missing traits. Game notes now show pitches and strikes by pitcher.
+- Enabled compatible simulation updates as the next game starts in an existing Engine 7 season. New games record game-counted injuries and choose starting lineups for rest, matchups, and batting order.
+- Added a bulk draft editor for league-specific unsigned players.
+- Added emergency defensive assignments, position-player pitching, and forfeits to new seasons. The emergency lineup exhibition demonstrates a position player taking the mound in extras.
+- Added public player career tables for batting, pitching, and fielding by position and season.
+
+- Limited field backups by available travel time and showed shallow hits rolling to the pickup. Added strike-zone motion, substitution toasts, and player links in league box scores.
+- Added instant rounds for constant-play leagues, second-based admin delays, and an optional backup skip for season resets.
+- Refined fielding and backup assignments in the latest engine, slowed field animations, and omitted empty box score notes.
+- Added admin pacing settings and backed-up controls for resetting current seasons and reseeding leagues.
+- New seasons track injured-list eligibility, pitching changes, and tactical substitutions. The game view and saved box scores identify each substitute and pitcher appearance.
+- Grouped management forms and lists, added drill-down breadcrumbs, and added an unsigned-player directory with default backfill.
+- Added one-click placement for cities and documented the replacement SVG map contract.
+- Added named season filters and club statistics, moved the league bracket into Schedule, and renamed constant-play slates to rounds in the interface.
+
+- Added commissioner and admin sign-in, account management, and recent activity. Spectators can browse without an account.
+- Added the world map and editors for cities, weighted name pools, leagues, clubs, and rosters.
+- Added calendar previews, standalone and paired season publication, and public season history. New non-DH games use the starting pitcher as the ninth batter.
+- Moved league tabs and management pages to in-page navigation with browser history and unsaved-change prompts.
+
 - Added SQLite league setup with ten fictional clubs, reusable seeded generation, distinct player profiles, and five-starter rotations.
 - Added a league home, division and roster pages, and balanced regular-season schedules with full and short presets.
 - Expanded clubs to 25 players with an automatic save upgrade, added schedule pages and five-game team previews, and made the league header consistent across tabs.

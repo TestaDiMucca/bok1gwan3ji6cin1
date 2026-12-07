@@ -15,6 +15,8 @@
 
 Keep startup and composition at each layer's root. Put feature code in named subfolders and keep tests beside the code they cover. Keep generic helpers stateless and independent of baseball rules. Keep authored data and tuning defaults separate from repeatable test and demo fixtures.
 
+Keep at most eight files directly in each `src/` directory. When a folder grows, group related modules, their child components, and their tests in named subfolders by responsibility (for example, league statistics or game box scores). Keep tests beside the code they cover. Keep types and helpers with their feature unless they are shared across layers; shared contracts belong under `src/shared/models/` and domain-independent helpers under `src/shared/helpers/`. Avoid catch-all folders and one-file subdivisions.
+
 | Location | Alias | Responsibility |
 | --- | --- | --- |
 | `src/server/` | `#server/*` | Startup and app wiring. Put route handlers and their tests under `routes/<feature>/`. Keep server-side feature logic in named feature folders as it grows. |
@@ -36,6 +38,8 @@ Keep reusable sampling and name generation under `src/shared/helpers/generation/
 
 ## Frontend design
 
+- Use the shared controls under `src/web/components/ui/` for filters and common form inputs. Use Radix UI primitives through these wrappers for menus and tooltips, and use the existing `TabBlock` for tabs. Extend those components and their token styles before adding another widget library or creating a feature-specific version. Place a page’s inline filter bar immediately below its title and keep the focused control mounted while data reloads. [Radix UI Primitives](https://www.radix-ui.com/primitives)
+
 - Compose pages from focused feature components and place reusable UI primitives under `src/web/components/` once they have multiple consumers. Keep API calls in clients and subscriptions, timers, or other effects in hooks. Give components typed props and render the server's recorded state as the source of truth.
 - Use semantic HTML and existing accessible library primitives where they fit. For complex controls such as dialogs, menus, or toasts, prefer a maintained accessible library that works with the project's shared styles. Reuse color, typography, spacing, and focus styles. Design for narrow screens and keyboards first, with local scrolling for wide data tables. [WAI modal dialog pattern](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)
 - Keep interface copy, accessible labels, and interpolated messages in the English catalogs under `src/web/copy/en/`. Pass complete messages to components and keep player names, team names, and domain codes in their data models. Use semantic CSS custom properties from `src/web/styles/tokens.css` for colors, typography, and shared spacing and radii. Keep component-specific geometry in the component's styles.
@@ -51,7 +55,8 @@ Keep reusable sampling and name generation under `src/shared/helpers/generation/
 - Give game flow, pitch selection and execution, batter decisions and contact, play resolution, and scoring distinct responsibilities. Game flow owns state and sequences the steps. Pitching produces a pitch, the batter module responds to it, play resolution determines what happens on the field, and scoring derives stats from the resulting events.
 - Give each module a small typed input and output. Pass the relevant game context, player traits, tuning values, and seeded randomness explicitly. Keep calculations independent of storage, wall-clock time, and mutable global state so each module can be exercised through its public interface with fixed fixtures and controlled random draws. Use focused functions or classes as the responsibility warrants.
 - Keep tunable probabilities, coefficients, and thresholds in named, typed profiles organized by simulation stage. Keep those profiles separate from baseball rules and player ratings. Let tests and calibration runs supply overrides without changing module code. Record the tuning profile for each started game so restoring it uses the same values after defaults change.
-- Express club style through the composition and order of its lineup and rotation. Apply player ratings in the engine and keep the team tendency out of the pitch formulas once those player ratings reflect it. Pin a named league tuning version and rules on the season. Use deliberate player development and roster changes to evolve a club over time.
+- Express club style through the composition and order of its lineup and rotation. Apply player ratings in the engine and keep the team tendency out of the pitch formulas once those player ratings reflect it. Record a baseline tuning profile and pin the playing rules on the season. Use player development and roster changes to evolve a club over time.
+- Roll out compatible tuning profiles at game freeze so an existing season can adopt adjustments as its next games start. Freeze the selected values and behavior IDs with the game, keep omitted options on their legacy paths, and give new random decisions their own draw keys. Reserve engine revisions for incompatible changes to game flow or replay. See [simulation compatibility](docs/simulation.md#simulation-compatibility).
 - Keep player timing multipliers in playback pacing. Multiply the configured base delay without consuming the simulation's random stream. Omitted timing fields use 1× for older rosters and frozen games. Cap ordinary pitch delays at 2×, including any adjustment for occupied bases.
 
 ## Baseball simulation calibration
