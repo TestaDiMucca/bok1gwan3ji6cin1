@@ -31,5 +31,6 @@ export function displaySnapshotNames(snapshot: ExhibitionSnapshot): ExhibitionSn
 }
 
 function displayTeamNames(team: ExhibitionTeam): ExhibitionTeam {
-  return { ...team, startingPitcher: displayPlayerName(team.startingPitcher), lineup: team.lineup.map(displayPlayerName) };
+  return { ...team, startingPitcher: displayPlayerName(team.startingPitcher), lineup: team.lineup.map(displayPlayerName),
+    ...(team.available && { available: { bench: team.available.bench.map(displayPlayerName), relief: team.available.relief.map(displayPlayerName) } }) };
 }

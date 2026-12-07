@@ -1,6 +1,9 @@
 import type { Weights } from '#helpers/random';
 import type { ContactOutcome, PitchKind } from '#models/game-result';
 import type { V3Tuning } from './v3-tuning.ts';
+import type { StaffTuning } from './manager-policy.ts';
+import type { InjuryTuning } from './injury-tuning.ts';
+import type { LineupPolicy } from './lineup-policy.ts';
 
 export interface PitchingTuning {
   readonly mix: Readonly<Record<PitchKind, number>>;
@@ -27,7 +30,17 @@ export interface PlayerRatingTuning {
   readonly pitcherGroundBall: number;
 }
 
+export interface PitcherBattingTuning {
+  readonly batting: Pick<BatterTuning, 'zoneContactRate' | 'chaseContactRate' | 'zoneSwingRate' | 'chaseSwingRate'>;
+  readonly zoneRateBoost: number;
+  readonly buntAttemptScale: number;
+  readonly fairBall: Weights<ContactOutcome>;
+}
+
 export interface SimulationTuning {
+  readonly lineup?: LineupPolicy;
+  readonly staff?: StaffTuning;
+  readonly injuries?: InjuryTuning;
   readonly pitching: PitchingTuning;
   readonly batter: BatterTuning;
   readonly fairBall: Weights<ContactOutcome>;
@@ -36,6 +49,7 @@ export interface SimulationTuning {
   readonly ratings: PlayerRatingTuning;
   readonly advanced?: AdvancedPlayTuning;
   readonly v3?: V3Tuning;
+  readonly pitcherBatting?: PitcherBattingTuning;
 }
 
 export interface AdvancedPlayTuning {

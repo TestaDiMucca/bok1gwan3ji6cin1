@@ -48,7 +48,7 @@
 .playoff-game .league-status { margin-inline-start: auto; }
 .playoff-champion { background: var(--accent); border-color: var(--accent-border); }
 .playoff-champion p { color: var(--accent-foreground); font-weight: 650; }
-.playoff-champion strong { display: block; font: 700 clamp(1.5rem, 4vw, 2rem)/1.25 var(--font-display); overflow-wrap: anywhere; }
+.playoff-champion strong { display: block; font: 700 var(--font-size-section-title)/1.25 var(--font-display); overflow-wrap: anywhere; }
 .tournament-control { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-sm) var(--space-lg); }
 .tournament-control .league-action { margin: 0; }
 .tournament-control .league-action:disabled { opacity: 0.7; cursor: default; }

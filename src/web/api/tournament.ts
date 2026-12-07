@@ -1,4 +1,4 @@
-import type { PlayoffBracket } from '#models/playoffs';
+import type { PlayoffBracket } from '#models/league/playoffs';
 
 export interface TournamentUpdate {
   readonly state: 'waiting' | 'playing' | 'complete' | 'failed';

@@ -1,0 +1,130 @@
+import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import { teamPath } from '#api/league-path';
+import { TabBlock } from '#components/tab-block';
+import { SegmentedFilter } from '#components/ui/controls';
+import { leagueCopy as copy } from '#copy/en/league';
+import { battingAverage, earnedRunAverage, formatInnings, onBasePercentage, onBasePlusSlugging, sluggingPercentage, whip } from '#helpers/statistics/stat-rates';
+import { useLeagueId } from '#hooks/use-league-scope';
+import type { GamePhase } from '#models/league/league';
+import type { CareerBatting, CareerSeasonStats, CareerTotals, PlayerCareerStats, SeasonFielding } from '#models/league/league-stats';
+import { rate, StatTable } from './league-stats.tsx';
+
+type Category = 'batting' | 'fielding' | 'pitching';
+
+const battingColumns = [
+  'team', 'games', 'plateAppearances', 'atBats', 'runs', 'hits', 'doubles', 'triples', 'homeRuns', 'runsBattedIn', 'walks', 'strikeouts', 'hitByPitch',
+  'sacrificeBunts', 'sacrificeFlies', 'groundedIntoDoublePlay', 'stolenBases', 'caughtStealing', 'totalBases', 'average', 'onBase', 'slugging', 'ops',
+] as const;
+const pitchingColumns = [
+  'team', 'games', 'starts', 'wins', 'losses', 'saves', 'holds', 'inningsPitched', 'hits', 'runs', 'earnedRuns', 'homeRunsAllowed', 'walks', 'strikeouts', 'hitBatters',
+  'battersFaced', 'pitches', 'strikes', 'groundOuts', 'airOuts', 'whip', 'era',
+] as const;
+const fieldingColumns = [
+  'team', 'position', 'games', 'starts', 'defensiveInnings', 'putouts', 'assists', 'errors', 'doublePlays', 'totalChances', 'fieldingPercentage',
+] as const;
+
+export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
+  const [phase, selectPhase] = useState<GamePhase>('regular');
+  const [category, selectCategory] = useState<Category>(player.position === 'P' ? 'pitching' : 'batting');
+  const rows = player.seasons.filter((row) => row.phase === phase);
+  const total = player.totals[phase];
+  const available = { batting: Boolean(total.batting), fielding: total.fielding.length > 0, pitching: Boolean(total.pitching) };
+  const selected = available[category] ? category : (['batting', 'fielding', 'pitching'] as const).find((entry) => available[entry]);
+  return <section className="player-career" aria-label={copy.careerStats}>
+    <TabBlock label={copy.careerStats} selected={selected} onSelect={selectCategory}
+      controls={<SegmentedFilter label={copy.seasonScope} value={phase} change={selectPhase} options={[
+        { value: 'regular', label: copy.regularSeason }, { value: 'postseason', label: copy.careerPostseason },
+      ]} />}
+      tabs={[
+        { id: 'batting', label: copy.battingStats, disabled: !available.batting, content: <BattingHistory rows={rows} total={total.batting} /> },
+        { id: 'fielding', label: copy.fieldingStats, disabled: !available.fielding, content: <FieldingHistory rows={rows} total={total} /> },
+        { id: 'pitching', label: copy.pitchingStats, disabled: !available.pitching, content: <PitchingHistory rows={rows} total={total} /> },
+      ]} />
+    {!selected && <p>{copy.noStats}</p>}
+  </section>;
+}
+
+function BattingHistory({ rows, total }: { rows: readonly CareerSeasonStats[]; total: CareerTotals['batting'] }) {
+  return <section className="league-panel">
+    <h3>{copy.battingStats}</h3>
+    <StatTable label={copy.battingStats} name={copy.seasonColumn} columns={battingColumns}>
+      {rows.flatMap((row) => row.batting ? [<tr key={`${row.seasonId}/${row.team.id}`}>
+        <SeasonCells row={row} /><BattingCells line={row.batting} />
+      </tr>] : [])}
+      {total ? <tr><SeasonCells /><BattingCells line={total} /></tr> : <EmptyRow columns={battingColumns.length} />}
+    </StatTable>
+  </section>;
+}
+
+function BattingCells({ line: b }: { line: CareerBatting }) {
+  return cells([b.games, b.plateAppearances, b.atBats, b.runs, b.hits, b.doubles, b.triples, b.homeRuns, b.runsBattedIn, b.walks, b.strikeouts, b.hitByPitch,
+    b.sacrificeBunts, b.sacrificeFlies, b.groundedIntoDoublePlay, b.stolenBases, b.caughtStealing, b.totalBases, rate(battingAverage(b)),
+    rate(onBasePercentage(b)), rate(sluggingPercentage(b.totalBases, b.atBats)), rate(onBasePlusSlugging(b, b.totalBases))]);
+}
+
+function PitchingHistory({ rows, total }: { rows: readonly CareerSeasonStats[]; total: CareerTotals }) {
+  return <section className="league-panel">
+    <h3>{copy.pitchingStats}</h3>
+    <StatTable label={copy.pitchingStats} name={copy.seasonColumn} columns={pitchingColumns}>
+      {rows.flatMap((row) => row.pitching ? [<tr key={`${row.seasonId}/${row.team.id}`}>
+        <SeasonCells row={row} note={row.pitchingRecordPartial ? copy.partialPitcherRecord : undefined} /><PitchingCells line={row.pitching} record={row.pitchingRecord} />
+      </tr>] : [])}
+      {total.pitching ? <tr><SeasonCells note={total.pitchingRecordPartial ? copy.partialPitcherRecord : undefined} /><PitchingCells line={total.pitching} record={total.pitchingRecord} /></tr> : <EmptyRow columns={pitchingColumns.length} />}
+    </StatTable>
+  </section>;
+}
+
+function PitchingCells({ line: p, record }: { line: NonNullable<CareerTotals['pitching']>; record?: CareerTotals['pitchingRecord'] }) {
+  return cells([p.appearances, p.starts, record?.wins, record?.losses, record?.saves, record?.holds, formatInnings(p.outs), p.hits, p.runs, p.earnedRuns, p.homeRunsAllowed, p.walks, p.strikeouts, p.hitBatters,
+    p.battersFaced, p.pitches, p.strikes, p.groundOuts, p.airOuts,
+    whip(p)?.toFixed(2), earnedRunAverage(p)?.toFixed(2)]);
+}
+
+function FieldingHistory({ rows, total }: { rows: readonly CareerSeasonStats[]; total: CareerTotals }) {
+  return <section className="league-panel">
+    <h3>{copy.fieldingStats}</h3>
+    <StatTable label={copy.fieldingStats} name={copy.seasonColumn} columns={fieldingColumns}>
+      {rows.map((row) => <FieldingRows key={`${row.seasonId}/${row.team.id}`} row={row} line={row} />)}
+      {rows.length ? <FieldingRows line={total} /> : <EmptyRow columns={fieldingColumns.length} />}
+    </StatTable>
+  </section>;
+}
+
+function EmptyRow({ columns }: { columns: number }) {
+  return <tr><td colSpan={columns + 1}>{copy.noStats}</td></tr>;
+}
+
+function FieldingRows({ row, line }: { row?: CareerSeasonStats; line: CareerTotals }) {
+  const status = line.fieldingAvailability;
+  if (line.fielding.length === 0) {
+    return <tr><SeasonCells row={row} /><td colSpan={fieldingColumns.length - 1}>
+      {status === 'recorded' ? copy.fieldingNoAppearances : copy.fieldingUnrecorded}
+    </td></tr>;
+  }
+  return line.fielding.map((entry, index) => <tr key={entry.position}>
+    <SeasonCells row={row} note={status === 'partial' && index === 0 ? copy.fieldingPartial : undefined} />
+    <FieldingCells line={entry} />
+  </tr>);
+}
+
+function FieldingCells({ line: f }: { line: SeasonFielding }) {
+  const chances = f.putouts + f.assists + f.errors;
+  const percentage = chances ? (f.putouts + f.assists) / chances : null;
+  return cells([f.position, f.games, f.starts, formatInnings(f.outs), f.putouts, f.assists, f.errors, f.doublePlays, chances, rate(percentage)]);
+}
+
+function SeasonCells({ row, note }: { row?: CareerSeasonStats; note?: string }) {
+  const leagueId = useLeagueId();
+  return <>
+    <th scope="row" title={row?.season.abbreviation}>
+      {row ? copy.namedSeason(row.season.number, row.season.name) : copy.careerTotals}{note && <small className="league-rate-note">{note}</small>}
+    </th>
+    <td>{row ? <Link to={teamPath(row.team, leagueId, row.team.leagueId !== (leagueId ?? 'continental'))}
+      title={row.team.name}>{row.team.abbreviation}</Link> : '–'}</td>
+  </>;
+}
+
+function cells(values: readonly ReactNode[]) {
+  return values.map((value, index) => <td key={index}>{value ?? '–'}</td>);
+}

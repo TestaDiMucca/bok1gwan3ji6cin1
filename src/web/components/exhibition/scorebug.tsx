@@ -1,6 +1,7 @@
 import type { ExhibitionFixture } from '#models/exhibition';
 import type { GamePosition } from '#models/game-result';
-import '#styles/scorebug.css';
+import { teamLabelColors } from './team-label-colors.ts';
+import '#styles/game/scorebug.css';
 
 interface ScorebugProps {
   teams: Pick<ExhibitionFixture, 'away' | 'home'>;
@@ -20,7 +21,7 @@ export function Scorebug({ teams, position }: ScorebugProps) {
       <div className="scorebug-teams">
         {(['away', 'home'] as const).map((side) => (
           <div className="scorebug-team" key={side} aria-current={batting === side ? 'true' : undefined}>
-            <abbr title={teams[side].name} aria-label={teams[side].name}>{teams[side].abbreviation}</abbr>
+            <abbr style={teamLabelColors(teams[side])} title={teams[side].name} aria-label={teams[side].name}>{teams[side].abbreviation}</abbr>
             <strong>{runs[side]}</strong>
           </div>
         ))}
@@ -45,5 +46,5 @@ export function Scorebug({ teams, position }: ScorebugProps) {
     </section>
   );
 }
-import { baseballCopy } from '#copy/en/baseball';
+import { baseballCopy } from '#copy/en/baseball/baseball';
 import { exhibitionCopy } from '#copy/en/exhibition';

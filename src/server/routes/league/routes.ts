@@ -1,64 +1,83 @@
-import { divisionStandings, readPlayerStats, readRecords } from '#server/league/stats-repository';
+import { createBoxSeasonReader } from '#server/league/stats/box-season-totals';
+import { readTeamForm } from '#server/league/stats/team-form';
+import { readPlayerCareer } from '#server/league/stats/career/career-repository';
+import { divisionStandings, readPlayerStats, readRecords } from '#server/league/stats/stats-repository';
 import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
-import { readDivisions, readLeague, readLeagueDirectory, readSeason, readTeam } from '#server/league/repository';
-import { readGameUpdate } from '#server/league/game-checkpoints';
-import { readSchedulePage, readScheduleWindow, readSlate, scheduledGamePhase } from '#server/league/schedule-repository';
-import { scheduleViews, type ScheduleView } from '#models/league';
-import { readLeagueBracket, readStoredPlayoffs } from '#server/league/playoff-repository';
+import { readDivisions, readLeague, readLeagueDirectory, readSeason, readTeam, seasonLabels, seasonNumbers } from '#server/league/repository';
+import { readGameUpdate } from '#server/league/history/game-checkpoints';
+import { readSchedulePage, readScheduleWindow, readSlate, scheduledGameContext } from '#server/league/scheduling/schedule-repository';
+import { scheduleViews, type ScheduleView } from '#models/league/league';
+import { readLeagueBracket, readStoredPlayoffs } from '#server/league/scheduling/playoff-repository';
 import { seasonFormat } from '#simulation/league/season-format';
-import { createLeaderboardReader } from '#server/league/leaderboard-reader';
-import { displaySnapshotNames } from '#server/players/display-name';
+import { createLeaderboardReader } from '#server/league/stats/leaderboard-reader';
+import { displayLeagueGame } from '#server/league/history/game-display';
 
 interface LeagueParams { leagueId?: string }
 interface MemberParams extends LeagueParams { id: string }
-interface ScheduleQuery { slate?: string; page?: string; team?: string; view?: ScheduleView }
+interface SeasonQuery { season?: string }
+interface ScheduleQuery extends SeasonQuery { slate?: string; page?: string; team?: string; view?: ScheduleView }
 
 export function registerLeague(app: FastifyInstance, database: DatabaseSync, failed: (leagueId: string) => boolean = () => false, now = Date.now): void {
   const leaders = createLeaderboardReader(database);
+  const boxSeason = createBoxSeasonReader(database);
   app.get('/api/leagues', (_request, reply) => reply.header('cache-control', 'no-store').send(readLeagueDirectory(database, failed, now())));
   for (const path of ['/api/league', '/api/leagues/:leagueId']) {
-    registerLeagueScope(app, database, path, { failed, now, leaders });
+    registerLeagueScope(app, database, path, { failed, now, leaders, boxSeason });
   }
 }
 
 function registerLeagueScope(app: FastifyInstance, database: DatabaseSync, path: string, reads: {
   failed: (leagueId: string) => boolean; now: () => number; leaders: ReturnType<typeof createLeaderboardReader>;
+  boxSeason: ReturnType<typeof createBoxSeasonReader>;
 }): void {
-  app.get<{ Params: LeagueParams }>(path, ({ params }, reply) => {
-    const league = readLeague(database, params.leagueId, reads.now());
+  app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(path, ({ params, query }, reply) => {
+    const league = readLeague(database, params.leagueId, reads.now(), Number(query.season) || undefined);
     if (!league && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
     const progress = league?.season.progress;
     const value = league && progress && reads.failed(league.id)
       ? { ...league, season: { ...league.season, progress: { ...progress, state: 'paused' } } } : league;
     return reply.header('cache-control', 'no-store').send(value);
   });
-  app.get<{ Params: MemberParams }>(`${path}/teams/:id`, ({ params }, reply) => {
-    const team = readTeam(database, params.id, params.leagueId);
+  app.get<{ Params: LeagueParams; Querystring: { details?: string } }>(`${path}/seasons`, ({ params, query }, reply) =>
+    reply.header('cache-control', 'no-store').send(query.details === '1'
+      ? seasonLabels(database, params.leagueId) : seasonNumbers(database, params.leagueId)));
+  app.get<{ Params: MemberParams; Querystring: SeasonQuery }>(`${path}/teams/:id`, ({ params, query }, reply) => {
+    const team = readTeam(database, params.id, params.leagueId, Number(query.season) || undefined);
     if (!team) return reply.code(404).send({ error: 'team-not-found' });
     return reply.header('cache-control', 'no-store').send(team);
   });
   registerSchedule(app, database, path, reads.now);
-  app.get<{ Params: LeagueParams }>(`${path}/playoffs`, ({ params }, reply) => {
-    const season = readSeason(database, params.leagueId);
+  app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(`${path}/playoffs`, ({ params, query }, reply) => {
+    const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
     if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
     return reply.header('cache-control', 'no-store').send(season ? readLeagueBracket(database, season.id, seasonFormat(season.preset)) : null);
   });
-  app.get<{ Params: LeagueParams }>(`${path}/standings`, ({ params }, reply) => {
-    const season = readSeason(database, params.leagueId);
+  app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(`${path}/standings`, ({ params, query }, reply) => {
+    const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
     if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
-    const standings = season ? divisionStandings(readDivisions(database, season.leagueId), readRecords(database, season.id),
+    const standings = season ? divisionStandings(readDivisions(database, season.leagueId, season.id), readRecords(database, season.id),
       readStoredPlayoffs(database, season.id)?.seeds) : [];
     return reply.header('cache-control', 'no-store').send(standings);
   });
-  app.get<{ Params: LeagueParams }>(`${path}/leaders`, ({ params }, reply) => {
-    const season = readSeason(database, params.leagueId);
+  app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(`${path}/leaders`, ({ params, query }, reply) => {
+    const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
     if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
     return reply.header('cache-control', 'no-store').send(season ? reads.leaders(season.id) : []);
   });
-  app.get<{ Params: MemberParams }>(`${path}/players/:id`, ({ params }, reply) => {
-    const season = readSeason(database, params.leagueId);
+  app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(`${path}/team-form`, ({ params, query }, reply) => {
+    const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
+    if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
+    return reply.header('cache-control', 'no-store').send(season ? readTeamForm(database, season.id) : []);
+  });
+  app.get<{ Params: MemberParams; Querystring: SeasonQuery }>(`${path}/players/:id`, ({ params, query }, reply) => {
+    const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
     const player = season && readPlayerStats(database, season.id, params.id)[0];
+    if (!player) return reply.code(404).send({ error: 'player-not-found' });
+    return reply.header('cache-control', 'no-store').send(player);
+  });
+  app.get<{ Params: MemberParams; Querystring: SeasonQuery }>(`${path}/players/:id/career`, ({ params, query }, reply) => {
+    const player = readPlayerCareer(database, params.id, params.leagueId, Number(query.season) || undefined);
     if (!player) return reply.code(404).send({ error: 'player-not-found' });
     return reply.header('cache-control', 'no-store').send(player);
   });
@@ -67,12 +86,19 @@ function registerLeagueScope(app: FastifyInstance, database: DatabaseSync, path:
     if (after !== undefined && (!Number.isSafeInteger(after) || after < 0 || !/^[0-9]+$/.test(query.after ?? ''))) {
       return reply.code(400).send({ error: 'invalid-cursor' });
     }
-    const phase = scheduledGamePhase(database, params.id, params.leagueId ?? 'continental');
-    if (!phase) return reply.code(404).send({ error: 'game-not-found' });
+    const context = scheduledGameContext(database, params.id, params.leagueId ?? 'continental');
+    if (!context) return reply.code(404).send({ error: 'game-not-found' });
     const update = readGameUpdate(database, params.id, after);
-    const view = update ? { ...update, snapshot: displaySnapshotNames(update.snapshot) } : { snapshot: null, cursor: 0, events: [] };
-    return reply.header('cache-control', 'no-store').send({ ...view, phase });
+    const view = update ? displayGameUpdate(database, params.id, update, reads.boxSeason) : { snapshot: null, cursor: 0, events: [] };
+    return reply.header('cache-control', 'no-store').send({ ...view, ...context });
   });
+}
+
+function displayGameUpdate(database: DatabaseSync, id: string, update: NonNullable<ReturnType<typeof readGameUpdate>>,
+  boxSeason: ReturnType<typeof createBoxSeasonReader>) {
+  const snapshot = displayLeagueGame(database, id, update.snapshot);
+  const totals = snapshot.status === 'playing' || snapshot.status === 'final' ? boxSeason(id, snapshot) : {};
+  return { ...update, snapshot: { ...snapshot, ...totals } };
 }
 
 function registerSchedule(app: FastifyInstance, database: DatabaseSync, path: string, now: () => number): void {
@@ -82,11 +108,10 @@ function registerSchedule(app: FastifyInstance, database: DatabaseSync, path: st
     if (page === null) return reply.code(400).send({ error: 'invalid-page' });
     if (slate === null) return reply.code(400).send({ error: 'invalid-slate' });
     if (query.view !== undefined && !scheduleViews.includes(query.view)) return reply.code(400).send({ error: 'invalid-view' });
-    const season = readSeason(database, params.leagueId);
+    const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
     if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
     if (!season?.schedulePublished) return reply.header('cache-control', 'no-store').send(null);
-    const schedule = query.view ? readScheduleWindow(database, season.id, { view: query.view, page: page ?? 1, slate, teamId: query.team }, now())
-      : page === undefined ? readSlate(database, season.id, slate ?? 1, now()) : readSchedulePage(database, season.id, page, query.team, now());
+    const schedule = selectSchedule(database, season.id, query, page, slate, now());
     if (!schedule) return reply.code(404).send({ error: page === undefined ? 'slate-not-found' : 'page-not-found' });
     return reply.header('cache-control', 'no-store').send(schedule);
   });
@@ -96,4 +121,9 @@ function scheduleNumber(input: string | undefined): number | undefined | null {
   if (input === undefined) return undefined;
   const number = Number(input);
   return typeof input === 'string' && /^[0-9]+$/.test(input) && Number.isSafeInteger(number) && number >= 1 ? number : null;
+}
+
+function selectSchedule(db: DatabaseSync, id: string, query: ScheduleQuery, page: number | undefined, slate: number | undefined, now: number) {
+  if (query.view) return readScheduleWindow(db, id, { view: query.view, page: page ?? 1, slate, teamId: query.team }, now);
+  return page === undefined ? readSlate(db, id, slate ?? 1, now) : readSchedulePage(db, id, page, query.team, now);
 }

@@ -1,4 +1,4 @@
-import type { FieldingPosition } from './exhibition.ts';
+import type { FieldingPosition, Position } from './exhibition.ts';
 
 export type BattingSide = 'away' | 'home';
 export type PitchKind = 'fastball' | 'slider' | 'curveball' | 'changeup';
@@ -81,6 +81,7 @@ export interface RunnerPlayEvent {
   readonly thrown: boolean;
   readonly defense: readonly DefensiveTouch[];
   readonly afterPlateAppearances: number;
+  readonly sequence?: number;
 }
 
 export interface GamePosition {
@@ -91,6 +92,40 @@ export interface GamePosition {
   readonly outs: number;
   readonly bases: readonly [string | null, string | null, string | null];
   readonly runs: Readonly<Record<BattingSide, number>>;
+  readonly fielders?: ActiveFielders;
+}
+
+export type ActiveFielders = Readonly<Partial<Record<FieldingPosition, string>>>;
+export type BattingRole = Position | 'P' | 'PH' | 'PR';
+export type SubstitutionReason = 'workload' | 'command' | 'pitcherSlot' | 'pinchHit' | 'pinchRun' | 'defense'
+  | 'emergencyPitcher' | 'injuredPitcher' | 'injuredPositionPlayer' | 'reassignment' | 'dhLost' | 'doubleSwitch';
+
+export interface GameSubstitution {
+  readonly team: BattingSide;
+  readonly outgoingId: string;
+  readonly incomingId: string;
+  readonly slot?: number;
+  readonly position: BattingRole;
+  readonly reason: SubstitutionReason;
+}
+
+export interface SubstitutionEvent {
+  readonly sequence: number;
+  readonly inning: number;
+  readonly batting: BattingSide;
+  readonly afterPlateAppearances: number;
+  readonly changes: readonly GameSubstitution[];
+}
+
+export interface GameInjury {
+  readonly sequence: number;
+  readonly inning: number;
+  readonly batting: BattingSide;
+  readonly afterPlateAppearances: number;
+  readonly side: BattingSide;
+  readonly playerId: string;
+  readonly role: 'pitcher' | 'batter' | 'runner' | 'fielder';
+  readonly gamesOut: number;
 }
 
 export interface GamePitchEvent {
@@ -99,6 +134,10 @@ export interface GamePitchEvent {
   readonly batting: BattingSide;
   readonly batterId: string;
   readonly pitch: PitchEvent;
+  readonly pitcherId?: string;
+  readonly fielders?: ActiveFielders;
+  readonly substitutions?: readonly GameSubstitution[];
+  readonly injuries?: readonly GameInjury[];
   readonly play?: PlateAppearanceEvent;
   readonly runnerPlay?: RunnerPlayEvent;
   readonly contact?: BattedBall;
@@ -186,12 +225,15 @@ export interface PitcherBoxDetails {
 }
 
 export interface TeamBoxScore extends TeamLineScore {
+  readonly fielding?: readonly FieldingLine[];
   readonly fairContacts: number;
   readonly groundBalls: number;
   readonly batting: readonly BattingLine[];
   readonly pitching: PitchingLine;
+  readonly pitchingAppearances?: readonly PitchingAppearance[];
+  readonly battingOrder?: readonly BattingAppearance[];
   readonly details?: {
-    readonly scoringVersion?: 2;
+    readonly scoringVersion?: 2 | 3;
     readonly batting: Readonly<Record<string, BatterBoxDetails>>;
     readonly pitching: Readonly<Partial<PitcherBoxDetails>>;
     readonly risp?: { readonly hits: number; readonly atBats: number };
@@ -199,12 +241,53 @@ export interface TeamBoxScore extends TeamLineScore {
   };
 }
 
+export interface PitchingAppearance extends PitchingLine {
+  readonly playerId: string;
+  readonly started: boolean;
+  readonly details: PitcherBoxDetails;
+}
+
+export interface BattingAppearance {
+  readonly playerId: string;
+  readonly slot: number;
+  readonly roles: readonly BattingRole[];
+}
+
 export interface GameBoxScore extends GameLineScore {
   readonly away: TeamBoxScore;
   readonly home: TeamBoxScore;
 }
 
+export interface PitchingDecisions {
+  readonly winningPitcherId: string;
+  readonly losingPitcherId: string;
+  readonly savePitcherId?: string;
+  readonly holdPitcherIds: readonly string[];
+}
+
 export interface GameResult extends GameBoxScore {
+  readonly forfeit?: GameForfeit;
   readonly plays: readonly PlateAppearanceEvent[];
   readonly runnerPlays?: readonly RunnerPlayEvent[];
+  readonly substitutions?: readonly SubstitutionEvent[];
+  readonly injuries?: readonly GameInjury[];
+}
+
+export interface GameForfeit {
+  readonly losingSide: BattingSide;
+  readonly inning: number;
+  readonly stage: 'pregame' | 'inGame';
+  readonly countsStats: boolean;
+}
+
+export interface FieldingLine {
+  readonly playerId: string;
+  readonly position: FieldingPosition;
+  readonly games: number;
+  readonly starts: number;
+  readonly outs: number;
+  readonly putouts: number;
+  readonly assists: number;
+  readonly errors: number;
+  readonly doublePlays: number;
 }

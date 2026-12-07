@@ -1,9 +1,10 @@
-import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { importBranding } from '#server/management/artwork/preserve-artwork';
+import { existsSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { DatabaseSync, backup } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 import { openLeagueDatabase } from '#server/storage/database';
-import { acquireWorldLease } from '#server/storage/world-lease';
+import { acquireWorldLease } from '#server/storage/world/world-lease';
+import { backUpDatabase } from '#server/storage/world/world-backup';
 import { setUpLeagues } from './setup-options.ts';
 
 export async function reseedWorld(directory: string, options: Parameters<typeof setUpLeagues>[1]) {
@@ -11,8 +12,8 @@ export async function reseedWorld(directory: string, options: Parameters<typeof 
   using publication = acquireWorldLease(runner.directory, 'publication');
   const staging = mkdtempSync(join(publication.directory, '.reseed-'));
   try {
-    const messages = seedReplacement(staging, options);
     const existing = join(publication.directory, 'world.sqlite');
+    const messages = seedReplacement(staging, options, existsSync(existing) ? existing : undefined);
     const saved = existsSync(existing) ? await backUpWorld(existing, publication.directory) : undefined;
     if (existsSync(`${existing}-wal`) || existsSync(`${existing}-shm`)) {
       throw new Error(`SQLite still has open files for ${existing}. Close all other connections and retry.`);
@@ -24,9 +25,10 @@ export async function reseedWorld(directory: string, options: Parameters<typeof 
   }
 }
 
-function seedReplacement(staging: string, options: Parameters<typeof setUpLeagues>[1]): string[] {
+function seedReplacement(staging: string, options: Parameters<typeof setUpLeagues>[1], previous?: string): string[] {
   using database = openLeagueDatabase(staging);
   const messages = setUpLeagues(database, options);
+  if (previous) importBranding(database, previous);
   if (database.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok') throw new Error('The replacement world failed its SQLite integrity check.');
   checkpoint(database);
   return messages;
@@ -35,12 +37,7 @@ function seedReplacement(staging: string, options: Parameters<typeof setUpLeague
 async function backUpWorld(filename: string, directory: string): Promise<string> {
   using original = new DatabaseSync(filename, { timeout: 0 });
   checkpoint(original);
-  const backups = join(directory, 'backups');
-  mkdirSync(backups, { recursive: true });
-  const timestamp = new Date().toISOString().replaceAll(':', '-');
-  const destination = join(backups, `world-${timestamp}-${randomUUID().slice(0, 8)}.sqlite`);
-  await backup(original, destination);
-  return destination;
+  return backUpDatabase(original, directory);
 }
 
 function checkpoint(database: DatabaseSync): void {

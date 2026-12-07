@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { exhibitionFixture } from '#fixtures/exhibition';
-import { earnedRunAverage, onBasePercentage, onBasePlusSlugging } from '#helpers/stat-rates';
+import { earnedRunAverage, onBasePercentage, onBasePlusSlugging } from '#helpers/statistics/stat-rates';
 import type { BattedBall, GamePosition, PlateAppearanceEvent, RunnerPlayEvent } from '#models/game-result';
 import { createScorecard, type PlateAppearanceScoringContext } from './score-game.ts';
 
@@ -8,20 +8,24 @@ type Bases = GamePosition['bases'];
 type Box = ReturnType<typeof createScorecard>;
 
 const empty: Bases = [null, null, null];
-const [a, b, c, d] = exhibitionFixture.away.lineup.map(({ id }) => id);
+const [a, b, c, d, e] = exhibitionFixture.away.lineup.map(({ id }) => id);
 const groundBall: BattedBall = { x: 0.14, y: 0.30, kind: 'groundBall', launchAngle: 2 };
 
 function record(
   score: Box, batterId: string, outcome: PlateAppearanceEvent['outcome'], options: {
     before?: Bases; after?: Bases; outsBefore?: number; outsRecorded?: number; scored?: readonly string[];
-    inning?: number; contact?: BattedBall; reconstruct?: PlateAppearanceScoringContext['reconstruct'];
+    inning?: number; contact?: BattedBall; reconstruct?: PlateAppearanceScoringContext['reconstruct']; pitcherId?: string;
+    actions?: PlateAppearanceEvent['actions'];
   } = {},
 ) {
   const { before = empty, after = empty, outsBefore = 0, outsRecorded = 0, scored = [], inning = 1, contact } = options;
-  score.record({ batting: 'away', inning, batterId, outcome, outsRecorded, scoredPlayerIds: scored, pitches: [], runners: [], defense: [], contact }, {
+  score.record({
+    batting: 'away', inning, batterId, outcome, outsRecorded, scoredPlayerIds: scored, pitches: [], runners: [], defense: [],
+    contact, actions: options.actions,
+  }, {
     basesBefore: before, basesAfter: after, outsBefore,
     reconstruct: options.reconstruct ?? (() => { throw new Error('Unexpected shadow reconstruction.'); }),
-  });
+  }, options.pitcherId);
 }
 
 function runner(score: Box, runnerId: string, outcome: RunnerPlayEvent['outcome'], from: 1 | 2 = 1, inning = 1) {
@@ -140,4 +144,75 @@ it('projects known legacy rate inputs and guards missing or zero denominators', 
   expect(onBasePercentage({ ...extended, sacrificeFlies: null })).toBeNull();
   expect(earnedRunAverage({ earnedRuns: 2, outs: 20 })).toBe(2.7);
   expect(earnedRunAverage({ earnedRuns: 2, outs: 0 })).toBeNull();
+});
+
+it('credits only the reliever for their outs and preserves the starter charge when a pinch runner scores', () => {
+  const score = createScorecard(exhibitionFixture, 3);
+  const starter = exhibitionFixture.home.startingPitcher.id;
+  score.recordPitch('home', 'ball', starter);
+  record(score, a, 'walk', { after: [a, null, null], pitcherId: starter });
+  score.enterBatter('away', 'reserve', 0, 'PR');
+  score.replaceRunner('away', a, 'reserve');
+  score.enterPitcher('home', 'relief', { inning: 1, outs: 0, bases: ['reserve', null, null] });
+  score.recordPitch('home', 'inPlay', 'relief');
+  record(score, b, 'double', {
+    before: ['reserve', null, null], after: [null, b, null], scored: ['reserve'], pitcherId: 'relief',
+  });
+  record(score, c, 'strikeout', { before: [null, b, null], after: [null, b, null], outsRecorded: 1, pitcherId: 'relief' });
+  score.enterBatter('away', 'reserve', 0, 'CF');
+  const { away, home } = score.boxScore();
+  expect(home.pitchingAppearances).toMatchObject([
+    { playerId: starter, started: true, outs: 0, runs: 1, walks: 1, pitches: 1, details: { earnedRuns: 1, battersFaced: 1 } },
+    { playerId: 'relief', started: false, outs: 1, runs: 0, hits: 1, strikeouts: 1, pitches: 1, details: { earnedRuns: 0, battersFaced: 2 } },
+  ]);
+  expect(away.battingOrder?.slice(0, 2)).toEqual([
+    { playerId: a, slot: 0, roles: ['CF'] }, { playerId: 'reserve', slot: 0, roles: ['PR', 'CF'] },
+  ]);
+  expect(away.batting.find(({ playerId }) => playerId === 'reserve')).toMatchObject({ atBats: 0, runs: 1 });
+  expect(home.details?.scoringVersion).toBe(3);
+});
+
+it('credits the reliever for their own earned run after the team should already have made its third out', () => {
+  const score = createScorecard(exhibitionFixture, 3);
+  const starter = exhibitionFixture.home.startingPitcher.id;
+  record(score, a, 'strikeout', { outsRecorded: 1 });
+  record(score, b, 'strikeout', { outsBefore: 1, outsRecorded: 1 });
+  record(score, c, 'walk', { outsBefore: 2, after: [c, null, null] });
+  const bases = [d, c, null] as const;
+  record(score, d, 'reachedOnError', {
+    outsBefore: 2, before: [c, null, null], after: bases,
+    reconstruct: (clean) => ({ bases: clean, outsRecorded: 1, scoredPlayerIds: [] }),
+  });
+  score.enterPitcher('home', 'relief', { inning: 1, outs: 2, bases });
+  record(score, e, 'homeRun', { outsBefore: 2, before: bases, scored: [c, d, e], pitcherId: 'relief' });
+
+  const home = score.boxScore().home;
+  expect(home.details?.pitching.earnedRuns).toBe(0);
+  expect(home.pitching.runs).toBe(3);
+  expect(home.pitchingAppearances).toMatchObject([
+    { playerId: starter, runs: 2, details: { earnedRuns: 0 } },
+    { playerId: 'relief', runs: 1, details: { earnedRuns: 1 } },
+  ]);
+});
+
+it('retains a clean-inning runner when the actual caught stealing originated from a different base', () => {
+  const score = createScorecard(exhibitionFixture, 3);
+  record(score, a, 'walk', { after: [a, null, null] });
+  const bases = [b, a, null] as const;
+  record(score, b, 'reachedOnError', {
+    before: [a, null, null], after: bases,
+    reconstruct: (clean) => ({ bases: clean, outsRecorded: 1, scoredPlayerIds: [], outcome: 'groundout' }),
+  });
+  score.enterPitcher('home', 'relief', { inning: 1, outs: 0, bases });
+  runner(score, a, 'caughtStealing', 2);
+  record(score, c, 'homeRun', {
+    outsBefore: 1, before: [b, null, null], scored: [b, c], pitcherId: 'relief',
+    reconstruct: (clean) => ({ bases: empty, outsRecorded: 0, scoredPlayerIds: clean.includes(a) ? [a, c] : [c], outcome: 'homeRun' }),
+  });
+  const { home } = score.boxScore();
+  expect(home.pitchingAppearances).toMatchObject([
+    { outs: 0, runs: 1, details: { earnedRuns: 0 } },
+    { playerId: 'relief', outs: 1, runs: 1, details: { earnedRuns: 1 } },
+  ]);
+  expect(home.details?.pitching.earnedRuns).toBe(1);
 });

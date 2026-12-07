@@ -4,7 +4,7 @@ import type { DefensiveTouch, Pitch, RunnerPlayEvent } from '#models/game-result
 import type { V3Tuning } from '#simulation/models/v3-tuning';
 import type { GameState } from '#simulation/rules/game-flow';
 import type { Bases } from '#simulation/rules/play-resolution';
-import { boundedRating, shiftProbability, shiftRareOdds } from './ratings.ts';
+import { boundedRating, shiftProbability, shiftRareOdds } from '#simulation/decisions/pitch-contact/ratings';
 
 interface StealIntent {
   readonly runnerId: string;

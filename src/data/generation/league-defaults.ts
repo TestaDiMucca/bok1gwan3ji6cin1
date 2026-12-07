@@ -1,4 +1,4 @@
-import type { ClubStyle, LeagueRules } from '#models/league';
+import type { ClubStyle, LeagueRules } from '#models/league/league';
 import type { BatterProfile, PitcherProfile } from '#models/player-profile';
 import type { LeagueTuningId } from '#data/simulation/league-tuning';
 

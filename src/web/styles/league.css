@@ -12,18 +12,12 @@
 .league-directory-card p { color: var(--muted-foreground); }
 .league-directory-card a { color: var(--league-mark); text-underline-offset: 0.2em; }
 .league-context-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-md); }
-.league-switcher { min-width: 10rem; color: var(--league-mark); }
-.league-switcher summary { padding: var(--space-sm); font-weight: 650; }
-.league-switcher ul { padding: var(--space-sm); background: var(--league-surface); border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.league-switcher a { display: block; padding: 0.3rem; text-underline-offset: 0.2em; }
-.league-switcher a[aria-current] { font-weight: 700; }
-
 .league-page a { color: var(--primary); }
 .league-page a:focus-visible,
 .league-page input:focus-visible { outline: 2px solid var(--primary); outline-offset: 0.2rem; }
 
 .league-heading { margin-bottom: var(--space-lg); }
-.league-heading h1 { font-size: clamp(2.25rem, 6vw, 3.75rem); overflow-wrap: anywhere; }
+.league-heading h1 { overflow-wrap: anywhere; }
 .league-heading h1 + p { margin-top: var(--space-sm); color: var(--muted-foreground); }
 .league-detail-heading { margin-bottom: var(--space-md); }
 
@@ -59,14 +53,22 @@
   background: var(--card);
 }
 
-.league-player-traits {
+.player-bio {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-sm) var(--space-xl);
   margin: var(--space-sm) 0 0;
 }
-.league-player-traits dt { color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.league-player-traits dd { margin: 0; font-weight: 650; }
+.player-bio dt, .scouting-scores dt { color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.player-bio dd, .scouting-scores dd { margin: 0; font-weight: 650; }
+.scouting-report { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-lg); }
+.scouting-chart { display: block; width: min(100%, 23rem); height: auto; }
+.scouting-chart text { fill: var(--foreground); font: 650 12px var(--font-sans); }
+.scouting-grid { fill: none; stroke: var(--border-table); }
+.scouting-area { fill: var(--primary); fill-opacity: 0.24; stroke: var(--primary); stroke-width: 2; }
+.scouting-point { fill: var(--primary); }
+.scouting-scores { display: grid; gap: var(--space-sm); margin: 0; font-variant-numeric: tabular-nums; }
+.scouting-scores > div { display: flex; justify-content: space-between; gap: var(--space-md); }
 
 .league-season {
   display: flex;
@@ -79,7 +81,7 @@
   border-color: var(--accent-border);
 }
 
-.league-season h2 { font: 700 clamp(1.9rem, 5vw, 2.6rem)/1.15 var(--font-display); }
+.league-season h2 { font: 700 var(--font-size-section-title)/1.15 var(--font-display); }
 .league-status { color: var(--accent-foreground); font-size: var(--font-size-sm); font-weight: 650; }
 
 .league-overline {
@@ -119,17 +121,6 @@
 }
 
 .league-directory a:hover { text-decoration: underline; }
-
-.league-team-mark {
-  min-width: 3.25rem;
-  padding: 0.3rem 0.15rem;
-  border-radius: var(--radius-sm);
-  background: var(--muted);
-  color: var(--accent-foreground);
-  text-align: center;
-  font: 700 var(--font-size-xs)/1.4 var(--font-mono);
-}
-
 
 .league-empty { max-width: 32rem; }
 .league-empty h2 + p, .league-empty h1 + p { margin-top: var(--space-sm); }
@@ -227,18 +218,19 @@
 .slate-card-score abbr { text-decoration: none; }
 .game-status { font-size: var(--font-size-xs); font-weight: 700; text-transform: uppercase; }
 .league-panel-heading h3 { margin: 0; }
-.slate-navigation, .slate-jump { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-sm); }
+.slate-navigation, .slate-jump { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
 .slate-navigation { justify-content: space-between; padding-top: var(--space-sm); border-top: 1px solid var(--border-subtle); }
 .slate-navigation [rel='next'] { margin-inline-start: auto; }
-.slate-jump input { width: 4.5rem; padding: var(--space-sm); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font: inherit; }
-.slate-jump .league-action { margin: 0; }
+.slate-jump :is(input, button) { box-sizing: border-box; min-block-size: var(--control-height); }
+.slate-jump input { width: 4.5rem; padding: var(--space-xs) var(--space-sm); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font: inherit; }
+.slate-jump .league-action { margin: 0; padding-block: var(--space-xs); }
 
 @media (max-width: 41rem) {
   .league-division-grid, .league-roster-grid { grid-template-columns: minmax(0, 1fr); }
   .league-season { align-items: start; flex-direction: column; justify-content: center; }
 }
 
-.league-detail-heading h2 { font: 700 clamp(1.75rem, 4vw, 2.5rem)/1.15 var(--font-display); }
+.league-detail-heading h2 { font: 700 var(--font-size-section-title)/1.15 var(--font-display); }
 .league-detail-heading h2 + p { margin-top: var(--space-sm); color: var(--muted-foreground); }
 .league-roster h3, .league-panel > h3 { margin: 0 0 var(--space-sm); }
 .league-roster abbr { text-decoration: none; }
@@ -260,5 +252,23 @@
 .season-stats abbr { text-decoration: none; }
 .season-stats :is(th, td) { padding-block: 0.3rem; }
 .season-stats thead th:not(:first-child), .season-stats td { text-align: end; }
+.player-career .season-stats :is(thead th, td):nth-child(2) { text-align: start; }
+.player-career .season-stats small { display: block; }
+.player-career .season-stats [colspan] { text-align: start; }
+.league-panel > .league-rate-note { margin-block: var(--space-sm) 0; }
 .league-rate-note { margin-bottom: var(--space-md); color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.run-differential[data-sign='positive'] { color: var(--stat-positive); }
+.run-differential[data-sign='negative'] { color: var(--stat-negative); }
 .leader-tie { color: var(--muted-foreground); }
+
+.schedule-pitcher-decisions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--font-size-xs);
+}
+.schedule-pitcher-decisions div { display: flex; gap: var(--space-xs); }
+.schedule-pitcher-decisions dt { font-weight: 700; }
+.schedule-pitcher-decisions dd { margin: 0; }

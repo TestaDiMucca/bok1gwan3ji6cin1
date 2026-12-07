@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import { defaultLeagueSeed } from '#data/generation/league-defaults';
-import { leaguePresets, schedulingModes, type LeaguePreset, type SchedulingMode } from '#models/league';
+import { leaguePresets, schedulingModes, type LeaguePreset, type SchedulingMode } from '#models/league/league';
 import { initializeInterleague, initializeLeague, initializeStandaloneLeagues } from '#server/league/repository';
 import type { LeagueSeedOptions } from './league.ts';
 

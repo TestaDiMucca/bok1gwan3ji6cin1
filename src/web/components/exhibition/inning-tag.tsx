@@ -1,4 +1,4 @@
-import { baseballCopy } from '#copy/en/baseball';
+import { baseballCopy } from '#copy/en/baseball/baseball';
 import type { BattingSide } from '#models/game-result';
 
 export function InningTag({ batting, inning }: { batting: BattingSide; inning: number }) {

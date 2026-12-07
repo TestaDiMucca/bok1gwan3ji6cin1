@@ -1,7 +1,9 @@
+import { fieldNotice } from './field-notice.ts';
+import type { ToastNotice } from '#components/ui/inline-toast';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { readExhibition, readSavedGame, startExhibition, startScenario, type SavedGameRoute, type SavedGameUpdate } from '#api/exhibition';
 import type { ExhibitionSnapshot } from '#models/exhibition';
-import type { GamePhase } from '#models/league';
+import type { GamePhase } from '#models/league/league';
 
 export interface FieldAnimation {
   readonly sequence: number;
@@ -12,6 +14,8 @@ export function useExhibition(game?: SavedGameRoute) {
   const { id, source, leagueId } = game ?? {};
   const [exhibition, setExhibition] = useState<ExhibitionSnapshot | null>(null);
   const [phase, setPhase] = useState<GamePhase>();
+  const [seasonNumber, setSeasonNumber] = useState<number>();
+  const [fieldPlay, setFieldPlay] = useState<ToastNotice | null>(null);
   const [animation, setAnimation] = useState<FieldAnimation | null>(null);
   const [connectionError, setConnectionError] = useState(false);
   const [historyAvailable, setHistoryAvailable] = useState(true);
@@ -21,8 +25,9 @@ export function useExhibition(game?: SavedGameRoute) {
   const [startError, setStartError] = useState(false);
   const finished = exhibition?.status === 'final' || exhibition?.status === 'failed';
   const cursor = useRef<number | undefined>(undefined);
+  const reconnecting = useRef(false);
 
-  const applyUpdate = useCallback(({ snapshot, cursor: nextCursor, events, historyAvailable: retained, phase }: SavedGameUpdate) => {
+  const applyUpdate = useCallback(({ snapshot, cursor: nextCursor, events, historyAvailable: retained, phase, seasonNumber }: SavedGameUpdate) => {
     const previousCursor = cursor.current;
     setAnimation((previous) => {
       if (snapshot?.status !== 'playing' && snapshot?.status !== 'final') return null;
@@ -34,9 +39,16 @@ export function useExhibition(game?: SavedGameRoute) {
       const animateRunners = events.length === 1 && (previousCursor === undefined || nextCursor === previousCursor + 1);
       return { sequence, animateRunners };
     });
+    if (previousCursor !== undefined && nextCursor < previousCursor) setFieldPlay(null);
+    if (snapshot && !reconnecting.current && previousCursor !== undefined && nextCursor > previousCursor) {
+      const notice = fieldNotice(events, snapshot);
+      if (notice) setFieldPlay(notice);
+    }
     cursor.current = nextCursor;
+    reconnecting.current = false;
     setExhibition(snapshot);
     setPhase(phase);
+    setSeasonNumber(seasonNumber);
     setHistoryAvailable(retained ?? true);
     setScheduled(snapshot === null);
     setConnectionError(false);
@@ -62,6 +74,7 @@ export function useExhibition(game?: SavedGameRoute) {
         if (update.snapshot?.status === 'final' || update.snapshot?.status === 'failed') return;
       } catch {
         if (controller.signal.aborted) return;
+        reconnecting.current = true;
         setAnimation(null);
         setConnectionError(true);
       }
@@ -88,5 +101,5 @@ export function useExhibition(game?: SavedGameRoute) {
     }
   }
 
-  return { exhibition, phase, animation, connectionError, starting, startError, start, missing, scheduled, historyAvailable };
+  return { exhibition, phase, seasonNumber, animation, fieldPlay, connectionError, starting, startError, start, missing, scheduled, historyAvailable };
 }

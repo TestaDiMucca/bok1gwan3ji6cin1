@@ -1,5 +1,5 @@
 import { leagueCopy as copy } from '#copy/en/league';
-import type { SeasonRecord } from '#models/league-stats';
+import type { SeasonRecord } from '#models/league/league-stats';
 
 export function TeamRecord({ record }: { record?: SeasonRecord }) {
   return record && <span className="league-record">{copy.recordLabel(record.wins, record.losses)}</span>;

@@ -2,48 +2,77 @@ import { seededRandom, type Random } from '#helpers/random';
 import type { ExhibitionFixture } from '#models/exhibition';
 import type { GamePitchEvent, GamePosition, GameResult, PitchEvent, PlateAppearanceEvent, PlayOutcome } from '#models/game-result';
 import { chooseAdvancement } from '#simulation/decisions/advancement';
-import { respondToPitch } from '#simulation/decisions/batting';
-import { resolveContact } from '#simulation/decisions/contact-geometry';
-import { selectFairBall, type FairBallBias } from '#simulation/decisions/fair-ball';
-import { advancedFielding, chooseGroundBallPlan, defensiveTouches } from '#simulation/decisions/fielding';
-import { matchupEffects } from '#simulation/decisions/matchup';
-import { selectPitch, type PitchingMatchup } from '#simulation/decisions/pitching';
+import { respondToPitch } from '#simulation/decisions/pitch-contact/batting';
+import { resolveContact } from '#simulation/decisions/pitch-contact/contact-geometry';
+import { selectFairBall, type FairBallBias } from '#simulation/decisions/pitch-contact/fair-ball';
+import { advancedFielding, chooseGroundBallPlan, defensiveTouches } from '#simulation/decisions/defense/fielding';
+import { matchupEffects } from '#simulation/decisions/pitch-contact/matchup';
+import { selectPitch, type PitchingMatchup } from '#simulation/decisions/pitch-contact/pitching';
 import type { SimulationTuning } from '#simulation/models/tuning';
 import { resolveAdvancedPlay } from '#simulation/rules/advanced-plays';
 import { advanceCount } from '#simulation/rules/count';
 import { applyPlay, openingState, type GameState } from '#simulation/rules/game-flow';
 import { resolvePlay, runnerMoves } from '#simulation/rules/play-resolution';
-import { createScorecard } from '#simulation/scoring/score-game';
-import { emptyCount, pitchLimit, positionAt, type GameFrame } from '#simulation/models/game-frame';
-import { playGameV3 } from './game-v3.ts';
+import { createScorecard, type ScorerVersion } from '#simulation/scoring/score-game';
+import { activeFielders } from '#simulation/rules/substitutions/active-clubs';
+import { emptyCount, pitchLimit, positionAt, type GameFrame, type GameTermination } from '#simulation/models/game-frame';
+import { playGameV3, type GameOptions } from './game-v3.ts';
 
 const contactSeedOffset = 1;
 
-export type SimulationEngine = 1 | 2 | 3;
+export type SimulationEngine = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export function isSimulationEngine(value: unknown): value is SimulationEngine {
-  return value === 1 || value === 2 || value === 3;
+  return value === 1 || value === 2 || value === 3 || value === 4 || value === 5 || value === 6 || value === 7;
 }
 
-export function openingPosition(fixture: ExhibitionFixture): GamePosition {
-  return positionAt(openingState, emptyCount, fixture);
+export function openingPosition(fixture: ExhibitionFixture, engine: SimulationEngine = 1): GamePosition {
+  const position = positionAt(openingState, emptyCount, fixture);
+  return engine >= 5 ? { ...position, fielders: activeFielders(fixture.home) } : position;
 }
 
-export function simulateGame(fixture: ExhibitionFixture, pitchers: PitchingMatchup, tuning: SimulationTuning, engine: SimulationEngine = 1): GameResult {
-  for (const frame of playGame(fixture, pitchers, tuning, engine)) {
-    if (frame.result) return frame.result;
+export function defaultScorer(engine: SimulationEngine): ScorerVersion {
+  if (engine >= 5) return 3;
+  return engine >= 3 ? 2 : 1;
+}
+
+export function simulateGame(fixture: ExhibitionFixture, pitchers: PitchingMatchup, tuning: SimulationTuning, engine: SimulationEngine = 1,
+  options?: GameOptions): GameResult {
+  const game = playGame(fixture, pitchers, tuning, engine, undefined, options);
+  for (let next = game.next(); ; next = game.next()) {
+    if (next.done) {
+      if (next.value) return next.value.result;
+      break;
+    }
+    if (next.value.result) return next.value.result;
   }
   throw new Error('The game ended without a final score.');
 }
 
 export function* playGame(
   fixture: ExhibitionFixture, pitchers: PitchingMatchup, tuning: SimulationTuning, engine: SimulationEngine = 1,
-  scorerVersion: 1 | 2 = engine === 3 ? 2 : 1,
-): Generator<GameFrame, void> {
-  if (engine === 3) {
-    yield* playGameV3(fixture, pitchers, tuning, scorerVersion);
-    return;
+  scorerVersion: ScorerVersion = defaultScorer(engine), options?: GameOptions,
+): Generator<GameFrame, GameTermination | void> {
+  if (engine !== 1 && engine !== 2) {
+    const pitcherBatting = enhancedPitcherBatting(fixture, tuning, engine, scorerVersion);
+    const firstBaseCarryDistance = engine >= 6 ? tuning.v3?.range.ground.firstBaseCarryDistance : undefined;
+    return yield* playGameV3(fixture, pitchers, tuning, scorerVersion, pitcherBatting, engine >= 5 ? tuning.staff : undefined,
+      firstBaseCarryDistance, engine >= 7 ? { ...options, emergency: true, fielding: true } : undefined);
   }
+  yield* playLegacyGame(fixture, pitchers, tuning, engine);
+}
+
+function enhancedPitcherBatting(fixture: ExhibitionFixture, tuning: SimulationTuning, engine: SimulationEngine, scorerVersion: ScorerVersion) {
+  const pitcherBats = engine >= 4 && !fixture.rules.designatedHitter;
+  const pitcherBatting = pitcherBats || engine >= 7 ? tuning.pitcherBatting : undefined;
+  if (pitcherBats) validateNonDhGame(fixture, pitcherBatting);
+  if (engine >= 5 && (!tuning.staff || scorerVersion !== 3)) throw new Error(`Simulation engine ${engine} requires staff tuning and scorer 3.`);
+  return pitcherBatting;
+}
+
+function* playLegacyGame(
+  fixture: ExhibitionFixture, pitchers: PitchingMatchup, tuning: SimulationTuning, engine: 1 | 2,
+): Generator<GameFrame, void> {
   const advanced = engine === 2 ? tuning.advanced : undefined;
   if (engine === 2 && !advanced) throw new Error('Simulation engine 2 requires advancement tuning.');
   const random = seededRandom(fixture.seed);
@@ -103,9 +132,20 @@ export function* playGame(
   throw new Error(`The game did not finish within ${pitchLimit} pitches.`);
 }
 
+function validateNonDhGame(fixture: ExhibitionFixture, tuning: SimulationTuning['pitcherBatting']) {
+  if (!tuning) throw new Error('A game without a designated hitter requires pitcher batting tuning.');
+  for (const { lineup, startingPitcher } of [fixture.away, fixture.home]) {
+    const pitcher = lineup[8];
+    if (lineup.length !== 9 || pitcher?.position !== 'P' || pitcher.id !== startingPitcher.id
+      || lineup.slice(0, 8).some(({ position }) => position === 'P' || position === 'DH')) {
+      throw new Error('A game without a designated hitter requires the starting pitcher batting ninth.');
+    }
+  }
+}
+
 function recordPlateAppearance(
   { batting, inning, batterId }: GamePitchEvent, pitches: readonly PitchEvent[], credited: ReturnType<typeof resolvePlay>,
-  bases: GameState['bases'], tracking: Pick<GamePitchEvent, 'contact'>, engine: SimulationEngine,
+  bases: GameState['bases'], tracking: Pick<GamePitchEvent, 'contact'>, engine: 1 | 2,
 ): PlateAppearanceEvent {
   const { outcome, outsRecorded, scoredPlayerIds, actions, heldRunnerIds } = credited;
   const fielding = engine === 2

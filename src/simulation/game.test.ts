@@ -1,15 +1,48 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { exhibitionTuning } from '#data/simulation/exhibition-tuning';
+import { leagueTuningProfiles } from '#data/simulation/league-tuning';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import type { BatterProfile, PitcherProfile } from '#models/player-profile';
-import { respondToPitch } from '#simulation/decisions/batting';
-import { classifyContact, resolveContact } from '#simulation/decisions/contact-geometry';
-import { selectFairBall } from '#simulation/decisions/fair-ball';
-import { selectPitch } from '#simulation/decisions/pitching';
+import { respondToPitch } from '#simulation/decisions/pitch-contact/batting';
+import { classifyContact, resolveContact } from '#simulation/decisions/pitch-contact/contact-geometry';
+import { selectFairBall } from '#simulation/decisions/pitch-contact/fair-ball';
+import { selectPitch } from '#simulation/decisions/pitch-contact/pitching';
 import { advanceCount } from '#simulation/rules/count';
 import { applyPlay, openingState, type GameState } from '#simulation/rules/game-flow';
 import { isHit, resolvePlay } from '#simulation/rules/play-resolution';
 import { playGame, simulateGame } from './game.ts';
+
+it.each([
+  [1, 'cd897fe2d8aafd10a049f347384ac8adcd7eb08a5f272e3831ec7a67ea9d0057'],
+  [2, '301a3ebead3e7be1ba0392a0c510626b5095d3a7f49400843d92e7a2559364ff'],
+  [3, '50e53057bd208c6e6a03b78696c748edb8f3a958b99039c7da1aa3ccca3d48f8'],
+  [4, '50e53057bd208c6e6a03b78696c748edb8f3a958b99039c7da1aa3ccca3d48f8'],
+  [5, '011358ab336470ffa969980e4e3a7c15fb1de5ac79a1d6fc570bac01d69c57bb'],
+] as const)('preserves all frozen engine %i game frames byte for byte', (engine, digest) => {
+  const fixture = { ...exhibitionFixture, rules: { ...exhibitionFixture.rules, designatedHitter: engine >= 4 } };
+  const frames = [...playGame(fixture, exhibitionPitching, leagueTuningProfiles[`standard-v${engine}`], engine)];
+  expect(createHash('sha256').update(JSON.stringify(frames)).digest('hex')).toBe(digest);
+});
+
+it('coordinates double-play coverage in engine six without changing the pitches or game score', () => {
+  const tuning = leagueTuningProfiles['standard-v5'];
+  const legacy = [...playGame(exhibitionFixture, exhibitionPitching, tuning, 5)];
+  const current = [...playGame(exhibitionFixture, exhibitionPitching, tuning, 6)];
+  expect(current.map(({ event, position, boxScore }) => ({ pitch: event.pitch, position, boxScore })))
+    .toEqual(legacy.map(({ event, position, boxScore }) => ({ pitch: event.pitch, position, boxScore })));
+  const doublePlay = current.find(({ event }) => event.play?.outcome === 'doublePlay')?.event.play;
+  expect(doublePlay).toMatchObject({
+    defense: [{ fielder: 'SS' }, { fielder: '2B', at: { kind: 'base', base: 2 } }, { fielder: '1B', at: { kind: 'base', base: 1 } }],
+    coverage: [{ fielder: 'CF', at: { kind: 'point' } }, { fielder: 'RF', at: { kind: 'point' } }],
+  });
+});
+
+it('keeps designated-hitter games identical between engine versions three and four', () => {
+  const legacy = simulateGame(exhibitionFixture, exhibitionPitching, leagueTuningProfiles['standard-v3'], 3);
+  const modern = simulateGame(exhibitionFixture, exhibitionPitching, leagueTuningProfiles['standard-v4'], 4);
+  expect(JSON.stringify(modern)).toBe(JSON.stringify(legacy));
+});
 
 describe('tunable pitch and batter decisions', () => {
   it('chooses only from the pitcher repertoire and can change location with the same draw', () => {

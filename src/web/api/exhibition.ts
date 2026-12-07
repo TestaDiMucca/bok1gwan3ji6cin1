@@ -1,5 +1,5 @@
 import type { ExhibitionUpdate } from '#models/exhibition';
-import type { GamePhase } from '#models/league';
+import type { GamePhase } from '#models/league/league';
 import { leagueApiPath } from './league-path.ts';
 
 export interface SavedGameRoute {
@@ -11,6 +11,7 @@ export interface SavedGameRoute {
 export type SavedGameUpdate = Omit<ExhibitionUpdate, 'snapshot'> & {
   readonly snapshot: ExhibitionUpdate['snapshot'] | null;
   readonly phase?: GamePhase;
+  readonly seasonNumber?: number;
 };
 
 async function requestExhibition(path: string, init?: RequestInit): Promise<ExhibitionUpdate> {

@@ -24,17 +24,27 @@
   --font-display: Georgia, serif;
   --font-size-xs: 0.75rem;
   --font-size-sm: 0.875rem;
-  --font-size-heading: 1.25rem;
+  --font-size-heading: 1.125rem;
+  --font-size-subheading: 1rem;
+  --font-size-page-title: clamp(2rem, 5vw, 3rem);
+  --font-size-section-title: clamp(1.5rem, 3.5vw, 2rem);
+  --space-xs: 0.25rem;
   --space-sm: 0.5rem;
   --space-md: 0.75rem;
   --space-layout: 0.875rem;
   --space-lg: 1rem;
   --space-xl: 1.25rem;
+  --control-height: 2.375rem;
   --radius-sm: 0.375rem;
   --radius: 0.5rem;
   --radius-dialog: 0.55rem;
 
   --scorebug-background: #203b32;
+  --scorebug-fill: #142a23;
+  --stat-positive: #24643d;
+  --stat-negative: #a0323d;
+  --scorebug-ink-dark: #000;
+  --scorebug-ink-light: #fff;
   --scorebug-text: #fffdf6;
   --scorebug-team: #345c4e;
   --scorebug-active-team: #406f5e;
@@ -69,4 +79,8 @@
   --pitch-strike: #38588d;
   --pitch-foul: #895315;
   --pitch-in-play: #9a3e45;
+  --portrait-ink: #302a2d;
+  --portrait-eye-white: #f4e4d5;
+  --portrait-iris: #64574a;
+  --portrait-glint: #fff8ea;
 }

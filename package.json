@@ -44,7 +44,9 @@
     "dev:api": "node --conditions=source --watch src/server/index.ts --api-only",
     "dev:web": "vite",
     "dev:reseed": "node --conditions=source src/server/seeding/reseed.ts",
-    "dev:simulate": "node --conditions=source src/server/league/simulate-season.ts",
+    "dev:simulate": "node --conditions=source src/server/league/commands/simulate-season.ts",
+    "dev:calibrate": "node --conditions=source src/server/league/calibration/calibrate-lineups.ts",
+    "dev:injury": "node --conditions=source src/server/league/commands/dev-injury.ts",
     "build": "tsc -p tsconfig.server.json && vite build",
     "start": "node dist/server/index.js",
     "setup:league": "node --conditions=source src/server/seeding/setup.ts",
@@ -57,10 +59,14 @@
   "dependencies": {
     "@faker-js/faker": "10.6.0",
     "@fastify/static": "^11.0.0",
+    "@radix-ui/react-dropdown-menu": "^2.2.3",
+    "@radix-ui/react-tooltip": "^1.4.3",
     "any-ascii": "0.3.3",
     "fastify": "^5.6.2",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "react-router": "^7.18.7",
+    "saxes": "^6.0.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

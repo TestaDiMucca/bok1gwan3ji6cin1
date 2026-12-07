@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { createExhibitionTournament } from '#server/exhibition/tournament';
 
-export function registerTournament(app: FastifyInstance, pitchMs: number): void {
+export function registerTournament(app: FastifyInstance, pitchMs: () => number): void {
   let session: ReturnType<typeof createExhibitionTournament> | undefined;
   const tournament = () => session ??= createExhibitionTournament(pitchMs, (error) => app.log.error(error));
   app.addHook('onClose', async () => { await session?.close(); });

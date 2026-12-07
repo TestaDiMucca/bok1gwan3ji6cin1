@@ -3,8 +3,8 @@ import { clubStyles, defaultLeagueRules, defaultLeagueTuning } from '#data/gener
 import { clubNicknames, coastalLocations, locationNames } from '#data/generation/name-pools';
 import { generateLocations } from '#helpers/generation/names';
 import { randomFor, sampleDistinct } from '#helpers/generation/selection';
-import type { ClubStyle, LeagueOverview, LeaguePreset, LeagueTeamDetail, SchedulingMode, SeasonPreset } from '#models/league';
-import { generateRoster } from './roster.ts';
+import type { ClubStyle, LeagueOverview, LeaguePreset, LeagueTeamDetail, SchedulingMode, SeasonPreset } from '#models/league/league';
+import { generateRoster } from '#server/seeding/players/roster';
 
 export interface LeagueSeedOptions {
   readonly seed: number;

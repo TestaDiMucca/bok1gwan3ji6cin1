@@ -1,31 +1,29 @@
+import { IdentityMark } from '#components/portraits/appearance';
+import { Link } from 'react-router';
 import { leaguePath } from '#api/league-path';
+import { NavigationDropdown } from '#components/ui/menu-controls';
 import { leagueCopy as copy } from '#copy/en/league';
-import type { LeagueDirectoryEntry } from '#models/league';
+import type { LeagueDirectoryEntry } from '#models/league/league';
 import { LeagueStatus } from './league-labels.tsx';
 
 export function DirectoryLeagues({ leagues }: { leagues: readonly LeagueDirectoryEntry[] }) {
   return (
     <ul className="league-list league-division-grid league-directory-list">
-      {leagues.map(({ id, name, clubCount, season, accent }) => (
+      {leagues.map(({ id, name, clubCount, season, accent, logoId }) => (
         <li className="league-panel league-directory-card" key={id} data-accent={accent}>
-          <h2><a href={leaguePath(id)}>{name}</a></h2>
+          <h2 className="portrait-identity"><IdentityMark kind="league" identity={{ logoId, accent }} /><Link to={leaguePath(id)}>{name}</Link></h2>
           <p>{copy.modes[season.mode]} · {copy.teamCount(clubCount)}</p>
-          <p>{copy.season(season.number)}{season.progress && <> · <LeagueStatus state={season.progress.state} /></>}</p>
+          <p>{copy.namedSeason(season.number, season.displayName)}{season.progress && <> · <LeagueStatus state={season.progress.state} /></>}</p>
         </li>
       ))}
     </ul>
   );
 }
 
-export function LeagueSwitcher({ leagues, activeId }: { leagues: readonly LeagueDirectoryEntry[]; activeId: string }) {
+export function LeagueSwitcher({ leagues, activeId, panel }: { leagues: readonly LeagueDirectoryEntry[]; activeId: string; panel: string }) {
   if (leagues.length < 2) return null;
 
-  return (
-    <details className="league-switcher">
-      <summary>{copy.switchLeague}</summary>
-      <ul className="league-list">
-        {leagues.map(({ id, name }) => <li key={id}><a href={leaguePath(id)} aria-current={id === activeId ? 'location' : undefined}>{name}</a></li>)}
-      </ul>
-    </details>
-  );
+  return <NavigationDropdown label={copy.switchLeague} options={leagues.map(({ id, name }) => ({
+    id, label: name, to: leaguePath(id, panel), current: id === activeId,
+  }))} />;
 }

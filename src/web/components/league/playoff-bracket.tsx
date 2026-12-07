@@ -1,9 +1,11 @@
+import { IdentityMark } from '#components/portraits/appearance';
+import { Link } from 'react-router';
 import { useId } from 'react';
 import { leaguePath, teamPath } from '#api/league-path';
 import { leagueCopy } from '#copy/en/league';
 import { playoffCopy as copy } from '#copy/en/playoffs';
 import { useLeagueId } from '#hooks/use-league-scope';
-import type { PlayoffBracket as Bracket, PlayoffGame, PlayoffRound, PlayoffSeed, PlayoffSeries } from '#models/playoffs';
+import type { PlayoffBracket as Bracket, PlayoffGame, PlayoffRound, PlayoffSeed, PlayoffSeries } from '#models/league/playoffs';
 import { LeagueStatus } from './league-labels.tsx';
 import '#styles/playoff-bracket.css';
 
@@ -72,7 +74,9 @@ function SeedRow({ entry, wins, winner, scope }: { entry?: PlayoffSeed; wins: nu
       <span className="playoff-seed-number"><span className="visually-hidden">{copy.seed(entry.seed)}</span><span aria-hidden="true">{entry.seed}</span></span>
       <div>
         {scope === 'league'
-          ? <a href={teamPath(entry.team, leagueId)}>{entry.team.name}</a>
+          ? <Link to={teamPath(entry.team, leagueId)} className={entry.team.logoId ? 'schedule-club-mark' : undefined}>
+            {entry.team.logoId && <IdentityMark kind="club" identity={entry.team} />}{entry.team.name}
+          </Link>
           : <strong>{entry.team.name}</strong>}
         {entry.berth !== 'exhibition' && <p>{copy.berth[entry.berth]}</p>}
         {entry.tiebreak && <p>{copy.tiebreak(copy.reasons[entry.tiebreak])}</p>}
@@ -91,13 +95,13 @@ function GameRow({ game, scope }: { game: PlayoffGame; scope: BracketScope }) {
   const prefix = scope === 'league' ? leaguePath(leagueId) : '/exhibition/tournament';
   return (
     <li>
-      <a className="playoff-game" href={`${prefix}/games/${encodeURIComponent(id)}`} aria-label={copy.gameLink(gameNumber, matchup, leagueCopy.progress[state])}>
+      <Link className="playoff-game" to={`${prefix}/games/${encodeURIComponent(id)}`} aria-label={copy.gameLink(gameNumber, matchup, leagueCopy.progress[state])}>
         <span>{copy.game(gameNumber)}</span>
         <span className="playoff-game-score">
           {away.abbreviation}{status ? ` ${status.away.runs} – ${home.abbreviation} ${status.home.runs}` : ` ${leagueCopy.at} ${home.abbreviation}`}
         </span>
         <LeagueStatus state={state} />
-      </a>
+      </Link>
     </li>
   );
 }

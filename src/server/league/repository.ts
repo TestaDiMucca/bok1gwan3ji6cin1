@@ -1,66 +1,98 @@
+import { readSeasonClubBranding } from '#server/league/history/season-branding';
+import { generateClubColors } from '#data/generation/club-colors';
+import { randomFor } from '#helpers/generation/selection';
+import { currentSeasonEngine } from '#data/simulation/season-engine';
 import { seasonFormat } from '#simulation/league/season-format';
 import type { SimulationEngine } from '#simulation/game';
 import type { DatabaseSync } from 'node:sqlite';
 import { leaguePresets, type LeagueAccent, type LeagueBatter, type LeagueDirectoryEntry, type LeagueDivision, type LeagueOverview, type LeaguePitcher, type LeagueRules,
-  type LeagueTeamDetail, type LeagueTeamSummary, type SchedulingMode, type SeasonPreset } from '#models/league';
+  type LeagueTeamDetail, type LeagueTeamSummary, type SchedulingMode, type SeasonPreset } from '#models/league/league';
 import { generateLeague, type LeagueSeed, type LeagueSeedOptions } from '#server/seeding/league';
-import { insertRosterPlayers } from '#server/seeding/store-roster';
+import type { ScorerVersion } from '#simulation/scoring/score-game';
+import { readInjuredList } from '#server/league/workload/injured-list';
+import { insertRosterPlayers } from '#server/seeding/players/store-roster';
+import { ensureCity } from '#server/management/world/world';
 import { inTransaction } from '#server/storage/database';
 import { displayPlayerName } from '#server/players/display-name';
 import { readProgress } from './clock-repository.ts';
-import { readRecords } from './stats-repository.ts';
-import { readTeamGames, readSlate, regularScheduleLength, scheduleLength } from './schedule-repository.ts';
-import { seasonHasChampion } from './playoff-repository.ts';
+import { readRecords } from '#server/league/stats/stats-repository';
+import { readTeamGames, readSlate, regularScheduleLength, scheduleLength } from '#server/league/scheduling/schedule-repository';
+import { generateSeasonName, seasonLabel } from './season-label.ts';
+import { seasonHasChampion } from '#server/league/scheduling/playoff-repository';
 import { publishInterleague, publishRegularSchedule, validateCalendarOptions, worldCalendarOptions } from './season-publication.ts';
 
 export interface StoredSeason {
   leagueId: string;
   leagueName: string;
+  logoId?: string | null;
   accent: LeagueAccent;
   id: string;
   number: number;
   seed: number;
+  displayName?: string | null;
+  abbreviation?: string | null;
   preset: SeasonPreset;
   rules: string;
   tuningProfile: string;
   engine: SimulationEngine;
-  scorerVersion: 1 | 2;
+  scorerVersion: ScorerVersion;
   mode: SchedulingMode;
   openingDate: string | null;
+  publishedAt?: number | null;
+  startedAt?: number | null;
   calendarTimeZone: string;
   partnerSeasonId: string | null;
+  playbackPaused?: number;
   schedulePublished: number;
 }
 
 const seasonQuery = `
-  SELECT l.id AS leagueId, l.name AS leagueName, l.accent, s.id, s.number, s.seed, s.preset, s.rules,
+  SELECT l.id AS leagueId, l.name AS leagueName, CASE WHEN s.schedule_published=1 THEN b.logo_id ELSE l.logo_id END AS logoId,
+         coalesce(b.accent,l.accent) AS accent, s.id, s.number, s.seed, s.preset, s.rules, s.display_name AS displayName, s.abbreviation,
          s.tuning_profile AS tuningProfile, s.schedule_published AS schedulePublished, s.engine, s.scorer_version AS scorerVersion,
-         s.scheduling_mode AS mode, s.opening_date AS openingDate, s.calendar_time_zone AS calendarTimeZone,
-         s.partner_season_id AS partnerSeasonId
+         s.scheduling_mode AS mode, s.opening_date AS openingDate, s.published_at AS publishedAt, s.started_at AS startedAt, s.calendar_time_zone AS calendarTimeZone,
+         s.partner_season_id AS partnerSeasonId, s.playback_paused AS playbackPaused
   FROM seasons AS s JOIN leagues AS l ON l.id = s.league_id
+  LEFT JOIN season_league_branding AS b ON b.season_id=s.id
 `;
 
-export function readSeason(database: DatabaseSync, leagueId = 'continental'): StoredSeason | undefined {
+export function readSeason(database: DatabaseSync, leagueId = 'continental', number?: number): StoredSeason | undefined {
+  if (number !== undefined) {
+    return database.prepare(`${seasonQuery} WHERE l.id = ? AND s.number = ?`).get(leagueId, number) as StoredSeason | undefined;
+  }
   return database.prepare(`${seasonQuery} WHERE l.id = ? ORDER BY s.number DESC LIMIT 1`).get(leagueId) as StoredSeason | undefined;
 }
 
+export function seasonNumbers(database: DatabaseSync, leagueId = 'continental'): number[] {
+  return database.prepare('SELECT number FROM seasons WHERE league_id=? AND schedule_published=1 ORDER BY number DESC')
+    .all(leagueId).map(({ number }) => Number(number));
+}
+
+export function seasonLabels(database: DatabaseSync, leagueId = 'continental') {
+  const seasons = database.prepare(`${seasonQuery} WHERE l.id=? AND s.schedule_published=1 ORDER BY s.number DESC`)
+    .all(leagueId) as unknown as StoredSeason[];
+  return seasons.map(seasonLabel);
+}
+
 export function readCurrentSeasons(database: DatabaseSync): StoredSeason[] {
-  return database.prepare(`${seasonQuery} WHERE s.number = (SELECT max(number) FROM seasons WHERE league_id = l.id)
+  return database.prepare(`${seasonQuery} WHERE l.archived = 0 AND s.number = (SELECT max(number) FROM seasons WHERE league_id = l.id)
     ORDER BY l.id`).all() as unknown as StoredSeason[];
 }
 
-export function readLeague(database: DatabaseSync, leagueId = 'continental', now = Date.now()): LeagueOverview | null {
-  const season = readSeason(database, leagueId);
+export function readLeague(database: DatabaseSync, leagueId = 'continental', now = Date.now(), number?: number): LeagueOverview | null {
+  const season = readSeason(database, leagueId, number);
   if (!season) return null;
   const gamesPerClub = regularScheduleLength(database, season.id) || seasonFormat(season.preset).gamesPerClub;
-  const progress = seasonProgress(database, season.id, now);
+  const currentProgress = seasonProgress(database, season.id, now);
+  const progress = season.playbackPaused && currentProgress.state !== 'complete' ? { ...currentProgress, state: 'paused' as const } : currentProgress;
+  const { name: displayName, abbreviation } = seasonLabel(season);
   return {
     id: season.leagueId,
-    name: season.leagueName, accent: season.accent,
+    name: season.leagueName, logoId: season.logoId, accent: season.accent,
     divisions: readDivisions(database, season.leagueId, season.id),
     upcoming: season.schedulePublished && progress.state !== 'complete' ? readSlate(database, season.id, progress.slate, now) : undefined,
     season: {
-      id: season.id, number: season.number, preset: season.preset, mode: season.mode,
+      id: season.id, number: season.number, displayName, abbreviation, preset: season.preset, mode: season.mode,
       openingDate: season.openingDate ?? undefined, calendarTimeZone: season.calendarTimeZone, interleague: Boolean(season.partnerSeasonId),
       rules: JSON.parse(season.rules) as LeagueRules, schedulePublished: Boolean(season.schedulePublished),
       format: { ...seasonFormat(season.preset), gamesPerClub }, progress, phase: progress.slate > gamesPerClub ? 'postseason' : 'regular',
@@ -74,24 +106,35 @@ function seasonProgress(database: DatabaseSync, seasonId: string, now: number) {
 }
 
 export function readLeagueDirectory(database: DatabaseSync, failed: (id: string) => boolean, now = Date.now()): LeagueDirectoryEntry[] {
-  const count = database.prepare('SELECT count(*) AS clubs FROM teams t JOIN divisions d ON d.id = t.division_id WHERE d.league_id = ?');
+  const count = database.prepare('SELECT count(*) AS clubs FROM season_clubs WHERE season_id = ?');
   return readCurrentSeasons(database).map((season) => {
     const progress = seasonProgress(database, season.id, now);
     const regular = regularScheduleLength(database, season.id);
-    return { id: season.leagueId, name: season.leagueName, accent: season.accent, clubCount: Number(count.get(season.leagueId)?.clubs),
-      season: { number: season.number, preset: season.preset, mode: season.mode,
+    const { name: displayName, abbreviation } = seasonLabel(season);
+    return { id: season.leagueId, name: season.leagueName, logoId: season.logoId, accent: season.accent, clubCount: Number(count.get(season.id)?.clubs),
+      season: { number: season.number, displayName, abbreviation, preset: season.preset, mode: season.mode,
         phase: regular > 0 && progress.slate > regular ? 'postseason' : 'regular',
-        progress: failed(season.leagueId) ? { ...progress, state: 'paused' } : progress } };
+        progress: progress.state !== 'complete' && (season.playbackPaused || failed(season.leagueId)) ? { ...progress, state: 'paused' } : progress } };
   });
 }
 
 export function readDivisions(database: DatabaseSync, leagueId: string, seasonId?: string): LeagueDivision[] {
   const records = seasonId ? readRecords(database, seasonId) : undefined;
-  const divisions = database.prepare('SELECT id, name FROM divisions WHERE league_id = ? ORDER BY ordinal');
-  const teams = database.prepare('SELECT id, name, location, abbreviation, time_zone AS timeZone FROM teams WHERE division_id = ? ORDER BY ordinal');
-  return divisions.all(leagueId).map((division) => ({
+  const divisions = seasonId
+    ? database.prepare('SELECT division_id AS id,name FROM season_divisions WHERE season_id=? ORDER BY ordinal').all(seasonId)
+    : database.prepare('SELECT id,name FROM divisions WHERE league_id=? ORDER BY ordinal').all(leagueId);
+  const teams = (divisionId: string) => seasonId
+    ? database.prepare(`SELECT t.id,t.name,t.location,t.abbreviation,sc.time_zone AS timeZone,b.primary_color AS primaryColor,
+      b.secondary_color AS secondaryColor,b.logo_id AS logoId,
+      CASE WHEN s.number<(SELECT max(next.number) FROM seasons next WHERE next.league_id=s.league_id AND next.schedule_published=1)
+           THEN s.number END AS seasonNumber
+      FROM season_clubs sc JOIN teams t ON t.id=sc.team_id JOIN seasons s ON s.id=sc.season_id
+      LEFT JOIN season_club_branding b ON b.season_id=sc.season_id AND b.team_id=sc.team_id
+      WHERE sc.season_id=? AND sc.division_id=? ORDER BY sc.ordinal`).all(seasonId, divisionId)
+    : database.prepare('SELECT id,name,location,abbreviation,time_zone AS timeZone FROM teams WHERE division_id=? ORDER BY ordinal').all(divisionId);
+  return divisions.map((division) => ({
     id: String(division.id), name: String(division.name),
-    teams: (teams.all(division.id) as unknown as LeagueTeamSummary[]).map((team) => {
+    teams: (teams(String(division.id)) as unknown as LeagueTeamSummary[]).map((team) => {
       if (!records) return { ...team, leagueId };
       const { wins = 0, losses = 0 } = records.get(team.id) ?? {};
       return { ...team, leagueId, record: { wins, losses } };
@@ -101,10 +144,10 @@ export function readDivisions(database: DatabaseSync, leagueId: string, seasonId
 
 type TeamRow = LeagueTeamSummary & Pick<LeagueTeamDetail, 'divisionName' | 'park' | 'style'>;
 
-export function readTeamRoster(database: DatabaseSync, id: string): Omit<LeagueTeamDetail, 'nextGames' | 'recentResults'> | null {
+export function readTeamRoster(database: DatabaseSync, id: string, includeArtwork = false): Omit<LeagueTeamDetail, 'nextGames' | 'recentResults'> | null {
   const row = database.prepare(`
     SELECT t.id, t.name, t.abbreviation, t.location, t.time_zone AS timeZone, t.park, t.style,
-           d.name AS divisionName, d.league_id AS leagueId
+           d.name AS divisionName, d.league_id AS leagueId, t.primary_color AS primaryColor, t.secondary_color AS secondaryColor
     FROM teams AS t JOIN divisions AS d ON d.id = t.division_id WHERE t.id = ?
   `).get(id) as TeamRow | undefined;
   if (!row) return null;
@@ -113,26 +156,33 @@ export function readTeamRoster(database: DatabaseSync, id: string): Omit<LeagueT
   const rotation: LeaguePitcher[] = [];
   const bench: LeagueBatter[] = [];
   const bullpen: LeaguePitcher[] = [];
-  const players = database.prepare('SELECT role, slot, player FROM roster_players WHERE team_id = ? ORDER BY slot').all(id);
+  const players = database.prepare('SELECT role, slot, player FROM roster_players WHERE team_id = ? AND retired=0 ORDER BY slot').all(id);
   for (const { role, slot, player } of players) {
-    const data: unknown = JSON.parse(String(player));
+    const parsed = JSON.parse(String(player)) as LeagueBatter | LeaguePitcher;
+    const { portrait, ...base } = parsed;
+    const data = includeArtwork ? { ...base, portrait } : base;
     if (role === 'batter') (Number(slot) <= 9 ? lineup : bench).push(data as LeagueBatter);
     else (Number(slot) <= 5 ? rotation : bullpen).push(data as LeaguePitcher);
   }
   return { team, divisionName, park, style, lineup, rotation, bench, bullpen };
 }
 
-export function readTeam(database: DatabaseSync, id: string, leagueId = 'continental'): LeagueTeamDetail | null {
-  const roster = readTeamRoster(database, id);
+export function readTeam(database: DatabaseSync, id: string, leagueId = 'continental', seasonNumber?: number): LeagueTeamDetail | null {
+  const roster = readTeamRoster(database, id, true);
   if (!roster || roster.team.leagueId !== leagueId) return null;
-  const season = readSeason(database, leagueId);
-  const { wins = 0, losses = 0 } = (season && readRecords(database, season.id).get(id)) || {};
+  const season = readSeason(database, leagueId, seasonNumber);
+  if (!season) return null;
+  const division = readDivisions(database, leagueId, season.id).find(({ teams }) => teams.some((team) => team.id === id));
+  if (!division) return null;
+  const { wins = 0, losses = 0 } = readRecords(database, season.id).get(id) ?? {};
+  const branding = readSeasonClubBranding(database, season.id, id);
   return {
-    ...roster, team: { ...roster.team, record: { wins, losses } },
+    ...roster, divisionName: division.name, team: { ...roster.team, ...branding, record: { wins, losses } },
+    injuredList: readInjuredList(database, id),
     lineup: roster.lineup.map(displayPlayerName), bench: roster.bench.map(displayPlayerName),
     rotation: roster.rotation.map(displayPlayerName), bullpen: roster.bullpen.map(displayPlayerName),
-    nextGames: season?.schedulePublished ? readTeamGames(database, season.id, id, false) : [],
-    recentResults: season?.schedulePublished ? readTeamGames(database, season.id, id, true) : [],
+    nextGames: season.schedulePublished ? readTeamGames(database, season.id, id, false) : [],
+    recentResults: season.schedulePublished ? readTeamGames(database, season.id, id, true) : [],
   };
 }
 
@@ -144,7 +194,7 @@ export function initializeStandaloneLeagues(database: DatabaseSync, options: Omi
   return inTransaction(database, () => leaguePresets.map((league) => provisionStandaloneLeague(database, { ...options, league })));
 }
 
-function provisionStandaloneLeague(database: DatabaseSync, options: LeagueSeedOptions) {
+export function provisionStandaloneLeague(database: DatabaseSync, options: LeagueSeedOptions) {
   const existing = readSeason(database, options.league);
   if (existing) {
     if (!existing.schedulePublished) {
@@ -184,24 +234,33 @@ export function initializeInterleague(database: DatabaseSync, options: Omit<Leag
 
 function insertLeague(database: DatabaseSync, league: LeagueSeed): void {
   const { id, number, preset, rules, mode, openingDate, calendarTimeZone } = league.season;
+  const { tuningProfile, engine, scorerVersion } = currentSeasonEngine;
+  const { name: displayName, abbreviation } = generateSeasonName(id, league.seed);
   database.prepare('INSERT INTO leagues (id, name, accent) VALUES (?, ?, ?)').run(league.id, league.name, league.accent ?? 'forest');
   database.prepare(`
-    INSERT INTO seasons (id, league_id, number, seed, preset, rules, tuning_profile, engine, scorer_version, scheduling_mode, opening_date, calendar_time_zone)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 3, 2, ?, ?, ?)
-  `).run(id, league.id, number, league.seed, preset, JSON.stringify(rules), league.tuningProfile, mode, openingDate ?? null, calendarTimeZone ?? 'UTC');
+    INSERT INTO seasons (id, league_id, number, seed, preset, rules, tuning_profile, engine, scorer_version, scheduling_mode, opening_date, calendar_time_zone, published_at, display_name, abbreviation)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, league.id, number, league.seed, preset, JSON.stringify(rules), tuningProfile, engine, scorerVersion,
+    mode, openingDate ?? null, calendarTimeZone ?? 'UTC', Date.now(), displayName, abbreviation);
 
   const divisionInsert = database.prepare('INSERT INTO divisions (id, league_id, name, ordinal) VALUES (?, ?, ?, ?)');
   const teamInsert = database.prepare(`
-    INSERT INTO teams (id, division_id, ordinal, name, location, abbreviation, park, style, time_zone) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO teams (id, division_id, ordinal, name, location, abbreviation, park, style, time_zone, city_id, primary_color, secondary_color) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
+  const seasonDivision = database.prepare('INSERT INTO season_divisions VALUES (?,?,?,?)');
+  const seasonClub = database.prepare('INSERT INTO season_clubs VALUES (?,?,?,?,?)');
   const rosters = new Map(league.rosters.map((roster) => [roster.team.id, roster]));
   for (const [divisionIndex, division] of league.divisions.entries()) {
     divisionInsert.run(division.id, league.id, division.name, divisionIndex + 1);
+    seasonDivision.run(id, division.id, division.name, divisionIndex + 1);
     for (const [teamIndex, team] of division.teams.entries()) {
       const roster = rosters.get(team.id);
       if (!roster) throw new Error(`Missing seeded roster for ${team.id}.`);
+      const zone = team.timeZone ?? 'America/New_York';
+      const colors = generateClubColors(randomFor(league.seed, `club-colors/${team.id}`));
       teamInsert.run(team.id, division.id, teamIndex + 1, team.name, team.location, team.abbreviation, roster.park, roster.style,
-        team.timeZone ?? 'America/New_York');
+        zone, ensureCity(database, team.location, zone), colors.primaryColor, colors.secondaryColor);
+      seasonClub.run(id, division.id, team.id, teamIndex + 1, zone);
       insertRosterPlayers(database, team.id, roster.lineup, roster.rotation, roster.bench, roster.bullpen);
     }
   }

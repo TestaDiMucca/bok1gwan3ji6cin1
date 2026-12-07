@@ -1,0 +1,90 @@
+.field-view { position: relative; }
+
+.ballpark-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-sm);
+  align-items: baseline;
+}
+
+.ballpark-header p {
+  color: var(--muted-foreground);
+}
+
+.ballpark-header p { text-align: right; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+.diamond {
+  display: block;
+  width: 100%;
+  max-height: 28rem;
+  margin-block: var(--space-md);
+  border-radius: var(--radius-sm);
+  background: var(--diagram-background);
+}
+
+.diamond[data-inactive='true'] { filter: grayscale(1); }
+
+.field-grass { fill: var(--field-grass); }
+.field-stripe { fill: var(--field-stripe); }
+.field-dirt { fill: var(--field-dirt); }
+.field-wall { fill: var(--field-wall); }
+.field-warning-track { fill: var(--field-warning-track); }
+.foul-lines { fill: none; stroke: var(--field-marking); stroke-width: 2; }
+.home-plate, .base { fill: var(--field-marking); }
+.base { stroke: var(--field-base-outline); stroke-width: 2; }
+.base-occupied { fill: var(--field-occupied-base); stroke: var(--field-actor-outline); stroke-width: 3; }
+
+.fielder { user-select: none; }
+.fielder circle { fill: var(--field-fielder); stroke: var(--field-fielder-outline); stroke-width: 1.5; }
+.fielder text { fill: var(--field-fielder-text); font: 650 13px var(--font-sans); text-anchor: middle; }
+.fielder-handled-ball circle { fill: var(--field-active-fielder); stroke: var(--field-ball); stroke-width: 2.5; }
+.fielder-covering circle { stroke: var(--field-ball); stroke-width: 2.5; stroke-dasharray: 3 2; }
+.fielder-backing-up circle { stroke: var(--field-fielder-text); stroke-width: 1.5; }
+
+.ball-trail {
+  fill: none;
+  stroke: var(--field-ball);
+  stroke-width: 2;
+  stroke-dasharray: 5 6;
+  opacity: 0.8;
+}
+
+.ball-trail-playing { animation: reveal-ball-trail linear both; }
+
+@keyframes reveal-ball-trail {
+  from { opacity: 0; }
+  to { opacity: 0.8; }
+}
+
+.ball {
+  fill: var(--field-ball);
+  stroke: var(--field-actor-outline);
+  stroke-width: 2;
+}
+
+.actor-playing > .actor-rest { display: none; }
+.actor-transient > .actor-motion { animation: leave-field var(--motion-duration) linear both; }
+.runner circle { fill: var(--field-runner); stroke: var(--field-actor-outline); stroke-width: 2; }
+.runner[data-result='out'] circle { fill: var(--field-retired-runner); }
+.runner-tooltip, .fielder .fielder-tooltip {
+  visibility: hidden;
+  fill: var(--field-marking);
+  stroke: var(--field-tooltip-outline);
+  stroke-width: 4;
+  paint-order: stroke;
+  font: 650 14px var(--font-sans);
+  text-anchor: middle;
+  pointer-events: none;
+}
+.runner:hover .runner-tooltip, .fielder:hover .fielder-tooltip { visibility: visible; }
+
+@keyframes leave-field {
+  0%, 92% { opacity: 1; }
+  100% { opacity: 0; visibility: hidden; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ball-trail-playing { animation: none; }
+  .actor-playing > .actor-rest { display: inline; }
+  .actor-motion { display: none; }
+}

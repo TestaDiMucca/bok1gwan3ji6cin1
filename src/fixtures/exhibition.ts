@@ -1,5 +1,5 @@
 import type { ExhibitionFixture } from '#models/exhibition';
-import type { PitchingMatchup } from '#simulation/decisions/pitching';
+import type { PitchingMatchup } from '#simulation/decisions/pitch-contact/pitching';
 
 export const exhibitionFixture: ExhibitionFixture = {
   seed: 2000,
@@ -47,4 +47,21 @@ export const exhibitionV3Fixture: ExhibitionFixture = { ...exhibitionFixture, se
 export const exhibitionPitching: PitchingMatchup = {
   away: [{ kind: 'fastball', velocity: 93 }, { kind: 'slider', velocity: 84 }, { kind: 'changeup', velocity: 86 }],
   home: [{ kind: 'fastball', velocity: 95 }, { kind: 'curveball', velocity: 79 }, { kind: 'changeup', velocity: 87 }],
+};
+
+function shortStaff(team: ExhibitionFixture['home']): ExhibitionFixture['home'] {
+  return {
+    ...team,
+    lineup: [...team.lineup.filter(({ position }) => position !== 'DH'),
+      { ...team.startingPitcher, position: 'P', trainedPitcher: true }],
+    available: { bench: [], relief: [] },
+  };
+}
+
+export const emergencyExhibitionFixture: ExhibitionFixture = {
+  ...exhibitionFixture,
+  seed: 2002,
+  rules: { ...exhibitionFixture.rules, regulationInnings: 2, designatedHitter: false },
+  away: shortStaff(exhibitionFixture.away),
+  home: shortStaff(exhibitionFixture.home),
 };

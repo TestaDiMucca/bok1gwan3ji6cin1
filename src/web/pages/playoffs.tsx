@@ -1,3 +1,4 @@
+import { Link, useSearchParams } from 'react-router';
 import { useState } from 'react';
 import { leaguePath } from '#api/league-path';
 import { readTournament, startTournament, type TournamentUpdate } from '#api/tournament';
@@ -15,11 +16,12 @@ import '#styles/league.css';
 export function LeaguePlayoffsContent() {
   const leagueId = useLeagueId();
   const { result, retry } = useLeaguePlayoffs();
+  const [query] = useSearchParams();
+  const season = query.get('season');
 
   return (
     <>
       <header className="league-heading league-detail-heading">
-        <Breadcrumb links={[{ href: leaguePath(leagueId), label: leagueCopy.leagueTitle }]} current={copy.title} />
         <h2>{copy.title}</h2>
       </header>
       {result.status === 'loading' && <p role="status">{copy.loading}</p>}
@@ -27,7 +29,7 @@ export function LeaguePlayoffsContent() {
       {result.status === 'ready' && (result.value ? <PlayoffBracket bracket={result.value} scope="league" /> : (
         <section className="league-panel league-empty" aria-label={copy.bracket}>
           <p>{copy.waiting}</p>
-          <a href={leaguePath(leagueId, '/standings')}>{copy.viewStandings}</a>
+          <Link to={leaguePath(leagueId, season ? `/standings?season=${encodeURIComponent(season)}` : '/standings')}>{copy.viewStandings}</Link>
         </section>
       ))}
     </>

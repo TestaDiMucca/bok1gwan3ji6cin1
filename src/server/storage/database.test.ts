@@ -1,7 +1,10 @@
+import { neutralUniform } from '#data/portraits/catalog';
+import { readSeason, initializeLeague } from '#server/league/repository';
+import { readSeasonClubBranding } from '#server/league/history/season-branding';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
 import { seedLegacyLeague } from './legacy-league-fixture.ts';
-import { readSlate } from '#server/league/schedule-repository';
+import { readSlate } from '#server/league/scheduling/schedule-repository';
 import { applyMigrations, openLeagueDatabase } from './database.ts';
 import { migrations } from './migrations.ts';
 
@@ -50,16 +53,56 @@ it('preserves the recorded engine and pins legacy scoring when expanding the sea
   try {
     applyMigrations(database, migrations.slice(0, 4));
     seedLegacyLeague(database, 2000);
-    applyMigrations(database, migrations.slice(0, -1));
+    applyMigrations(database, migrations.slice(0, 8));
     database.exec("UPDATE seasons SET engine = 2, tuning_profile = 'standard-v2'");
     applyMigrations(database);
     expect(database.prepare('SELECT engine, scorer_version, tuning_profile FROM seasons').get())
       .toEqual({ engine: 2, scorer_version: 1, tuning_profile: 'standard-v2' });
+    const names = database.prepare('SELECT display_name,abbreviation FROM seasons');
+    const identity = names.get();
+    expect(identity).toMatchObject({ display_name: expect.stringMatching(/ Series$/), abbreviation: expect.stringMatching(/^[A-Z]{3}$/) });
+    applyMigrations(database);
+    expect(names.get()).toEqual(identity);
     expect(database.prepare('SELECT count(*) AS games FROM season_schedule').get()?.games).toBeGreaterThan(0);
     expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-    expect(() => database.exec('UPDATE seasons SET engine = 4')).toThrow();
-    expect(() => database.exec('UPDATE seasons SET engine = 3, scorer_version = 2')).not.toThrow();
+    expect(() => database.exec('UPDATE seasons SET engine = 8')).toThrow();
+    expect(() => database.exec('UPDATE seasons SET engine = 6, scorer_version = 3')).not.toThrow();
   } finally {
     database.close();
   }
+});
+
+it('adds upload metadata to worlds initialized before the artwork catalog included it', () => {
+  using database = new DatabaseSync(':memory:');
+  const migration = migrations.findIndex((step) => typeof step === 'function' && step.name === 'addArtworkMetadata');
+  applyMigrations(database, migrations.slice(0, migration));
+  database.exec(`
+    INSERT INTO artwork(id,kind,svg,bytes,name,colors) VALUES('existing','logo','<svg/>',6,'old.svg','[]');
+    ALTER TABLE artwork DROP COLUMN name;
+    ALTER TABLE artwork DROP COLUMN colors;
+  `);
+  applyMigrations(database, migrations.slice(0, migration + 1));
+  expect(database.prepare('SELECT id, name, colors FROM artwork').get()).toEqual({
+    id: 'existing', name: 'Artwork.svg', colors: '[]',
+  });
+});
+
+it('gives seasons published before branding snapshots neutral artwork without changing their draft palette', () => {
+  using database = openLeagueDatabase();
+  initializeLeague(database, { seed: 81, preset: 'short' });
+  database.exec(`
+    DROP TABLE season_club_branding;
+    DROP TABLE season_league_branding;
+    UPDATE teams SET primary_color='#235678' WHERE id='north-1';
+    DROP TABLE league_playback_settings;
+    ALTER TABLE teams DROP COLUMN cap_style;
+    ALTER TABLE teams DROP COLUMN jersey_style;
+    PRAGMA user_version=${migrations.length - 3};
+  `);
+  applyMigrations(database);
+  expect(readSeason(database)?.logoId).toBeNull();
+  expect(readSeasonClubBranding(database, 'continental-1', 'north-1')).toMatchObject({
+    logoId: null, primaryColor: neutralUniform.primary, secondaryColor: neutralUniform.secondary,
+  });
+  expect(database.prepare("SELECT primary_color AS color FROM teams WHERE id='north-1'").get()?.color).toBe('#235678');
 });

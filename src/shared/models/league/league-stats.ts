@@ -1,0 +1,132 @@
+import type { PlayerArtwork } from '#models/artwork';
+import type { BattingLine, FieldingLine, PitchingLine } from '#models/game-result';
+import type { GamePhase, LeagueTeamSummary, SeasonLabel } from './league.ts';
+import type { PlayoffSeed } from './playoffs.ts';
+import type { Position, ThrowingHand } from '#models/exhibition';
+import type { PlayerTraits } from '#models/player-profile';
+
+export interface PitcherRecord {
+  readonly wins: number;
+  readonly losses: number;
+  readonly saves: number;
+  readonly holds: number;
+}
+
+export interface BoxSeasonPlayer {
+  readonly batting: CareerBatting | null;
+  readonly pitching: CareerPitching | null;
+}
+
+export type BoxSeasonTotals = Readonly<Record<string, BoxSeasonPlayer>>;
+
+export interface SeasonRecord {
+  readonly wins: number;
+  readonly losses: number;
+}
+
+export interface ClubStanding extends SeasonRecord {
+  readonly team: LeagueTeamSummary;
+  readonly percentage: number | null;
+  readonly gamesBack: number;
+  readonly runsFor: number;
+  readonly runsAgainst: number;
+  readonly playoffSeed?: Pick<PlayoffSeed, 'seed' | 'berth' | 'tiebreak'>;
+}
+
+export interface DivisionStandings {
+  readonly id: string;
+  readonly name: string;
+  readonly clubs: readonly ClubStanding[];
+}
+
+export interface SeasonBatting extends Omit<BattingLine, 'playerId'> {
+  readonly games: number;
+  readonly homeRuns: number;
+  readonly totalBases: number | null;
+  readonly plateAppearances: number | null;
+  readonly hitByPitch: number | null;
+  readonly sacrificeFlies: number | null;
+  readonly sacrificeBunts: number | null;
+  readonly groundedIntoDoublePlay: number | null;
+  readonly stolenBases: number | null;
+  readonly caughtStealing: number | null;
+}
+
+export interface SeasonPitching extends PitchingLine {
+  readonly starts: number;
+  readonly appearances?: number;
+  readonly earnedRuns: number | null;
+  readonly hitBatters: number | null;
+}
+
+export interface PlayerSeasonStats {
+  readonly id: string;
+  readonly name: string;
+  readonly firstName?: string;
+  readonly lastName?: string;
+  readonly position?: Position | 'P';
+  readonly traits?: PlayerTraits;
+  readonly team: LeagueTeamSummary;
+  readonly batting: SeasonBatting | null;
+  readonly pitching: SeasonPitching | null;
+}
+
+export type SeasonFielding = Omit<FieldingLine, 'playerId'>;
+export type FieldingAvailability = 'recorded' | 'partial' | 'unavailable';
+
+export interface CareerBatting extends SeasonBatting {
+  readonly doubles: number | null;
+  readonly triples: number | null;
+}
+
+export interface CareerPitching extends SeasonPitching {
+  readonly appearances: number;
+  readonly homeRunsAllowed: number | null;
+  readonly battersFaced: number | null;
+  readonly strikes: number | null;
+  readonly groundOuts: number | null;
+  readonly airOuts: number | null;
+}
+
+export interface CareerTotals {
+  readonly pitchingRecord?: PitcherRecord;
+  readonly pitchingRecordPartial?: boolean;
+  readonly batting: CareerBatting | null;
+  readonly pitching: CareerPitching | null;
+  readonly fielding: readonly SeasonFielding[];
+  readonly fieldingAvailability: FieldingAvailability;
+}
+
+export interface CareerSeasonStats extends CareerTotals {
+  readonly seasonId: string;
+  readonly season: SeasonLabel;
+  readonly team: LeagueTeamSummary;
+  readonly phase: GamePhase;
+}
+
+export interface PlayerCareerStats extends Omit<PlayerSeasonStats, 'batting' | 'pitching'> {
+  readonly portrait?: PlayerArtwork;
+  readonly biography: PlayerBiography;
+  readonly seasons: readonly CareerSeasonStats[];
+  readonly totals: Readonly<Record<GamePhase, CareerTotals>>;
+}
+
+export interface PlayerBiography {
+  readonly nickname?: string;
+  readonly hometown?: string;
+  readonly age?: number;
+  readonly height?: number;
+  readonly weight?: number;
+  readonly hobbies?: string;
+  readonly bats?: ThrowingHand | 'switch';
+  readonly throws?: ThrowingHand;
+  readonly secondaryPositions?: readonly Position[];
+}
+
+export interface TeamSeasonForm extends SeasonRecord {
+  readonly teamId: string;
+  readonly lastTen: SeasonRecord;
+  readonly streak: { readonly winning: boolean; readonly games: number };
+  readonly runDifferential: number;
+  readonly earnedRuns?: number;
+}

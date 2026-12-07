@@ -3,7 +3,7 @@ import { exhibitionScenarios } from '#fixtures/exhibition-scenarios';
 import { createExhibitionSession } from '#server/exhibition/session';
 import { registerTournament } from './tournament.ts';
 
-export function registerExhibition(app: FastifyInstance, pitchMs: number) {
+export function registerExhibition(app: FastifyInstance, pitchMs: () => number) {
   registerTournament(app, pitchMs);
   const onError = (error: unknown) => app.log.error(error);
   const session = createExhibitionSession(pitchMs, onError);

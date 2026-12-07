@@ -1,36 +1,42 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
-import '#styles/tab-block.css';
+import '#styles/controls/tab-block.css';
+import { FilterBar } from '#components/ui/controls';
 
-type Tab<Key> = { id: Key; label: string; content: ReactNode };
+type Tab<Key> = { id: Key; label: string; content: ReactNode; disabled?: boolean };
 
-export function TabBlock<Key extends string>({ label, tabs, selected, onSelect }: {
-  label: string; tabs: readonly Tab<Key>[]; selected: Key; onSelect: (id: Key) => void;
+export function TabBlock<Key extends string>({ label, tabs, selected, onSelect, controls }: {
+  label: string; tabs: readonly Tab<Key>[]; selected?: Key; controls?: ReactNode; onSelect: (id: Key) => void;
 }) {
   const prefix = useId();
   const buttons = useRef(new Map<Key, HTMLButtonElement>());
 
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const enabled = tabs.filter((tab) => !tab.disabled);
+    const current = enabled.findIndex((tab) => tab.id === tabs[index].id);
+    if (!enabled.length || current < 0) return;
     let next: number;
     switch (event.key) {
-      case 'ArrowRight': next = (index + 1) % tabs.length; break;
-      case 'ArrowLeft': next = (index - 1 + tabs.length) % tabs.length; break;
+      case 'ArrowRight': next = (current + 1) % enabled.length; break;
+      case 'ArrowLeft': next = (current - 1 + enabled.length) % enabled.length; break;
       case 'Home': next = 0; break;
-      case 'End': next = tabs.length - 1; break;
+      case 'End': next = enabled.length - 1; break;
       default: return;
     }
     event.preventDefault();
-    const id = tabs[next].id;
+    const id = enabled[next].id;
     buttons.current.get(id)?.focus();
     onSelect(id);
   }
 
-  return <div className="tab-block">
-    <div className="tab-block-options" role="tablist" aria-label={label}>
+  const buttonsView = <div className="tab-block-options" role="tablist" aria-label={label}>
       {tabs.map(({ id, label: text }, index) => <button key={id} type="button" role="tab" id={`${prefix}-${id}-tab`}
         ref={(node) => { if (node) buttons.current.set(id, node); else buttons.current.delete(id); }}
-        aria-controls={`${prefix}-${id}-panel`} aria-selected={selected === id} tabIndex={selected === id ? 0 : -1}
+          aria-controls={`${prefix}-${id}-panel`} aria-selected={selected === id} tabIndex={selected === id ? 0 : -1} disabled={tabs[index].disabled}
         onClick={() => onSelect(id)} onKeyDown={(event) => onKeyDown(event, index)}>{text}</button>)}
-    </div>
+    </div>;
+
+  return <div className="tab-block">
+    {controls ? <FilterBar>{controls}{buttonsView}</FilterBar> : buttonsView}
     {tabs.map(({ id, content }) => <div key={id} className="tab-block-panel" role="tabpanel" id={`${prefix}-${id}-panel`}
       aria-labelledby={`${prefix}-${id}-tab`} hidden={selected !== id} tabIndex={0}>{selected === id && content}</div>)}
   </div>;

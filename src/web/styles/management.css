@@ -1,0 +1,86 @@
+.management-page { max-width: 72rem; margin-inline: auto; }
+.management-panel { margin-block: var(--space-md); }
+.management-panel > h2 { margin-block-start: 0; }
+.management-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  align-items: start;
+  gap: var(--space-sm) var(--space-md);
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.management-fields > :is(label, .management-dropdown-field) { display: grid; gap: var(--space-xs); }
+.management-fields :is(input,select,textarea) {
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--space-xs) var(--space-sm);
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+}
+.management-fields > :is(.management-wide, fieldset) { grid-column: 1 / -1; }
+.management-fields fieldset { min-inline-size: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.management-fields fieldset:not(.management-fields) label { display: block; margin-block: var(--space-xs); }
+.management-fields .management-club-assignment { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--space-sm) var(--space-md); }
+.management-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-sm); margin-block-start: var(--space-sm); }
+.management-actions p { margin: 0; }
+.management-dialog { max-width: min(90vw, 28rem); }
+.world-map { display: block; width: 100%; max-height: 32rem; background: var(--diagram-background); border-radius: var(--radius-sm); }
+.world-map-land { fill: var(--field-grass); }
+.world-map-city { fill: var(--field-runner); stroke: var(--field-actor-outline); stroke-width: 2; }
+.world-map-city[data-selected='true'] { stroke: var(--foreground); stroke-width: 4; }
+.world-map-label { fill: var(--field-marking); font: 14px var(--font-sans); pointer-events: none; }
+.management-club-name { border-inline-start: 0.35rem solid var(--club-color, var(--border)); padding-inline-start: var(--space-xs); text-decoration-color: var(--club-accent); text-decoration-line: underline; }
+
+.management-page { box-sizing: border-box; width: min(100%, 72rem); padding: var(--space-layout); }
+.management-narrow { max-width: 28rem; margin-block: var(--space-xl); }
+.management-heading h1 { margin-block: var(--space-sm); }
+.management-page > .league-nav { margin-block-end: var(--space-lg); }
+.management-panel > h2 { margin-block-end: var(--space-sm); font-size: var(--font-size-heading); }
+.management-subtext { color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.management-panel > .management-subtext { margin-block: 0 var(--space-lg); }
+.management-fields :is(label, .management-dropdown-field) { font-size: var(--font-size-sm); font-weight: 600; }
+.management-fields :is(input, select, textarea) { box-sizing: border-box; display: block; width: 100%; min-block-size: var(--control-height); font-weight: 400; border-color: var(--border-strong); }
+.management-fields :is(input[type='checkbox'], input[type='color']) { display: inline-block; width: auto; min-height: auto; vertical-align: middle; }
+.management-fields textarea { min-height: 4.5rem; }
+.management-fields fieldset { padding: var(--space-sm) var(--space-md); }
+.management-fields legend { padding-inline: var(--space-xs); color: var(--muted-foreground); font-weight: 600; font-size: var(--font-size-sm); }
+.management-page :is(button, .management-button) {
+  box-sizing: border-box; min-block-size: var(--control-height); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--card); color: var(--foreground); padding: var(--space-xs) var(--space-md);
+  font: inherit; cursor: pointer;
+}
+.management-page .management-primary { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+.management-page .management-primary:hover:not(:disabled) { background: var(--primary-hover); }
+.management-page button:disabled { cursor: default; opacity: 0.6; }
+.management-page :is(input, select, textarea, button):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.management-list { list-style: none; padding: 0; margin: 0; }
+.management-list > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs) var(--space-md); padding: var(--space-sm) 0; border-block-start: 1px solid var(--border-subtle); }
+.management-list > li a { font-weight: 600; }
+.management-roster-list > li { display: grid; grid-template-columns: minmax(10rem, 2fr) minmax(7rem, 1fr); align-items: center; }
+.management-roster-list select { margin-block-start: var(--space-xs); }
+.management-roster-list > li :is(label, p) { margin: 0; }
+.management-roster-detail { display: grid; gap: var(--space-xs); }
+.management-inline, .management-filter { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-sm); }
+.world-map[data-placement='true'] { cursor: crosshair; }
+.world-map[data-placement='true'] g { pointer-events: none; }
+.world-cities { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--space-md); margin-block-start: var(--space-md); }
+.world-cities article { padding-block: var(--space-sm); border-block-start: 1px solid var(--border-subtle); }
+.world-cities h3, .world-cities p { margin-block: 0 var(--space-xs); }
+
+@media (max-width: 36rem) {
+  .management-roster-list > li { grid-template-columns: 1fr; }
+}
+
+.player-pagination { display: flex; align-items: center; gap: var(--space-md); }
+.player-pagination a[rel="next"] { margin-inline-start: auto; }
+
+.management-paired-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+}
+.management-paired-fields select { inline-size: 100%; min-inline-size: 0; }

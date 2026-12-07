@@ -1,4 +1,5 @@
-import { advanceLabel, playLabel } from '#copy/en/baseball';
+import { advanceLabel, playLabel } from '#copy/en/baseball/baseball';
+import { gamePlayers } from '#helpers/game-players';
 import { exhibitionCopy as copy, scoreCopy } from '#copy/en/exhibition';
 import type { ExhibitionFixture } from '#models/exhibition';
 import type { GamePitchEvent, PlateAppearanceEvent } from '#models/game-result';
@@ -7,15 +8,16 @@ import { InningTag } from './inning-tag.tsx';
 interface BallInPlayProps {
   event: GamePitchEvent | null;
   teams: Pick<ExhibitionFixture, 'away' | 'home'>;
+  stale: boolean;
 }
 
-export function BallInPlay({ event, teams }: BallInPlayProps) {
+export function BallInPlay({ event, teams, stale }: BallInPlayProps) {
   const play = event?.play;
   const angle = play?.contact?.launchAngle;
   const runs = play?.scoredPlayerIds.length;
 
   return (
-    <section className="play-result" aria-labelledby="play-result-title">
+    <section className="play-result" data-stale={stale} aria-labelledby="play-result-title">
       <h2 id="play-result-title">{copy.ballInPlay}</h2>
       <PlayContext event={event} teams={teams} />
       <p className="play-outcome">{play ? playLabel(play) : copy.missing}</p>
@@ -28,10 +30,10 @@ export function BallInPlay({ event, teams }: BallInPlayProps) {
   );
 }
 
-function PlayContext({ event, teams }: BallInPlayProps) {
+function PlayContext({ event, teams }: Pick<BallInPlayProps, 'event' | 'teams'>) {
   if (!event) return <p className="play-context">{copy.waitingForContact}</p>;
 
-  const batter = teams[event.batting].lineup.find(({ id }) => id === event.batterId);
+  const batter = gamePlayers(teams[event.batting]).find(({ id }) => id === event.batterId);
   return <p className="play-context" title={batter?.name}><InningTag batting={event.batting} inning={event.inning} /> {batter?.name ?? scoreCopy.batter}</p>;
 }
 

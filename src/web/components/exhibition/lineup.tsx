@@ -1,5 +1,5 @@
 import { exhibitionCopy as copy } from '#copy/en/exhibition';
-import type { ExhibitionTeam } from '#models/exhibition';
+import type { ExhibitionTeam, OpeningLineupChange } from '#models/exhibition';
 import type { BattingSide } from '#models/game-result';
 
 interface LineupProps {
@@ -23,6 +23,17 @@ export function Lineup({ team, side }: LineupProps) {
         ))}
       </ol>
       <p className="starter">{copy.startingPitcher} <strong>{team.startingPitcher.name}</strong></p>
+      {team.openingChanges && team.openingChanges.length > 0 && <ul className="opening-changes" aria-label={copy.openingLineupNotes}>
+        {team.openingChanges.map((change, index) => <li key={`${change.player.id}-${change.reason}-${index}`}>{openingNote(change)}</li>)}
+      </ul>}
     </section>
   );
+}
+
+function openingNote({ reason, player, replaces, position, battingSlot }: OpeningLineupChange) {
+  const { name } = player;
+  if (reason === 'dhRest') return copy.openingChange[reason](name);
+  if (reason === 'battingOrder') return copy.openingChange[reason](name, battingSlot ?? 1);
+  if (reason === 'matchup') return copy.openingChange[reason](name, position);
+  return copy.openingChange[reason](name, position, replaces?.name ?? copy.missing);
 }

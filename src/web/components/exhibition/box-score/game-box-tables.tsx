@@ -1,0 +1,139 @@
+import { PortraitAppearance } from '#components/portraits/appearance';
+import type { PlayerAppearance } from '#models/artwork';
+import type { BoxSeasonTotals, CareerBatting, CareerPitching } from '#models/league/league-stats';
+import { Link } from 'react-router';
+import { scoreCopy as copy } from '#copy/en/exhibition';
+import { gamePlayers } from '#helpers/game-players';
+import { battingAverage, earnedRunAverage, formatInnings, onBasePlusSlugging } from '#helpers/statistics/stat-rates';
+import type { ExhibitionTeam } from '#models/exhibition';
+import type { BatterBoxDetails, BattingLine, PitcherBoxDetails, PitchingLine, TeamBoxScore } from '#models/game-result';
+import { BattingNotes, PitchingNotes, StatValue } from './game-box-notes.tsx';
+import { ReserveTables } from './reserve-tables.tsx';
+
+const battingColumns = ['atBats', 'runs', 'hits', 'runsBattedIn', 'walks', 'strikeouts'] as const;
+const pitchingColumns = ['inningsPitched', 'hits', 'runs', 'earnedRuns', 'walks', 'strikeouts', 'homeRuns', 'era'] as const;
+
+interface BoxTeamProps {
+  team: ExhibitionTeam;
+  score: TeamBoxScore;
+  activeBatter?: string;
+  appearance?: Readonly<Record<string, PlayerAppearance>>;
+  season?: BoxSeasonTotals;
+  playerHref?: (playerId: string) => string;
+  showReserves?: boolean;
+}
+
+export function TeamBoxTables(props: BoxTeamProps) {
+  return <div className="game-box-tables">
+    <BattingTable {...props} />
+    <PitchingTable {...props} />
+    {props.showReserves && props.team.available && <ReserveTables team={props.team} score={props.score}
+      season={props.season} playerHref={props.playerHref} />}
+  </div>;
+}
+
+function BattingTable({ team, score, activeBatter, playerHref, season, appearance }: BoxTeamProps) {
+  const players = new Map(gamePlayers(team).map((player) => [player.id, player]));
+  const lineByPlayer = new Map(score.batting.map((line) => [line.playerId, line]));
+  const battingRows = score.battingOrder?.map(({ playerId, slot, roles }, index, order) => ({
+    line: lineByPlayer.get(playerId)!, position: roles.join('–'), reserve: order[index - 1]?.slot === slot,
+  })) ?? score.batting.map((line) => ({
+    line, position: team.lineup.find(({ id }) => id === line.playerId)?.position, reserve: false,
+  }));
+  const totals = { atBats: 0, runs: 0, hits: 0, runsBattedIn: 0, walks: 0, strikeouts: 0 };
+  const details = score.details?.batting;
+  for (const line of score.batting) {
+    for (const key of battingColumns) totals[key] += line[key];
+  }
+
+  return <div className="team-stats">
+    <div className="table-scroll">
+      <table className="game-box-table">
+        <caption>{copy.batting(team.abbreviation)}</caption>
+        <thead><tr>
+          <th scope="col">{copy.batter}</th>
+          {battingColumns.map((key) => <th key={key} scope="col">{copy.columns[key]}</th>)}
+          <th scope="col"><abbr title={copy.averageHelp}>{copy.average}</abbr></th>
+          <th scope="col"><abbr title={copy.opsHelp}>{copy.ops}</abbr></th>
+        </tr></thead>
+        <tbody>{battingRows.map(({ line, position, reserve }) => {
+          const player = players.get(line.playerId);
+          const atBat = line.playerId === activeBatter;
+          return <tr key={line.playerId} className={atBat ? 'box-score-at-bat' : undefined}>
+            <th scope="row" aria-current={atBat ? 'true' : undefined} className={reserve ? 'box-score-reserve' : undefined}>
+              <BoxPlayer id={line.playerId} name={player?.name} href={playerHref} portrait={appearance?.[line.playerId]} team={team} /> <span className="box-score-position">{position}</span>
+            </th>
+            <BattingCells line={line} details={details?.[line.playerId]} season={season && (season[line.playerId]?.batting ?? null)} />
+          </tr>;
+        })}</tbody>
+        <tfoot><tr><th scope="row">{copy.totals}</th><BattingCountCells line={totals} /><td /><td /></tr></tfoot>
+      </table>
+    </div>
+    <BattingNotes team={team} score={score} />
+  </div>;
+}
+
+function PitchingTable({ team, score, playerHref, season, appearance }: BoxTeamProps) {
+  const { pitching } = score;
+  const names = new Map(gamePlayers(team).map(({ id, name }) => [id, name]));
+  const appearances = score.pitchingAppearances ?? [{ ...pitching, playerId: team.startingPitcher.id, details: score.details?.pitching }];
+  return <div className="team-stats">
+    <div className="table-scroll">
+      <table className="game-box-table">
+        <caption>{copy.pitching(team.abbreviation)}</caption>
+        <thead><tr><th scope="col">{copy.pitcher}</th>{pitchingColumns.map((key) =>
+          <th key={key} scope="col">{copy.columns[key]}</th>,
+        )}</tr></thead>
+        <tbody>{appearances.map((line) => {
+          const totals = season && (season[line.playerId]?.pitching ?? null);
+          return <tr key={line.playerId}>
+            <th scope="row"><BoxPlayer id={line.playerId} name={names.get(line.playerId)} href={playerHref} portrait={appearance?.[line.playerId]} team={team} /></th>
+            <PitchingCells line={line} details={line.details} season={totals} />
+          </tr>;
+        })}</tbody>
+        {score.pitchingAppearances && <tfoot><tr><th scope="row">{copy.totals}</th>
+          <PitchingCells line={pitching} details={score.details?.pitching} total />
+        </tr></tfoot>}
+      </table>
+    </div>
+    <PitchingNotes score={score} team={team} />
+  </div>;
+}
+
+function BoxPlayer({ id, name = id, href, portrait, team }: {
+  id: string; name?: string; href?: BoxTeamProps['playerHref']; portrait?: PlayerAppearance; team: ExhibitionTeam;
+}) {
+  const player = href ? <Link to={href(id)}>{name}</Link> : <>{name}</>;
+  return portrait ? <span className="box-player-mark"><PortraitAppearance player={portrait} identity={team} />{player}</span> : player;
+}
+
+function PitchingCells({ line, details, season, total }: {
+  line: PitchingLine; details?: Partial<PitcherBoxDetails>; season?: CareerPitching | null; total?: boolean;
+}) {
+  const earnedRuns = details?.earnedRuns ?? line.runs;
+  const era = season === null ? null : earnedRunAverage(season ?? { ...line, earnedRuns });
+  return <><td>{formatInnings(line.outs)}</td><td>{line.hits}</td><td>{line.runs}</td>
+    <td>{earnedRuns}</td><td>{line.walks}</td><td>{line.strikeouts}</td>
+    <td><StatValue value={details?.homeRunsAllowed} /></td><td>{!total && <StatValue value={era?.toFixed(2)} />}</td>
+  </>;
+}
+
+function BattingCountCells({ line }: { line: Omit<BattingLine, 'playerId'> }) {
+  return <>{battingColumns.map((key) => <td key={key}>{line[key]}</td>)}</>;
+}
+
+function BattingCells({ line, details, season }: {
+  line: BattingLine; details?: BatterBoxDetails; season?: CareerBatting | null;
+}) {
+  const rates = season === null ? null : battingRates(season ?? line, season ?? details);
+  return <><BattingCountCells line={line} />
+    <td><StatValue value={rates?.average} /></td><td><StatValue value={rates?.ops} /></td>
+  </>;
+}
+
+function battingRates(line: Omit<BattingLine, 'playerId'>, details?: Partial<Pick<CareerBatting, 'hitByPitch' | 'sacrificeFlies' | 'totalBases'>>) {
+  const rateLine = { ...line, hitByPitch: details?.hitByPitch, sacrificeFlies: details?.sacrificeFlies };
+  const ops = onBasePlusSlugging(rateLine, details?.totalBases ?? (line.hits === 0 ? 0 : null));
+  const rate = (value: number | null) => value?.toFixed(3).replace(/^0\./, '.');
+  return { average: rate(battingAverage(line)), ops: rate(ops) };
+}

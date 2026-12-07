@@ -1,6 +1,6 @@
 import type { ExhibitionFixture } from '#models/exhibition';
-import type { GamePosition, PlateAppearanceEvent, RunnerPlayEvent } from '#models/game-result';
-import { createEarnedRunTracker } from './earned-runs.ts';
+import type { BattingSide, GamePosition, PlateAppearanceEvent, RunnerPlayEvent } from '#models/game-result';
+import { createEarnedRunTracker } from '#simulation/scoring/pitching/earned-runs';
 import type { plateAppearanceCredits, PlateAppearanceScoringContext } from './plate-appearance-credits.ts';
 
 type Half = Pick<PlateAppearanceEvent, 'batting' | 'inning'>;
@@ -72,5 +72,10 @@ export function createEnhancedScoring(fixture: ExhibitionFixture) {
     half = undefined;
   }
 
-  return { teams, record, recordRunner, finishHalf };
+  function enterBatter(side: BattingSide, id: string) {
+    const { batting } = teams[side];
+    if (!batting.has(id)) batting.set(id, emptyBattingDetails());
+  }
+
+  return { teams, record, recordRunner, finishHalf, enterBatter, replaceRunner: earned.replaceRunner };
 }

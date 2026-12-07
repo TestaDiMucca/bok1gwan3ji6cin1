@@ -1,10 +1,49 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { exhibitionFixture } from '#fixtures/exhibition';
 import type { ExhibitionSnapshot, ExhibitionUpdate } from '#models/exhibition';
 import type { BattingSide, GamePitchEvent, GamePosition, TeamBoxScore } from '#models/game-result';
 
+test('the strike zone follows the latest pitch and substitutions announce who left and entered', async ({ page }) => {
+  const [outgoing, incoming] = exhibitionFixture.away.lineup;
+  const empty: TeamBoxScore = { runs: 0, hits: 0, errors: 0, innings: [], fairContacts: 0, groundBalls: 0, batting: [],
+    pitching: { outs: 0, hits: 0, runs: 0, walks: 0, strikeouts: 0, pitches: 0 } };
+  const batting = 'away' as const;
+  const pitch = { kind: 'fastball', velocity: 92, x: 0, y: 0, outcome: 'foul', countBefore: { balls: 2, strikes: 2 } } as const;
+  const baseEvent = { inning: 1, batting, batterId: outgoing.id, pitch };
+  const contact = { x: -0.11, y: 0.47, kind: 'lineDrive', launchAngle: 10 } as const;
+  const play = { inning: 1, batting, batterId: outgoing.id, outcome: 'single', outsRecorded: 0, scoredPlayerIds: [], pitches: [], runners: [], defense: [] } as const;
+  const oldContact = { ...baseEvent, sequence: 2, contact, play: { ...play, contact } };
+  const replacement: GamePitchEvent = { ...baseEvent, sequence: 9, batterId: incoming.id, substitutions: [
+    { team: batting, outgoingId: outgoing.id, incomingId: incoming.id, position: 'PH', slot: 0, reason: 'pinchHit' },
+  ] };
+  let showSubstitution = false;
+  await page.route('**/api/exhibition*', async (route) => {
+    const boxes = { away: empty, home: empty };
+    const latest = showSubstitution ? replacement : { ...baseEvent, sequence: 8 };
+    const recentPlays = showSubstitution ? [oldContact, { ...baseEvent, sequence: 4, play }, { ...baseEvent, sequence: 6, play }, replacement] : [oldContact];
+    const snapshot: ExhibitionSnapshot = { ...exhibitionFixture, status: 'playing', boxScore: boxes, lineScore: boxes,
+      latest, lastBallInPlay: oldContact, recentPlays, atBat: { batterId: latest.batterId, pitches: Array(showSubstitution ? 1 : 8).fill(pitch) },
+      position: { inning: 1, batting, batterId: latest.batterId, outs: 0, count: pitch.countBefore, bases: [null, null, null], runs: { away: 0, home: 0 } } };
+    await route.fulfill({ json: { snapshot, cursor: latest.sequence, events: showSubstitution ? [replacement] : [] } });
+  });
+  await page.goto('/exhibition');
+  const history = page.locator('.zone-history');
+  await expect(history.getByRole('listitem')).toHaveCount(8);
+  await expect.poll(() => history.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThan(2);
+  await expect(page.locator('.zone-latest .zone-pitch-marker')).toHaveCSS('animation-name', 'zone-marker-drop');
+  await expect(page.locator('.zone-latest path')).toHaveCSS('animation-name', 'zone-trace-in');
+  const result = page.getByRole('region', { name: 'Ball in play', exact: true });
+  await expect(result).toHaveAttribute('data-stale', 'false');
+  showSubstitution = true;
+  const toast = page.getByRole('status', { name: 'Play result on the field' });
+  await expect(toast.locator('.ui-toast-muted')).toHaveText(`OUT: ${outgoing.name}`);
+  await expect(toast.getByText(`IN: ${incoming.name}`, { exact: true })).toBeVisible();
+  await expect(result).toHaveAttribute('data-stale', 'true');
+});
+
 test('the exhibition keeps playing when viewers leave and shares the final box score', async ({ page, context, request }) => {
   await page.goto('/exhibition');
-  await expect(page).toHaveTitle('The Baseball · Exhibition');
+  await expect(page).toHaveTitle('The Baseball - 扑棍二千 · Exhibition');
   await expect(page.getByRole('heading', { name: 'Breakwater Gulls' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Ironwood Foxes' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Breakwater Gulls batting order' }).getByRole('listitem')).toHaveCount(9);
@@ -14,13 +53,16 @@ test('the exhibition keeps playing when viewers leave and shares the final box s
   await expect(spectator.getByRole('button', { name: 'Start exhibition' })).toBeEnabled();
 
   await page.getByRole('button', { name: 'Start exhibition' }).click();
-  await expect(page.getByRole('status')).toHaveText('Live');
+  await expect(page.locator('.game-controls').getByRole('status')).toHaveText('Live');
   await expect(page.getByRole('region', { name: 'Live score', exact: true })).toBeVisible();
-  await expect(spectator.getByRole('status')).toHaveText('Live');
+  await expect(spectator.locator('.game-controls').getByRole('status')).toHaveText('Live');
   await expect(page.getByLabel('Latest pitch')).toContainText('mph');
   await expect(page.getByRole('heading', { name: 'Strike zone' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Pitches this at-bat' })).toContainText('mph');
   await expect(page.getByRole('img', { name: 'Baseball diamond with fielders and bases' })).toBeVisible();
+  const baseSummary = page.getByRole('region', { name: 'On the field' }).locator('dl');
+  await expect(baseSummary).toHaveClass('visually-hidden');
+  await expect(baseSummary.locator('dt')).toHaveCount(3);
   await expect(page.locator('.ball-motion circle')).toBeVisible();
   await expect(page.locator('.ball-motion animateMotion')).toHaveCount(1);
 
@@ -39,10 +81,11 @@ test('the exhibition keeps playing when viewers leave and shares the final box s
   expect(fieldBounds?.width).toBeLessThan(390);
   await expect(returning.locator('.ball-motion')).toBeHidden();
   await expect(returning.locator('.ball-rest')).toBeVisible();
-  await expect(returning.getByRole('status')).toHaveText('Final', { timeout: 20_000 });
+  await expect(returning.locator('.game-controls').getByRole('status')).toHaveText('Final', { timeout: 20_000 });
   const game = await (await request.get('/api/exhibition?after=0')).json() as ExhibitionUpdate;
   if (game.snapshot.status !== 'final') throw new Error('Expected a completed exhibition.');
   const final = game.snapshot;
+  await expect(field).toHaveCSS('filter', 'grayscale(1)');
   await expect(field.locator('.runner:visible, .base-occupied')).toHaveCount(0);
   const score = returning.getByRole('table', { name: 'Line score' });
   await expect(score.getByRole('row')).toHaveCount(3);
@@ -70,7 +113,7 @@ test('the exhibition keeps playing when viewers leave and shares the final box s
 
   const replay = await context.newPage();
   await replay.goto('/exhibition');
-  await expect(replay.getByRole('status')).toHaveText('Final');
+  await expect(replay.locator('.game-controls').getByRole('status')).toHaveText('Final');
   await expect(replay.getByRole('table', { name: 'Line score' })).toHaveText(scoreText, { useInnerText: true });
   await expect(replay.getByRole('button', { name: 'Start exhibition' })).toHaveCount(0);
 
@@ -280,6 +323,7 @@ test('the field clears stranded runners and follows the scorebug after reconnect
   const field = page.getByRole('img', { name: 'Baseball diamond with fielders and bases' });
   const bug = page.getByRole('region', { name: 'Live score', exact: true });
   await expect(bug.getByLabel('Runners on first, second')).toBeVisible();
+  await expect(field).toHaveCSS('filter', 'none');
   await expect(field.locator('.runner:visible')).toHaveCount(2);
 
   const halfEnd = pitch(231, 'home', 8, runner.id);
@@ -287,12 +331,14 @@ test('the field clears stranded runners and follows the scorebug after reconnect
   events = [halfEnd];
   await expect(bug.getByLabel('Top of inning 9')).toBeVisible();
   await expect(bug.getByLabel('Bases empty')).toBeVisible();
+  await expect(field).toHaveCSS('filter', 'grayscale(1)');
   await expect(field.locator('.runner, .base-occupied')).toHaveCount(0);
 
   const wrongDestination = advance(232, 2);
   current = snapshot(wrongDestination, [null, null, batter.id]);
   events = [wrongDestination];
   await expect(bug.getByLabel('Runners on third')).toBeVisible();
+  await expect(field).toHaveCSS('filter', 'none');
   await expectSameCenter(field.locator('.runner-rest circle'), field.locator('.base').nth(2));
   await expect(field.locator('.runner-motion')).toHaveCount(0);
 

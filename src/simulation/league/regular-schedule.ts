@@ -1,5 +1,5 @@
 import { randomFor, sampleDistinct } from '#helpers/generation/selection';
-import type { LeagueDivision, SeasonPreset } from '#models/league';
+import type { LeagueDivision, SeasonPreset } from '#models/league/league';
 import { seasonFormat } from './season-format.ts';
 import { expandSeries, interleaveSeries, verifySchedule, type SchedulePosition, type VenuePair } from './series-schedule.ts';
 

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import type { LeagueOverview, LeagueSlate, LeagueTeamDetail } from '#models/league';
+import type { LeagueOverview, LeagueSlate, LeagueTeamDetail } from '#models/league/league';
 import { buildApp } from '#server/app';
 import { initializeLeague } from '#server/league/repository';
 import { openLeagueDatabase } from '#server/storage/database';

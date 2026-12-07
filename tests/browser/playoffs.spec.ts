@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import type { LeagueGameScore, LeagueTeamSummary } from '#models/league';
-import type { PlayoffBracket, PlayoffSeed } from '#models/playoffs';
+import type { LeagueGameScore, LeagueTeamSummary } from '#models/league/league';
+import type { PlayoffBracket, PlayoffSeed } from '#models/league/playoffs';
 
 const clubs: readonly LeagueTeamSummary[] = ['Breakwater Gulls', 'Ironwood Foxes', 'Limestone Oaks', 'Cedar Point Owls'].map((name, index) => ({
   id: `playoff-club-${index}`, name, location: 'Playoff fixture', abbreviation: ['BRK', 'IRN', 'LIM', 'CED'][index],
@@ -31,8 +31,9 @@ test('the league bracket reveals seeds, series scores and playoff game navigatio
     snapshot: null, phase: 'postseason', cursor: 0, events: [],
   } }));
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/league');
-  await page.getByRole('link', { name: 'Playoffs', exact: true }).click();
+  await page.goto('/league/playoffs');
+  await expect(page.getByRole('navigation', { name: 'League', exact: true }).getByRole('link', { name: 'Playoffs' })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Playoffs', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('The bracket will be set after the regular season.')).toBeVisible();
   published = true;
   const first = page.getByRole('article', { name: 'Semifinal 1' });
@@ -46,7 +47,7 @@ test('the league bracket reveals seeds, series scores and playoff game navigatio
   await expect(page).toHaveURL('/league/games/browser-playoff-game');
   await expect(page.getByText('Waiting for first pitch.')).toBeVisible();
   const trail = page.getByRole('navigation', { name: 'Breadcrumb' });
-  await expect(trail.getByRole('link', { name: 'Playoffs' })).toHaveAttribute('href', '/league/playoffs');
+  await expect(trail.getByRole('link', { name: 'Playoffs' })).toHaveAttribute('href', '/league/schedule?panel=playoffs');
   await expect(trail.getByRole('link', { name: 'Schedule' })).toHaveCount(0);
 });
 
@@ -78,6 +79,6 @@ test('standings reveal playoff seeds without replacing games behind', async ({ p
   const table = page.getByRole('table', { name: 'Fixture division' });
   await expect(table.getByRole('columnheader', { name: 'GB', exact: true })).toBeVisible();
   await expect(table.getByRole('columnheader', { name: 'Seed', exact: true })).toBeVisible();
-  await expect(table.getByRole('link', { name: /Seed 1 · Division winner/ })).toHaveAttribute('href', '/league/playoffs');
+  await expect(table.getByRole('link', { name: /Seed 1 · Division winner/ })).toHaveAttribute('href', '/league/schedule?panel=playoffs');
   await expect(table.getByRole('row').last().getByRole('cell').last()).toHaveText('–');
 });

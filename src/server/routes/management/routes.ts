@@ -1,0 +1,198 @@
+import { registerArtworkManagement } from './artwork.ts';
+import type { DatabaseSync } from 'node:sqlite';
+import type { FastifyInstance } from 'fastify';
+import type { HostPlayback } from '#server/league/running/host-playback';
+import { readSeason } from '#server/league/repository';
+import { readPlayerStats } from '#server/league/stats/stats-repository';
+import { activity } from '#server/management/accounts';
+import { createManagedLeague, createManagedTeam, managedLeagues, managedTeam, managedTeams,
+  removeLeague, removeTeam, saveManagedLeague, saveManagedTeam } from '#server/management/leagues/clubs';
+import { managedLeague, previewDraft, publishDraft, readDraft, saveDraft } from '#server/management/leagues/drafts';
+import { conflict, invalid, ManagementError, object } from '#server/management/errors';
+import { managedPlayer, managedPlayers, reorderRoster, replacePlayer, savePlayer } from '#server/management/players/rosters';
+import { deleteCity, namePools, previewNames, readWorld, saveCity, saveWorld } from '#server/management/world/world';
+import { registerPlayerDirectory } from './player-directory.ts';
+import { registerEditorAuth, requireSession } from './auth.ts';
+import { registerWorldAdministration } from './admin.ts';
+
+type Params = { id: string };
+type PlayerParams = { id: string; player: string };
+
+export function registerManagement(app: FastifyInstance, db: DatabaseSync, directBootstrap: boolean, host: HostPlayback) {
+  app.get('/api/world', (_req, reply) => reply.header('cache-control', 'no-store').send(readWorld(db)));
+  void app.register(async (scope) => {
+    scope.addHook('onRequest', async (req, reply) => {
+      reply.header('cache-control', 'no-store');
+      if (req.method !== 'GET' && host.busy()) throw new ManagementError(409, 'World maintenance is in progress. Try again shortly.');
+    });
+    scope.setErrorHandler((error, req, reply) => {
+      if (error instanceof ManagementError) return reply.code(error.statusCode).send({ error: error.message });
+      if (error instanceof Error && 'statusCode' in error && typeof error.statusCode === 'number' && error.statusCode < 500) return reply.code(error.statusCode).send({ error: error.message });
+      req.log.error(error);
+      return reply.code(500).send({ error: 'The change could not be saved.' });
+    });
+    registerEditorAuth(scope, db, directBootstrap);
+    registerWorldAdministration(scope, db, host);
+    registerArtworkManagement(scope, db);
+    registerWorld(scope, db);
+    registerLeagues(scope, db, host);
+    registerClubs(scope, db);
+    registerPlayerDirectory(scope, db);
+  });
+}
+
+function registerWorld(app: FastifyInstance, db: DatabaseSync) {
+  const path = '/api/manage/world';
+  app.get(path, (req) => {
+    requireSession(db, req, true);
+    return readWorld(db, true);
+  });
+  app.put(path, (req) => {
+    const { account } = requireSession(db, req, true);
+    const world = saveWorld(db, req.body);
+    activity(db, account.username, 'Updated world', world.name);
+    return world;
+  });
+  app.get<{Querystring: { locale?: string; seed?: string } }>(`${path}/names`, (req) => {
+    requireSession(db, req, true);
+    return previewNames(readWorld(db, true), Number(req.query.seed ?? 2000), req.query.locale ?? 'en-US');
+  });
+  app.post(`${path}/names`, (req) => {
+    requireSession(db, req, true);
+    const body = object(req.body);
+    return previewNames({ pools: namePools(body.pools) }, 2000, typeof body.locale === 'string' ? body.locale : 'en-US');
+  });
+  app.post(`${path}/cities`, (req) => {
+    const { account } = requireSession(db, req, true);
+    const city = saveCity(db, undefined, req.body);
+    activity(db, account.username, 'Created city', city!.name);
+    return city;
+  });
+  app.put<{ Params: Params }>(`${path}/cities/:id`, (req) => {
+    const { account } = requireSession(db, req, true);
+    const city = saveCity(db, req.params.id, req.body);
+    activity(db, account.username, 'Updated city', city!.name);
+    return city;
+  });
+  app.delete<{ Params: Params }>(`${path}/cities/:id`, (req, reply) => {
+    const { account } = requireSession(db, req, true);
+    deleteCity(db, req.params.id, Number(object(req.body).revision));
+    activity(db, account.username, 'Deleted city', req.params.id);
+    return reply.code(204).send();
+  });
+}
+
+function registerLeagues(app: FastifyInstance, db: DatabaseSync, host: HostPlayback) {
+  const path = '/api/manage/leagues';
+  app.get(path, (req) => {
+    requireSession(db, req);
+    return managedLeagues(db);
+  });
+  app.post(path, (req, reply) => {
+    const { account } = requireSession(db, req);
+    const league = createManagedLeague(db, req.body);
+    activity(db, account.username, 'Created league', league.name);
+    return reply.code(201).send(league);
+  });
+  app.get<{Params: Params}>(`${path}/:id`, (req) => {
+    requireSession(db, req);
+    const { id } = req.params;
+    return { league: managedLeague(db, id), draft: readDraft(db, id), clubs: managedTeams(db, id), cities: readWorld(db).cities };
+  });
+  app.put<{Params: Params}>(`${path}/:id`, (req) => {
+    const { account } = requireSession(db, req);
+    const league = saveManagedLeague(db, req.params.id, req.body);
+    activity(db, account.username, 'Updated league', league.name);
+    return league;
+  });
+  app.put<{Params: Params}>(`${path}/:id/playback`, async (req) => {
+    const { account } = requireSession(db, req);
+    const { seasonId, paused } = object(req.body);
+    if (typeof paused !== 'boolean') invalid('Choose whether to pause or resume.');
+    const league = managedLeague(db, req.params.id);
+    if (!league.playback || league.playback.seasonId !== seasonId) conflict('Only an active standalone constant-play season can be paused.');
+    db.prepare('UPDATE seasons SET playback_paused=? WHERE id=?').run(Number(paused), league.playback.seasonId);
+    if (paused) await host.pause(league.playback.seasonId);
+    activity(db, account.username, paused ? 'Paused constant play' : 'Resumed constant play', league.name);
+    return managedLeague(db, league.id);
+  });
+  app.delete<{Params: Params}>(`${path}/:id`, (req, reply) => {
+    const { account } = requireSession(db, req);
+    const action = removeLeague(db, req.params.id, object(req.body).revision);
+    activity(db, account.username, action, req.params.id);
+    return reply.code(204).send();
+  });
+  app.put<{Params: Params}>(`${path}/:id/draft`, (req) => {
+    const { account } = requireSession(db, req);
+    const draft = saveDraft(db, req.params.id, req.body);
+    activity(db, account.username, 'Updated season draft', req.params.id);
+    return draft;
+  });
+  app.get<{Params: Params}>(`${path}/:id/preview`, (req) => {
+    requireSession(db, req);
+    const { draft } = readDraft(db, req.params.id);
+    return { ...previewDraft(db, req.params.id), partnerRevision: draft.partner ? readDraft(db, draft.partner).revision : null };
+  });
+  app.post<{Params: Params}>(`${path}/:id/publish`, (req, reply) => {
+    const { account } = requireSession(db, req);
+    const { revision, partnerRevision } = object(req.body);
+    const result = publishDraft(db, req.params.id, revision, partnerRevision);
+    activity(db, account.username, 'Published season', req.params.id);
+    return reply.code(201).send(result);
+  });
+  app.post<{Params: Params}>(`${path}/:id/teams`, (req, reply) => {
+    const { account } = requireSession(db, req);
+    const team = createManagedTeam(db, req.params.id, req.body);
+    activity(db, account.username, 'Created club', team.name);
+    return reply.code(201).send(team);
+  });
+}
+
+function registerClubs(app: FastifyInstance, db: DatabaseSync) {
+  const path = '/api/manage/teams/:id';
+  app.get<{Params: Params}>(path, (req) => {
+    requireSession(db, req);
+    const team = managedTeam(db, req.params.id);
+    const draft = readDraft(db, team.leagueId);
+    const season = readSeason(db, team.leagueId);
+    const stats = season ? readPlayerStats(db, season.id).filter((player) => player.team.id === team.id) : [];
+    return { team, players: managedPlayers(db, team.id), stats, draftRevision: draft.revision, cities: readWorld(db).cities,
+      draftDivisions: draft.draft.divisions.map(({ id, name }) => ({ id, name })),
+      draftDivision: draft.draft.divisions.find(({ teams }) => teams.some(({ id }) => id === team.id))?.id,
+      draftCity: draft.draft.divisions.flatMap(({ teams }) => teams).find(({ id }) => id === team.id)?.cityId };
+  });
+  app.put<{Params: Params}>(path, (req) => {
+    const { account } = requireSession(db, req);
+    const team = saveManagedTeam(db, req.params.id, req.body);
+    activity(db, account.username, 'Updated club', team.name);
+    return team;
+  });
+  app.delete<{Params: Params}>(path, (req) => {
+    const { account } = requireSession(db, req);
+    const result = removeTeam(db, req.params.id, object(req.body).revision);
+    activity(db, account.username, result.archived ? 'Archived club for next season' : 'Deleted club', req.params.id);
+    return result;
+  });
+  app.put<{Params: Params}>(`${path}/roster`, (req) => {
+    const { account } = requireSession(db, req);
+    const players = reorderRoster(db, req.params.id, req.body);
+    activity(db, account.username, 'Reordered roster', req.params.id);
+    return players;
+  });
+  app.get<{Params: PlayerParams}>(`${path}/players/:player`, (req) => {
+    requireSession(db, req);
+    return { player: managedPlayer(db, req.params.id, req.params.player), team: managedTeam(db, req.params.id), cities: readWorld(db).cities };
+  });
+  app.put<{Params: PlayerParams}>(`${path}/players/:player`, (req) => {
+    const { account } = requireSession(db, req);
+    const player = savePlayer(db, req.params.id, req.params.player, req.body);
+    activity(db, account.username, 'Updated player', player.id);
+    return player;
+  });
+  app.post<{Params: PlayerParams}>(`${path}/players/:player/replace`, (req) => {
+    const { account } = requireSession(db, req);
+    const players = replacePlayer(db, req.params.id, req.params.player, req.body);
+    activity(db, account.username, 'Retired or replaced player', req.params.player);
+    return players;
+  });
+}

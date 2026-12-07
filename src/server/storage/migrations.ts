@@ -1,5 +1,16 @@
+import { clubUniformSchema, seasonBrandingSchema } from '#server/storage/schema/season-branding-schema';
+import { pitchingDecisionsSchema } from '#server/storage/schema/pitching-decisions-schema';
+import { addArtworkMetadata, artworkSchema } from '#server/storage/schema/artwork-schema';
+import { relocateWorldCities } from '#server/storage/world/relocate-world-cities';
 import type { DatabaseSync } from 'node:sqlite';
-import { backfillReserves } from '#server/seeding/store-roster';
+import { allowEngineFour } from '#server/storage/schema/allow-engine-four';
+import { substitutionSchema } from '#server/storage/schema/substitution-schema';
+import { adminSchema, leaguePlaybackSchema } from '#server/storage/schema/admin-schema';
+import { emergencySchema } from '#server/storage/schema/emergency-schema';
+import { managementSchema } from '#server/storage/schema/management-schema';
+import { backfillWorld } from '#server/storage/world/backfill-world';
+import { backfillReserves } from '#server/seeding/players/store-roster';
+import { generateSeasonName } from '#server/league/season-label';
 
 export const migrations = [
   `
@@ -172,7 +183,49 @@ export const migrations = [
     ALTER TABLE seasons DROP COLUMN legacy_engine;
     ALTER TABLE seasons ADD COLUMN scorer_version INTEGER NOT NULL DEFAULT 1 CHECK (scorer_version IN (1, 2));
   `,
+  allowEngineFour,
+  managementSchema,
+  backfillWorld,
+  `
+    CREATE TABLE unsigned_players (
+      id TEXT PRIMARY KEY,
+      role TEXT NOT NULL CHECK (role IN ('batter', 'pitcher')),
+      player TEXT NOT NULL CHECK (json_valid(player)),
+      revision INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    ALTER TABLE seasons ADD COLUMN published_at INTEGER;
+    ALTER TABLE seasons ADD COLUMN started_at INTEGER;
+    UPDATE seasons SET published_at = (
+      SELECT min(r.completed_at) FROM scheduled_games g JOIN league_game_results r ON r.game_id=g.id
+      WHERE g.season_id=seasons.id AND r.completed_at>0
+    ) WHERE scheduling_mode='constant';
+  `,
+  relocateWorldCities,
+  substitutionSchema,
+  adminSchema,
+  emergencySchema,
+  `
+    ALTER TABLE unsigned_players ADD COLUMN league_id TEXT REFERENCES leagues(id) ON DELETE SET NULL;
+    CREATE INDEX unsigned_players_by_league ON unsigned_players(league_id);
+  `,
+  backfillSeasonNames,
+  artworkSchema,
+  addArtworkMetadata,
+  "ALTER TABLE seasons ADD COLUMN playback_paused INTEGER NOT NULL DEFAULT 0 CHECK(playback_paused IN (0,1))",
+  pitchingDecisionsSchema,
+  seasonBrandingSchema,
+  leaguePlaybackSchema,
+  clubUniformSchema,
 ] as const;
+
+function backfillSeasonNames(database: DatabaseSync): void {
+  database.exec('ALTER TABLE seasons ADD COLUMN display_name TEXT; ALTER TABLE seasons ADD COLUMN abbreviation TEXT;');
+  const update = database.prepare('UPDATE seasons SET display_name=?, abbreviation=? WHERE id=?');
+  for (const { id, seed } of database.prepare('SELECT id,seed FROM seasons').all()) {
+    const { name, abbreviation } = generateSeasonName(String(id), Number(seed));
+    update.run(name, abbreviation, id);
+  }
+}
 
 function addScheduleLineScores(database: DatabaseSync): void {
   // Early slate-runner databases were already at version 4 before the completion timestamp was added.

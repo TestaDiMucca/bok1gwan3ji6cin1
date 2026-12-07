@@ -1,5 +1,6 @@
+import { freezeSeasonBranding } from '#server/league/history/season-branding';
 import type { DatabaseSync } from 'node:sqlite';
-import type { LeagueDivision } from '#models/league';
+import type { LeagueDivision } from '#models/league/league';
 import type { LeagueSeedOptions } from '#server/seeding/league';
 import { monthlyStartAt, realTimeStartAt } from '#simulation/league/calendar';
 import { generateInterleagueSchedule } from '#simulation/league/interleague-schedule';
@@ -46,6 +47,7 @@ export function publishRegularSchedule(database: DatabaseSync, season: StoredSea
     insert.run(`${season.id}-regular-${slate}-${slot}`, season.id, slate, slot, awayId, homeId,
       calendarGameStart(season, slate, zone, total), zone, null, null);
   }
+  freezeSeasonBranding(database, season.id);
   database.prepare('UPDATE seasons SET schedule_published = 1 WHERE id = ?').run(season.id);
 }
 
@@ -81,6 +83,8 @@ export function publishInterleague(database: DatabaseSync, seasons: readonly [St
   }
 
   const link = database.prepare('UPDATE seasons SET partner_season_id = ?, schedule_published = 1 WHERE id = ?');
+  freezeSeasonBranding(database, first.id);
+  freezeSeasonBranding(database, second.id);
   link.run(second.id, first.id);
   link.run(first.id, second.id);
 }

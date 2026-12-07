@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import { readScenarios } from '#api/exhibition';
 import { ReadError } from '#components/league/read-error';
 import { Breadcrumb } from '#components/navigation/breadcrumb';
@@ -18,7 +19,7 @@ export function ExhibitionScenariosPage() {
       {result.status === 'ready' && (
         <ul className="league-list league-division-grid">
           {result.value?.map(({ id, label }) => (
-            <li key={id} className="league-panel league-division-link"><a href={`/exhibition/scenarios/${encodeURIComponent(id)}`}>{label}</a></li>
+            <li key={id} className="league-panel league-division-link"><Link to={`/exhibition/scenarios/${encodeURIComponent(id)}`}>{label}</Link></li>
           ))}
         </ul>
       )}

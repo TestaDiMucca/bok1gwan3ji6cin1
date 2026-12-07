@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { standardV3 } from '#data/simulation/standard-v3';
+import { exhibitionCoverageTuning } from '#data/simulation/exhibition-tuning';
+import { currentSeasonEngine } from '#data/simulation/season-engine';
 import { exhibitionPitching, exhibitionV3Fixture } from '#fixtures/exhibition';
 import type { ExhibitionUpdate } from '#models/exhibition';
 import { buildApp } from '#server/app';
@@ -75,10 +76,10 @@ describe('the test exhibition', () => {
     await app.inject({ method: 'POST', url: '/api/exhibition/start' });
     await vi.runAllTimersAsync();
     const final = (await app.inject('/api/exhibition?after=0')).json<ExhibitionUpdate>();
-    const expected = simulateGame(exhibitionV3Fixture, exhibitionPitching, standardV3, 3);
+    const expected = simulateGame(exhibitionV3Fixture, exhibitionPitching, exhibitionCoverageTuning, currentSeasonEngine.engine);
     expect(final.snapshot).toMatchObject({ status: 'final', result: expected });
     expect(final.snapshot).toMatchObject({ lastBallInPlay: final.events.findLast(({ contact }) => contact !== undefined) });
-    expect(expected.away.details?.scoringVersion).toBe(2);
+    expect(expected.away.details?.scoringVersion).toBe(3);
     expect(final.events.flatMap(({ play }) => play ? [play] : [])).toEqual(expected.plays);
     expect(final.events.flatMap(({ runnerPlay }) => runnerPlay ? [runnerPlay] : [])).toEqual(expected.runnerPlays);
     expect(final.events.every(({ contact, pitch }) => Boolean(contact) === (pitch.outcome === 'inPlay'))).toBe(true);
@@ -134,7 +135,7 @@ describe('the test exhibition', () => {
   ] as const)('captures the %s from a real game checkpoint', async (id, cursor, outcome, fielders) => {
     const path = `/api/exhibition/scenarios/${id}`;
     const list = (await app.inject('/api/exhibition/scenarios')).json<{ id: string; label: string }[]>();
-    expect(list).toHaveLength(4);
+    expect(list).toHaveLength(5);
     expect(list.some((scenario) => scenario.id === id)).toBe(true);
     expect((await app.inject(path)).json<ExhibitionUpdate>()).toMatchObject({ cursor: 0, snapshot: { status: 'waiting' } });
     const start = () => app.inject({ method: 'POST', url: `${path}/start` });
@@ -151,6 +152,17 @@ describe('the test exhibition', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect((await app.inject(path)).json<ExhibitionUpdate>().cursor).toBe(cursor + 1);
     expect((await app.inject('/api/exhibition')).json<ExhibitionUpdate>().snapshot.status).toBe('waiting');
+  });
+
+  it('shows a position player pitching and a former pitcher covering second in extras', async () => {
+    const path = '/api/exhibition/scenarios/emergency-lineup';
+    expect((await app.inject({ method: 'POST', url: `${path}/start` })).json()).toMatchObject({ cursor: 52 });
+    await vi.advanceTimersByTimeAsync(20);
+    const update = (await app.inject(`${path}?after=52`)).json<ExhibitionUpdate>();
+    expect(update.events[0]).toMatchObject({ inning: 3, substitutions: [
+      { incomingId: 'niko-sato', position: 'P', reason: 'emergencyPitcher' },
+      { incomingId: 'theo-reed', position: '2B', reason: 'reassignment' },
+    ] });
   });
 
   it('clears the pending pitch when the app closes', async () => {

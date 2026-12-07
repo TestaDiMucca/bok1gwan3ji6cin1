@@ -1,4 +1,4 @@
-import type { GamePosition, PlateAppearanceEvent } from '#models/game-result';
+import type { GamePosition, PlateAppearanceEvent, PlayAction, PlayOutcome } from '#models/game-result';
 import { isHit } from '#simulation/rules/play-resolution';
 
 type Bases = GamePosition['bases'];
@@ -7,11 +7,15 @@ export interface PlateAppearanceScoringContext {
   readonly basesBefore: Bases;
   readonly outsBefore: number;
   readonly basesAfter: Bases;
-  readonly reconstruct: (bases: Bases, outs: number) => {
-    readonly bases: Bases;
-    readonly outsRecorded: number;
-    readonly scoredPlayerIds: readonly string[];
-  };
+  readonly reconstruct: (bases: Bases, outs: number) => ScoringResolution;
+}
+
+export interface ScoringResolution {
+  readonly bases: Bases;
+  readonly outsRecorded: number;
+  readonly scoredPlayerIds: readonly string[];
+  readonly outcome?: PlayOutcome;
+  readonly actions?: readonly PlayAction[];
 }
 
 export function plateAppearanceCredits(play: PlateAppearanceEvent, context?: PlateAppearanceScoringContext) {

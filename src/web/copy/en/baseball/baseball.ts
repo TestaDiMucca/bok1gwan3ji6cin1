@@ -1,0 +1,71 @@
+import type { BattingSide, Count, GamePitchEvent, PitchEvent, PitchKind, PitchOutcome, PlateAppearanceEvent, PlayOutcome, RunnerPlayEvent } from '#models/game-result';
+
+export const baseballCopy = {
+  bases: {
+    first: { short: 'First', name: 'first' },
+    second: { short: 'Second', name: 'second' },
+    third: { short: 'Third', name: 'third' },
+  },
+  basesEmpty: 'Bases empty',
+  runnersOn: (bases: string) => `Runners on ${bases}`,
+  baseTitle: (base: string, runner?: string) => runner ? `${base} base · ${runner}` : `${base} base`,
+  retiredRunner: (name: string) => `${name} · out`,
+  backingUp: 'Backing up the play',
+  fieldedOut: (outcome: string, fielders: string) => `${outcome} to ${fielders}`,
+  fieldingError: (fielder: string) => `Reached on an error by ${fielder}`,
+  forceOut: (outcome: string, fielders: string, runner?: string) =>
+    `${outcome} · ${fielders}${runner ? ` · ${runner} out` : ''}`,
+  halfInning: (side: BattingSide, inning: number) => side === 'away' ? `Top of inning ${inning}` : `Bottom of inning ${inning}`,
+  halfInningShort: (side: BattingSide, inning: number) => side === 'away' ? `TOP ${inning}` : `BOT ${inning}`,
+  count: ({ balls, strikes }: Count) => `Count ${balls} ${balls === 1 ? 'ball' : 'balls'}, ${strikes} ${strikes === 1 ? 'strike' : 'strikes'}`,
+  outs: (outs: number) => `${outs} ${outs === 1 ? 'out' : 'outs'}`,
+  multiRunHomer: (runs: number) => runs === 4 ? 'Grand slam' : `${runs}R home run`,
+  pitchSpeed: (velocity: number) => `${velocity} mph`,
+  pitchDescription: (pitch: PitchEvent) => `${pitchLabels[pitch.kind]} · ${baseballCopy.pitchSpeed(pitch.velocity)} · ${pitchOutcomeLabels[pitch.outcome]}`,
+} as const;
+
+export const playLabels: Record<PlayOutcome, string> = {
+  walk: 'Walk', strikeout: 'Strikeout', groundout: 'Groundout', lineout: 'Lineout', flyout: 'Flyout', popout: 'Popout',
+  fieldersChoice: 'Fielder’s choice', doublePlay: 'Double play',
+  single: 'Single', double: 'Double', triple: 'Triple', homeRun: 'Home run',
+  hitByPitch: 'Hit by pitch', sacrificeFly: 'Sacrifice fly', sacrificeBunt: 'Sacrifice bunt', reachedOnError: 'Reached on error',
+};
+
+const baseNames = { 1: 'first', 2: 'second', 3: 'third', 4: 'home' } as const;
+
+export function advanceLabel(base: keyof typeof baseNames) {
+  return base === 4 ? 'Runner scores' : `Runner advances to ${baseNames[base]}`;
+}
+
+export function playLabel({ outcome, actions, defense }: PlateAppearanceEvent): string {
+  if (outcome !== 'fieldersChoice') return playLabels[outcome];
+  const force = actions?.find((action) => action.type === 'out' && action.kind === 'force');
+  const target = defense.find(({ retires }) => retires)?.at;
+  if (force?.type === 'out') return `Force out at ${baseNames[force.base]}`;
+  if (!actions && target?.kind === 'base') return `Force out at ${baseNames[target.base]}`;
+  return playLabels[outcome];
+}
+
+export function runnerPlayLabel({ outcome, to, thrown }: RunnerPlayEvent): string {
+  const base = baseNames[to];
+  if (outcome === 'caughtStealing') return `Caught stealing ${base}`;
+  return thrown ? `Stole ${base}` : `Stole ${base} without a throw`;
+}
+
+export const pitchLabels: Record<PitchKind, string> = {
+  fastball: 'Fastball', slider: 'Slider', curveball: 'Curveball', changeup: 'Changeup',
+};
+
+export const pitchOutcomeLabels: Record<PitchOutcome, string> = {
+  ball: 'Ball', calledStrike: 'Called strike', swingingStrike: 'Swinging strike', foul: 'Foul', inPlay: 'In play',
+  hitByPitch: 'Hit by pitch',
+};
+
+export function fieldPlayLabel(event: GamePitchEvent): string | undefined {
+  if (event.runnerPlay) return runnerPlayLabel(event.runnerPlay);
+  const { play } = event;
+  if (!play) return undefined;
+  const runs = play.scoredPlayerIds.length;
+  if (play.outcome === 'homeRun' && runs > 1) return baseballCopy.multiRunHomer(runs);
+  return playLabel(play);
+}

@@ -1,15 +1,16 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { defaultLeagueRules, defaultLeagueTuning } from '#data/generation/league-defaults';
+import { defaultLeagueRules } from '#data/generation/league-defaults';
+import { currentSeasonEngine } from '#data/simulation/season-engine';
 import { randomFor } from '#helpers/generation/selection';
 import type { ExhibitionUpdate } from '#models/exhibition';
 import type { GamePitchEvent, TeamLineScore } from '#models/game-result';
-import type { LeagueGameScore } from '#models/league';
-import type { PlayoffGame, PlayoffSeed } from '#models/playoffs';
+import type { LeagueGameScore } from '#models/league/league';
+import type { PlayoffGame, PlayoffSeed } from '#models/league/playoffs';
 import { pitchDelay } from '#server/games/pacing';
 import { createPlayback } from '#server/games/playback';
-import { leagueGameInputs } from '#server/league/game-inputs';
+import { leagueGameInputs } from '#server/league/game/game-inputs';
 import { generateLeague, type LeagueSeed } from '#server/seeding/league';
-import { projectPlayoffs } from '#simulation/league/playoff-bracket';
+import { projectPlayoffs } from '#simulation/league/postseason/playoff-bracket';
 import { seasonFormat } from '#simulation/league/season-format';
 
 type TournamentState = 'waiting' | 'playing' | 'complete' | 'failed';
@@ -24,7 +25,7 @@ const seed = 4100;
 const format = seasonFormat('short');
 const rules = { ...defaultLeagueRules, regulationInnings: 3 };
 
-export function createExhibitionTournament(pitchMs: number, onError: (error: unknown) => void) {
+export function createExhibitionTournament(pitchMs: () => number, onError: (error: unknown) => void) {
   const { rosters } = generateLeague({ seed, preset: 'short' });
   const clubs = [rosters[0], rosters[5], rosters[1], rosters[6]];
   const seeds = clubs.map(({ team }, index): PlayoffSeed => ({ team, seed: index + 1, berth: 'exhibition' }));
@@ -69,7 +70,7 @@ export function createExhibitionTournament(pitchMs: number, onError: (error: unk
       const slateGames = fixtures.map((fixture) => openGame(fixture, games, clubs));
       await Promise.all(slateGames.map((game) => playGame(game, pitchMs, abort.signal)));
       projection = project();
-      if (projection.nextGames.length > 0) await sleep(pitchMs * 4, undefined, { signal: abort.signal });
+      if (projection.nextGames.length > 0) await sleep(pitchMs() * 4, undefined, { signal: abort.signal });
     }
     if (!projection.bracket.champion) throw new Error('Exhibition tournament stopped without a champion.');
     state = 'complete';
@@ -94,18 +95,19 @@ function openGame(fixture: PlayoffGame, games: Map<string, TournamentGame>, club
   const inputs = leagueGameInputs({
     away: participant(fixture.away.id), home: participant(fixture.home.id),
     seed: Math.floor(randomFor(seed, fixture.id)() * 2 ** 32),
-    rules, phase: 'postseason', tuningProfile: defaultLeagueTuning,
+    rules, phase: 'postseason', ...currentSeasonEngine,
   });
-  const game = { fixture, playback: createPlayback({ ...inputs, engine: 3 }), events: [] };
+  const game = { fixture, playback: createPlayback({ ...inputs, ...currentSeasonEngine }), events: [] };
   games.set(fixture.id, game);
   return game;
 }
 
-async function playGame(game: TournamentGame, pitchMs: number, signal: AbortSignal) {
+async function playGame(game: TournamentGame, pitchMs: () => number, signal: AbortSignal) {
   let snapshot = game.playback.snapshot();
   while (snapshot.status === 'playing') {
-    await sleep(pitchDelay(pitchMs, snapshot), undefined, { signal });
-    game.events.push(game.playback.advance());
+    await sleep(pitchDelay(pitchMs(), snapshot), undefined, { signal });
+    const event = game.playback.advance();
+    if (event) game.events.push(event);
     snapshot = game.playback.snapshot();
   }
 }

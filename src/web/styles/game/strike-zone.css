@@ -1,0 +1,45 @@
+.strike-zone { min-width: 0; }
+.zone-caption { color: var(--muted-foreground); font-size: var(--font-size-sm); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+.zone-chart {
+  display: block;
+  width: 100%;
+  max-width: 17rem;
+  margin: 0.5rem auto;
+  background: var(--diagram-background);
+  border-radius: var(--radius-sm);
+}
+
+.zone-grid { fill: var(--zone-surface); stroke: var(--muted-foreground); stroke-width: 1.5; }
+.zone-grid-lines { fill: none; stroke: var(--zone-grid); stroke-width: 0.8; }
+.zone-plate { fill: var(--field-marking); stroke: var(--zone-plate-outline); stroke-width: 0.9; }
+.zone-ball { --pitch-color: var(--pitch-ball); }
+.zone-calledStrike, .zone-swingingStrike { --pitch-color: var(--pitch-strike); }
+.zone-foul { --pitch-color: var(--pitch-foul); }
+.zone-inPlay { --pitch-color: var(--pitch-in-play); }
+.zone-pitch path { fill: var(--pitch-color); opacity: 0.28; }
+.zone-latest path { opacity: 0.84; animation: zone-trace-in 230ms ease-out; }
+.zone-latest .zone-pitch-marker { animation: zone-marker-drop 230ms ease-out; }
+.zone-pitch circle, .zone-chip { fill: var(--pitch-color); background: var(--pitch-color); }
+.zone-pitch text { fill: var(--zone-text); font: 700 9px var(--font-sans); text-anchor: middle; dominant-baseline: central; }
+
+.zone-history { block-size: 8.5rem; overflow: auto; scrollbar-gutter: stable; }
+
+.zone-pitch-list {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0;
+  margin: 0;
+  font-size: 0.8rem;
+  list-style: none;
+}
+
+.zone-pitch-list li { display: flex; gap: 0.4rem; align-items: flex-start; }
+.zone-chip { min-width: 1.25rem; border-radius: 1rem; color: var(--zone-text); text-align: center; }
+
+@keyframes zone-trace-in { from { opacity: 0; } to { opacity: 0.84; } }
+@keyframes zone-marker-drop { from { transform: translateY(-4px); } to { transform: translateY(0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .zone-latest path, .zone-latest .zone-pitch-marker { animation: none; }
+}

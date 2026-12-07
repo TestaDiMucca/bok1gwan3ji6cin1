@@ -10,12 +10,12 @@ it('adds reserves to a previous save without changing its original roster or sch
   try {
     applyMigrations(database, migrations.slice(0, 2));
     seedLegacyLeague(database, 3300);
-    const active = database.prepare('SELECT * FROM roster_players ORDER BY id').all();
+    const active = database.prepare('SELECT id,team_id,role,slot,player FROM roster_players ORDER BY id').all();
     const schedule = database.prepare('SELECT * FROM scheduled_games ORDER BY id').all();
     applyMigrations(database);
     applyMigrations(database);
     expect(database.prepare('SELECT count(*) AS count FROM roster_players').get()?.count).toBe(250);
-    expect(database.prepare("SELECT * FROM roster_players WHERE (role = 'batter' AND slot <= 9) OR (role = 'pitcher' AND slot <= 5) ORDER BY id").all()).toEqual(active);
+    expect(database.prepare("SELECT id,team_id,role,slot,player FROM roster_players WHERE (role = 'batter' AND slot <= 9) OR (role = 'pitcher' AND slot <= 5) ORDER BY id").all()).toEqual(active);
     expect(database.prepare('SELECT * FROM scheduled_games ORDER BY id').all()).toEqual(schedule.map((game) => ({
       ...game, phase: 'regular', playoff_series: null, playoff_game: null, scheduled_at: null, home_time_zone: null,
       away_season_id: null, away_slot: null,

@@ -1,4 +1,4 @@
-import type { SeasonPreset } from '#models/league';
+import type { SeasonPreset } from '#models/league/league';
 
 const formats = {
   full: { gamesPerClub: 162, semifinalGames: 3, finalGames: 5, interleagueEligible: true },

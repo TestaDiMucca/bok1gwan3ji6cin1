@@ -16,6 +16,7 @@ it('scales ordinary pitch delays and between-batter waits while preserving defau
   const observed = new Set<string>();
   while (timed.snapshot().status === 'playing' && observed.size < 4) {
     const event = timed.advance();
+    if (!event) throw new Error('Expected an ordinary pitch in the pacing fixture.');
     expect(event).toEqual(original.advance());
     const snapshot = timed.snapshot();
     if (event.batting !== 'away') continue;

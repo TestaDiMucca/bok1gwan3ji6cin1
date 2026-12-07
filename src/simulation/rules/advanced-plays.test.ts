@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { standardV2 } from '#data/simulation/standard-v2';
+import { standardV2 } from '#data/simulation/profiles/standard-v2';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import type { BattedBall, PlateAppearanceEvent, PlayAction } from '#models/game-result';
-import { advancedFielding } from '#simulation/decisions/fielding';
+import { advancedFielding } from '#simulation/decisions/defense/fielding';
 import { playGame } from '#simulation/game';
 import { createScorecard } from '#simulation/scoring/score-game';
 import { orderedPlay, resolveAdvancedPlay } from './advanced-plays.ts';

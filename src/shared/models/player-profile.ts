@@ -4,7 +4,10 @@ export interface PlayerTraits {
   readonly speed?: number;
   readonly reads?: number;
   readonly riskAppetite?: number;
+  readonly composure?: number;
 }
+
+export const playerTraitKeys = ['strength', 'speed', 'reads', 'riskAppetite', 'composure'] as const;
 
 export interface FieldingProfile {
   readonly handling?: number;
@@ -25,6 +28,7 @@ export interface PitcherProfile {
   readonly delivery?: number;
   readonly pitchPace?: number;
   readonly stretchPace?: number;
+  readonly stamina?: number;
 }
 import type { PitchKind } from './game-result.ts';
 

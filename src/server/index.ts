@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
-import { configuredLeagueDuration } from '#server/league/pacing-options';
+import { configuredLeagueDuration } from '#server/league/running/pacing-options';
 import { leagueDataDirectory } from '#server/storage/database';
-import { acquireWorldLease } from '#server/storage/world-lease';
+import { acquireWorldLease } from '#server/storage/world/world-lease';
 import { buildApp } from './app.ts';
 
 const port = Number(process.env.PORT ?? '3000');
@@ -9,6 +9,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error('PORT must be an integer between 1 and 65535.');
 }
 
+const host = process.env.HOST ?? '127.0.0.1';
 const development = process.argv.includes('--api-only');
 const webRoot = development
   ? undefined
@@ -25,6 +26,7 @@ try {
   app = buildApp({
     webRoot,
     dataDirectory: lease.directory,
+    allowAdminBootstrap: !development && /^(127\.0\.0\.1|::1|localhost)$/.test(host),
     exhibitionPitchMs,
     leaguePacing: {
       pitchMs: configuredLeagueDuration('LEAGUE_PITCH_MS'),
@@ -46,7 +48,7 @@ try {
 }
 
 try {
-  await app.listen({ host: process.env.HOST ?? '127.0.0.1', port });
+  await app.listen({ host, port });
   process.once('SIGTERM', () => void close());
   process.once('SIGINT', () => void close());
 } catch (error) {

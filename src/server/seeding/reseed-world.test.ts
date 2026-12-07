@@ -1,3 +1,5 @@
+import { saveUploadSettings, stageArtwork, uploadSettings } from '#server/management/artwork/artwork';
+import { readSeasonClubBranding } from '#server/league/history/season-branding';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
 import { readSeason } from '#server/league/repository';
 import { openLeagueDatabase } from '#server/storage/database';
-import { acquireWorldLease } from '#server/storage/world-lease';
+import { acquireWorldLease } from '#server/storage/world/world-lease';
 import { reseedWorld } from './reseed-world.ts';
 import { readSetupOptions } from './setup-options.ts';
 
@@ -48,6 +50,32 @@ it('refuses to rebuild a world owned by a server and serializes setup separately
       await expect(reseedWorld(directory, options)).rejects.toThrow(/Stop its server/);
     }
     expect((await reseedWorld(directory, options)).messages).toHaveLength(2);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it('preserves uploaded art and freezes restored draft branding into reseeded seasons', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'baseball-reseed-branding-'));
+  const options = readSetupOptions(['--short', '--league', 'continental', '--seed', '81', '--yes'], true);
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>';
+  try {
+    await reseedWorld(directory, options);
+    let logo: string;
+    {
+      using db = openLeagueDatabase(directory);
+      logo = stageArtwork(db, { kind: 'logo', svg }).id;
+      db.prepare("UPDATE teams SET logo_id=?,primary_color='#235678' WHERE id='north-1'").run(logo);
+      db.prepare("UPDATE leagues SET logo_id=?,accent='coast' WHERE id='continental'").run(logo);
+      db.prepare("UPDATE roster_players SET player=json_set(player,'$.portrait.recipe.face','6') WHERE id=?").run('north-1-b1');
+      saveUploadSettings(db, { quotaBytes: 7_000_000, cleanupEnabled: true });
+    }
+    await reseedWorld(directory, options);
+    using world = openLeagueDatabase(directory);
+    expect(readSeason(world)).toMatchObject({ logoId: logo, accent: 'coast' });
+    expect(readSeasonClubBranding(world, 'continental-1', 'north-1')).toMatchObject({ logoId: logo, primaryColor: '#235678' });
+    expect(uploadSettings(world)).toMatchObject({ quotaBytes: 7_000_000, cleanupEnabled: true });
+    expect(world.prepare("SELECT player ->> '$.portrait.recipe.face' AS face FROM roster_players WHERE id='north-1-b1'").get()?.face).toBe('6');
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

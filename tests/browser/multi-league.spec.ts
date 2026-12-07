@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { LeagueDirectoryEntry, LeagueOverview, LeagueScheduleWindow } from '#models/league';
+import type { LeagueDirectoryEntry, LeagueOverview, LeagueScheduleWindow } from '#models/league/league';
 import { buildApp } from '#server/app';
 import { initializeInterleague } from '#server/league/repository';
 import { openLeagueDatabase } from '#server/storage/database';
@@ -36,7 +36,7 @@ test('directory switches context and keeps cross-league links and team-local tim
   await expect(page.getByText(/Real-time season/)).toBeVisible();
   await page.getByRole('link', { name: 'Schedule', exact: true }).click();
   await expect(page).toHaveURL('/leagues/coastal/schedule');
-  const card = page.getByRole('region', { name: 'Slate 1 of 1' });
+  const card = page.getByRole('region', { name: 'Game day 1 of 1' });
   await expect(card.getByText('Interleague', { exact: true })).toBeVisible();
   await expect(card.locator('time')).toHaveAttribute('datetime', '2026-03-10T20:00:00.000Z');
   await expect(card.locator('time')).toContainText('1:00 PM PDT');
@@ -49,8 +49,19 @@ test('directory switches context and keeps cross-league links and team-local tim
   await expect(page.getByText('Waiting for first pitch.')).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Schedule' })).toHaveAttribute('href', '/leagues/coastal/schedule');
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'League', exact: true }).click();
-  await page.getByText('Switch league', { exact: true }).click();
-  await page.getByRole('link', { name: continental.name, exact: true }).click();
+  const switcher = page.getByRole('button', { name: 'Switch league' });
+  const heading = page.locator('.league-context-heading');
+  const before = await heading.boundingBox();
+  await switcher.focus();
+  await switcher.press('Enter');
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+  expect(await heading.boundingBox()).toEqual(before);
+  await expect(menu.getByRole('menuitem', { name: coastal.name })).toHaveAttribute('aria-current', 'location');
+  await page.keyboard.press('Escape');
+  await expect(switcher).toBeFocused();
+  await switcher.press('Enter');
+  await menu.getByRole('menuitem', { name: continental.name }).click();
   await expect(page).toHaveURL(`/leagues/${continental.id}`);
   await expect(page.getByRole('heading', { name: continental.name })).toBeVisible();
 });
@@ -75,7 +86,7 @@ test('both real league schedules open the same played interleague fixture', asyn
       await expect(page.getByRole('table', { name: 'Line score' })).toBeVisible({ timeout: 12000 });
       titles.push(await page.getByRole('heading', { level: 1 }).innerText());
       await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Schedule' }))
-        .toHaveAttribute('href', `/leagues/${league}/schedule`);
+        .toHaveAttribute('href', `/leagues/${league}/schedule?season=1`);
     }
     expect(titles[1]).toBe(titles[0]);
   } finally {

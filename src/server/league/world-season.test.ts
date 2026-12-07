@@ -1,11 +1,14 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { expect, it } from 'vitest';
-import type { LeagueDirectoryEntry, LeagueSlate } from '#models/league';
+import type { ExhibitionUpdate } from '#models/exhibition';
+import type { LeagueDirectoryEntry, LeagueSlate } from '#models/league/league';
 import { buildApp } from '#server/app';
 import { openLeagueDatabase } from '#server/storage/database';
-import { readStoredPlayoffs } from './playoff-repository.ts';
+import { startSlateRunner } from '#server/league/running/slate-runner';
+import { readStoredPlayoffs } from '#server/league/scheduling/playoff-repository';
 import { initializeInterleague, initializeLeague } from './repository.ts';
 
 it('resumes two independent leagues and finishes both short-season brackets in the same world', async () => {
@@ -36,6 +39,17 @@ it('resumes two independent leagues and finishes both short-season brackets in t
       JOIN scheduled_games g ON g.id = r.game_id GROUP BY g.season_id ORDER BY g.season_id
     `).all();
     expect(histories).toEqual([{ id: 'coastal-1', retained: 25 }, { id: 'continental-1', retained: 25 }]);
+    const openingPlayoff = database.prepare(`SELECT id FROM scheduled_games
+      WHERE season_id='continental-1' AND phase='postseason' ORDER BY slate, slot LIMIT 1`).get();
+    const { snapshot } = (await app.inject(`/api/league/games/${openingPlayoff?.id}`)).json<ExhibitionUpdate>();
+    if (snapshot?.status !== 'final') throw new Error('Expected a completed playoff opener.');
+    expect(snapshot.seasonBoxPhase).toBe('postseason');
+    for (const side of ['away', 'home'] as const) {
+      for (const { playerId, atBats } of snapshot.result[side].batting) {
+        expect(snapshot.seasonBox?.[playerId]?.batting?.atBats).toBe(atBats);
+      }
+    }
+
     const legacy = (await app.inject('/api/league')).json();
     expect((await app.inject('/api/leagues/continental')).json()).toEqual(legacy);
   } finally {
@@ -104,3 +118,31 @@ it('lets an unrelated league play through a failed write in another league', asy
     rmSync(directory, { recursive: true, force: true });
   }
 }, 10000);
+
+it('pauses only the selected standalone league and resumes from its committed cursor', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'baseball-pause-'));
+  const database = openLeagueDatabase(directory);
+  initializeLeague(database, { seed: 42, preset: 'short' });
+  initializeLeague(database, { seed: 43, preset: 'short', league: 'coastal' });
+  const errors: unknown[] = [];
+  const runner = startSlateRunner(database, join(directory, 'world.sqlite'), { pitchMs: 15, slatePauseMs: 10 }, (error) => errors.push(error));
+  const read = database.prepare('SELECT cursor FROM league_game_runs WHERE game_id=?');
+  const cursor = (league: string) => Number(read.get(`${league}-1-regular-1-1`)?.cursor ?? 0);
+  try {
+    await expect.poll(() => Math.min(cursor('continental'), cursor('coastal'))).toBeGreaterThan(1);
+    database.exec("UPDATE seasons SET playback_paused=1 WHERE id='continental-1'");
+    await runner.pause('continental-1');
+    const paused = cursor('continental');
+    const other = cursor('coastal');
+    await sleep(350);
+    expect(cursor('continental')).toBe(paused);
+    expect(cursor('coastal')).toBeGreaterThan(other);
+    database.exec("UPDATE seasons SET playback_paused=0 WHERE id='continental-1'");
+    await expect.poll(() => cursor('continental')).toBeGreaterThan(paused);
+    expect(errors).toEqual([]);
+  } finally {
+    await runner.close();
+    database.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

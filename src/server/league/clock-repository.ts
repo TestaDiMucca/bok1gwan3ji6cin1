@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { LeagueProgress } from '#models/league';
+import type { LeagueProgress } from '#models/league/league';
 
 export interface LeagueClock { slate: number; resumeAt: number }
 

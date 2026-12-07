@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { buildApp } from '#server/app';
-import type { PlayoffBracket } from '#models/playoffs';
+import type { PlayoffBracket } from '#models/league/playoffs';
 import { openLeagueDatabase } from '#server/storage/database';
 
 it('shares one manually started mini tournament in memory and resets it on restart', async () => {

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import type { LeagueDivision } from '#models/league';
+import type { LeagueDivision } from '#models/league/league';
 import { generateLeague } from '#server/seeding/league';
 import { generateRegularSchedule } from './regular-schedule.ts';
 

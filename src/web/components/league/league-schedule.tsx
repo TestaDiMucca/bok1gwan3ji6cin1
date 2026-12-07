@@ -1,10 +1,13 @@
+import { IdentityMark } from '#components/portraits/appearance';
+import { Form, Link, useSearchParams } from 'react-router';
 import { useId, useState } from 'react';
 import { leaguePath, teamPath } from '#api/league-path';
 import { LeagueStatus, TeamRecord } from './league-labels.tsx';
 import { LineScore } from '#components/exhibition/line-score';
+import { scoreCopy } from '#copy/en/exhibition';
 import { leagueCopy as copy } from '#copy/en/league';
 import { useLeagueId } from '#hooks/use-league-scope';
-import type { LeagueScheduledGame, LeagueScheduleWindow, LeagueTeamSummary } from '#models/league';
+import type { LeagueScheduledGame, LeagueScheduleWindow, LeagueTeamSummary, SchedulingMode } from '#models/league/league';
 
 export function SlateGames({ games }: { games: readonly LeagueScheduledGame[] }) {
   return (
@@ -34,11 +37,11 @@ function Matchup({ game }: { game: LeagueScheduledGame }) {
       onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHovered(true); }}
       onPointerLeave={() => setHovered(false)}
       onKeyDown={(event) => { if (event.key === 'Escape') dismiss(); }}>
-      <a className="slate-card-header game-status" href={leaguePath(leagueId, `/games/${encodeURIComponent(id)}`)}
+      <Link className="slate-card-header game-status" to={leaguePath(leagueId, `/games/${encodeURIComponent(id)}`)}
         aria-label={copy.openGame(accessibleStatus, game.away.name, game.home.name)}>
         <span>{label}</span>
         {status?.state === 'live' && <span aria-hidden="true"><LeagueStatus state="live" /></span>}
-      </a>
+      </Link>
       <div className="slate-score-body" id={detailId}>
         {status && expanded
           ? <LineScore teams={game} score={status} position={status.state === 'live' ? status : undefined} captionHidden
@@ -46,10 +49,20 @@ function Matchup({ game }: { game: LeagueScheduledGame }) {
           : <CompactScore game={game} />}
       </div>
       <MatchupMetadata game={game} />
+      <PitcherDecisions game={game} />
       {status && <button className="slate-innings-button" type="button" aria-controls={detailId} aria-expanded={expanded}
         onClick={() => expanded ? dismiss() : setPinned(true)}>{copy.innings}</button>}
     </li>
   );
+}
+
+function PitcherDecisions({ game }: { game: LeagueScheduledGame }) {
+  if (!game.pitcherDecisions) return null;
+  const { winner, loser, save } = game.pitcherDecisions;
+  const items = [[scoreCopy.decisions.wins, winner], [scoreCopy.decisions.losses, loser], [scoreCopy.decisions.saves, save]];
+  return <dl className="schedule-pitcher-decisions">
+    {items.map(([label, name]) => name && <div key={label}><dt>{label}</dt><dd>{name}</dd></div>)}
+  </dl>;
 }
 
 function CompactScore({ game: { away, home, status, interleague } }: { game: LeagueScheduledGame }) {
@@ -78,40 +91,43 @@ function CompactScore({ game: { away, home, status, interleague } }: { game: Lea
   );
 }
 
-export function LeagueSchedule({ page, teamId }: { page: LeagueScheduleWindow; teamId?: string }) {
+export function LeagueSchedule({ page, teamId, mode }: { page: LeagueScheduleWindow; teamId?: string; mode: SchedulingMode }) {
   const schedulePath = leaguePath(useLeagueId(), '/schedule');
   const { number, totalPages, totalSlates, slates, view } = page;
-  const filter = teamId ? `&team=${encodeURIComponent(teamId)}` : '';
+  const [query] = useSearchParams();
+  const season = query.get('season');
+  const filter = (teamId ? `&team=${encodeURIComponent(teamId)}` : '') + (season ? `&season=${encodeURIComponent(season)}` : '');
   return (
     <div className="league-sections">
       <div className="league-panel-heading">
         <p>{totalPages > 1 ? copy.pageOf(number, totalPages) : undefined}</p>
-        <form className="slate-jump" action={schedulePath}>
+        <Form className="slate-jump" method="get" action={schedulePath}>
+          {season && <input name="season" type="hidden" value={season} />}
           {teamId && <input name="team" type="hidden" value={teamId} />}
-          <label htmlFor="league-slate-number">{copy.jumpToSlate}</label>
+          <label htmlFor="league-slate-number">{copy.jumpToSlate(mode)}</label>
           <input id="league-slate-number" name="slate" type="number" min="1" max={totalSlates} defaultValue={slates[0]?.number} required />
           <button type="submit" className="league-action">{copy.go}</button>
-        </form>
+        </Form>
       </div>
       {slates.length === 0 && <p>{copy.emptySchedule[view]}</p>}
       {slates.map((slate) => (
         <section key={slate.number} className="league-panel" id={`slate-${slate.number}`} aria-labelledby={`slate-title-${slate.number}`}>
           <div className="league-panel-heading">
-            <h3 id={`slate-title-${slate.number}`}>{copy.slateOf(slate.number, totalSlates)}</h3>
-            {slate.status && <LeagueStatus state={slate.status} />}
+            <h3 id={`slate-title-${slate.number}`}>{copy.slateOf(mode, slate.number, totalSlates)}</h3>
+            {slate.status && slate.status !== 'live' && <LeagueStatus state={slate.status} />}
           </div>
           <SlateGames games={slate.games} />
         </section>
       ))}
       {totalPages > 1 && <nav className="slate-navigation" aria-label={copy.pageNavigation}>
-        {number > 1 && <a rel="prev" href={`${schedulePath}?view=${view}&page=${number - 1}${filter}`}>{copy.previousPage}</a>}
-        {number < totalPages && <a rel="next" href={`${schedulePath}?view=${view}&page=${number + 1}${filter}`}>{copy.nextPage}</a>}
+        {number > 1 && <Link rel="prev" to={`${schedulePath}?view=${view}&page=${number - 1}${filter}`}>{copy.previousPage}</Link>}
+        {number < totalPages && <Link rel="next" to={`${schedulePath}?view=${view}&page=${number + 1}${filter}`}>{copy.nextPage}</Link>}
       </nav>}
     </div>
   );
 }
 
-export function TeamGames({ teamId, games, final = false }: { teamId: string; games: readonly LeagueScheduledGame[]; final?: boolean }) {
+export function TeamGames({ teamId, games, mode, final = false }: { teamId: string; games: readonly LeagueScheduledGame[]; mode: SchedulingMode; final?: boolean }) {
   const leagueId = useLeagueId();
   return (
     <section className="league-panel" aria-labelledby={final ? 'league-recent-game-title' : 'league-next-game-title'}>
@@ -122,12 +138,14 @@ export function TeamGames({ teamId, games, final = false }: { teamId: string; ga
           const atHome = teamId === home.id;
           return (
             <li key={id}>
-              <a href={leaguePath(leagueId, `/schedule?slate=${slate}&team=${encodeURIComponent(teamId)}#slate-${slate}`)}>{copy.slate(slate)}</a>
+              <Link to={leaguePath(leagueId, `/schedule?slate=${slate}&team=${encodeURIComponent(teamId)}#slate-${slate}`)}>{copy.slate(mode, slate)}</Link>
               <TeamLink team={atHome ? away : home} interleague={interleague} />
-              {final && status ? <a href={leaguePath(leagueId, `/games/${encodeURIComponent(id)}`)}>{copy.result(
+              {final && status ? <Link to={leaguePath(leagueId, `/games/${encodeURIComponent(id)}`)}>{status.forfeitingSide
+                ? copy.forfeitRecord(status.forfeitingSide !== (atHome ? 'home' : 'away')) : copy.result(
                 atHome ? status.home.runs : status.away.runs, atHome ? status.away.runs : status.home.runs,
-              )}</a> : <span>{atHome ? copy.home : copy.away}</span>}
+              )}</Link> : <span>{atHome ? copy.home : copy.away}</span>}
               <MatchupMetadata game={game} />
+      <PitcherDecisions game={game} />
             </li>
           );
         })}
@@ -138,7 +156,10 @@ export function TeamGames({ teamId, games, final = false }: { teamId: string; ga
 
 function TeamLink({ team, short = false, interleague = false }: { team: LeagueTeamSummary; short?: boolean; interleague?: boolean }) {
   const leagueId = useLeagueId();
-  return <a href={teamPath(team, leagueId, interleague)} title={short ? team.name : undefined}>{short ? team.abbreviation : team.name}</a>;
+  return <Link to={teamPath(team, leagueId, interleague)} title={short ? team.name : undefined}
+    className={team.logoId ? 'schedule-club-mark' : undefined}>
+    {team.logoId && <IdentityMark kind="club" identity={team} />}{short ? team.abbreviation : team.name}
+  </Link>;
 }
 
 function MatchupMetadata({ game }: { game: LeagueScheduledGame }) {

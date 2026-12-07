@@ -1,31 +1,43 @@
 import type { ExhibitionFixture, ExhibitionSnapshot } from '#models/exhibition';
-import type { PitchingMatchup } from '#simulation/decisions/pitching';
-import { openingPosition, playGame, type SimulationEngine } from '#simulation/game';
+import type { GameForfeit } from '#models/game-result';
+import type { PitchingMatchup } from '#simulation/decisions/pitch-contact/pitching';
+import { defaultScorer, openingPosition, playGame, type SimulationEngine } from '#simulation/game';
 import type { SimulationTuning } from '#simulation/models/tuning';
-import { createScorecard } from '#simulation/scoring/score-game';
+import { createScorecard, type ScorerVersion } from '#simulation/scoring/score-game';
 
 export interface FrozenGame {
   readonly fixture: ExhibitionFixture;
   readonly pitchers: PitchingMatchup;
   readonly tuning: SimulationTuning;
+  readonly tuningProfile?: string;
   readonly engine: SimulationEngine;
-  readonly scorerVersion?: 1 | 2;
+  readonly scorerVersion?: ScorerVersion;
+  readonly pregameForfeit?: GameForfeit;
 }
 
 type PlayedSnapshot = Extract<ExhibitionSnapshot, { status: 'playing' | 'final' }>;
 
-export function createPlayback({ fixture, pitchers, tuning, engine, scorerVersion = engine === 3 ? 2 : 1 }: FrozenGame) {
+export function createPlayback({ fixture, pitchers, tuning, engine, scorerVersion = defaultScorer(engine), pregameForfeit }: FrozenGame) {
   const generator = playGame(fixture, pitchers, tuning, engine, scorerVersion);
   const scores = createScorecard(fixture, scorerVersion);
-  let snapshot: PlayedSnapshot = {
-    ...fixture, status: 'playing', position: openingPosition(fixture), lineScore: scores.lineScore(), boxScore: scores.boxScore(),
-    latest: null, recentPlays: [], lastBallInPlay: null, atBat: { batterId: fixture.away.lineup[0].id, pitches: [] },
-  };
+  const batterId = fixture.away.lineup[0]?.id ?? '';
+  const initial = { ...fixture, latest: null, lastBallInPlay: null, atBat: { batterId, pitches: [] } };
+  let snapshot: PlayedSnapshot = pregameForfeit
+    ? { ...initial, status: 'final', position: { batterId, inning: 1, batting: 'away', outs: 0,
+      count: { balls: 0, strikes: 0 }, bases: [null, null, null], runs: { away: 0, home: 0 } },
+      result: { ...scores.boxScore(), forfeit: pregameForfeit, plays: [] } }
+    : { ...fixture, status: 'playing', position: openingPosition(fixture, engine), lineScore: scores.lineScore(),
+      boxScore: scores.boxScore(), latest: null, recentPlays: [], lastBallInPlay: null, atBat: initial.atBat };
 
   function advance() {
     if (snapshot.status === 'final') throw new Error('Cannot advance a final game.');
     const frame = generator.next();
-    if (frame.done) throw new Error('The game ended without a result.');
+    if (frame.done) {
+      if (!frame.value) throw new Error('The game ended without a result.');
+      snapshot = { ...fixture, status: 'final', position: frame.value.position, result: frame.value.result,
+        latest: snapshot.latest, lastBallInPlay: snapshot.lastBallInPlay, atBat: snapshot.atBat };
+      return undefined;
+    }
     const { event, position, lineScore, boxScore, result } = frame.value;
     const previous = snapshot.atBat;
     const atBat = event.runnerPlay && event.batting !== position.batting
@@ -39,7 +51,8 @@ export function createPlayback({ fixture, pitchers, tuning, engine, scorerVersio
     snapshot = result
       ? { ...common, status: 'final', result }
       : { ...common, status: 'playing', lineScore, boxScore,
-        recentPlays: event.play || event.runnerPlay ? [...snapshot.recentPlays.slice(-4), event] : snapshot.recentPlays };
+        recentPlays: event.play || event.runnerPlay || event.substitutions?.length || event.injuries?.length
+          ? [...snapshot.recentPlays.slice(-4), event] : snapshot.recentPlays };
     return event;
   }
 

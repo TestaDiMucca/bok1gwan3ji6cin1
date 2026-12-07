@@ -1,6 +1,6 @@
 import { argv, stdout } from 'node:process';
 import { leagueDataDirectory, openLeagueDatabase } from '#server/storage/database';
-import { acquireWorldLease } from '#server/storage/world-lease';
+import { acquireWorldLease } from '#server/storage/world/world-lease';
 import { readSetupOptions, setUpLeagues } from './setup-options.ts';
 
 const options = readSetupOptions(argv.slice(2));

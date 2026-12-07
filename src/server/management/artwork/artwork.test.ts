@@ -1,0 +1,93 @@
+import { resetCurrentSeasons } from '#server/management/world/world-maintenance';
+import { initializeLeague, readSeason } from '#server/league/repository';
+import { freezeSeasonBranding, readSeasonClubBranding } from '#server/league/history/season-branding';
+import { expect, it } from 'vitest';
+import { openLeagueDatabase } from '#server/storage/database';
+import { cleanupArtwork, saveUploadSettings, stageArtwork, uploadSettings } from './artwork.ts';
+import { parseArtwork } from './svg-artwork.ts';
+import { backfillPlayerDefaults, unsignedPlayer } from '#server/management/players/player-directory';
+import { generationLocales } from '#models/generation-locales';
+
+const logo = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#369"/></svg>';
+const portrait = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 128">' +
+  '<circle cx="56" cy="42" r="35" fill="#fcb" data-fill="primary"/>' +
+  '<g data-uniform="cap"><path fill="#352" data-fill="secondary" d="M30 28h56"/>' +
+  '<path fill="#352" data-fill="bill" d="M30 29h56"/></g>' +
+  '<g data-uniform="jersey"><path style="fill:#789;stroke:#456;stroke-width:2" data-fill="primary" d="M10 128h92"/></g></svg>';
+
+it('recolors only the tagged uniform and can hide a tagged cap', () => {
+  const input = parseArtwork(portrait, 'portrait').svg;
+  const { svg } = parseArtwork(input, 'portrait', { primary: '#043321', secondary: '#31a7fa', hideCap: true });
+  expect(svg).toContain('fill="#ffccbb"');
+  expect(svg).toContain('fill="#043321"');
+  expect(svg).toContain('stroke="#445566"');
+  expect(svg).not.toContain('data-uniform="cap"');
+  expect(parseArtwork(input, 'portrait', { secondary: '#31a7fa' }).svg).toContain('fill="#31a7fa"');
+  const colors = { primary: '#043321', secondary: '#31a7fa' };
+  expect(parseArtwork(input, 'portrait', colors).svg).toMatch(/fill="#043321"[^>]*data-fill="bill"/);
+  expect(parseArtwork(input, 'portrait', { ...colors, contrastBill: true }).svg).toMatch(/fill="#31a7fa"[^>]*data-fill="bill"/);
+  expect(() => parseArtwork(logo, 'portrait')).toThrow('viewBox');
+});
+
+it('captures club uniform choices when publishing and keeps them fixed for that season', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 81, preset: 'short' });
+  const season = 'continental-1';
+  const team = 'north-1';
+  db.prepare('UPDATE teams SET cap_style=?,jersey_style=? WHERE id=?').run('2', '3', team);
+  expect(readSeasonClubBranding(db, season, team)).toMatchObject({ capStyle: '1', jerseyStyle: '1' });
+  db.prepare('DELETE FROM season_club_branding WHERE season_id=? AND team_id=?').run(season, team);
+  freezeSeasonBranding(db, season);
+  db.prepare('UPDATE teams SET cap_style=?,jersey_style=? WHERE id=?').run('1', '2', team);
+  freezeSeasonBranding(db, season);
+  expect(readSeasonClubBranding(db, season, team)).toMatchObject({ capStyle: '2', jerseyStyle: '3' });
+});
+
+it('enforces SVG validation, quota, and two opt-in cleanup rounds', () => {
+  using db = openLeagueDatabase();
+  const { id } = stageArtwork(db, { kind: 'logo', svg: logo });
+  expect(uploadSettings(db)).toMatchObject({ cleanupEnabled: false, bytesUsed: expect.any(Number) });
+  expect(() => stageArtwork(db, { kind: 'logo', svg: logo.replace('<rect', '<image href="https://example.com/image"') })).toThrow('self-contained SVG');
+  expect(() => stageArtwork(db, { kind: 'logo', svg: logo.replace('<rect', '<rect onload="foo()"') })).toThrow('self-contained SVG');
+  expect(() => stageArtwork(db, { kind: 'logo', svg: ' '.repeat(1_000_001) })).toThrow('1 MB');
+
+  saveUploadSettings(db, { quotaBytes: 1_000_000, cleanupEnabled: true });
+  const padded = logo.replace('</svg>', `<!--${'x'.repeat(500_000)}--></svg>`);
+  stageArtwork(db, { kind: 'logo', svg: padded });
+  expect(() => stageArtwork(db, { kind: 'logo', svg: padded })).toThrow('quota');
+
+  db.prepare('INSERT INTO leagues(id,name,logo_id) VALUES(?,?,?)').run('art', 'Art League', id);
+  cleanupArtwork(db, 0);
+  expect(db.prepare('SELECT count(*) AS count FROM artwork').get()?.count).toBe(2);
+  cleanupArtwork(db, 86_400_000);
+  expect(db.prepare('SELECT id FROM artwork').all()).toEqual([{ id }]);
+});
+
+it('backfills a missing portrait and a supported locale without replacing an existing height', () => {
+  using db = openLeagueDatabase();
+  db.prepare('INSERT INTO unsigned_players(id,role,player) VALUES(?,?,?)').run('legacy', 'batter', JSON.stringify({ height: 194 }));
+  expect(backfillPlayerDefaults(db)).toBe(1);
+  const { profile } = unsignedPlayer(db, 'legacy');
+  expect(generationLocales).toContain(profile.locale);
+  expect(profile).toMatchObject({ height: 194, weight: expect.any(Number), portrait: { recipe: { cap: '1' } } });
+  expect(backfillPlayerDefaults(db)).toBe(0);
+});
+
+it('retains logos referenced only by published seasons across cleanup and an in-place reset', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 81, preset: 'short' });
+  const leagueLogo = stageArtwork(db, { kind: 'logo', svg: logo }).id;
+  const clubLogo = stageArtwork(db, { kind: 'logo', svg: logo }).id;
+  const unused = stageArtwork(db, { kind: 'logo', svg: logo }).id;
+  db.prepare('UPDATE season_league_branding SET logo_id=? WHERE season_id=?').run(leagueLogo, 'continental-1');
+  db.prepare('UPDATE season_club_branding SET logo_id=? WHERE team_id=?').run(clubLogo, 'north-1');
+  saveUploadSettings(db, { quotaBytes: 2_000_000, cleanupEnabled: true });
+  cleanupArtwork(db, 0);
+  resetCurrentSeasons(db, 50);
+  cleanupArtwork(db, 86_400_000);
+  const assets = new Set(db.prepare('SELECT id FROM artwork').all().map(({ id }) => id));
+  expect(assets).toEqual(new Set([leagueLogo, clubLogo]));
+  expect(assets.has(unused)).toBe(false);
+  expect(readSeason(db)?.logoId).toBe(leagueLogo);
+  expect(readSeasonClubBranding(db, 'continental-1', 'north-1')?.logoId).toBe(clubLogo);
+});

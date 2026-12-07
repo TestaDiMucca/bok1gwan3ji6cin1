@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { generateLeague } from '#server/seeding/league';
-import { insertRosterPlayers } from '#server/seeding/store-roster';
+import { insertRosterPlayers } from '#server/seeding/players/store-roster';
 import { generateRegularSchedule } from '#simulation/league/regular-schedule';
 
 export function seedLegacyLeague(database: DatabaseSync, seed: number) {

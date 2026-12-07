@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { standardV3 } from '#data/simulation/standard-v3';
+import { standardV3 } from '#data/simulation/profiles/standard-v3';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import { playGame } from './game.ts';
 

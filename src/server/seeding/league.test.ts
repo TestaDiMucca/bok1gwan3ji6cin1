@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { leagueGameInputs } from '#server/league/game-inputs';
+import { leagueGameInputs } from '#server/league/game/game-inputs';
 import { simulateGame } from '#simulation/game';
 import { generateLeague } from './league.ts';
+import { generateDraftPlayer } from '#server/seeding/players/roster';
 
 describe('league seeding', () => {
   const full = generateLeague({ seed: 2000, preset: 'full' });
@@ -19,7 +20,7 @@ describe('league seeding', () => {
     expect(players.every(({ name, firstName, lastName }) => firstName && lastName &&
       (name === `${firstName} ${lastName}` || name === `${lastName} ${firstName}`))).toBe(true);
     expect(new Set(players.map(({ name }) => name)).size).toBeGreaterThan(225);
-    expect(players.every(({ traits }) => traits && Object.keys(traits).length === 4 &&
+    expect(players.every(({ traits }) => traits && Object.keys(traits).length === 5 &&
       Object.values(traits).every((value) => value >= -1 && value <= 1))).toBe(true);
     expect(new Set(players.map(({ traits }) => traits?.reads)).size).toBeGreaterThan(30);
     for (const { lineup, rotation, bench, bullpen } of full.rosters) {
@@ -54,4 +55,17 @@ describe('league seeding', () => {
       away.lineup.map(({ id }) => id),
     );
   });
+});
+
+it('generates mostly field-capable DHs, with fewer DH-only players among younger hitters', () => {
+  const players = Array.from({ length: 800 }, (_, seed) => generateDraftPlayer({ id: `dh-spec-${seed}`, seed, role: 'batter', position: 'DH' }))
+    .filter((player) => 'position' in player);
+  const under26 = players.filter(({ age }) => age !== undefined && age < 26);
+  const over31 = players.filter(({ age }) => age !== undefined && age >= 32);
+  const onlyDh = (group: typeof players) => group.filter(({ trainedPositions }) => !trainedPositions?.length).length / group.length;
+  expect(onlyDh(players)).toBeGreaterThan(0);
+  expect(onlyDh(players)).toBeLessThan(0.12);
+  expect(onlyDh(under26)).toBeLessThan(0.05);
+  expect(onlyDh(under26)).toBeLessThan(onlyDh(over31));
+  expect(players.every(({ age }) => age !== undefined && age >= 19 && age <= 40)).toBe(true);
 });

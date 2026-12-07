@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { standardV1 } from '#data/simulation/standard-v1';
-import { standardV2 } from '#data/simulation/standard-v2';
+import { standardV1 } from '#data/simulation/profiles/standard-v1';
+import { standardV2 } from '#data/simulation/profiles/standard-v2';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
-import { matchesLiveCheckpoint } from '#server/league/game-checkpoints';
+import { matchesLiveCheckpoint } from '#server/league/history/game-checkpoints';
 import { createPlayback } from './playback.ts';
 
 describe('legacy live checkpoint replay', () => {
