@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 128">
+  <g>
+    <path fill="#402f29" data-fill="hairShade" d="M36 50 Q43 47 51 50 L51 51 Q43 49 36 51Z"/>
+    <path fill="#fff4e8" data-fill="eyeWhite" d="M39 56 Q44 52 49 55 Q46 59 40 58Z"/>
+    <ellipse cx="44" cy="56" rx="2.05" ry="1.8" fill="#465550" data-fill="iris"/>
+    <ellipse cx="44" cy="55.9" rx="0.85" ry="0.85" fill="#302a2d" data-fill="ink"/>
+    <ellipse cx="44.55" cy="55.35" rx="0.55" ry="0.5" fill="#fffdf4" data-fill="glint"/>
+    <path fill="none" stroke="#302a2d" data-stroke="ink" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round" d="M39 56 Q44 52 49 55"/>
+  </g>
+  <g transform="translate(113 0) scale(-1 1)">
+    <path fill="#402f29" data-fill="hairShade" d="M36 50 Q43 47 51 50 L51 51 Q43 49 36 51Z"/>
+    <path fill="#fff4e8" data-fill="eyeWhite" d="M39 56 Q44 52 49 55 Q46 59 40 58Z"/>
+    <ellipse cx="44" cy="56" rx="2.05" ry="1.8" fill="#465550" data-fill="iris"/>
+    <ellipse cx="44" cy="55.9" rx="0.85" ry="0.85" fill="#302a2d" data-fill="ink"/>
+    <ellipse cx="44.55" cy="55.35" rx="0.55" ry="0.5" fill="#fffdf4" data-fill="glint"/>
+    <path fill="none" stroke="#302a2d" data-stroke="ink" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round" d="M39 56 Q44 52 49 55"/>
+  </g>
+</svg>

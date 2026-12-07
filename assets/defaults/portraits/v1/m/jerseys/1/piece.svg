@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 128">
+  <path fill="#58615f" data-fill="primary" stroke="#302a2d" data-stroke="ink" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" d="M9 128 Q12 114 22 109 L40 101 Q44 106 56 110 Q68 106 72 101 L90 108 Q100 111 103 128Z"/>
+  <path fill="#424b48" data-fill="primaryShade" d="M15 128 Q19 119 25 115 Q25 120 24 128Z M90 112 Q99 116 102 128 H92Z"/>
+  <path fill="#424b48" data-fill="primaryShade" d="M40 102 Q48 109 56 112 Q65 109 72 102 L76 104 Q68 114 56 117 Q45 113 36 104Z"/>
+  <path fill="none" stroke="#424b48" data-stroke="primaryShade" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" d="M29 121 L27 128 M83 121 L85 128 M56 117 L56 128"/>
+  <ellipse cx="59" cy="122" rx="0.8" ry="0.9" fill="#424b48" data-fill="primaryShade"/>
+</svg>

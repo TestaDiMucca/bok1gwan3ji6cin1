@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 128">
+  <path fill="#402f29" data-fill="hairShade" d="M35 50 Q42 45 51 49 L51 51 Q43 48 35 51Z M62 49 Q69 45 77 50 L77 51 Q69 48 62 51Z"/>
+  <path fill="#fff4e8" data-fill="eyeWhite" d="M36 56 Q43 51 51 55 Q46 60 38 58Z M62 55 Q69 51 76 56 L74 58 Q67 60 62 55Z"/>
+  <ellipse cx="44" cy="55.6" rx="2.7" ry="2.1" fill="#465550" data-fill="iris"/>
+  <ellipse cx="69" cy="55.6" rx="2.7" ry="2.1" fill="#465550" data-fill="iris"/>
+  <ellipse cx="44.5" cy="54.9" rx="0.65" ry="0.6" fill="#fffdf4" data-fill="glint"/>
+  <ellipse cx="69.5" cy="54.9" rx="0.65" ry="0.6" fill="#fffdf4" data-fill="glint"/>
+  <path fill="none" stroke="#302a2d" data-stroke="ink" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" d="M36 56 Q43 51 51 55 M62 55 Q69 51 76 56"/>
+</svg>
