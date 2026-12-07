@@ -1,5 +1,6 @@
 import { baseballCopy } from '#copy/en/baseball';
 import { exhibitionCopy as copy } from '#copy/en/exhibition';
+import type { FieldAnimation } from '#hooks/use-exhibition';
 import type { ExhibitionSnapshot, FieldingPosition } from '#models/exhibition';
 import type { FieldPoint, GamePitchEvent } from '#models/game-result';
 import '#styles/ballpark.css';
@@ -23,7 +24,7 @@ interface OccupiedBase extends FieldPoint {
 
 interface BallparkProps {
   exhibition: FieldExhibition;
-  animation: GamePitchEvent | null;
+  animation: FieldAnimation | null;
 }
 
 export function Ballpark({ exhibition, animation }: BallparkProps) {
@@ -34,7 +35,7 @@ export function Ballpark({ exhibition, animation }: BallparkProps) {
   const names = new Map<string, string>(defending.lineup.map(({ name, position }) => [position, name]));
   names.set('P', defending.startingPitcher.name);
   const occupiedBases: OccupiedBase[] = bases.map((base, index) => ({
-    ...base, runnerId: position.bases[index], runner: allBatters.get(position.bases[index] ?? ''),
+    ...base, runnerId: position.bases[index], runner: runnerName(position.bases[index], allBatters),
   }));
 
   return (
@@ -54,13 +55,13 @@ export function Ballpark({ exhibition, animation }: BallparkProps) {
         <path className="foul-lines" d={`M96 245 ${homePlate.x} ${homePlate.y} 592 245`} />
         <ellipse className="field-dirt" cx={mound.x} cy={mound.y} rx="19" ry="11" />
         <path className="home-plate" d="M314 430H326V435L320 440 314 435Z" />
-        {occupiedBases.map(({ label, x, y, runner }) => (
-          <rect key={label} className={runner ? 'base base-occupied' : 'base'} x={x - 7} y={y - 7} width="14" height="14" transform={`rotate(45 ${x} ${y})`}>
+        {occupiedBases.map(({ label, x, y, runnerId, runner }) => (
+          <rect key={label} className={runnerId !== null ? 'base base-occupied' : 'base'} x={x - 7} y={y - 7} width="14" height="14" transform={`rotate(45 ${x} ${y})`}>
             <title>{baseballCopy.baseTitle(label, runner)}</title>
           </rect>
         ))}
-        <FieldPlayers latest={latest} animate={latest !== null && latest.sequence === animation?.sequence} halfComplete={halfComplete}
-          bases={occupiedBases} batterNames={allBatters} fielderNames={names} />
+        <FieldPlayers latest={latest} animate={latest !== null && latest.sequence === animation?.sequence} animateRunners={animation?.animateRunners ?? false} halfComplete={halfComplete}
+          half={`${position.inning}-${position.batting}`} bases={occupiedBases} batterNames={allBatters} fielderNames={names} />
       </svg>
       <dl className="base-list">
         {occupiedBases.map(({ label, runner }) => <div key={label}><dt>{label}</dt><dd title={runner}>{runner ?? copy.empty}</dd></div>)}
@@ -69,47 +70,60 @@ export function Ballpark({ exhibition, animation }: BallparkProps) {
   );
 }
 
-function FieldPlayers({ latest, animate, halfComplete, bases, batterNames, fielderNames }: {
+function runnerName(id: string | null, names: ReadonlyMap<string, string>) {
+  return id === null ? undefined : names.get(id) ?? id;
+}
+
+function FieldPlayers({ latest, animate, animateRunners, halfComplete, half, bases, batterNames, fielderNames }: {
   latest: GamePitchEvent | null;
   animate: boolean;
+  animateRunners: boolean;
   halfComplete: boolean;
+  half: string;
   bases: readonly OccupiedBase[];
   batterNames: ReadonlyMap<string, string>;
   fielderNames: ReadonlyMap<string, string>;
 }) {
+  const sequence = latest?.sequence;
   const timeline = latest ? playTimeline(latest) : undefined;
-  const motion = animate ? timeline?.runners ?? [] : [];
-  const runners = halfComplete ? motion.filter(({ move }) => move.result === 'out') : motion;
+  const ballHandlers = new Set((latest?.play?.defense ?? latest?.runnerPlay?.defense)?.map(({ fielder }) => fielder));
+  const motion = animate && animateRunners ? timeline?.runners : undefined;
 
   return (
     <>
       {fielderCodes.map((code) => {
         const track = timeline?.fielders.get(code);
-        return <Fielder key={`${code}-${track ? latest?.sequence : 'ready'}`} code={code}
-          name={fielderNames.get(code)} track={track ?? { start: fielders[code], steps: [] }} animate={animate} />;
+        return <Fielder key={`${code}-${track ? sequence : 'ready'}`} code={code}
+          name={fielderNames.get(code)} track={track ?? { start: fielders[code], steps: [] }} animate={animate} handledBall={ballHandlers.has(code)} />;
       })}
-      <FieldRunners key={latest?.sequence} bases={bases} running={runners} names={batterNames} />
+      <FieldRunners half={half} halfComplete={halfComplete} sequence={sequence} bases={bases} motion={motion} names={batterNames} />
       {latest && timeline && <Ball key={latest.sequence} track={timeline.ball} trail={timeline.contactPath}
         contact={latest.contact !== undefined} animate={animate} />}
     </>
   );
 }
 
-function FieldRunners({ bases, running, names }: {
+function FieldRunners({ half, halfComplete, sequence, bases, motion = [], names }: {
+  half: string;
+  halfComplete: boolean;
+  sequence?: number;
   bases: readonly OccupiedBase[];
-  running: readonly RunnerTrack[];
+  motion?: readonly RunnerTrack[];
   names: ReadonlyMap<string, string>;
 }) {
+  const running = motion.filter(({ move }) => move.result !== 'safe'
+    || (!halfComplete && bases[move.to - 1]?.runnerId === move.playerId));
+  const runnerLayer = JSON.stringify([half, bases.map(({ runnerId }) => runnerId), running.length ? sequence : null]);
   const runnersInMotion = new Set(running.map(({ move }) => move.playerId));
-  const settled = bases.filter(({ runnerId, runner }) => runnerId && runner && !runnersInMotion.has(runnerId));
+  const settled = bases.filter(({ runnerId }) => runnerId !== null && !runnersInMotion.has(runnerId));
 
   return (
-    <>
+    <g key={runnerLayer} className="field-runners">
       {settled.map(({ label, runner, x, y }) => <Runner key={label} name={runner ?? ''} point={{ x, y }} stays animate={false} />)}
       {running.map(({ move, track }) => (
         <Runner key={move.playerId} name={names.get(move.playerId) ?? move.playerId}
-          point={track.start} track={track} move={move} stays={bases.some(({ runnerId }) => runnerId === move.playerId)} animate />
+          point={track.start} track={track} move={move} stays={move.result === 'safe'} animate />
       ))}
-    </>
+    </g>
   );
 }

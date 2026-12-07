@@ -1,23 +1,44 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { readExhibition, startExhibition } from '#api/exhibition';
-import type { ExhibitionSnapshot, ExhibitionUpdate } from '#models/exhibition';
-import type { GamePitchEvent } from '#models/game-result';
+import { readExhibition, readSavedGame, startExhibition, startScenario, type SavedGameRoute, type SavedGameUpdate } from '#api/exhibition';
+import type { ExhibitionSnapshot } from '#models/exhibition';
+import type { GamePhase } from '#models/league';
 
-export function useExhibition() {
+export interface FieldAnimation {
+  readonly sequence: number;
+  readonly animateRunners: boolean;
+}
+
+export function useExhibition(game?: SavedGameRoute) {
+  const { id, source, leagueId } = game ?? {};
   const [exhibition, setExhibition] = useState<ExhibitionSnapshot | null>(null);
-  const [animation, setAnimation] = useState<GamePitchEvent | null>(null);
+  const [phase, setPhase] = useState<GamePhase>();
+  const [animation, setAnimation] = useState<FieldAnimation | null>(null);
   const [connectionError, setConnectionError] = useState(false);
+  const [historyAvailable, setHistoryAvailable] = useState(true);
+  const [missing, setMissing] = useState(false);
+  const [scheduled, setScheduled] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState(false);
   const finished = exhibition?.status === 'final' || exhibition?.status === 'failed';
   const cursor = useRef<number | undefined>(undefined);
 
-  const applyUpdate = useCallback(({ snapshot, cursor: nextCursor, events }: ExhibitionUpdate) => {
-    if (snapshot.status === 'waiting') setAnimation(null);
-    const newest = events.at(-1);
-    if (newest) setAnimation(newest);
+  const applyUpdate = useCallback(({ snapshot, cursor: nextCursor, events, historyAvailable: retained, phase }: SavedGameUpdate) => {
+    const previousCursor = cursor.current;
+    setAnimation((previous) => {
+      if (snapshot?.status !== 'playing' && snapshot?.status !== 'final') return null;
+      const sequence = snapshot.latest?.sequence;
+      if (nextCursor === previousCursor) return previous?.sequence === sequence ? previous : null;
+      const newest = events.at(-1);
+      if (!newest || newest.sequence !== sequence || (previousCursor !== undefined && nextCursor < previousCursor)) return null;
+      // A catch-up pitch can still show the ball path, while runners use the current snapshot.
+      const animateRunners = events.length === 1 && (previousCursor === undefined || nextCursor === previousCursor + 1);
+      return { sequence, animateRunners };
+    });
     cursor.current = nextCursor;
     setExhibition(snapshot);
+    setPhase(phase);
+    setHistoryAvailable(retained ?? true);
+    setScheduled(snapshot === null);
     setConnectionError(false);
   }, []);
 
@@ -29,12 +50,19 @@ export function useExhibition() {
 
     async function refresh() {
       try {
-        const update = await readExhibition(controller.signal, cursor.current);
+        const update = id && source ? await readSavedGame({ id, source, leagueId }, controller.signal, cursor.current)
+          : await readExhibition(controller.signal, cursor.current);
         if (controller.signal.aborted) return;
+        if (!update) {
+          setConnectionError(false);
+          setMissing(true);
+          return;
+        }
         applyUpdate(update);
-        if (update.snapshot.status === 'final' || update.snapshot.status === 'failed') return;
+        if (update.snapshot?.status === 'final' || update.snapshot?.status === 'failed') return;
       } catch {
         if (controller.signal.aborted) return;
+        setAnimation(null);
         setConnectionError(true);
       }
       nextCheck = window.setTimeout(() => void refresh(), 500);
@@ -46,13 +74,13 @@ export function useExhibition() {
       controller.abort();
       window.clearTimeout(nextCheck);
     };
-  }, [starting, finished, applyUpdate]);
+  }, [starting, finished, applyUpdate, id, source, leagueId]);
 
   async function start() {
     setStarting(true);
     setStartError(false);
     try {
-      applyUpdate(await startExhibition());
+      applyUpdate(await (id && source === 'scenario' ? startScenario(id) : startExhibition()));
     } catch {
       setStartError(true);
     } finally {
@@ -60,5 +88,5 @@ export function useExhibition() {
     }
   }
 
-  return { exhibition, animation, connectionError, starting, startError, start };
+  return { exhibition, phase, animation, connectionError, starting, startError, start, missing, scheduled, historyAvailable };
 }

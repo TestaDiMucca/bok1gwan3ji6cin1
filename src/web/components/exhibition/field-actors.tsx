@@ -51,10 +51,11 @@ export function Ball({ track, trail, animate, contact }: {
   );
 }
 
-export function Fielder({ code, name, track, animate }: { code: string; name?: string; track: MotionTrack; animate: boolean }) {
+export function Fielder({ code, name, track, animate, handledBall }: { code: string; name?: string; track: MotionTrack; animate: boolean; handledBall: boolean }) {
+  const action = handledBall ? ' fielder-handled-ball' : track.steps.length ? ' fielder-covering' : '';
   return (
     <FieldActor kind="fielder" track={track} animate={animate}>
-      <g className={track.steps.length ? 'fielder fielder-handled-ball' : 'fielder'} data-position={code}>
+      <g className={`fielder${action}`} data-position={code}>
         <title>{code} · {name}</title>
         <circle r="13" />
         <text y="4.5">{code}</text>

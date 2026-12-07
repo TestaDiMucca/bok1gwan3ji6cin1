@@ -1,7 +1,7 @@
-import { playLabels } from '#copy/en/baseball';
+import { advanceLabel, playLabel } from '#copy/en/baseball';
 import { exhibitionCopy as copy, scoreCopy } from '#copy/en/exhibition';
 import type { ExhibitionFixture } from '#models/exhibition';
-import type { DefensiveTouch, GamePitchEvent } from '#models/game-result';
+import type { GamePitchEvent, PlateAppearanceEvent } from '#models/game-result';
 import { InningTag } from './inning-tag.tsx';
 
 interface BallInPlayProps {
@@ -18,11 +18,11 @@ export function BallInPlay({ event, teams }: BallInPlayProps) {
     <section className="play-result" aria-labelledby="play-result-title">
       <h2 id="play-result-title">{copy.ballInPlay}</h2>
       <PlayContext event={event} teams={teams} />
-      <p className="play-outcome">{play ? playLabels[play.outcome] : copy.missing}</p>
+      <p className="play-outcome">{play ? playLabel(play) : copy.missing}</p>
       <dl className="play-details">
         <div><dt>{copy.launchAngle}</dt><dd>{angle === undefined ? copy.missing : <>{angle}°</>}</dd></div>
         <div><dt>{copy.runsScored}</dt><dd>{runs ?? copy.missing}</dd></div>
-        <FieldingDetail defense={play?.defense ?? []} />
+        <FieldingDetail play={play} />
       </dl>
     </section>
   );
@@ -35,13 +35,27 @@ function PlayContext({ event, teams }: BallInPlayProps) {
   return <p className="play-context" title={batter?.name}><InningTag batting={event.batting} inning={event.inning} /> {batter?.name ?? scoreCopy.batter}</p>;
 }
 
-function FieldingDetail({ defense }: { defense: readonly DefensiveTouch[] }) {
+function FieldingDetail({ play }: { play?: PlateAppearanceEvent }) {
+  const defense = play?.defense ?? [];
   const fielding = defense.filter(({ fielder }, index) => defense[index - 1]?.fielder !== fielder)
     .map(({ fielder }) => fielder).join(' → ');
+  const coverage = play?.coverage?.map(({ fielder }) => fielder).join(', ');
+  const advances = play?.outcome === 'groundout' ? play.runners.filter(({ from, result }) => from > 0 && result !== 'out') : [];
 
   return (
     <div className="fielding-credit"><dt>{copy.fielding}</dt><dd>
-      {fielding ? <><strong>{fielding}</strong> · {defense.some(({ retires }) => retires) ? copy.outRecorded : copy.ballReturned}</> : copy.missing}
+      {fielding && play ? <><strong>{fielding}</strong> · {fieldingResult(play)}</> : copy.missing}
+      {advances.map(({ playerId, to }) => <span className="fielding-advance" key={playerId}>{advanceLabel(to)}</span>)}
+      {coverage && <><br />{copy.fieldingCoverage} · {coverage}</>}
     </dd></div>
   );
+}
+
+function fieldingResult({ defense, outsRecorded, heldRunnerIds }: PlateAppearanceEvent) {
+  if (outsRecorded > 1) return copy.fieldingOuts(outsRecorded);
+  if (defense.some(({ retires }) => retires)) {
+    const first = defense[0]?.fielder;
+    return defense.length > 1 && (first === 'LF' || first === 'CF' || first === 'RF') ? copy.outfieldAssist : copy.outRecorded;
+  }
+  return heldRunnerIds?.length ? copy.runnersHeld(heldRunnerIds.length) : copy.ballReturned;
 }

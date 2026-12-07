@@ -1,0 +1,28 @@
+.home-page {
+  width: min(72rem, calc(100% - 2rem));
+  padding-block: clamp(2rem, 8vw, 6rem);
+}
+
+.home-page p {
+  max-width: 46ch;
+  margin-top: var(--space-md);
+  color: var(--muted-foreground);
+}
+
+.home-actions {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  margin-top: var(--space-xl);
+}
+
+.home-actions a { color: var(--primary); font-weight: 650; }
+.home-actions .home-primary {
+  padding: var(--space-sm) var(--space-lg);
+  border-radius: var(--radius-sm);
+  color: var(--primary-foreground);
+  background: var(--primary);
+  text-decoration: none;
+}
+.home-actions .home-primary:hover { background: var(--primary-hover); }

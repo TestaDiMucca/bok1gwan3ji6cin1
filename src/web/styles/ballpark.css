@@ -33,6 +33,7 @@
 .fielder circle { fill: var(--field-fielder); stroke: var(--field-fielder-outline); stroke-width: 1.5; }
 .fielder text { fill: var(--field-fielder-text); font: 650 13px var(--font-sans); text-anchor: middle; }
 .fielder-handled-ball circle { fill: var(--field-active-fielder); stroke: var(--field-ball); stroke-width: 2.5; }
+.fielder-covering circle { stroke: var(--field-ball); stroke-width: 2.5; stroke-dasharray: 3 2; }
 
 .ball-trail {
   fill: none;

@@ -1,0 +1,29 @@
+.tab-block { min-width: 0; }
+.tab-block-options {
+  display: flex;
+  flex-wrap: wrap;
+  width: fit-content;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--muted);
+}
+.tab-block-options button {
+  padding: 0.25rem var(--space-md);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.tab-block-options button:hover,
+.tab-block-options button:focus-visible { color: var(--primary); }
+.tab-block-options button[aria-selected='true'] {
+  border-color: var(--accent-border);
+  background: var(--card);
+  color: var(--primary);
+}
+.tab-block-panel { margin-top: var(--space-md); }

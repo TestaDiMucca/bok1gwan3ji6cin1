@@ -1,0 +1,155 @@
+import type { SeasonRecord } from './league-stats.ts';
+import type { BattingSide, TeamLineScore } from './game-result.ts';
+import type { LineupPlayer, Player, ThrowingHand } from './exhibition.ts';
+import type { BatterProfile, PitcherProfile, PitchRepertoire } from './player-profile.ts';
+
+export type SeasonPreset = 'full' | 'short';
+export const leaguePresets = ['continental', 'coastal'] as const;
+export type LeaguePreset = (typeof leaguePresets)[number];
+export const schedulingModes = ['constant', 'real-time', 'monthly'] as const;
+export type SchedulingMode = (typeof schedulingModes)[number];
+export type LeagueAccent = 'forest' | 'coast';
+export type GamePhase = 'regular' | 'postseason';
+export type ClubStyle = 'balanced' | 'contact' | 'power' | 'groundBall' | 'strikeout';
+
+export interface LeagueTeamSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly location: string;
+  readonly abbreviation: string;
+  readonly leagueId?: string;
+  readonly timeZone?: string;
+  readonly record?: SeasonRecord;
+}
+
+export interface LeagueDivision {
+  readonly id: string;
+  readonly name: string;
+  readonly teams: readonly LeagueTeamSummary[];
+}
+
+export interface LeagueRules {
+  readonly regulationInnings: number;
+  readonly designatedHitter: boolean;
+  readonly regularSeasonAutomaticRunner: boolean;
+  readonly postseasonAutomaticRunner: boolean;
+}
+
+export interface LeagueOverview {
+  readonly id: string;
+  readonly name: string;
+  readonly accent?: LeagueAccent;
+  readonly divisions: readonly LeagueDivision[];
+  readonly upcoming?: LeagueSlate;
+  readonly season: {
+    readonly id: string;
+    readonly number: number;
+    readonly preset: SeasonPreset;
+    readonly mode: SchedulingMode;
+    readonly openingDate?: string;
+    readonly calendarTimeZone?: string;
+    readonly interleague?: boolean;
+    readonly rules: LeagueRules;
+    readonly schedulePublished: boolean;
+    readonly format: LeagueSeasonFormat;
+    readonly progress?: LeagueProgress;
+    readonly phase?: GamePhase;
+  };
+}
+
+export interface LeagueDirectoryEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly accent?: LeagueAccent;
+  readonly clubCount: number;
+  readonly season: Pick<LeagueOverview['season'], 'number' | 'preset' | 'mode' | 'progress' | 'phase'>;
+}
+
+interface NamedPlayer extends Player {
+  readonly firstName: string;
+  readonly lastName: string;
+}
+
+export interface LeagueBatter extends LineupPlayer {
+  readonly firstName: string;
+  readonly lastName: string;
+  readonly secondaryPositions?: readonly LineupPlayer['position'][];
+  readonly bats: ThrowingHand | 'switch';
+  readonly throws: ThrowingHand;
+  readonly battingProfile: BatterProfile & Required<Pick<BatterProfile, 'contact' | 'power'>>;
+}
+
+export interface LeaguePitcher extends NamedPlayer {
+  readonly throws: ThrowingHand;
+  readonly pitchingProfile: PitcherProfile & Required<Pick<PitcherProfile, 'whiff' | 'groundBallTendency'>>;
+  readonly repertoire: PitchRepertoire;
+}
+
+export interface LeagueTeamDetail {
+  readonly team: LeagueTeamSummary;
+  readonly divisionName: string;
+  readonly park: string;
+  readonly style: ClubStyle;
+  readonly lineup: readonly LeagueBatter[];
+  readonly rotation: readonly LeaguePitcher[];
+  readonly bench: readonly LeagueBatter[];
+  readonly bullpen: readonly LeaguePitcher[];
+  readonly nextGames: readonly LeagueScheduledGame[];
+  readonly recentResults: readonly LeagueScheduledGame[];
+}
+
+export interface LeagueScheduledGame {
+  readonly id: string;
+  readonly slate: number;
+  readonly phase: GamePhase;
+  readonly scheduledAt?: number;
+  readonly homeTimeZone?: string;
+  readonly interleague?: boolean;
+  readonly status?: LeagueGameScore;
+  readonly away: LeagueTeamSummary;
+  readonly home: LeagueTeamSummary;
+}
+
+export interface LeagueSlate {
+  readonly number: number;
+  readonly totalSlates: number;
+  readonly status?: 'scheduled' | 'live' | 'final' | 'break';
+  readonly games: readonly LeagueScheduledGame[];
+}
+
+export interface LeagueSchedulePage {
+  readonly number: number;
+  readonly totalPages: number;
+  readonly totalSlates: number;
+  readonly slates: readonly LeagueSlate[];
+}
+
+export const scheduleViews = ['past', 'current', 'upcoming'] as const;
+export type ScheduleView = (typeof scheduleViews)[number];
+export interface LeagueScheduleWindow extends LeagueSchedulePage {
+  readonly view: ScheduleView;
+}
+
+export const slatesPerPage = 3;
+
+export interface LeagueSeasonFormat {
+  readonly gamesPerClub: number;
+  readonly semifinalGames: number;
+  readonly finalGames: number;
+  readonly interleagueEligible: boolean;
+}
+
+
+export interface LeagueGameScore {
+  readonly state: 'live' | 'final';
+  readonly inning: number;
+  readonly batting: BattingSide;
+  readonly away: TeamLineScore;
+  readonly home: TeamLineScore;
+}
+
+export interface LeagueProgress {
+  readonly state: 'scheduled' | 'live' | 'break' | 'complete' | 'paused';
+  readonly slate: number;
+  readonly resumeAt?: number;
+}

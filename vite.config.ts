@@ -5,8 +5,11 @@ import { exhibitionCopy } from './src/web/copy/en/exhibition.ts';
 export default defineConfig({
   logLevel: 'warn',
   plugins: [react(), {
-    name: 'exhibition-title',
-    transformIndexHtml: () => [{ tag: 'title', children: exhibitionCopy.documentTitle, injectTo: 'head' }],
+    name: 'site-title',
+    transformIndexHtml: (_html, { originalUrl }) => [{
+      tag: 'title', injectTo: 'head',
+      children: originalUrl?.split('?')[0] === '/exhibition' ? exhibitionCopy.documentTitle : exhibitionCopy.brand,
+    }],
   }],
   resolve: { conditions: ['source', ...defaultClientConditions] },
   server: {

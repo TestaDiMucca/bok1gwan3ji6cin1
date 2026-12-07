@@ -1,5 +1,5 @@
+import type { FieldAnimation } from '#hooks/use-exhibition';
 import type { ExhibitionSnapshot } from '#models/exhibition';
-import type { GamePitchEvent } from '#models/game-result';
 import '#styles/exhibition-views.css';
 import { BallInPlay } from './ball-in-play.tsx';
 import { Ballpark } from './ballpark.tsx';
@@ -7,7 +7,7 @@ import { StrikeZone } from './strike-zone.tsx';
 
 interface GameViewsProps {
   exhibition: Extract<ExhibitionSnapshot, { status: 'playing' | 'final' }>;
-  animation: GamePitchEvent | null;
+  animation: FieldAnimation | null;
 }
 
 export function GameViews({ exhibition, animation }: GameViewsProps) {

@@ -1,0 +1,83 @@
+import type { SQLInputValue } from 'node:sqlite';
+import { MessageChannel, Worker, type MessagePort } from 'node:worker_threads';
+import { restoreWriteError, serializeWriteError, type WriteReply } from './write-errors.ts';
+
+export interface WriteStatement {
+  readonly sql: string;
+  readonly values: readonly SQLInputValue[];
+  readonly expectChanges?: number;
+}
+
+interface WriteRequest {
+  readonly statements: readonly WriteStatement[];
+  readonly resolve: () => void;
+  readonly reject: (error: Error) => void;
+}
+
+export interface WriteWorkerData {
+  readonly filename: string;
+  readonly port: MessagePort;
+}
+
+export function createWriteQueue(filename: string) {
+  const source = import.meta.url.endsWith('.ts');
+  // Node's watch mode also sends dependency notifications over the default worker channel.
+  const { port1, port2 } = new MessageChannel();
+  const worker = new Worker(new URL(source ? './write-worker.ts' : './write-worker.js', import.meta.url), {
+    workerData: { filename, port: port2 } satisfies WriteWorkerData,
+    transferList: [port2],
+    execArgv: source ? ['--conditions=source'] : [],
+  });
+  const pending: WriteRequest[] = [];
+  let active: WriteRequest[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let failure: Error | undefined;
+  let closed = false;
+
+  function flush() {
+    timer = undefined;
+    if (failure || active.length || pending.length === 0) return;
+    active = pending.splice(0, 6);
+    port1.postMessage(active.map(({ statements }) => statements));
+  }
+
+  function fail(error: Error) {
+    failure ??= error;
+    clearTimeout(timer);
+    for (const request of [...active, ...pending.splice(0)]) request.reject(error);
+    active = [];
+  }
+
+  port1.on('message', (replies: readonly WriteReply[]) => {
+    if (replies.length !== active.length) return fail(new Error('SQLite writer returned an incomplete batch.'));
+    for (const [index, reply] of replies.entries()) {
+      if (reply.ok) active[index].resolve();
+      else active[index].reject(restoreWriteError(reply.error));
+    }
+    active = [];
+    flush();
+  });
+  worker.on('error', (error: unknown) => fail(restoreWriteError(serializeWriteError(error))));
+  worker.on('exit', (code) => {
+    if (!closed) fail(new Error(`SQLite writer exited with code ${code}.`));
+  });
+
+  function write(statements: readonly WriteStatement[]): Promise<void> {
+    if (failure || closed) return Promise.reject(failure ?? new Error('SQLite writer is closed.'));
+    if (!statements.length) return Promise.resolve();
+    if (pending.length >= 32) return Promise.reject(new Error('SQLite write queue exceeded its pending limit.'));
+    return new Promise((resolve, reject) => {
+      pending.push({ statements, resolve, reject });
+      if (!timer && !active.length) timer = setTimeout(flush, 10);
+    });
+  }
+
+  async function close() {
+    closed = true;
+    fail(new Error('SQLite writer is closed.'));
+    port1.close();
+    await worker.terminate();
+  }
+
+  return { write, close };
+}

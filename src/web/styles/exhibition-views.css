@@ -31,6 +31,7 @@
 .play-details dt { color: var(--muted-foreground); font-size: var(--font-size-xs); }
 .play-details dd { min-height: 1.5em; margin: 0; }
 .play-details .fielding-credit dd { min-height: 3em; }
+.fielding-advance { display: block; }
 
 @media (max-width: 62rem) {
   .exhibition-views { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); }

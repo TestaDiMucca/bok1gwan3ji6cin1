@@ -1,4 +1,17 @@
 import type { ExhibitionUpdate } from '#models/exhibition';
+import type { GamePhase } from '#models/league';
+import { leagueApiPath } from './league-path.ts';
+
+export interface SavedGameRoute {
+  readonly id: string;
+  readonly source: 'league' | 'tournament' | 'scenario';
+  readonly leagueId?: string;
+}
+
+export type SavedGameUpdate = Omit<ExhibitionUpdate, 'snapshot'> & {
+  readonly snapshot: ExhibitionUpdate['snapshot'] | null;
+  readonly phase?: GamePhase;
+};
 
 async function requestExhibition(path: string, init?: RequestInit): Promise<ExhibitionUpdate> {
   const response = await fetch(path, init);
@@ -13,4 +26,26 @@ export function readExhibition(signal: AbortSignal, after?: number) {
 
 export function startExhibition() {
   return requestExhibition('/api/exhibition/start', { method: 'POST' });
+}
+
+export interface ScenarioSummary { readonly id: string; readonly label: string }
+
+export async function readScenarios(signal: AbortSignal): Promise<ScenarioSummary[]> {
+  const response = await fetch('/api/exhibition/scenarios', { signal });
+  if (!response.ok) throw new Error(`Scenarios request failed (${response.status}).`);
+  return response.json();
+}
+
+export function startScenario(id: string) {
+  return requestExhibition(`/api/exhibition/scenarios/${encodeURIComponent(id)}/start`, { method: 'POST' });
+}
+
+export async function readSavedGame({ id, source, leagueId }: SavedGameRoute, signal: AbortSignal, after?: number): Promise<SavedGameUpdate | null> {
+  const query = after === undefined ? '' : `?after=${after}`;
+  const prefix = source === 'league' ? `${leagueApiPath(leagueId)}/games`
+    : source === 'tournament' ? '/api/exhibition/tournament/games' : '/api/exhibition/scenarios';
+  const response = await fetch(`${prefix}/${encodeURIComponent(id)}${query}`, { signal });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`Game request failed (${response.status}).`);
+  return response.json();
 }

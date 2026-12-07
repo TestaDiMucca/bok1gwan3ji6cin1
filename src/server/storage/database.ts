@@ -1,0 +1,47 @@
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { env } from 'node:process';
+import { DatabaseSync } from 'node:sqlite';
+import { migrations } from './migrations.ts';
+
+export function leagueDataDirectory(): string {
+  return resolve(env.BASEBALL_DATA_DIR ?? '.baseball-data');
+}
+
+export function openLeagueDatabase(directory?: string): DatabaseSync {
+  if (directory !== undefined) mkdirSync(directory, { recursive: true });
+  const database = new DatabaseSync(directory === undefined ? ':memory:' : resolve(directory, 'world.sqlite'), { timeout: 2500 });
+  try {
+    if (directory !== undefined) database.exec('PRAGMA journal_mode = WAL');
+    applyMigrations(database);
+    return database;
+  } catch (error) {
+    database.close();
+    throw error;
+  }
+}
+
+export function applyMigrations(database: DatabaseSync, steps: readonly (string | ((database: DatabaseSync) => void))[] = migrations): void {
+  inTransaction(database, () => {
+    const version = Number(database.prepare('PRAGMA user_version').get()?.user_version);
+    if (version > steps.length) throw new Error('The world database was created by a newer version of The Baseball.');
+    for (let index = version; index < steps.length; index++) {
+      const step = steps[index];
+      if (typeof step === 'string') database.exec(step);
+      else step(database);
+      database.exec(`PRAGMA user_version = ${index + 1}`);
+    }
+  });
+}
+
+export function inTransaction<T>(database: DatabaseSync, work: () => T): T {
+  database.exec('BEGIN IMMEDIATE');
+  try {
+    const value = work();
+    database.exec('COMMIT');
+    return value;
+  } catch (error) {
+    if (database.isTransaction) database.exec('ROLLBACK');
+    throw error;
+  }
+}

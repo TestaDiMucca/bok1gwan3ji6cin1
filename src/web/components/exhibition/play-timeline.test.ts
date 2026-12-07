@@ -64,15 +64,63 @@ describe('field timelines', () => {
   });
 
   it('can represent an outfield assist through a cutoff without changing the scoring model', () => {
+    const cutoff = { x: -0.2, y: 0.53 };
     const event = fieldedPlay('single', [
       { fielder: 'LF', at: { kind: 'contact' } },
-      { fielder: 'SS', at: { kind: 'position' } },
+      { fielder: 'SS', at: { kind: 'point', point: cutoff } },
       { fielder: '3B', at: { kind: 'base', base: 3 }, retires: 'lead' },
     ], [{ playerId: 'lead', from: 1, to: 3, result: 'out' }]);
     const timeline = playTimeline(event);
-    expect(timeline.ball.steps.map(({ point }) => point)).toContain(fielders.SS);
+    expect(timeline.ball.steps.map(({ point }) => point)).toContainEqual(projectField(cutoff));
     expect(motionGeometry(timeline.ball).end).toEqual(fieldBases[3]);
     expect(timeline.runners[0].track.steps.map(({ point }) => point)).toContain(fieldBases[2]);
     expect(timeline.runners[0].track.steps.at(-1)?.at).toBe(timeline.ball.steps.at(-1)?.at);
+  });
+
+  it('moves a backing fielder separately while the runner holds his base', () => {
+    const backingPoint = { x: 0.2, y: 0.54 };
+    const event = fieldedPlay('single', [
+      { fielder: 'RF', at: { kind: 'contact' } },
+      { fielder: '2B', at: { kind: 'position' } },
+    ], [{ playerId: 'batter', from: 0, to: 1, result: 'safe' }]);
+    if (!event.play) throw new Error('Expected a completed play.');
+    const timeline = playTimeline({ ...event, play: { ...event.play, heldRunnerIds: ['lead'], coverage: [
+      { fielder: 'CF', at: { kind: 'point', point: backingPoint } },
+    ] } });
+    expect(timeline.fielders.get('CF')?.steps.at(-1)?.point).toEqual(projectField(backingPoint));
+    expect(timeline.ball.steps.map(({ point }) => point)).not.toContainEqual(projectField(backingPoint));
+    expect(timeline.runners.map(({ move }) => move.playerId)).toEqual(['batter']);
+  });
+
+  it('keeps the ball at the recovery point until the recorded release and shows a late throw to first', () => {
+    const event = fieldedPlay('reachedOnError', [
+      { fielder: 'SS', at: { kind: 'contact' } }, { fielder: '1B', at: { kind: 'base', base: 1 } },
+    ], [{ playerId: 'batter', from: 0, to: 1, result: 'safe' }]);
+    const timeline = playTimeline({ ...event, contact: { ...contact, fielding: {
+      fielder: 'SS', reactionMs: 200, arrivalMs: 1150, ballArrivalMs: 1200, possessionMs: 2000,
+      releaseMs: 2300, throwArrivalMs: 4400, runnerArrivalMs: 4100, misplay: 'muff', ordinaryOut: 'groundout',
+    } } });
+    expect(timeline.ball.steps.map(({ point }) => point)).toEqual([homePlate, projectField(contact), projectField(contact), projectField(contact), fieldBases[1]]);
+    expect(timeline.ball.steps[1].at).toBeGreaterThan(timeline.fielders.get('SS')?.steps.at(-1)?.at ?? Infinity);
+    expect(timeline.ball.steps.at(-1)?.at).toBeGreaterThan(timeline.runners[0].track.steps.at(-1)?.at ?? Infinity);
+  });
+
+  it('animates a steal with the catcher holding the ball', () => {
+    const event: GamePitchEvent = { ...eventWithPitch('ball'), runnerPlay: {
+      inning: 1, batting: 'away', runnerId: 'runner', from: 1, to: 2, outcome: 'stolenBase', thrown: false,
+      afterPlateAppearances: 0, defense: [{ fielder: 'C', at: { kind: 'position' } }],
+    } };
+    const timeline = playTimeline(event);
+    expect(timeline.ball.steps.map(({ point }) => point)).toEqual([homePlate, fielders.C]);
+    expect(timeline.runners[0].track.steps.at(-1)?.point).toEqual(fieldBases[2]);
+  });
+
+  it('starts a sacrifice fly runner at the catch and lets him beat the throw home', () => {
+    const event = fieldedPlay('sacrificeFly', [
+      { fielder: 'RF', at: { kind: 'contact' }, retires: 'batter' }, { fielder: 'C', at: { kind: 'base', base: 4 } },
+    ], [{ playerId: 'runner', from: 3, to: 4, result: 'run' }]);
+    const timeline = playTimeline({ ...event, contact: { x: 0.34, y: 0.67, launchAngle: 35, kind: 'flyBall', fielder: 'RF' } });
+    expect(timeline.runners[0].track.steps[0].at).toBe(timeline.ball.steps[1].at);
+    expect(timeline.runners[0].track.steps.at(-1)?.at).toBeLessThan(timeline.ball.steps.at(-1)?.at ?? 0);
   });
 });

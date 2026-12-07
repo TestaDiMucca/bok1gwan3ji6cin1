@@ -1,14 +1,20 @@
+import type { ReactNode } from 'react';
 import { exhibitionCopy, scoreCopy as copy } from '#copy/en/exhibition';
-import type { ExhibitionFixture } from '#models/exhibition';
+import type { ExhibitionTeam } from '#models/exhibition';
 import type { BattingSide, GameLineScore, GamePosition, TeamLineScore } from '#models/game-result';
 
+type ScoreTeam = Pick<ExhibitionTeam, 'abbreviation' | 'name'>;
+type ScorePosition = Pick<GamePosition, 'inning' | 'batting'>;
+
 interface LineScoreProps {
-  teams: Pick<ExhibitionFixture, 'away' | 'home'>;
+  teams: Readonly<Record<BattingSide, ScoreTeam>>;
   score: GameLineScore;
-  position?: GamePosition;
+  position?: ScorePosition;
+  renderTeam?: (side: BattingSide) => ReactNode;
+  captionHidden?: boolean;
 }
 
-export function LineScore({ teams, score, position }: LineScoreProps) {
+export function LineScore({ teams, score, position, renderTeam, captionHidden }: LineScoreProps) {
   const inningCount = Math.max(score.away.innings.length, position?.inning ?? 0);
   const inningNumbers = Array.from({ length: inningCount }, (_, index) => index + 1);
   const skippedLastHalf = !position && score.home.runs > score.away.runs && score.home.innings.at(-1) === null;
@@ -16,7 +22,7 @@ export function LineScore({ teams, score, position }: LineScoreProps) {
   return (
     <div className="table-scroll">
       <table className="line-score">
-        <caption>{copy.lineScore}</caption>
+        <caption className={captionHidden ? 'visually-hidden' : undefined}>{copy.lineScore}</caption>
         <thead>
           <tr>
             <th scope="col">{copy.team}</th>
@@ -29,7 +35,7 @@ export function LineScore({ teams, score, position }: LineScoreProps) {
         <tbody>
           {(['away', 'home'] as const).map((side) => (
             <LineScoreRow key={side} team={teams[side]} score={score[side]} side={side} position={position}
-              inningNumbers={inningNumbers} skippedLastHalf={side === 'home' && skippedLastHalf} />
+              name={renderTeam?.(side)} inningNumbers={inningNumbers} skippedLastHalf={side === 'home' && skippedLastHalf} />
           ))}
         </tbody>
       </table>
@@ -37,17 +43,18 @@ export function LineScore({ teams, score, position }: LineScoreProps) {
   );
 }
 
-function LineScoreRow({ team, score, side, position, inningNumbers, skippedLastHalf }: {
-  team: ExhibitionFixture[BattingSide];
+function LineScoreRow({ team, score, side, position, inningNumbers, skippedLastHalf, name }: {
+  team: ScoreTeam;
+  name?: ReactNode;
   score: TeamLineScore;
   side: BattingSide;
-  position?: GamePosition;
+  position?: ScorePosition;
   inningNumbers: readonly number[];
   skippedLastHalf: boolean;
 }) {
   return (
     <tr>
-      <th scope="row"><abbr title={team.name} aria-label={team.name}>{team.abbreviation}</abbr></th>
+      <th scope="row">{name ?? <abbr title={team.name} aria-label={team.name}>{team.abbreviation}</abbr>}</th>
       {inningNumbers.map((inning) => {
         const active = position?.inning === inning && position.batting === side;
         const skipped = skippedLastHalf && inning === inningNumbers.length;

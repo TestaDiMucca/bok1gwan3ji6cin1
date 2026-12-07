@@ -1,0 +1,91 @@
+.playoff-bracket, .playoff-round { display: grid; gap: var(--space-lg); }
+.playoff-rounds {
+  --bracket-column-gap: clamp(1rem, 4vw, 2.5rem);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-lg) var(--bracket-column-gap);
+}
+
+.playoff-round { grid-template-rows: auto; align-content: start; align-items: start; min-width: 0; }
+.playoff-round[data-round='final'] { grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
+.playoff-round[data-round='final'] > .playoff-series { align-self: center; }
+.playoff-round h3, .playoff-series-heading h4 { margin: 0; }
+.playoff-series-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-sm); }
+.playoff-series-heading p, .playoff-series-pending { color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.playoff-series-pending { margin-top: var(--space-md); }
+
+.playoff-seeds { margin-top: var(--space-sm); }
+.playoff-seed {
+  display: grid;
+  grid-template-columns: 1.8rem minmax(0, 1fr) auto;
+  gap: var(--space-sm);
+  align-items: center;
+  padding: var(--space-sm);
+  border-top: 1px solid var(--border-subtle);
+  overflow-wrap: anywhere;
+}
+
+.playoff-seed[data-winner='true'] { background: var(--accent); }
+.playoff-seed-pending { display: block; color: var(--muted-foreground); }
+.playoff-seed-number { color: var(--muted-foreground); font: 700 var(--font-size-sm)/1.4 var(--font-mono); }
+.playoff-seed a { font-weight: 650; text-underline-offset: 0.2em; }
+.playoff-seed p { color: var(--muted-foreground); font-size: var(--font-size-xs); }
+.playoff-seed .playoff-winner { color: var(--primary); font-weight: 700; }
+.playoff-score { min-width: 1ch; text-align: end; font-variant-numeric: tabular-nums; }
+.playoff-games { margin-top: var(--space-md); }
+.playoff-game {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 var(--space-sm);
+  padding-block: var(--space-sm);
+  border-top: 1px solid var(--border-subtle);
+  font-size: var(--font-size-sm);
+  text-underline-offset: 0.2em;
+}
+
+.playoff-game-score { font-variant-numeric: tabular-nums; }
+.playoff-game .league-status { margin-inline-start: auto; }
+.playoff-champion { background: var(--accent); border-color: var(--accent-border); }
+.playoff-champion p { color: var(--accent-foreground); font-weight: 650; }
+.playoff-champion strong { display: block; font: 700 clamp(1.5rem, 4vw, 2rem)/1.25 var(--font-display); overflow-wrap: anywhere; }
+.tournament-control { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-sm) var(--space-lg); }
+.tournament-control .league-action { margin: 0; }
+.tournament-control .league-action:disabled { opacity: 0.7; cursor: default; }
+
+@media (max-width: 44rem) {
+  .playoff-rounds { grid-template-columns: minmax(0, 1fr); }
+}
+
+@supports (grid-template-rows: subgrid) {
+  @media (min-width: 44.01rem) {
+    .playoff-rounds { grid-template-rows: auto auto auto; }
+    .playoff-round { grid-row: 1 / 4; }
+    .playoff-round[data-round] { grid-template-rows: subgrid; }
+    .playoff-round[data-round='semifinal'] > .playoff-series { position: relative; align-self: stretch; }
+    .playoff-round[data-round='final'] > .playoff-series { position: relative; grid-row: 2 / 4; }
+    .playoff-round[data-round='semifinal'] > .playoff-series::after {
+      position: absolute;
+      inset-inline-start: 100%;
+      width: calc(var(--bracket-column-gap) / 2);
+      border-inline-end: 1px solid var(--border-strong);
+      content: '';
+    }
+    .playoff-round[data-round='semifinal'] > .playoff-series:first-of-type::after {
+      inset-block: 50% calc(var(--space-lg) / -2);
+      border-block-start: 1px solid var(--border-strong);
+    }
+    .playoff-round[data-round='semifinal'] > .playoff-series:last-of-type::after {
+      inset-block: calc(var(--space-lg) / -2) 50%;
+      border-block-end: 1px solid var(--border-strong);
+    }
+    .playoff-round[data-round='final'] > .playoff-series::before {
+      position: absolute;
+      inset-block-start: 50%;
+      inset-inline-end: 100%;
+      width: calc(var(--bracket-column-gap) / 2);
+      border-block-start: 1px solid var(--border-strong);
+      content: '';
+    }
+  }
+}

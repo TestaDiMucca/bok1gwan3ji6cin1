@@ -1,45 +1,34 @@
-import { exhibitionTuning } from '#data/simulation/exhibition-tuning';
-import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
-import type { AtBatView, ExhibitionSnapshot, ExhibitionUpdate } from '#models/exhibition';
+import { standardV2 } from '#data/simulation/standard-v2';
+import { standardV3 } from '#data/simulation/standard-v3';
+import { exhibitionFixture, exhibitionPitching, exhibitionV3Fixture } from '#fixtures/exhibition';
+import type { ExhibitionScenario } from '#fixtures/exhibition-scenarios';
+import type { ExhibitionSnapshot, ExhibitionUpdate } from '#models/exhibition';
 import type { GamePitchEvent } from '#models/game-result';
-import { openingPosition, playGame } from '#simulation/game';
-import { createScorecard } from '#simulation/scoring/score-game';
+import { createPlayback } from '#server/games/playback';
+import { pitchDelay } from '#server/games/pacing';
 
-export function createExhibitionSession(pitchMs: number, onError: (error: unknown) => void) {
-  const betweenBattersMs = pitchMs * 2;
-  const betweenHalfInningsMs = pitchMs * 4;
-  let snapshot: ExhibitionSnapshot = { ...exhibitionFixture, status: 'waiting' };
+const scenarioReplayPause = 2_200;
+
+export function createExhibitionSession(pitchMs: number, onError: (error: unknown) => void, scenario?: ExhibitionScenario) {
+  const fixture = scenario ? { ...exhibitionFixture, seed: scenario.seed } : exhibitionV3Fixture;
+  const playback = createPlayback({
+    fixture, pitchers: exhibitionPitching, tuning: scenario ? standardV2 : standardV3, engine: scenario ? 2 : 3,
+  });
+  let snapshot: ExhibitionSnapshot = { ...fixture, status: 'waiting' };
   const events: GamePitchEvent[] = [];
-  const game = playGame(exhibitionFixture, exhibitionPitching, exhibitionTuning);
-  let recentPlays: readonly GamePitchEvent[] = [];
-  let lastBallInPlay: GamePitchEvent | null = null;
-  let atBat: AtBatView = { batterId: exhibitionFixture.away.lineup[0].id, pitches: [] };
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   function advance() {
     try {
-      const frame = game.next();
-      if (frame.done) throw new Error('The exhibition ended without a result.');
-      const { event, position, lineScore, boxScore, result } = frame.value;
-      events.push(event);
-      if (event.contact) lastBallInPlay = event;
-      atBat = {
-        batterId: event.batterId,
-        pitches: atBat.batterId === event.batterId ? [...atBat.pitches, event.pitch] : [event.pitch],
-      };
-
-      if (result) {
-        snapshot = { ...exhibitionFixture, status: 'final', result, position, latest: event, atBat, lastBallInPlay };
-        return;
+      events.push(playback.advance());
+      snapshot = playback.snapshot();
+      if (snapshot.status === 'playing') {
+        const naturalDelay = pitchDelay(pitchMs, snapshot);
+        const featured = scenario && events.length === scenario.checkpoint + 1;
+        timer = setTimeout(advance, featured ? Math.max(naturalDelay, scenarioReplayPause) : naturalDelay);
       }
-
-      if (event.play) recentPlays = [...recentPlays.slice(-4), event];
-      snapshot = { ...exhibitionFixture, status: 'playing', position, lineScore, boxScore, latest: event, recentPlays, atBat, lastBallInPlay };
-
-      const delay = position.batting !== event.batting ? betweenHalfInningsMs : event.play ? betweenBattersMs : pitchMs;
-      timer = setTimeout(advance, delay);
     } catch (error) {
-      snapshot = { ...exhibitionFixture, status: 'failed' };
+      snapshot = { ...fixture, status: 'failed' };
       onError(error);
     }
   }
@@ -52,20 +41,12 @@ export function createExhibitionSession(pitchMs: number, onError: (error: unknow
 
   function start(): ExhibitionUpdate {
     if (snapshot.status === 'waiting') {
-      const scorecard = createScorecard(exhibitionFixture);
-      snapshot = {
-        ...exhibitionFixture, status: 'playing', position: openingPosition(exhibitionFixture),
-        lineScore: scorecard.lineScore(), boxScore: scorecard.boxScore(), latest: null, recentPlays, atBat, lastBallInPlay,
-      };
+      for (let index = 0; index < (scenario?.checkpoint ?? 0); index++) events.push(playback.advance());
+      snapshot = playback.snapshot();
       timer = setTimeout(advance, pitchMs);
     }
     return read();
   }
 
-  function close() {
-    clearTimeout(timer);
-    game.return();
-  }
-
-  return { read, start, close };
+  return { read, start, close: () => clearTimeout(timer) };
 }

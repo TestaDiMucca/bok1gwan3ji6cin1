@@ -1,0 +1,198 @@
+import type { DatabaseSync } from 'node:sqlite';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { createWriteQueue } from '#server/storage/write-queue';
+import { readClock } from './clock-repository.ts';
+import { pruneHistoryWrites } from './history-retention.ts';
+import { nextPostseasonWrites } from './postseason-scheduling.ts';
+import { regularScheduleLength, scheduleLength } from './schedule-repository.ts';
+import { readCurrentSeasons, type StoredSeason } from './repository.ts';
+import { playCalendarSlate, type SlateRuntime } from './slate-playback.ts';
+
+export interface LeaguePacing {
+  readonly pitchMs: number;
+  readonly slatePauseMs: number;
+  readonly now?: () => number;
+  readonly wait?: (ms: number, signal: AbortSignal) => Promise<void>;
+}
+
+export type SimulationLimit =
+  | { readonly kind: 'through-slate'; readonly slate: number }
+  | { readonly kind: 'complete-season' }
+  | { readonly kind: 'through-now'; readonly instant: number };
+
+interface FastForwardOptions {
+  readonly leagueId: string;
+  readonly limit: SimulationLimit;
+  readonly signal: AbortSignal;
+  readonly slatePauseMs: number;
+}
+
+export function startSlateRunner(database: DatabaseSync, filename: string, pacing: LeaguePacing, onError: (error: unknown) => void) {
+  const abort = new AbortController();
+  const writer = createWriteQueue(filename);
+  const failedLeagues = new Set<string>();
+  const claimed = new Set<string>();
+  const tasks = new Set<Promise<void>>();
+  const now = pacing.now ?? Date.now;
+  const runtime: SlateRuntime = { database, writer, signal: abort.signal, now, bootTime: now(), pitchMs: pacing.pitchMs,
+    wait: (ms) => pacing.wait ? pacing.wait(ms, abort.signal) : sleep(ms, undefined, { signal: abort.signal }) };
+  const discovery = discover().catch((error: unknown) => { if (!abort.signal.aborted) onError(error); });
+
+  async function discover() {
+    while (!abort.signal.aborted) {
+      const seasons = readCurrentSeasons(database).filter(({ schedulePublished }) => schedulePublished);
+      const byId = new Map(seasons.map((season) => [season.id, season]));
+      for (const first of seasons) {
+        if (claimed.has(first.id)) continue;
+        const group = regularGroup(first, byId);
+        if (!group) continue;
+        for (const season of group) claimed.add(season.id);
+        const task = guard(group, () => runGroup(group));
+        tasks.add(task);
+        void task.then(() => tasks.delete(task));
+      }
+      await runtime.wait(250);
+    }
+  }
+
+  async function guard(seasons: readonly StoredSeason[], run: () => Promise<void>) {
+    try {
+      await run();
+    } catch (error) {
+      if (abort.signal.aborted && error instanceof Error && error.name === 'AbortError') return;
+      for (const season of seasons) failedLeagues.add(season.leagueId);
+      onError(new Error(`Season runner failed for ${seasons.map(({ id }) => id).join(', ')}.`, { cause: error }));
+    }
+  }
+
+  async function runGroup(seasons: readonly StoredSeason[]) {
+    await prepareClocks(runtime, seasons);
+    if (await runRegularSeason(runtime, seasons, pacing.slatePauseMs)) {
+      await Promise.all(seasons.map((season) => guard([season], () => runPostseason(runtime, season, pacing.slatePauseMs))));
+    }
+  }
+
+  return {
+    failed: (leagueId: string) => failedLeagues.has(leagueId),
+    async close() {
+      abort.abort();
+      await discovery;
+      await Promise.all(tasks);
+      await writer.close();
+    },
+  };
+}
+
+export async function fastForwardLeague(database: DatabaseSync, filename: string, options: FastForwardOptions): Promise<number> {
+  const { leagueId, limit, signal, slatePauseMs } = options;
+  const seasons = readCurrentSeasons(database).filter(({ schedulePublished }) => schedulePublished);
+  const selected = seasons.find((season) => season.leagueId === leagueId);
+  if (!selected) throw new Error(`No published season for ${leagueId}. Run setup:league first.`);
+  const group = regularGroup(selected, new Map(seasons.map((season) => [season.id, season])));
+  if (!group) throw new Error(`${selected.leagueName} is missing its paired season.`);
+  validateSimulationLimit(database, selected, limit);
+  const finals = database.prepare('SELECT count(*) AS count FROM league_game_results');
+  const start = Number(finals.get()?.count);
+  const writer = createWriteQueue(filename);
+  const runtime: SlateRuntime = { database, writer, signal, now: Date.now, bootTime: Date.now(), pitchMs: 0,
+    fastForward: { throughTime: limit.kind === 'through-now' ? limit.instant : undefined },
+    wait: (ms) => sleep(ms, undefined, { signal }) };
+  try {
+    await prepareClocks(runtime, group);
+    const regularComplete = await runRegularSeason(runtime, group, slatePauseMs, limit.kind === 'through-slate' ? limit.slate : undefined);
+    if (regularComplete && limit.kind !== 'through-slate') await runPostseason(runtime, selected, slatePauseMs);
+  } catch (error) {
+    if (!signal.aborted || !(error instanceof Error) || error.name !== 'AbortError') throw error;
+  } finally {
+    await writer.close();
+  }
+  return Number(finals.get()?.count) - start;
+}
+
+function regularGroup(first: StoredSeason, byId: ReadonlyMap<string, StoredSeason>): StoredSeason[] | undefined {
+  if (!first.partnerSeasonId) return [first];
+  const second = byId.get(first.partnerSeasonId);
+  return second?.partnerSeasonId === first.id ? [first, second] : undefined;
+}
+
+function validateSimulationLimit(database: DatabaseSync, season: StoredSeason, limit: SimulationLimit): void {
+  if (limit.kind === 'through-now') {
+    if (season.mode === 'constant') throw new Error('--through-now is available for real-time and monthly leagues.');
+    return;
+  }
+  if (season.mode !== 'constant') throw new Error('Use --through-now for a real-time or monthly league.');
+  if (limit.kind === 'through-slate') {
+    const length = regularScheduleLength(database, season.id);
+    if (!Number.isSafeInteger(limit.slate) || limit.slate < 1 || limit.slate > length) {
+      throw new Error(`Choose a regular-season slate between 1 and ${length}.`);
+    }
+  }
+}
+
+async function prepareClocks(runtime: SlateRuntime, seasons: readonly StoredSeason[]) {
+  await runtime.writer.write([...seasons.map(({ id }) => ({
+    sql: 'INSERT INTO league_clock (season_id, slate, resume_at) VALUES (?, 1, 0) ON CONFLICT(season_id) DO NOTHING',
+    values: [id],
+  })), ...pruneHistoryWrites()]);
+}
+
+async function runRegularSeason(runtime: SlateRuntime, seasons: readonly StoredSeason[], pauseMs: number, throughSlate = Infinity): Promise<boolean> {
+  const { database, signal } = runtime;
+  const length = regularScheduleLength(database, seasons[0].id);
+  if (!length || seasons.some(({ id }) => regularScheduleLength(database, id) !== length)) {
+    throw new Error('A scheduled season group has an incomplete or incompatible regular calendar.');
+  }
+  while (!signal.aborted) {
+    const clocks = seasons.map(({ id }) => requireClock(database, id));
+    if (clocks.every(({ slate }) => slate > length)) return true;
+    const slate = clocks[0].slate;
+    if (clocks.some((clock) => clock.slate !== slate)) throw new Error('The paired regular-season clocks disagree.');
+    if (slate > throughSlate) return false;
+    await waitForSlate(runtime, Math.max(...clocks.map(({ resumeAt }) => resumeAt)));
+    if (!await playCalendarSlate(runtime, seasons, slate) || signal.aborted) return false;
+    await advanceClocks(runtime, seasons, slate, pauseMs);
+  }
+  return false;
+}
+
+async function runPostseason(runtime: SlateRuntime, season: StoredSeason, pauseMs: number) {
+  const { database, signal } = runtime;
+  while (!signal.aborted) {
+    const { slate, resumeAt } = requireClock(database, season.id);
+    if (slate > scheduleLength(database, season.id)) {
+      await runtime.writer.write(nextPostseasonWrites(database, season, slate));
+      if (slate > scheduleLength(database, season.id)) return;
+    }
+    await waitForSlate(runtime, resumeAt);
+    if (!await playCalendarSlate(runtime, [season], slate) || signal.aborted) return;
+    await advanceClocks(runtime, [season], slate, pauseMs);
+  }
+}
+
+function requireClock(database: DatabaseSync, seasonId: string) {
+  const clock = readClock(database, seasonId);
+  if (!clock) throw new Error(`No clock for season ${seasonId}.`);
+  return clock;
+}
+
+async function waitForSlate(runtime: SlateRuntime, resumeAt: number) {
+  if (runtime.fastForward) return;
+  while (resumeAt > runtime.now() && !runtime.signal.aborted) {
+    await runtime.wait(Math.min(500, resumeAt - runtime.now()));
+  }
+}
+
+async function advanceClocks(runtime: SlateRuntime, seasons: readonly StoredSeason[], slate: number, pauseMs: number) {
+  const ids = seasons.map(({ id }) => id);
+  const record = runtime.database.prepare(`
+    SELECT max(r.completed_at) AS finishedAt FROM scheduled_games g JOIN league_game_results r ON r.game_id = g.id
+    WHERE g.slate = ? AND g.season_id IN (${ids.map(() => '?').join(', ')})
+  `).get(slate, ...ids);
+  if (typeof record?.finishedAt !== 'number') throw new Error(`Slate ${slate} has no final results.`);
+  const finishedAt = record.finishedAt;
+  await runtime.writer.write(seasons.map((season) => ({
+    sql: 'UPDATE league_clock SET slate = ?, resume_at = ? WHERE season_id = ? AND slate = ?',
+    values: [slate + 1, season.mode === 'constant' ? finishedAt + pauseMs : 0, season.id, slate],
+    expectChanges: 1,
+  })));
+}
