@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-06 · Unreleased
+
+- Added SQLite league setup with ten fictional clubs, reusable seeded generation, distinct player profiles, and five-starter rotations.
+- Added a league home, division and roster pages, and balanced regular-season schedules with full and short presets.
+- Expanded clubs to 25 players with an automatic save upgrade, added schedule pages and five-game team previews, and made the league header consistent across tabs.
+
+- Added live league game viewers and compact schedule scores, with restart-safe slate breaks and SQLite checkpoints written in background batches.
+- Shortened new development seasons to six games per club and added a standalone postseason format for the bracket runner.
+- Added inning-by-inning score previews on league schedule cards, preserved SQLite worker error details, and upgraded early slate-runner saves.
+- Made game-card headers open the game, replaced compact scores in place, and highlighted live games and slates. Moved rules to the league overview.
+- Added regular-season standings, club records and results, player stat lines, and league leaders. The latest 25 completed games keep play-by-play, and older games keep final box scores.
+- Grouped slates into Past, Current, and Upcoming and split player leaders into batting and pitching tabs. Added top-ten tables, cutoff tie counts, and AVG, OPS, and WHIP.
+- Added hidden pitcher pace, runner-on-base pace, and batter setup timing. Expanded game box scores with extra-base hits, total bases, home runs allowed, and pitching notes.
+- Sorted standings by games behind from completed regular-season results. Added locale-matched player name generation, surname-only notes, and consistent game breadcrumbs.
+- Added persistent playoff qualification, series, and champions for both league presets. Added a shared bracket and a manually started in-memory exhibition tournament.
+- Opened one world to multiple independent leagues, with a twelve-club Coastal preset and a league switcher for spectators.
+- Added ordered runner and fielding events, ground-ball double plays, variable advancement, cutoff throws, off-ball coverage, and named exhibition scenarios. New seasons use the versioned simulation.
+- Added real-time and monthly calendars and a 360-game interleague pairing with shared game URLs, league-scoped standings, and retention across both leagues.
+- Added four seeded player traits and modest matchup effects for fielding range, physical misplays, pitch command, and baserunning.
+- Added steals, caught stealing, hit by pitch, sacrifices, and fielding errors to new seasons and the main exhibition. Preserved version 1 and 2 checkpoint replay.
+- Added OBP, GIDP, team RISP and LOB, earned runs, and ERA to box scores and season statistics.
+- Added development commands to back up and reseed a world, fast-forward a constant season, and catch up a dated schedule.
+
 ## 2026-12-06 · 0.1.0
 
 - Set up the TypeScript, Fastify, React, and Vite application with lint, complexity, and test checks.

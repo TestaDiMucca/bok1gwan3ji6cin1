@@ -9,32 +9,32 @@ The first playable league gives the user spectator and commissioner roles while 
 | Slice | What a tester can do |
 | --- | --- |
 | 1. Watch a game | Open the fixed test exhibition at `/exhibition` and select Start to begin a seeded game with preset lineups. Follow the count, bases, and animated ball on an SVG diamond. Close the tab, come back, and check the final box score and play log while the server is running. Restarting the server resets the test fixture. |
-| 2. Follow a constant-play season | Open a seeded league where the next slate starts as soon as the current one finishes. Browse the schedule, results, standings, rosters, player stats, and leaders. Follow a short test fixture through the postseason and verify that a full fixture schedules 162 regular-season games per team and crowns a champion. |
-| 3. Leave a real-time league running | Browse series and off days, see games start within the home city’s 10 a.m.–5 p.m. window, and reconnect to live action. Restart the host after it misses games and verify that it catches up once per game while future starts keep their original times. |
-| 4. Follow a monthly season | Open a league with a published monthly calendar, follow multiple slates in one day, and verify with a test clock that the regular season and postseason complete within the planned window. |
-| 5. Follow interleague play | Find a cross-league series on both eligible leagues’ calendars. Check that it uses the home league’s rules, counts toward both teams’ regular seasons, and appears as one result. Confirm that leagues in different scheduling modes receive no shared fixtures. |
+| 2. Follow a constant-play season | Open a seeded league where the next slate starts after a short break once the current one finishes. Browse the schedule, results, standings, rosters, player stats, and leaders. Follow a short test fixture through the postseason and verify that a full fixture schedules 162 regular-season games per team and crowns a champion. |
+| 3. Follow multiple leagues | Open the world directory, switch between equivalent league views, and follow independent seasons for ten Continental clubs and twelve Coastal clubs. Both play 162 games per club. Start short fixtures to check simultaneous play, recovery, and separate champions. |
+| 4. Watch richer baseball | Start four named exhibition scenarios to inspect an advancing groundout, a ground-ball double play, a runner held by a cutoff, and an outfield assist. Follow the same credited events in the league view, play log, box score, and the field animations for throws, coverage, and backups. |
+| 5. Run league calendars and interleague play | Follow constant-play, real-time, or monthly seasons. Watch one shared interleague game from either league and see it count towards both standings. Restart the host after missed dates and verify that committed results and future first pitches stay in place. |
 | 6. Edit a playable league | Sign in with an editor account, change a league’s settings, teams, or rosters through text-based forms, and start a season. Open a second browser as a spectator to view the same league. Verify that world editing requires an admin account. |
 | 7. Follow roster changes | See fatigue or an injury affect a lineup or rotation, browse available free agents, and follow a replacement signing in the transaction history. Return after recovery and see how the team resolves the roster spot. |
 | 8. Enter a new season | Follow budget- and preference-driven contracts, offseason signings and trades, then open the next season with updated rosters and a fresh schedule. Browse prior results, standings, and settled player stats afterward. |
 | 9. Follow the farm system | Open an organization’s farm roster, track a prospect’s development and a promotion, then find that player on the major-league roster and in a game. |
 
-Start with a proposed ten-team league in two divisions of five. Division winners qualify for a small seeded postseason. Wild cards fill remaining bracket slots when needed. Three division winners in a four-team bracket need one wild card. Four division winners fill that bracket. Bracket size, tiebreakers, series lengths, and qualification for leagues without divisions stay open until the season slice.
+Continental has two five-club divisions and uses the automatic runner in regular-season extra innings. Coastal has two six-club divisions and uses standard extra innings. Both leagues use the DH. Division winners qualify for the four-team postseason, and wild cards fill the remaining slots. The postseason uses standard extra innings in both leagues.
 
 ## Scheduling modes
 
 | Mode | How the season progresses |
 | --- | --- |
-| Real-time | Use the home city’s first-pitch window, with MLB-style series and off days. Catch up missed games after downtime and retain future start times. A league created partway through the season calendar may use an abbreviated first season or a shifted schedule. The policy is open. [MLB schedule example](https://www.mlb.com/press-release/press-release-mlb-announces-2026-regular-season-schedule) |
-| Monthly | Compress a season into a month. Plan around one calendar month for the regular season and postseason, with multiple slates per day as needed. Confirm the month boundaries and postseason timing when building this mode. |
-| Constant play | Advance the simulation by slates. Start the next slate when all games in the current slate finish. |
+| Real-time | Run three-game series with a day off after each pair of series. Schedule first pitch at 1 p.m. in the home city. A midseason launch shifts the full calendar to the configured opening date. Catch up missed games after downtime and retain future start times. |
+| Monthly | Use a named calendar month in the configured world time zone. Reserve its last four dates for postseason slots. |
+| Constant play | Advance the simulation by slates. Start the next slate after all games in the current slate finish and the configurable break elapses. The standalone short development preset schedules six games per club, with single-game semifinals and a best-of-three final. Short leagues are ineligible for interleague play. |
 
-Schedule interleague games only between opted-in leagues in the same mode. Reserve a share of the 162 regular-season games for selected cross-league opponents each season, using about 20% as the planning example. Count each game in both teams’ schedules and standings and use the home league’s rules. The exact allocation and rounding can be decided with the scheduler. [MLB designated hitter rule and interleague history](https://www.mlb.com/glossary/rules/designated-hitter-rule)
+Publish paired calendars for opted-in full leagues in the same mode. Continental clubs play 36 interleague games and Coastal clubs play 30 across 360 shared fixtures, with reciprocal three-game series against selected opponents. Each club plays 162 games and hosts 81. Both seasons link to one game record and count it in their standings. Each fixture uses the home league’s rules and retains detailed history while it appears in either league’s recent-game window.
 
 ## Enrichment layers
 
 | Layer | When it fits | What a tester can do |
 | --- | --- | --- |
-| Deeper game simulation | After slice 2 establishes a playable season | Watch varied runner advances, force plays, double plays, sacrifices, errors, and between-pitch runner plays. See fielders cover bases, back up throws, and move into relay positions even when they never touch the ball. Verify the play log and box score from the same events. |
+| Deeper game simulation | Slice 4, then incremental enrichment | Watch varied runner advances, force plays, double plays, and fielders covering or backing up plays. Add sacrifices, errors, and between-pitch runner plays in later increments. Verify the play log and box score from the same events. |
 | League and game pages | After the first season | Open the league home page, jump from today’s slate to a game, and move between results, standings, rosters, and leaders without losing league or season context. |
 | Recent-game replay | After the live calendar | Replay a game inside the latest `n` completed games. Find an older result and its historical stats after detailed playback expires, and verify that the season totals are unchanged. |
 | Portraits and logos | After the text editor | See layered pixel-art portraits and team logos on roster and game pages. Upload a replacement logo, verify consistent team colors, and check upload usage as an admin. |
