@@ -1,4 +1,4 @@
-import type { BaseNumber, BaseRetirement, Hit, PlayOutcome, RunnerMove } from '#models/game-result';
+import type { BaseNumber, BaseRetirement, Hit, PlayAction, PlayOutcome, RunnerMove } from '#models/game-result';
 
 export type Bases = readonly [string | null, string | null, string | null];
 
@@ -15,6 +15,9 @@ export interface ResolvedPlay {
   readonly outsRecorded: number;
   readonly scoredPlayerIds: readonly string[];
   readonly retirements?: readonly BaseRetirement[];
+  readonly actions?: readonly PlayAction[];
+  readonly heldRunnerIds?: readonly string[];
+  readonly returnBase?: BaseNumber;
 }
 
 const hitDistances = { single: 1, double: 2, triple: 3, homeRun: 4 } satisfies Record<Hit, number>;
@@ -27,7 +30,9 @@ export function resolvePlay(
   outcome: PlayOutcome, { batterId, bases }: PlayContext, groundBallPlan: GroundBallPlan = 'batterAtFirst',
 ): ResolvedPlay {
   if (isHit(outcome)) return advanceOnHit(outcome, batterId, bases);
-  if (outcome === 'walk') return advanceOnWalk(batterId, bases);
+  if (outcome === 'walk' || outcome === 'hitByPitch' || outcome === 'reachedOnError') {
+    return advanceOnAward(outcome, batterId, bases);
+  }
   if (outcome === 'groundout') return resolveGroundout(batterId, bases, groundBallPlan);
   return { outcome, bases, outsRecorded: 1, scoredPlayerIds: [] };
 }
@@ -61,10 +66,10 @@ export function runnerMoves(bases: Bases, batterId: string, play: ResolvedPlay):
   return moves;
 }
 
-function advanceOnWalk(batterId: string, [first, second, third]: Bases): ResolvedPlay {
+function advanceOnAward(outcome: 'walk' | 'hitByPitch' | 'reachedOnError', batterId: string, [first, second, third]: Bases): ResolvedPlay {
   const forceThird = first !== null && second !== null;
   return {
-    outcome: 'walk',
+    outcome,
     bases: [batterId, first ?? second, forceThird ? second : third],
     outsRecorded: 0,
     scoredPlayerIds: forceThird && third !== null ? [third] : [],

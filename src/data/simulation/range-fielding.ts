@@ -1,0 +1,37 @@
+import type { RangeFieldingTuning } from '#simulation/models/fielding-tuning';
+
+export const standardRangeFielding: RangeFieldingTuning = {
+  speedEffect: 0.04,
+  readsEffectMs: 50,
+  commonLimit: 0.02,
+  rareOddsLimit: 1.25,
+  handlingEffect: 0.16,
+  rushOddsBoost: 0.2,
+  travelPerSecond: 0.099,
+  reactionMs: 230,
+  ground: {
+    rollBaseMs: 1540,
+    rollPerDistanceMs: 1800,
+    rollJitterMs: 260,
+    throwPerSecond: 0.415,
+    exchangeMs: 360,
+    throwSkillEffect: 0.04,
+    runnerMs: 4220,
+    raceSpreadMs: 425,
+    firstBaseCarryDistance: 0.16,
+    misplay: 0.062,
+  },
+  air: {
+    startDistance: 0.55,
+    hangBaseMs: 1740,
+    hangPerDegreeMs: 61,
+    hangJitterMs: 380,
+    raceSpreadMs: 460,
+    pickupMs: 280,
+    exchangeMs: 290,
+    misplay: 0.017,
+  },
+  ordinaryMarginMs: 240,
+  setupWindowMs: 400,
+  recoveryMs: 920,
+};

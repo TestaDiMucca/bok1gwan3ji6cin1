@@ -1,5 +1,6 @@
 import type { Weights } from '#helpers/random';
 import type { ContactOutcome, PitchKind } from '#models/game-result';
+import type { V3Tuning } from './v3-tuning.ts';
 
 export interface PitchingTuning {
   readonly mix: Readonly<Record<PitchKind, number>>;
@@ -33,6 +34,21 @@ export interface SimulationTuning {
   readonly contact: ContactTuning;
   readonly fielding: { readonly forceSecondRate: number };
   readonly ratings: PlayerRatingTuning;
+  readonly advanced?: AdvancedPlayTuning;
+  readonly v3?: V3Tuning;
+}
+
+export interface AdvancedPlayTuning {
+  readonly doublePlay: number;
+  readonly forceAtSecond: number;
+  readonly forceAtThird: number;
+  readonly forceAtHome: number;
+  readonly advancingGroundout: number;
+  readonly scoreFromSecondOnSingle: number;
+  readonly firstToThirdOnSingle: number;
+  readonly scoreFromFirstOnDouble: number;
+  readonly outfieldAssist: number;
+  readonly extraBaseTwoOutBoost: number;
 }
 
 export interface ContactTuning {

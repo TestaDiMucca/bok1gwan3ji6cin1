@@ -15,17 +15,25 @@ export function classifyContact(angle: number, tuning: ContactTuning): ContactKi
 }
 
 export function resolveContact(outcome: ContactOutcome, tuning: ContactTuning, random: Random): { outcome: FairBall; contact: BattedBall } {
+  return resolveSampledContact(outcome, sampleContact(outcome, tuning, random));
+}
+
+export function sampleContact(outcome: ContactOutcome, tuning: ContactTuning, random: Random) {
   const { angle, distance } = tuning.profiles[outcome];
   const roundedAngle = Math.round(sample(angle, random));
   const launchAngle = roundedAngle === 0 ? 0 : roundedAngle;
   const kind = classifyContact(launchAngle, tuning);
   const range = sample(distance, random) * (kind === 'popup' ? tuning.popupRange : 1);
   const spray = (random() * 2 - 1) * (Math.PI / 4);
-  const point = { x: Math.sin(spray) * range, y: Math.cos(spray) * range };
+  return { range, contact: { x: Math.sin(spray) * range, y: Math.cos(spray) * range, launchAngle, kind } };
+}
+
+export function resolveSampledContact(outcome: ContactOutcome, { contact, range }: ReturnType<typeof sampleContact>): { outcome: FairBall; contact: BattedBall } {
   if (outcome !== 'groundout' && outcome !== 'flyout') {
-    return { outcome, contact: { ...point, launchAngle, kind } };
+    return { outcome, contact };
   }
-  return { outcome: outsByContact[kind], contact: { ...point, launchAngle, kind, fielder: fieldingPosition(point, range) } };
+  const { kind } = contact;
+  return { outcome: outsByContact[kind], contact: { ...contact, fielder: fieldingPosition(contact, range) } };
 }
 
 function sample([low, high]: readonly [number, number], random: Random): number {

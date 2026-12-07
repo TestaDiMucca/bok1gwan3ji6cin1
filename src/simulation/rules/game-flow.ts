@@ -1,6 +1,7 @@
 import type { ExhibitionFixture } from '#models/exhibition';
-import type { BattingSide } from '#models/game-result';
-import { resolvePlay, type Bases, type ResolvedPlay } from './play-resolution.ts';
+import type { BattingSide, PlayOutcome, RunnerPlayEvent } from '#models/game-result';
+import { orderedPlay } from './advanced-plays.ts';
+import { isHit, resolvePlay, type Bases, type ResolvedPlay } from './play-resolution.ts';
 
 export interface GameState {
   readonly inning: number;
@@ -43,6 +44,19 @@ export function applyPlay(state: GameState, play: ResolvedPlay, fixture: Exhibit
   return { state: beginNextHalf(next, fixture), credited };
 }
 
+export function applyRunnerPlay(state: GameState, play: RunnerPlayEvent, fixture: ExhibitionFixture) {
+  const bases: [string | null, string | null, string | null] = [...state.bases];
+  bases[play.from - 1] = null;
+  const caught = play.outcome === 'caughtStealing';
+  if (!caught) bases[play.to - 1] = play.runnerId;
+  const next = { ...state, bases, outs: state.outs + Number(caught) };
+  if (next.outs < 3) return { state: next, stranded: bases };
+  if (next.inning >= fixture.rules.regulationInnings && gameIsOver(next)) {
+    return { state: { ...next, bases: openingState.bases, final: true }, stranded: bases };
+  }
+  return { state: beginNextHalf(next, fixture), stranded: bases };
+}
+
 function gameIsOver(state: GameState): boolean {
   const { away, home } = state.runs;
   if (state.batting === 'away') return state.outs === 3 && home > away;
@@ -58,13 +72,29 @@ function creditWalkOff(state: GameState, play: ResolvedPlay, fixture: Exhibition
   const scoredPlayerIds = play.scoredPlayerIds.slice(0, runsNeeded);
   const winner = scoredPlayerIds[runsNeeded - 1];
   const winningRunnerBase = state.bases.indexOf(winner);
-  let outcome = play.outcome;
-  if (winningRunnerBase === 2 && (outcome === 'double' || outcome === 'triple')) outcome = 'single';
-  if (winningRunnerBase === 1 && outcome === 'triple') outcome = 'double';
-
+  const outcome = walkOffOutcome(play.outcome, winningRunnerBase);
   const batterId = fixture.home.lineup[state.nextBatter.home].id;
+  if (play.actions) return creditTimedWalkOff(play, outcome, winner, batterId, state.outs);
   const bases = outcome === play.outcome ? play.bases : resolvePlay(outcome, { batterId, bases: state.bases }).bases;
   return { ...play, outcome, bases, scoredPlayerIds };
+}
+
+function walkOffOutcome(outcome: PlayOutcome, winningRunnerBase: number): PlayOutcome {
+  if (winningRunnerBase === 2 && (outcome === 'double' || outcome === 'triple')) return 'single';
+  if (winningRunnerBase === 1 && outcome === 'triple') return 'double';
+  return outcome;
+}
+
+function creditTimedWalkOff(play: ResolvedPlay, outcome: PlayOutcome, winner: string, batterId: string, outs: number): ResolvedPlay {
+  const actions = play.actions ?? [];
+  const winningAction = actions.findIndex(({ type, playerId }) => type === 'run' && playerId === winner);
+  const bases: [string | null, string | null, string | null] = [...play.bases];
+  if (outcome !== play.outcome && isHit(outcome)) {
+    const original = bases.indexOf(batterId);
+    if (original >= 0) bases[original] = null;
+    bases[outcome === 'single' ? 0 : 1] = batterId;
+  }
+  return { ...play, ...orderedPlay(outcome, bases, actions.slice(0, winningAction + 1), outs) };
 }
 
 function beginNextHalf(state: GameState, fixture: ExhibitionFixture): GameState {

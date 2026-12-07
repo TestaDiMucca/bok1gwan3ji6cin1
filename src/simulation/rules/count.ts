@@ -1,6 +1,6 @@
 import type { Count, PitchOutcome } from '#models/game-result';
 
-type CountResult = { readonly count: Count } | { readonly result: 'walk' | 'strikeout' | 'inPlay' };
+type CountResult = { readonly count: Count } | { readonly result: 'walk' | 'strikeout' | 'inPlay' | 'hitByPitch' };
 
 export function advanceCount(count: Count, outcome: PitchOutcome): CountResult {
   switch (outcome) {
@@ -13,5 +13,7 @@ export function advanceCount(count: Count, outcome: PitchOutcome): CountResult {
       return { count: { ...count, strikes: Math.min(2, count.strikes + 1) } };
     case 'inPlay':
       return { result: 'inPlay' };
+    case 'hitByPitch':
+      return { result: 'hitByPitch' };
   }
 }

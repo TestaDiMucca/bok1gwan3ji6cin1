@@ -1,0 +1,35 @@
+export interface RangeFieldingTuning {
+  readonly speedEffect: number;
+  readonly readsEffectMs: number;
+  readonly commonLimit: number;
+  readonly rareOddsLimit: number;
+  readonly handlingEffect: number;
+  readonly rushOddsBoost: number;
+  readonly travelPerSecond: number;
+  readonly reactionMs: number;
+  readonly ground: {
+    readonly rollBaseMs: number;
+    readonly rollPerDistanceMs: number;
+    readonly rollJitterMs: number;
+    readonly throwPerSecond: number;
+    readonly exchangeMs: number;
+    readonly throwSkillEffect: number;
+    readonly runnerMs: number;
+    readonly raceSpreadMs: number;
+    readonly firstBaseCarryDistance: number;
+    readonly misplay: number;
+  };
+  readonly air: {
+    readonly startDistance: number;
+    readonly hangBaseMs: number;
+    readonly hangPerDegreeMs: number;
+    readonly hangJitterMs: number;
+    readonly raceSpreadMs: number;
+    readonly pickupMs: number;
+    readonly exchangeMs: number;
+    readonly misplay: number;
+  };
+  readonly ordinaryMarginMs: number;
+  readonly setupWindowMs: number;
+  readonly recoveryMs: number;
+}

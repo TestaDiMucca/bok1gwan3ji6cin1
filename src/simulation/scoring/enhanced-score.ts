@@ -1,0 +1,76 @@
+import type { ExhibitionFixture } from '#models/exhibition';
+import type { GamePosition, PlateAppearanceEvent, RunnerPlayEvent } from '#models/game-result';
+import { createEarnedRunTracker } from './earned-runs.ts';
+import type { plateAppearanceCredits, PlateAppearanceScoringContext } from './plate-appearance-credits.ts';
+
+type Half = Pick<PlateAppearanceEvent, 'batting' | 'inning'>;
+type Credits = ReturnType<typeof plateAppearanceCredits>;
+
+export type HalfScoringContext = Half & { readonly bases?: GamePosition['bases'] };
+
+function emptyBattingDetails() {
+  return { plateAppearances: 0, hitByPitch: 0, sacrificeFlies: 0, sacrificeBunts: 0, groundedIntoDoublePlay: 0, stolenBases: 0, caughtStealing: 0 };
+}
+
+function teamDetails(team: ExhibitionFixture['away']) {
+  return {
+    batting: new Map(team.lineup.map(({ id }) => [id, emptyBattingDetails()])),
+    pitching: { earnedRuns: 0, hitBatters: 0 },
+    risp: { hits: 0, atBats: 0 },
+    leftOnBase: 0,
+  };
+}
+
+export function createEnhancedScoring(fixture: ExhibitionFixture) {
+  const teams = { away: teamDetails(fixture.away), home: teamDetails(fixture.home) };
+  const earned = createEarnedRunTracker();
+  let half: (Half & { leftOnBase: number }) | undefined;
+
+  function halfAt({ batting, inning }: Half) {
+    if (half?.batting !== batting || half.inning !== inning) {
+      const automaticRunner = fixture.rules.automaticRunner && inning > fixture.rules.regulationInnings;
+      half = { batting, inning, leftOnBase: Number(automaticRunner) };
+    }
+    return half;
+  }
+
+  function record(play: PlateAppearanceEvent, context: PlateAppearanceScoringContext, credits: Credits) {
+    const offense = teams[play.batting];
+    const defense = teams[play.batting === 'away' ? 'home' : 'away'];
+    const batter = offense.batting.get(play.batterId);
+    if (!batter) throw new Error(`Unknown batter ${play.batterId}.`);
+
+    batter.plateAppearances++;
+    batter.hitByPitch += credits.hitByPitch;
+    batter.sacrificeFlies += credits.sacrificeFlies;
+    batter.sacrificeBunts += credits.sacrificeBunts;
+    batter.groundedIntoDoublePlay += credits.groundedIntoDoublePlay;
+    defense.pitching.hitBatters += credits.hitByPitch;
+    defense.pitching.earnedRuns += earned.record(play, context);
+    if (context.basesBefore[1] !== null || context.basesBefore[2] !== null) {
+      offense.risp.hits += credits.hits;
+      offense.risp.atBats += credits.atBats;
+    }
+    // A third-out force or tag can truncate the recorded destinations. Prove
+    // the half's LOB from completed appearances, the automatic runner, runs and outs.
+    halfAt(play).leftOnBase += 1 - credits.runs - play.outsRecorded;
+  }
+
+  function recordRunner(play: RunnerPlayEvent) {
+    const runner = teams[play.batting].batting.get(play.runnerId);
+    if (!runner) throw new Error(`Unknown runner ${play.runnerId}.`);
+    const caught = Number(play.outcome === 'caughtStealing');
+    runner.stolenBases += 1 - caught;
+    runner.caughtStealing += caught;
+    halfAt(play).leftOnBase -= caught;
+    earned.recordRunner(play);
+  }
+
+  function finishHalf({ batting, inning }: HalfScoringContext) {
+    if (half?.batting !== batting || half.inning !== inning) return;
+    teams[batting].leftOnBase += half.leftOnBase;
+    half = undefined;
+  }
+
+  return { teams, record, recordRunner, finishHalf };
+}

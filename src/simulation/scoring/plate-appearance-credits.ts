@@ -1,0 +1,45 @@
+import type { GamePosition, PlateAppearanceEvent } from '#models/game-result';
+import { isHit } from '#simulation/rules/play-resolution';
+
+type Bases = GamePosition['bases'];
+
+export interface PlateAppearanceScoringContext {
+  readonly basesBefore: Bases;
+  readonly outsBefore: number;
+  readonly basesAfter: Bases;
+  readonly reconstruct: (bases: Bases, outs: number) => {
+    readonly bases: Bases;
+    readonly outsRecorded: number;
+    readonly scoredPlayerIds: readonly string[];
+  };
+}
+
+export function plateAppearanceCredits(play: PlateAppearanceEvent, context?: PlateAppearanceScoringContext) {
+  const { outcome, scoredPlayerIds } = play;
+  const walks = Number(outcome === 'walk');
+  const runs = scoredPlayerIds.length;
+  const hitByPitch = Number(context !== undefined && outcome === 'hitByPitch');
+  const sacrificeFlies = Number(context !== undefined && outcome === 'sacrificeFly');
+  const sacrificeBunts = Number(context !== undefined && outcome === 'sacrificeBunt');
+  return {
+    atBats: 1 - walks - hitByPitch - sacrificeFlies - sacrificeBunts,
+    hits: Number(isHit(outcome)),
+    walks,
+    strikeouts: Number(outcome === 'strikeout'),
+    runs,
+    runsBattedIn: runsBattedIn(play, context),
+    hitByPitch,
+    sacrificeFlies,
+    sacrificeBunts,
+    groundedIntoDoublePlay: Number(context !== undefined && outcome === 'doublePlay' && play.contact?.kind === 'groundBall'),
+  };
+}
+
+function runsBattedIn(play: PlateAppearanceEvent, context?: PlateAppearanceScoringContext): number {
+  if (play.outcome === 'doublePlay') return 0;
+  if (!context || play.outcome !== 'reachedOnError') return play.scoredPlayerIds.length;
+
+  const runner = context.basesBefore[2];
+  return Number(context.outsBefore < 2 && runner !== null && play.scoredPlayerIds.includes(runner)
+    && context.reconstruct(context.basesBefore, context.outsBefore).scoredPlayerIds.includes(runner));
+}

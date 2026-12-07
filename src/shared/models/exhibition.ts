@@ -1,5 +1,5 @@
 import type { GameBoxScore, GameLineScore, GamePitchEvent, GamePosition, GameResult, PitchEvent } from './game-result.ts';
-import type { BatterProfile, PitcherProfile } from './player-profile.ts';
+import type { BatterProfile, FieldingProfile, PitcherProfile, PlayerTraits } from './player-profile.ts';
 
 export type Position = 'C' | '1B' | '2B' | '3B' | 'SS' | 'LF' | 'CF' | 'RF' | 'DH';
 export type FieldingPosition = Exclude<Position, 'DH'> | 'P';
@@ -8,10 +8,15 @@ export type ThrowingHand = 'left' | 'right';
 export interface Player {
   readonly id: string;
   readonly name: string;
+  readonly firstName?: string;
+  readonly lastName?: string;
+  readonly traits?: PlayerTraits;
+  readonly fieldingProfile?: FieldingProfile;
 }
 
 export interface LineupPlayer extends Player {
   readonly position: Position;
+  readonly bats?: ThrowingHand | 'switch';
   readonly battingProfile?: BatterProfile;
 }
 
@@ -51,7 +56,7 @@ export type ExhibitionSnapshot = ExhibitionFixture & (
     readonly status: 'final';
     readonly result: GameResult;
     readonly position: GamePosition;
-    readonly latest: GamePitchEvent;
+    readonly latest: GamePitchEvent | null;
     readonly lastBallInPlay: GamePitchEvent | null;
     readonly atBat: AtBatView;
   }
@@ -67,4 +72,5 @@ export interface ExhibitionUpdate {
   readonly snapshot: ExhibitionSnapshot;
   readonly cursor: number;
   readonly events: readonly GamePitchEvent[];
+  readonly historyAvailable?: boolean;
 }

@@ -1,16 +1,11 @@
 import { weightedChoice, type Random, type Weights } from '#helpers/random';
-import type { BattingSide, Count, Pitch, PitchKind } from '#models/game-result';
+import type { BattingSide, Count, Pitch } from '#models/game-result';
+import type { PitchOffering, PitchRepertoire } from '#models/player-profile';
 import type { PitchingTuning } from '#simulation/models/tuning';
 
-interface PitchOffering {
-  readonly kind: PitchKind;
-  readonly velocity: number;
-}
+export type PitchingMatchup = Readonly<Record<BattingSide, PitchRepertoire>>;
 
-type Repertoire = readonly [PitchOffering, ...PitchOffering[]];
-export type PitchingMatchup = Readonly<Record<BattingSide, Repertoire>>;
-
-export function selectPitch(repertoire: Repertoire, count: Count, tuning: PitchingTuning, random: Random): Pitch {
+export function selectPitch(repertoire: PitchRepertoire, count: Count, tuning: PitchingTuning, random: Random): Pitch {
   const [first, ...other] = repertoire;
   const choices: Weights<PitchOffering> = [
     [first, tuning.mix[first.kind]],

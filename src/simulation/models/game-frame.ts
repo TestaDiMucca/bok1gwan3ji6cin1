@@ -1,0 +1,19 @@
+import type { ExhibitionFixture } from '#models/exhibition';
+import type { Count, GameBoxScore, GameLineScore, GamePitchEvent, GamePosition, GameResult } from '#models/game-result';
+import type { GameState } from '#simulation/rules/game-flow';
+
+export const emptyCount: Count = { balls: 0, strikes: 0 };
+export const pitchLimit = 10_000;
+
+export interface GameFrame {
+  readonly event: GamePitchEvent;
+  readonly position: GamePosition;
+  readonly lineScore: GameLineScore;
+  readonly boxScore: GameBoxScore;
+  readonly result?: GameResult;
+}
+
+export function positionAt(state: GameState, count: Count, fixture: ExhibitionFixture): GamePosition {
+  const { inning, batting, outs, bases, runs, nextBatter } = state;
+  return { inning, batting, outs, bases, runs, count, batterId: fixture[batting].lineup[nextBatter[batting]].id };
+}

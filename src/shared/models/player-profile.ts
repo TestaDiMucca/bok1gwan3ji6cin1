@@ -1,10 +1,37 @@
 /** Each rating is relative to the league baseline, from -1 to +1. Omitted ratings are neutral. */
+export interface PlayerTraits {
+  readonly strength?: number;
+  readonly speed?: number;
+  readonly reads?: number;
+  readonly riskAppetite?: number;
+}
+
+export interface FieldingProfile {
+  readonly handling?: number;
+  readonly arm?: number;
+  readonly exchange?: number;
+}
+
 export interface BatterProfile {
   readonly contact?: number;
   readonly power?: number;
+  readonly boxSetup?: number;
 }
 
 export interface PitcherProfile {
   readonly whiff?: number;
   readonly groundBallTendency?: number;
+  readonly command?: number;
+  readonly delivery?: number;
+  readonly pitchPace?: number;
+  readonly stretchPace?: number;
 }
+import type { PitchKind } from './game-result.ts';
+
+
+export interface PitchOffering {
+  readonly kind: PitchKind;
+  readonly velocity: number;
+}
+
+export type PitchRepertoire = readonly [PitchOffering, ...PitchOffering[]];
