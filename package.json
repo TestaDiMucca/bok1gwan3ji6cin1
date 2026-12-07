@@ -43,6 +43,8 @@
     "dev": "concurrently --kill-others --names api,web --prefix-colors cyan,magenta npm:dev:api \"node scripts/wait-for-dev-api.mjs && npm run dev:web\"",
     "dev:api": "node --conditions=source --watch src/server/index.ts --api-only",
     "dev:web": "vite",
+    "dev:reseed": "node --conditions=source src/server/seeding/reseed.ts",
+    "dev:simulate": "node --conditions=source src/server/league/simulate-season.ts",
     "build": "tsc -p tsconfig.server.json && vite build",
     "start": "node dist/server/index.js",
     "setup:league": "node --conditions=source src/server/seeding/setup.ts",
