@@ -69,3 +69,29 @@ it('shows pitches and strikes for each appearance in order', () => {
   expect(markup).toContain('Reyes 20–12 · Park 10–6');
   expect(markup).not.toContain('30–18');
 });
+
+it('formats passed balls as pitching notes and hides zero or unavailable counts', () => {
+  const team = exhibitionFixture.away;
+  const score = createScorecard(exhibitionFixture, 4).boxScore().away;
+  const catcher = {
+    playerId: team.lineup.find((player) => player.position === 'C')!.id,
+    position: 'C' as const,
+    games: 1,
+    starts: 1,
+    outs: 3,
+    putouts: 0,
+    assists: 0,
+    errors: 0,
+    doublePlays: 0,
+  };
+  const render = (passedBalls?: number) =>
+    renderToStaticMarkup(
+      createElement(PitchingNotes, {
+        team,
+        score: { ...score, fielding: [{ ...catcher, passedBalls }] },
+      }),
+    );
+  expect(render(2)).toMatch(/<dt>PB<\/dt><dd>[^<]+ 2<\/dd>/);
+  expect(render(0)).not.toContain('<dt>PB</dt>');
+  expect(render()).not.toContain('<dt>PB</dt>');
+});

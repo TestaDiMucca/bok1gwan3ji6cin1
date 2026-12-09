@@ -57,9 +57,18 @@ export function PitchingNotes({ score, team }: { score: TeamBoxScore; team: Exhi
         [copy.notes.groundAirOuts, pairedCounts(details?.groundOuts, details?.airOuts)],
         [copy.notes.battersFaced, details?.battersFaced],
         [copy.notes.hitBatters, details?.hitBatters],
+        [copy.columns.passedBalls, passedBalls(team, score)],
       ]}
     />
   );
+}
+
+function passedBalls(team: ExhibitionTeam, score: TeamBoxScore) {
+  const names = new Map(gamePlayers(team).map((player) => [player.id, playerSurname(player)]));
+  return score.fielding
+    ?.filter((line) => line.position === 'C' && (line.passedBalls ?? 0) > 0)
+    .map((line) => `${names.get(line.playerId) ?? line.playerId} ${line.passedBalls}`)
+    .join(' · ');
 }
 
 function pitchesAndStrikes(team: ExhibitionTeam, score: TeamBoxScore) {
