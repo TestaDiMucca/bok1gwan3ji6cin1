@@ -14,7 +14,9 @@ export function createLeaguePlayback(frozen: FrozenGame) {
       const after = playback.snapshot();
       const fielding = opposite(event.batting);
       // Rule 9.17(c) considers earned runs that scored during the outing, including those charged to a predecessor.
-      const earned = event.play?.scoredPlayerIds.length ? earnedRuns(after, fielding) - earnedRuns(before, fielding) : 0;
+      const earned = event.play?.scoredPlayerIds.length
+        ? earnedRuns(after, fielding) - earnedRuns(before, fielding)
+        : 0;
       scorer.record(event, before.position, after.position, earned);
     }
     return event;
@@ -28,7 +30,15 @@ export function createLeaguePlayback(frozen: FrozenGame) {
   return { ...playback, advance, pitchingDecisions };
 }
 
-function earnedRuns(snapshot: ReturnType<ReturnType<typeof createPlayback>['snapshot']>, side: BattingSide) {
+function earnedRuns(
+  snapshot: ReturnType<ReturnType<typeof createPlayback>['snapshot']>,
+  side: BattingSide,
+) {
   const score = snapshot.status === 'final' ? snapshot.result : snapshot.boxScore;
-  return score[side].pitchingAppearances?.reduce((total, { details }) => total + (details.earnedRuns ?? 0), 0) ?? 0;
+  return (
+    score[side].pitchingAppearances?.reduce(
+      (total, { details }) => total + (details.earnedRuns ?? 0),
+      0,
+    ) ?? 0
+  );
 }

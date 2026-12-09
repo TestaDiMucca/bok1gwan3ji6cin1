@@ -17,18 +17,26 @@ export function hasSpareCoverage({ lineup, bench }: BenchContext, position: Posi
     if (bench.some((player) => canCover(player, vacancy))) return true;
     for (const player of lineup) {
       const assignment = player.position;
-      if (assignment !== 'P' && assignment !== 'DH' && canCover(player, vacancy)) reachable.add(assignment);
+      if (assignment !== 'P' && assignment !== 'DH' && canCover(player, vacancy))
+        reachable.add(assignment);
     }
   }
   return false;
 }
 
-export function bestDepthReplacement(context: BenchContext, slot: number, value: (player: LineupPlayer) => number, policy: SubstitutionPolicy) {
+export function bestDepthReplacement(
+  context: BenchContext,
+  slot: number,
+  value: (player: LineupPlayer) => number,
+  policy: SubstitutionPolicy,
+) {
   const outgoing = context.lineup[slot];
   const position = outgoing.position === 'P' ? 'DH' : outgoing.position;
   const candidates = context.bench.filter((player) => canCover(player, position));
   if (!candidates.length) return undefined;
-  const protectedRoles = premiumPositions.filter((role) => role !== position && hasSpareCoverage(context, role));
+  const protectedRoles = premiumPositions.filter(
+    (role) => role !== position && hasSpareCoverage(context, role),
+  );
   const outgoingValue = value(outgoing);
   let best: { player: LineupPlayer; gain: number } | undefined;
   for (const player of candidates) {
@@ -40,11 +48,18 @@ export function bestDepthReplacement(context: BenchContext, slot: number, value:
   return best;
 }
 
-function lostCoverage(before: BenchContext, slot: number, player: LineupPlayer, position: Position,
-  protectedRoles: readonly (typeof premiumPositions)[number][]) {
+function lostCoverage(
+  before: BenchContext,
+  slot: number,
+  player: LineupPlayer,
+  position: Position,
+  protectedRoles: readonly (typeof premiumPositions)[number][],
+) {
   if (!protectedRoles.length) return [];
   const after = {
-    lineup: before.lineup.map((fielder, index) => index === slot ? { ...player, position } : fielder),
+    lineup: before.lineup.map((fielder, index) =>
+      index === slot ? { ...player, position } : fielder,
+    ),
     bench: before.bench.filter(({ id }) => id !== player.id),
   };
   const catchers = { ...after, lineup: after.lineup.filter(({ id }) => id !== player.id) };

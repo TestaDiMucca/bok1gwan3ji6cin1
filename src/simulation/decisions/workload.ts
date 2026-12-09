@@ -13,9 +13,15 @@ export function newOuting(): Outing {
   return { pitches: 0, batters: 0, endedHalf: false, misses: [] };
 }
 
-export function workloadBudget(pitcher: GamePitcher & Partial<AvailablePitcher>, tuning: StaffTuning): number {
+export function workloadBudget(
+  pitcher: GamePitcher & Partial<AvailablePitcher>,
+  tuning: StaffTuning,
+): number {
   const [center, spread] = tuning.budgets[pitcher.workloadRole ?? 'starter'];
-  const recent = Math.min(tuning.maxRecentCost, (pitcher.recentPitches ?? 0) * tuning.recentPitchCost);
+  const recent = Math.min(
+    tuning.maxRecentCost,
+    (pitcher.recentPitches ?? 0) * tuning.recentPitchCost,
+  );
   return center + boundedRating(pitcher.pitchingProfile?.stamina) * spread - recent;
 }
 

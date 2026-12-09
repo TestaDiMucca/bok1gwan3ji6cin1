@@ -5,7 +5,11 @@ import { gamePlayers } from '#helpers/game-players';
 import type { ExhibitionTeam, Player } from '#models/exhibition';
 import type { PitchingDecisions, TeamBoxScore } from '#models/game-result';
 import type { GamePhase, LeagueTeamSummary } from '#models/league/league';
-import type { CareerSeasonStats, PlayerBiography, PlayerCareerStats } from '#models/league/league-stats';
+import type {
+  CareerSeasonStats,
+  PlayerBiography,
+  PlayerCareerStats,
+} from '#models/league/league-stats';
 import { displayPlayerName } from '#server/players/display-name';
 import { careerTotals, gameCredits } from './career-totals.ts';
 import { seasonLabel } from '#server/league/season-label';
@@ -59,27 +63,55 @@ const careerGames = `
 
 type CareerProfile = Omit<PlayerCareerStats, 'seasons' | 'totals'>;
 
-export function readPlayerCareer(database: DatabaseSync, playerId: string, leagueId = 'continental', number?: number): PlayerCareerStats | undefined {
+export function readPlayerCareer(
+  database: DatabaseSync,
+  playerId: string,
+  leagueId = 'continental',
+  number?: number,
+): PlayerCareerStats | undefined {
   const profile = currentProfile(database, playerId);
-  const rows = database.prepare(careerGames).all({ $player: playerId }) as unknown as CareerGameRow[];
-  if (profile?.team.leagueId !== leagueId && !rows.some((row) => row.leagueId === leagueId)) return undefined;
+  const rows = database
+    .prepare(careerGames)
+    .all({ $player: playerId }) as unknown as CareerGameRow[];
+  if (profile?.team.leagueId !== leagueId && !rows.some((row) => row.leagueId === leagueId))
+    return undefined;
   const totals = { regular: careerTotals(), postseason: careerTotals() };
-  const byStint = new Map<string, {
-    context: Pick<CareerSeasonStats, 'seasonId' | 'season' | 'team' | 'phase'>;
-    totals: ReturnType<typeof careerTotals>;
-  }>();
+  const byStint = new Map<
+    string,
+    {
+      context: Pick<CareerSeasonStats, 'seasonId' | 'season' | 'team' | 'phase'>;
+      totals: ReturnType<typeof careerTotals>;
+    }
+  >();
   let historical: CareerProfile | undefined;
 
   for (const row of rows) {
-    const frozen = JSON.parse(row.frozen) as ExhibitionTeam & Partial<Pick<LeagueTeamSummary, 'location'>>;
+    const frozen = JSON.parse(row.frozen) as ExhibitionTeam &
+      Partial<Pick<LeagueTeamSummary, 'location'>>;
     const key = JSON.stringify([row.seasonId, row.phase, row.teamId]);
-    const stint = byStint.get(key) ?? { context: {
-      seasonId: row.seasonId, season: seasonLabel({ ...row, id: row.seasonId }),
-      team: { ...creditedTeam(row, frozen), ...readSeasonClubBranding(database, row.seasonId, row.teamId) }, phase: row.phase,
-    }, totals: careerTotals() };
-    if (!profile && !historical) historical = frozenProfile(database, frozen, playerId, stint.context.team);
-    const credits = gameCredits(JSON.parse(row.box) as TeamBoxScore, playerId, frozen.startingPitcher?.id, row);
-    const pitchingRecord = row.decisions ? recordForAppearance(JSON.parse(row.decisions) as PitchingDecisions, playerId) : undefined;
+    const stint = byStint.get(key) ?? {
+      context: {
+        seasonId: row.seasonId,
+        season: seasonLabel({ ...row, id: row.seasonId }),
+        team: {
+          ...creditedTeam(row, frozen),
+          ...readSeasonClubBranding(database, row.seasonId, row.teamId),
+        },
+        phase: row.phase,
+      },
+      totals: careerTotals(),
+    };
+    if (!profile && !historical)
+      historical = frozenProfile(database, frozen, playerId, stint.context.team);
+    const credits = gameCredits(
+      JSON.parse(row.box) as TeamBoxScore,
+      playerId,
+      frozen.startingPitcher?.id,
+      row,
+    );
+    const pitchingRecord = row.decisions
+      ? recordForAppearance(JSON.parse(row.decisions) as PitchingDecisions, playerId)
+      : undefined;
     totals[row.phase].add({ ...credits, pitchingRecord });
     stint.totals.add({ ...credits, pitchingRecord });
     byStint.set(key, stint);
@@ -87,50 +119,135 @@ export function readPlayerCareer(database: DatabaseSync, playerId: string, leagu
 
   const identity = profile ?? historical;
   if (!identity) return undefined;
-  const seasons = [...byStint.values()].map((entry) => ({ ...entry.context, ...entry.totals.read() }));
-  const requested = seasons.find(({ team, season }) => team.leagueId === leagueId && season.number === number);
+  const seasons = [...byStint.values()].map((entry) => ({
+    ...entry.context,
+    ...entry.totals.read(),
+  }));
+  const requested = seasons.find(
+    ({ team, season }) => team.leagueId === leagueId && season.number === number,
+  );
   const team = requested?.team ?? profileTeam(database, identity.team, leagueId, number);
-  return { ...identity, team, seasons,
-    totals: { regular: totals.regular.read(), postseason: totals.postseason.read() } };
+  return {
+    ...identity,
+    team,
+    seasons,
+    totals: { regular: totals.regular.read(), postseason: totals.postseason.read() },
+  };
 }
 
-function creditedTeam(row: CareerGameRow, frozen: ExhibitionTeam & Partial<Pick<LeagueTeamSummary, 'location'>>): LeagueTeamSummary {
-  return { id: frozen.id ?? row.teamId, name: frozen.name ?? row.teamName, abbreviation: frozen.abbreviation ?? row.teamAbbreviation,
-    location: frozen.location ?? row.location, leagueId: row.leagueId };
+function creditedTeam(
+  row: CareerGameRow,
+  frozen: ExhibitionTeam & Partial<Pick<LeagueTeamSummary, 'location'>>,
+): LeagueTeamSummary {
+  return {
+    id: frozen.id ?? row.teamId,
+    name: frozen.name ?? row.teamName,
+    abbreviation: frozen.abbreviation ?? row.teamAbbreviation,
+    location: frozen.location ?? row.location,
+    leagueId: row.leagueId,
+  };
 }
 
-function profileTeam(database: DatabaseSync, team: LeagueTeamSummary, leagueId: string, number?: number): LeagueTeamSummary {
+function profileTeam(
+  database: DatabaseSync,
+  team: LeagueTeamSummary,
+  leagueId: string,
+  number?: number,
+): LeagueTeamSummary {
   if (team.leagueId !== leagueId) return team;
-  const row = database.prepare(`SELECT s.id FROM seasons s JOIN season_clubs sc ON sc.season_id=s.id
+  const row = database
+    .prepare(
+      `SELECT s.id FROM seasons s JOIN season_clubs sc ON sc.season_id=s.id
     WHERE s.league_id=? AND sc.team_id=? AND s.schedule_published=1 AND (? IS NULL OR s.number=?)
-    ORDER BY s.number DESC LIMIT 1`).get(leagueId, team.id, number ?? null, number ?? null);
+    ORDER BY s.number DESC LIMIT 1`,
+    )
+    .get(leagueId, team.id, number ?? null, number ?? null);
   return row ? { ...team, ...readSeasonClubBranding(database, String(row.id), team.id) } : team;
 }
 
 function currentProfile(database: DatabaseSync, id: string): CareerProfile | undefined {
-  const row = database.prepare(`
+  const row = database
+    .prepare(
+      `
     SELECT p.player, p.role, t.id AS teamId, t.name AS teamName, t.location, t.abbreviation, d.league_id AS leagueId,
       l.portrait_caps AS caps
     FROM roster_players p JOIN teams t ON t.id = p.team_id JOIN divisions d ON d.id = t.division_id
     JOIN leagues l ON l.id=d.league_id WHERE p.id = ?
-  `).get(id);
+  `,
+    )
+    .get(id);
   if (!row) return undefined;
-  const player = JSON.parse(String(row.player)) as Player & PlayerBiography & Pick<CareerProfile, 'position'>;
-  const team = { id: String(row.teamId), name: String(row.teamName), location: String(row.location),
-    abbreviation: String(row.abbreviation), leagueId: String(row.leagueId), portraitCaps: row.caps !== 0 };
-  return profileFromPlayer(database, player, team, player.position ?? (row.role === 'pitcher' ? 'P' : undefined));
+  const player = JSON.parse(String(row.player)) as Player &
+    PlayerBiography &
+    Pick<CareerProfile, 'position'>;
+  const team = {
+    id: String(row.teamId),
+    name: String(row.teamName),
+    location: String(row.location),
+    abbreviation: String(row.abbreviation),
+    leagueId: String(row.leagueId),
+    portraitCaps: row.caps !== 0,
+  };
+  return profileFromPlayer(
+    database,
+    player,
+    team,
+    player.position ?? (row.role === 'pitcher' ? 'P' : undefined),
+  );
 }
 
-function frozenProfile(database: DatabaseSync, frozen: ExhibitionTeam, id: string, team: LeagueTeamSummary): CareerProfile | undefined {
+function frozenProfile(
+  database: DatabaseSync,
+  frozen: ExhibitionTeam,
+  id: string,
+  team: LeagueTeamSummary,
+): CareerProfile | undefined {
   const player = gamePlayers(frozen).find((candidate) => candidate.id === id);
   if (!player) return undefined;
   return profileFromPlayer(database, player, team, 'position' in player ? player.position : 'P');
 }
 
-function profileFromPlayer(database: DatabaseSync, player: Player & PlayerBiography, team: LeagueTeamSummary,
-  position: CareerProfile['position']): CareerProfile {
-  const { id, name, firstName, lastName, traits, nickname, hometown, age, height, weight, hobbies, bats, throws, secondaryPositions } = player;
-  const city = hometown ? database.prepare('SELECT name FROM world_cities WHERE id=?').get(hometown)?.name : undefined;
-  return { ...displayPlayerName({ id, name, firstName, lastName }), traits, position, team, portrait: player.portrait,
-    biography: { nickname, hometown: typeof city === 'string' ? city : undefined, age, height, weight, hobbies, bats, throws, secondaryPositions } };
+function profileFromPlayer(
+  database: DatabaseSync,
+  player: Player & PlayerBiography,
+  team: LeagueTeamSummary,
+  position: CareerProfile['position'],
+): CareerProfile {
+  const {
+    id,
+    name,
+    firstName,
+    lastName,
+    traits,
+    nickname,
+    hometown,
+    age,
+    height,
+    weight,
+    hobbies,
+    bats,
+    throws,
+    secondaryPositions,
+  } = player;
+  const city = hometown
+    ? database.prepare('SELECT name FROM world_cities WHERE id=?').get(hometown)?.name
+    : undefined;
+  return {
+    ...displayPlayerName({ id, name, firstName, lastName }),
+    traits,
+    position,
+    team,
+    portrait: player.portrait,
+    biography: {
+      nickname,
+      hometown: typeof city === 'string' ? city : undefined,
+      age,
+      height,
+      weight,
+      hobbies,
+      bats,
+      throws,
+      secondaryPositions,
+    },
+  };
 }

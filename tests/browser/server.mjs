@@ -15,7 +15,12 @@ try {
   database.close();
 }
 
-const app = buildApp({ dataDirectory: directory, exhibitionPitchMs: 22, leaguePacing: { pitchMs: 18, slatePauseMs: 2500 }, webRoot: fileURLToPath(new URL('../../dist/web', import.meta.url)) });
+const app = buildApp({
+  dataDirectory: directory,
+  exhibitionPitchMs: 22,
+  leaguePacing: { pitchMs: 18, slatePauseMs: 2500 },
+  webRoot: fileURLToPath(new URL('../../dist/web', import.meta.url)),
+});
 async function close() {
   await app.close();
   rmSync(directory, { recursive: true, force: true });

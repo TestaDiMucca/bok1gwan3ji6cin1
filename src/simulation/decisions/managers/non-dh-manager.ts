@@ -5,21 +5,55 @@ import { bestDepthReplacement } from './bench-depth.ts';
 import { battingValue, defenseValue } from './manager.ts';
 import { mayReplacePitcher, workloadBudget, type Outing } from '#simulation/decisions/workload';
 
-export function preferReliefPinchHit(pitcher: GamePitcher & Partial<AvailablePitcher>, outing: Outing, game: {
-  readonly state: GameState; readonly innings: number; readonly deficit: number; readonly starterId: string;
-}, tuning: StaffTuning) {
+export function preferReliefPinchHit(
+  pitcher: GamePitcher & Partial<AvailablePitcher>,
+  outing: Outing,
+  game: {
+    readonly state: GameState;
+    readonly innings: number;
+    readonly deficit: number;
+    readonly starterId: string;
+  },
+  tuning: StaffTuning,
+) {
   const { state, innings, deficit, starterId } = game;
   const policy = tuning.substitutions?.nonDh;
-  if (!policy || pitcher.id === starterId || pitcher.trainedPitcher === false || !mayReplacePitcher(outing)) return false;
-  if (state.inning < innings - policy.reliefPinchHitFromEnd || Math.abs(deficit) > policy.reliefPinchHitMargin) return false;
-  const bulkStillUseful = pitcher.workloadRole === 'long' && outing.pitches < workloadBudget(pitcher, tuning) * tuning.fatigueStart;
+  if (
+    !policy ||
+    pitcher.id === starterId ||
+    pitcher.trainedPitcher === false ||
+    !mayReplacePitcher(outing)
+  )
+    return false;
+  if (
+    state.inning < innings - policy.reliefPinchHitFromEnd ||
+    Math.abs(deficit) > policy.reliefPinchHitMargin
+  )
+    return false;
+  const bulkStillUseful =
+    pitcher.workloadRole === 'long' &&
+    outing.pitches < workloadBudget(pitcher, tuning) * tuning.fatigueStart;
   return !(policy.keepLongReliefBeforeLate && bulkStillUseful && state.inning < innings - 2);
 }
 
-export function doubleSwitch({ lineup, bench, pitcherSlot, due, lead, arm }: {
-  readonly lineup: readonly LineupPlayer[]; readonly bench: readonly LineupPlayer[];
-  readonly pitcherSlot: number; readonly due: number; readonly lead: number; readonly arm: AvailablePitcher;
-}, policy: SubstitutionPolicy) {
+export function doubleSwitch(
+  {
+    lineup,
+    bench,
+    pitcherSlot,
+    due,
+    lead,
+    arm,
+  }: {
+    readonly lineup: readonly LineupPlayer[];
+    readonly bench: readonly LineupPlayer[];
+    readonly pitcherSlot: number;
+    readonly due: number;
+    readonly lead: number;
+    readonly arm: AvailablePitcher;
+  },
+  policy: SubstitutionPolicy,
+) {
   const settings = policy.nonDh;
   if (!settings || pitcherSlot < 0 || lineup[pitcherSlot].position !== 'P') return undefined;
   if (!canSpendFielder(lead, arm, settings)) return undefined;
@@ -40,6 +74,13 @@ export function doubleSwitch({ lineup, bench, pitcherSlot, due, lead, arm }: {
   return best;
 }
 
-function canSpendFielder(lead: number, arm: AvailablePitcher, settings: NonNullable<SubstitutionPolicy['nonDh']>) {
-  return Math.abs(lead) <= settings.doubleSwitchMargin && (!settings.doubleSwitchBulkOnly || arm.workloadRole !== 'short');
+function canSpendFielder(
+  lead: number,
+  arm: AvailablePitcher,
+  settings: NonNullable<SubstitutionPolicy['nonDh']>,
+) {
+  return (
+    Math.abs(lead) <= settings.doubleSwitchMargin &&
+    (!settings.doubleSwitchBulkOnly || arm.workloadRole !== 'short')
+  );
 }

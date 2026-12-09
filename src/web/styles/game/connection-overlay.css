@@ -20,4 +20,7 @@
   box-shadow: 0 0.75rem 2rem var(--overlay-shadow);
 }
 
-.connection-message p { margin-top: 0.25rem; color: var(--muted-foreground); }
+.connection-message p {
+  margin-top: 0.25rem;
+  color: var(--muted-foreground);
+}

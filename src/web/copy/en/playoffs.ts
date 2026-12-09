@@ -19,9 +19,15 @@ export const playoffCopy = {
   seriesWinner: 'Series winner',
   berth: { division: 'Division winner', wildCard: 'Wild card', exhibition: '' },
   tiebreak: (reason: string) => `Tiebreak · ${reason}`,
-  reasons: { headToHead: 'Head-to-head record', division: 'Division record', recent: 'Recent record', draw: 'Preseason draw' },
+  reasons: {
+    headToHead: 'Head-to-head record',
+    division: 'Division record',
+    recent: 'Recent record',
+    draw: 'Preseason draw',
+  },
   game: (number: number) => `Game ${number}`,
-  gameLink: (number: number, matchup: string, status: string) => `Game ${number} · ${matchup} · ${status}`,
+  gameLink: (number: number, matchup: string, status: string) =>
+    `Game ${number} · ${matchup} · ${status}`,
   tournament: 'Exhibition tournament',
   startTournament: 'Start tournament',
   starting: 'Starting tournament…',

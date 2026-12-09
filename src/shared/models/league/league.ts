@@ -42,7 +42,11 @@ export interface LeagueRules {
   readonly postseasonAutomaticRunner: boolean;
 }
 
-export interface SeasonLabel { readonly number: number; readonly name: string; readonly abbreviation: string; }
+export interface SeasonLabel {
+  readonly number: number;
+  readonly name: string;
+  readonly abbreviation: string;
+}
 
 export interface LeagueOverview {
   readonly logoId?: string | null;
@@ -75,7 +79,10 @@ export interface LeagueDirectoryEntry {
   readonly name: string;
   readonly accent?: LeagueAccent;
   readonly clubCount: number;
-  readonly season: Pick<LeagueOverview['season'], 'number' | 'displayName' | 'abbreviation' | 'preset' | 'mode' | 'progress' | 'phase'>;
+  readonly season: Pick<
+    LeagueOverview['season'],
+    'number' | 'displayName' | 'abbreviation' | 'preset' | 'mode' | 'progress' | 'phase'
+  >;
 }
 
 interface NamedPlayer extends Player {
@@ -99,7 +106,8 @@ export interface LeaguePitcher extends NamedPlayer {
   readonly throws: ThrowingHand;
   readonly bats?: LineupPlayer['bats'];
   readonly battingProfile?: BatterProfile;
-  readonly pitchingProfile: PitcherProfile & Required<Pick<PitcherProfile, 'whiff' | 'groundBallTendency'>>;
+  readonly pitchingProfile: PitcherProfile &
+    Required<Pick<PitcherProfile, 'whiff' | 'groundBallTendency'>>;
   readonly repertoire: PitchRepertoire;
 }
 
@@ -168,7 +176,6 @@ export interface LeagueSeasonFormat {
   readonly finalGames: number;
   readonly interleagueEligible: boolean;
 }
-
 
 export interface LeagueGameScore {
   readonly forfeitingSide?: BattingSide;

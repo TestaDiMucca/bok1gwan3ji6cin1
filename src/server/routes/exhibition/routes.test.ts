@@ -57,8 +57,13 @@ describe('the test exhibition', () => {
     const firstPitch = (await app.inject('/api/exhibition?after=0')).json<ExhibitionUpdate>();
     expect(firstPitch.cursor).toBe(1);
     expect(firstPitch.events.map(({ sequence }) => sequence)).toEqual([1]);
-    expect(firstPitch.snapshot).toMatchObject({ status: 'playing', atBat: { pitches: [firstPitch.events[0].pitch] } });
-    expect((await app.inject('/api/exhibition?after=1')).json<ExhibitionUpdate>().events).toEqual([]);
+    expect(firstPitch.snapshot).toMatchObject({
+      status: 'playing',
+      atBat: { pitches: [firstPitch.events[0].pitch] },
+    });
+    expect((await app.inject('/api/exhibition?after=1')).json<ExhibitionUpdate>().events).toEqual(
+      [],
+    );
 
     await vi.advanceTimersByTimeAsync(100);
     const rejoined = (await app.inject('/api/exhibition')).json<ExhibitionUpdate>();
@@ -76,13 +81,24 @@ describe('the test exhibition', () => {
     await app.inject({ method: 'POST', url: '/api/exhibition/start' });
     await vi.runAllTimersAsync();
     const final = (await app.inject('/api/exhibition?after=0')).json<ExhibitionUpdate>();
-    const expected = simulateGame(exhibitionV3Fixture, exhibitionPitching, exhibitionCoverageTuning, currentSeasonEngine.engine);
+    const expected = simulateGame(
+      exhibitionV3Fixture,
+      exhibitionPitching,
+      exhibitionCoverageTuning,
+      currentSeasonEngine.engine,
+    );
     expect(final.snapshot).toMatchObject({ status: 'final', result: expected });
-    expect(final.snapshot).toMatchObject({ lastBallInPlay: final.events.findLast(({ contact }) => contact !== undefined) });
+    expect(final.snapshot).toMatchObject({
+      lastBallInPlay: final.events.findLast(({ contact }) => contact !== undefined),
+    });
     expect(expected.away.details?.scoringVersion).toBe(3);
-    expect(final.events.flatMap(({ play }) => play ? [play] : [])).toEqual(expected.plays);
-    expect(final.events.flatMap(({ runnerPlay }) => runnerPlay ? [runnerPlay] : [])).toEqual(expected.runnerPlays);
-    expect(final.events.every(({ contact, pitch }) => Boolean(contact) === (pitch.outcome === 'inPlay'))).toBe(true);
+    expect(final.events.flatMap(({ play }) => (play ? [play] : []))).toEqual(expected.plays);
+    expect(final.events.flatMap(({ runnerPlay }) => (runnerPlay ? [runnerPlay] : []))).toEqual(
+      expected.runnerPlays,
+    );
+    expect(
+      final.events.every(({ contact, pitch }) => Boolean(contact) === (pitch.outcome === 'inPlay')),
+    ).toBe(true);
     expect(final.events.some(({ contact }) => contact !== undefined)).toBe(true);
     expect(final.events.map(({ sequence }) => sequence)).toEqual(
       Array.from({ length: final.cursor }, (_, index) => index + 1),
@@ -104,7 +120,8 @@ describe('the test exhibition', () => {
       const after = (await app.inject(`/api/exhibition?after=${cursor}`)).json<ExhibitionUpdate>();
       expect(after.cursor).toBe(cursor + 1);
       expect(after.events).toHaveLength(1);
-      if (after.snapshot.status !== 'playing') throw new Error('Expected the exhibition to still be playing.');
+      if (after.snapshot.status !== 'playing')
+        throw new Error('Expected the exhibition to still be playing.');
 
       // The opening delay precedes the first pitch, so it does not count as a between-play pause.
       if (cursor > 0) observed.add(delay);
@@ -120,8 +137,13 @@ describe('the test exhibition', () => {
     const freshApp = buildApp();
     try {
       const result = await freshApp.inject('/api/exhibition');
-      expect(result.json<ExhibitionUpdate>()).toMatchObject({ cursor: 0, snapshot: { status: 'waiting' } });
-      expect((await app.inject('/api/exhibition')).json<ExhibitionUpdate>().snapshot.status).toBe('playing');
+      expect(result.json<ExhibitionUpdate>()).toMatchObject({
+        cursor: 0,
+        snapshot: { status: 'waiting' },
+      });
+      expect((await app.inject('/api/exhibition')).json<ExhibitionUpdate>().snapshot.status).toBe(
+        'playing',
+      );
     } finally {
       await freshApp.close();
     }
@@ -132,37 +154,52 @@ describe('the test exhibition', () => {
     ['advancing-groundout', 4, 'groundout', ['2B', '1B']],
     ['cutoff-hold', 74, 'single', ['RF', '2B']],
     ['outfield-assist', 10, 'double', ['LF', '3B', 'C']],
-  ] as const)('captures the %s from a real game checkpoint', async (id, cursor, outcome, fielders) => {
-    const path = `/api/exhibition/scenarios/${id}`;
-    const list = (await app.inject('/api/exhibition/scenarios')).json<{ id: string; label: string }[]>();
-    expect(list).toHaveLength(5);
-    expect(list.some((scenario) => scenario.id === id)).toBe(true);
-    expect((await app.inject(path)).json<ExhibitionUpdate>()).toMatchObject({ cursor: 0, snapshot: { status: 'waiting' } });
-    const start = () => app.inject({ method: 'POST', url: `${path}/start` });
-    const initial = (await start()).json<ExhibitionUpdate>();
-    expect(initial).toMatchObject({ cursor, events: [], snapshot: { status: 'playing' } });
-    expect((await start()).json()).toEqual(initial);
+  ] as const)(
+    'captures the %s from a real game checkpoint',
+    async (id, cursor, outcome, fielders) => {
+      const path = `/api/exhibition/scenarios/${id}`;
+      const list = (await app.inject('/api/exhibition/scenarios')).json<
+        { id: string; label: string }[]
+      >();
+      expect(list).toHaveLength(5);
+      expect(list.some((scenario) => scenario.id === id)).toBe(true);
+      expect((await app.inject(path)).json<ExhibitionUpdate>()).toMatchObject({
+        cursor: 0,
+        snapshot: { status: 'waiting' },
+      });
+      const start = () => app.inject({ method: 'POST', url: `${path}/start` });
+      const initial = (await start()).json<ExhibitionUpdate>();
+      expect(initial).toMatchObject({ cursor, events: [], snapshot: { status: 'playing' } });
+      expect((await start()).json()).toEqual(initial);
 
-    await vi.advanceTimersByTimeAsync(20);
-    const update = (await app.inject(`${path}?after=${cursor}`)).json<ExhibitionUpdate>();
-    expect(update.cursor).toBe(cursor + 1);
-    expect(update.events[0].play?.outcome).toBe(outcome);
-    expect(update.events[0].play?.defense.map(({ fielder }) => fielder)).toEqual(fielders);
+      await vi.advanceTimersByTimeAsync(20);
+      const update = (await app.inject(`${path}?after=${cursor}`)).json<ExhibitionUpdate>();
+      expect(update.cursor).toBe(cursor + 1);
+      expect(update.events[0].play?.outcome).toBe(outcome);
+      expect(update.events[0].play?.defense.map(({ fielder }) => fielder)).toEqual(fielders);
 
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect((await app.inject(path)).json<ExhibitionUpdate>().cursor).toBe(cursor + 1);
-    expect((await app.inject('/api/exhibition')).json<ExhibitionUpdate>().snapshot.status).toBe('waiting');
-  });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect((await app.inject(path)).json<ExhibitionUpdate>().cursor).toBe(cursor + 1);
+      expect((await app.inject('/api/exhibition')).json<ExhibitionUpdate>().snapshot.status).toBe(
+        'waiting',
+      );
+    },
+  );
 
   it('shows a position player pitching and a former pitcher covering second in extras', async () => {
     const path = '/api/exhibition/scenarios/emergency-lineup';
-    expect((await app.inject({ method: 'POST', url: `${path}/start` })).json()).toMatchObject({ cursor: 52 });
+    expect((await app.inject({ method: 'POST', url: `${path}/start` })).json()).toMatchObject({
+      cursor: 52,
+    });
     await vi.advanceTimersByTimeAsync(20);
     const update = (await app.inject(`${path}?after=52`)).json<ExhibitionUpdate>();
-    expect(update.events[0]).toMatchObject({ inning: 3, substitutions: [
-      { incomingId: 'niko-sato', position: 'P', reason: 'emergencyPitcher' },
-      { incomingId: 'theo-reed', position: '2B', reason: 'reassignment' },
-    ] });
+    expect(update.events[0]).toMatchObject({
+      inning: 3,
+      substitutions: [
+        { incomingId: 'niko-sato', position: 'P', reason: 'emergencyPitcher' },
+        { incomingId: 'theo-reed', position: '2B', reason: 'reassignment' },
+      ],
+    });
   });
 
   it('clears the pending pitch when the app closes', async () => {

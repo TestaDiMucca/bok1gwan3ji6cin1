@@ -11,7 +11,10 @@ export function ExhibitionScenariosPage() {
   return (
     <main className="league-page" id="main-content" tabIndex={-1}>
       <header className="league-heading">
-        <Breadcrumb links={[{ href: '/exhibition', label: copy.title }]} current={copy.playScenarios} />
+        <Breadcrumb
+          links={[{ href: '/exhibition', label: copy.title }]}
+          current={copy.playScenarios}
+        />
         <h1>{copy.playScenarios}</h1>
       </header>
       {result.status === 'loading' && <p role="status">{copy.loadingScenarios}</p>}
@@ -19,7 +22,9 @@ export function ExhibitionScenariosPage() {
       {result.status === 'ready' && (
         <ul className="league-list league-division-grid">
           {result.value?.map(({ id, label }) => (
-            <li key={id} className="league-panel league-division-link"><Link to={`/exhibition/scenarios/${encodeURIComponent(id)}`}>{label}</Link></li>
+            <li key={id} className="league-panel league-division-link">
+              <Link to={`/exhibition/scenarios/${encodeURIComponent(id)}`}>{label}</Link>
+            </li>
           ))}
         </ul>
       )}

@@ -15,7 +15,9 @@ export interface StoredGame {
 }
 
 export function readStoredGame(database: DatabaseSync, gameId: string): StoredGame | undefined {
-  return database.prepare('SELECT status, inputs, snapshot, cursor FROM league_game_runs WHERE game_id = ?').get(gameId) as StoredGame | undefined;
+  return database
+    .prepare('SELECT status, inputs, snapshot, cursor FROM league_game_runs WHERE game_id = ?')
+    .get(gameId) as StoredGame | undefined;
 }
 
 export function matchesLiveCheckpoint(snapshot: Checkpoint, saved: string): boolean {
@@ -30,20 +32,35 @@ export function matchesLiveCheckpoint(snapshot: Checkpoint, saved: string): bool
   return JSON.stringify({ ...snapshot, boxScore: { away, home } }) === saved;
 }
 
-export function readGameUpdate(database: DatabaseSync, gameId: string, after?: number): ExhibitionUpdate | undefined {
-  const stored = database.prepare(`
+export function readGameUpdate(
+  database: DatabaseSync,
+  gameId: string,
+  after?: number,
+): ExhibitionUpdate | undefined {
+  const stored = database
+    .prepare(
+      `
     SELECT run.snapshot, run.cursor, r.home_runs_by_batter, coalesce(r.detail_retained, 1) AS detail,
            (SELECT json_group_array(json(event)) FROM (
              SELECT event FROM league_game_events WHERE game_id = run.game_id AND sequence > max(?, run.cursor - 40)
              AND sequence <= run.cursor ORDER BY sequence
            )) AS events
     FROM league_game_runs run LEFT JOIN league_game_results r ON r.game_id = run.game_id WHERE run.game_id = ?
-  `).get(after ?? Number.MAX_SAFE_INTEGER, gameId);
+  `,
+    )
+    .get(after ?? Number.MAX_SAFE_INTEGER, gameId);
   if (!stored) return undefined;
   const snapshot = JSON.parse(String(stored.snapshot)) as Checkpoint;
   return {
-    snapshot: snapshot.status === 'final' && !snapshot.result.away.details && typeof stored.home_runs_by_batter === 'string'
-      ? { ...snapshot, result: addLegacyPitchingHomers(snapshot.result, stored.home_runs_by_batter) } : snapshot,
+    snapshot:
+      snapshot.status === 'final' &&
+      !snapshot.result.away.details &&
+      typeof stored.home_runs_by_batter === 'string'
+        ? {
+            ...snapshot,
+            result: addLegacyPitchingHomers(snapshot.result, stored.home_runs_by_batter),
+          }
+        : snapshot,
     cursor: Number(stored.cursor),
     events: JSON.parse(String(stored.events)) as GamePitchEvent[],
     historyAvailable: Boolean(stored.detail),
@@ -52,24 +69,44 @@ export function readGameUpdate(database: DatabaseSync, gameId: string, after?: n
 
 function addLegacyPitchingHomers(result: GameResult, saved: string): GameResult {
   const homers = JSON.parse(saved) as Record<string, number>;
-  const count = (side: 'away' | 'home') => result[side].batting.reduce((sum, { playerId }) => sum + (homers[playerId] ?? 0), 0);
+  const count = (side: 'away' | 'home') =>
+    result[side].batting.reduce((sum, { playerId }) => sum + (homers[playerId] ?? 0), 0);
   return {
     ...result,
-    away: { ...result.away, details: { batting: {}, pitching: { homeRunsAllowed: count('home') } } },
-    home: { ...result.home, details: { batting: {}, pitching: { homeRunsAllowed: count('away') } } },
+    away: {
+      ...result.away,
+      details: { batting: {}, pitching: { homeRunsAllowed: count('home') } },
+    },
+    home: {
+      ...result.home,
+      details: { batting: {}, pitching: { homeRunsAllowed: count('away') } },
+    },
   };
 }
 
 function snapshotValues(snapshot: Checkpoint) {
   const scores = snapshot.status === 'final' ? snapshot.result : snapshot.lineScore;
   return [
-    JSON.stringify(snapshot), snapshot.status === 'final' ? 'final' : 'live', snapshot.position.inning, snapshot.position.batting,
-    scores.away.runs, scores.home.runs, scores.away.hits, scores.home.hits, scores.away.errors, scores.home.errors,
-    JSON.stringify(scores.away.innings), JSON.stringify(scores.home.innings),
+    JSON.stringify(snapshot),
+    snapshot.status === 'final' ? 'final' : 'live',
+    snapshot.position.inning,
+    snapshot.position.batting,
+    scores.away.runs,
+    scores.home.runs,
+    scores.away.hits,
+    scores.home.hits,
+    scores.away.errors,
+    scores.home.errors,
+    JSON.stringify(scores.away.innings),
+    JSON.stringify(scores.home.innings),
   ] as const;
 }
 
-export function startGameWrite(id: string, frozen: FrozenGame, snapshot: Checkpoint): WriteStatement {
+export function startGameWrite(
+  id: string,
+  frozen: FrozenGame,
+  snapshot: Checkpoint,
+): WriteStatement {
   return {
     sql: `INSERT INTO league_game_runs (game_id, inputs, cursor, snapshot, status, inning, batting, away_runs, home_runs,
                                         away_hits, home_hits, away_errors, home_errors, away_innings, home_innings)
@@ -80,19 +117,27 @@ export function startGameWrite(id: string, frozen: FrozenGame, snapshot: Checkpo
 }
 
 export function checkpointWrites(
-  id: string, before: number, events: readonly GamePitchEvent[], snapshot: Checkpoint, now: number, decisions?: PitchingDecisions,
+  id: string,
+  before: number,
+  events: readonly GamePitchEvent[],
+  snapshot: Checkpoint,
+  now: number,
+  decisions?: PitchingDecisions,
 ): WriteStatement[] {
-  const writes: WriteStatement[] = [{
-    sql: `UPDATE league_game_runs SET snapshot = ?, status = ?, inning = ?, batting = ?, away_runs = ?, home_runs = ?,
+  const writes: WriteStatement[] = [
+    {
+      sql: `UPDATE league_game_runs SET snapshot = ?, status = ?, inning = ?, batting = ?, away_runs = ?, home_runs = ?,
           away_hits = ?, home_hits = ?, away_errors = ?, home_errors = ?, away_innings = ?, home_innings = ?, cursor = ?
           WHERE game_id = ? AND cursor = ? AND status = 'live'`,
-    values: [...snapshotValues(snapshot), before + events.length, id, before],
-    expectChanges: 1,
-  }];
-  for (const event of events) writes.push({
-    sql: 'INSERT INTO league_game_events (game_id, sequence, event) VALUES (?, ?, ?)',
-    values: [id, event.sequence, JSON.stringify(event)],
-  });
+      values: [...snapshotValues(snapshot), before + events.length, id, before],
+      expectChanges: 1,
+    },
+  ];
+  for (const event of events)
+    writes.push({
+      sql: 'INSERT INTO league_game_events (game_id, sequence, event) VALUES (?, ?, ?)',
+      values: [id, event.sequence, JSON.stringify(event)],
+    });
   if (snapshot.status === 'final') writes.push(resultWrite(id, snapshot.result, now, decisions));
   for (const { injuries = [] } of events) {
     for (const injury of injuries) writes.push(simulatedInjuryWrite(id, injury));
@@ -100,13 +145,26 @@ export function checkpointWrites(
   return writes;
 }
 
-export function resultWrite(id: string, { plays, away, home, forfeit }: GameResult, now: number, decisions?: PitchingDecisions): WriteStatement {
+export function resultWrite(
+  id: string,
+  { plays, away, home, forfeit }: GameResult,
+  now: number,
+  decisions?: PitchingDecisions,
+): WriteStatement {
   const homeRuns: Record<string, number> = {};
-  for (const play of plays) if (play.outcome === 'homeRun') homeRuns[play.batterId] = (homeRuns[play.batterId] ?? 0) + 1;
+  for (const play of plays)
+    if (play.outcome === 'homeRun') homeRuns[play.batterId] = (homeRuns[play.batterId] ?? 0) + 1;
   return {
     sql: `INSERT INTO league_game_results (game_id, completed_at, box_score, home_runs_by_batter, forfeiting_side, counts_stats, pitching_decisions)
           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    values: [id, now, JSON.stringify({ away, home }), JSON.stringify(homeRuns), forfeit?.losingSide ?? null,
-      Number(forfeit?.countsStats ?? true), decisions ? JSON.stringify(decisions) : null],
+    values: [
+      id,
+      now,
+      JSON.stringify({ away, home }),
+      JSON.stringify(homeRuns),
+      forfeit?.losingSide ?? null,
+      Number(forfeit?.countsStats ?? true),
+      decisions ? JSON.stringify(decisions) : null,
+    ],
   };
 }

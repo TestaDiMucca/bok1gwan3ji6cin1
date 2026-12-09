@@ -1,11 +1,20 @@
 import { clubStyles } from '#data/generation/league-defaults';
-import { generateDhTraining, generateSecondaryPositions } from '#data/generation/secondary-positions';
+import {
+  generateDhTraining,
+  generateSecondaryPositions,
+} from '#data/generation/secondary-positions';
 import type { PersonalNamePools } from '#helpers/generation/names';
 import { randomFor, randomInteger, sampleDistinct } from '#helpers/generation/selection';
 import type { Random } from '#helpers/random';
 import type { Position } from '#models/exhibition';
 import type { ClubStyle, LeagueBatter, LeaguePitcher } from '#models/league/league';
-import type { BatterProfile, FieldingProfile, PitcherProfile, PitchRepertoire, PlayerTraits } from '#models/player-profile';
+import type {
+  BatterProfile,
+  FieldingProfile,
+  PitcherProfile,
+  PitchRepertoire,
+  PlayerTraits,
+} from '#models/player-profile';
 import { rosterPlayerName } from './localized-player-names.ts';
 
 const positions: readonly Position[] = ['CF', 'SS', 'RF', '1B', 'DH', 'LF', '3B', '2B', 'C'];
@@ -23,33 +32,61 @@ interface RosterOptions {
 export function generateRoster({ teamId, seed, style, names }: RosterOptions) {
   const emphasis = clubStyles[style];
   const leftStarter = randomInteger(randomFor(seed, `${teamId}/rotation`), 0, 4);
-  const lineup = positions.map((position, slot) => withSecondaryPositions(batter(
-    `${teamId}-b${slot + 1}`, position, seed, names,
-    { contact: (emphasis.batting.contact ?? 0) + (slot < 2 ? 0.14 : 0), power: (emphasis.batting.power ?? 0) + (slot >= 2 && slot <= 4 ? 0.18 : 0) },
-  )));
-  const rotation = Array.from({ length: 5 }, (_, slot) => pitcher(
-    `${teamId}-p${slot + 1}`, seed, names,
-    { ...emphasis.pitching, whiff: (emphasis.pitching.whiff ?? 0) + (slot === 0 ? 0.13 : 0) }, slot === leftStarter,
-  ));
+  const lineup = positions.map((position, slot) =>
+    withSecondaryPositions(
+      batter(`${teamId}-b${slot + 1}`, position, seed, names, {
+        contact: (emphasis.batting.contact ?? 0) + (slot < 2 ? 0.14 : 0),
+        power: (emphasis.batting.power ?? 0) + (slot >= 2 && slot <= 4 ? 0.18 : 0),
+      }),
+    ),
+  );
+  const rotation = Array.from({ length: 5 }, (_, slot) =>
+    pitcher(
+      `${teamId}-p${slot + 1}`,
+      seed,
+      names,
+      { ...emphasis.pitching, whiff: (emphasis.pitching.whiff ?? 0) + (slot === 0 ? 0.13 : 0) },
+      slot === leftStarter,
+    ),
+  );
   return { lineup, rotation, ...generateReserves({ teamId, seed, style, names }) };
 }
 
-const benchAssignments = [['C'], ['SS', '2B', '3B'], ['CF', 'LF', 'RF'], ['1B', '3B', 'LF']] as const;
+const benchAssignments = [
+  ['C'],
+  ['SS', '2B', '3B'],
+  ['CF', 'LF', 'RF'],
+  ['1B', '3B', 'LF'],
+] as const;
 
 export function generateReserves({ teamId, seed, style, names }: RosterOptions) {
   const emphasis = clubStyles[style];
   const bench = benchAssignments.map(([position, ...secondaryPositions], index): LeagueBatter => {
-    const player = batter(`${teamId}-b${positions.length + index + 1}`, position, seed, names, emphasis.batting);
-    const throws = secondaryPositions.every((assignment) => leftThrowingPositions.has(assignment)) ? player.throws : 'right';
+    const player = batter(
+      `${teamId}-b${positions.length + index + 1}`,
+      position,
+      seed,
+      names,
+      emphasis.batting,
+    );
+    const throws = secondaryPositions.every((assignment) => leftThrowingPositions.has(assignment))
+      ? player.throws
+      : 'right';
     return { ...player, throws, secondaryPositions };
   });
   const leftReliever = randomInteger(randomFor(seed, `${teamId}/bullpen`), 0, 6);
   const bullpen = Array.from({ length: 7 }, (_, index) =>
-    pitcher(`${teamId}-p${index + 6}`, seed, names, emphasis.pitching, index === leftReliever));
+    pitcher(`${teamId}-p${index + 6}`, seed, names, emphasis.pitching, index === leftReliever),
+  );
   return { bench, bullpen };
 }
 
-export function generateDraftPlayer({ id, seed, role, position }: {
+export function generateDraftPlayer({
+  id,
+  seed,
+  role,
+  position,
+}: {
   id: string;
   seed: number;
   role: 'pitcher' | 'batter';
@@ -57,7 +94,11 @@ export function generateDraftPlayer({ id, seed, role, position }: {
 }) {
   if (role === 'pitcher') return pitcher(id, seed, undefined, {}, false);
   const assignment = randomFor(seed, `${id}/draft-position`);
-  const preferred = position ?? (assignment() < 0.12 ? 'DH' : fieldPositions[randomInteger(assignment, 0, fieldPositions.length - 1)]);
+  const preferred =
+    position ??
+    (assignment() < 0.12
+      ? 'DH'
+      : fieldPositions[randomInteger(assignment, 0, fieldPositions.length - 1)]);
   return withSecondaryPositions(batter(id, preferred, seed, undefined, {}));
 }
 
@@ -67,22 +108,34 @@ function withSecondaryPositions(player: LeagueBatter): LeagueBatter {
   return secondaryPositions.length ? { ...player, secondaryPositions } : player;
 }
 
-function batter(id: string, position: Position, seed: number, names: PersonalNamePools | undefined, ratings: BatterProfile): LeagueBatter {
+function batter(
+  id: string,
+  position: Position,
+  seed: number,
+  names: PersonalNamePools | undefined,
+  ratings: BatterProfile,
+): LeagueBatter {
   const random = randomFor(seed, id);
   const battingHand = random();
   const { traits, fieldingProfile } = playerAbilities(seed, id, position === 'C');
   const age = playerAge(seed, id);
   const name = rosterPlayerName(random, names);
   const leftHanded = leftThrowingPositions.has(position) && random() < 0.27;
-  const trainedPositions = position === 'DH' ? generateDhTraining(id, age, leftHanded ? 'left' : 'right') : undefined;
+  const trainedPositions =
+    position === 'DH' ? generateDhTraining(id, age, leftHanded ? 'left' : 'right') : undefined;
   return {
-    id, ...name, position, age,
+    id,
+    ...name,
+    position,
+    age,
     bats: battingHand < 0.08 ? 'switch' : battingHand < 0.38 ? 'left' : 'right',
     throws: leftHanded ? 'left' : 'right',
     ...(trainedPositions && { trainedPositions, secondaryPositions: trainedPositions }),
-    traits, fieldingProfile,
+    traits,
+    fieldingProfile,
     battingProfile: {
-      contact: drawRating(random, ratings.contact ?? 0), power: drawRating(random, (ratings.power ?? 0) + 0.15 * traits.strength),
+      contact: drawRating(random, ratings.contact ?? 0),
+      power: drawRating(random, (ratings.power ?? 0) + 0.15 * traits.strength),
       boxSetup: drawPace(randomFor(seed, `${id}/timing`), 0.25),
     },
   };
@@ -90,15 +143,24 @@ function batter(id: string, position: Position, seed: number, names: PersonalNam
 
 function playerAge(seed: number, id: string): number {
   const draw = randomFor(seed, `${id}/age`);
-  return Math.round(19 + 21 * (draw() + draw()) / 2);
+  return Math.round(19 + (21 * (draw() + draw())) / 2);
 }
 
-function pitcher(id: string, seed: number, names: PersonalNamePools | undefined, ratings: PitcherProfile, forceLeft: boolean): LeaguePitcher {
+function pitcher(
+  id: string,
+  seed: number,
+  names: PersonalNamePools | undefined,
+  ratings: PitcherProfile,
+  forceLeft: boolean,
+): LeaguePitcher {
   const random = randomFor(seed, id);
   const leftHanded = random() < 0.12 || forceLeft;
   const timing = randomFor(seed, `${id}/timing`);
   return {
-    id, ...rosterPlayerName(random, names), age: playerAge(seed, id), throws: leftHanded ? 'left' : 'right',
+    id,
+    ...rosterPlayerName(random, names),
+    age: playerAge(seed, id),
+    throws: leftHanded ? 'left' : 'right',
     ...playerAbilities(seed, id, false),
     pitchingProfile: {
       whiff: drawRating(random, ratings.whiff ?? 0),
@@ -115,7 +177,9 @@ function pitcher(id: string, seed: number, names: PersonalNamePools | undefined,
 
 export function generatePlayerTraits(seed: number, id: string): Required<PlayerTraits> {
   return {
-    strength: independentRating(seed, id, 'strength'), speed: independentRating(seed, id, 'speed'), reads: independentRating(seed, id, 'reads'),
+    strength: independentRating(seed, id, 'strength'),
+    speed: independentRating(seed, id, 'speed'),
+    reads: independentRating(seed, id, 'reads'),
     riskAppetite: independentRating(seed, id, 'risk-appetite'),
     composure: independentRating(seed, id, 'composure'),
   };

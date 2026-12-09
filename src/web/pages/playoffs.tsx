@@ -26,12 +26,22 @@ export function LeaguePlayoffsContent() {
       </header>
       {result.status === 'loading' && <p role="status">{copy.loading}</p>}
       {result.status === 'error' && <ReadError message={copy.error} retry={retry} />}
-      {result.status === 'ready' && (result.value ? <PlayoffBracket bracket={result.value} scope="league" /> : (
-        <section className="league-panel league-empty" aria-label={copy.bracket}>
-          <p>{copy.waiting}</p>
-          <Link to={leaguePath(leagueId, season ? `/standings?season=${encodeURIComponent(season)}` : '/standings')}>{copy.viewStandings}</Link>
-        </section>
-      ))}
+      {result.status === 'ready' &&
+        (result.value ? (
+          <PlayoffBracket bracket={result.value} scope="league" />
+        ) : (
+          <section className="league-panel league-empty" aria-label={copy.bracket}>
+            <p>{copy.waiting}</p>
+            <Link
+              to={leaguePath(
+                leagueId,
+                season ? `/standings?season=${encodeURIComponent(season)}` : '/standings',
+              )}
+            >
+              {copy.viewStandings}
+            </Link>
+          </section>
+        ))}
     </>
   );
 }
@@ -42,7 +52,10 @@ export function ExhibitionTournamentPage() {
   return (
     <main className="league-page" id="main-content" tabIndex={-1}>
       <header className="league-heading">
-        <Breadcrumb links={[{ href: '/exhibition', label: leagueCopy.exhibition }]} current={copy.tournament} />
+        <Breadcrumb
+          links={[{ href: '/exhibition', label: leagueCopy.exhibition }]}
+          current={copy.tournament}
+        />
         <h1>{copy.tournament}</h1>
       </header>
       {result.status === 'loading' && <p role="status">{copy.loadingTournament}</p>}
@@ -51,7 +64,9 @@ export function ExhibitionTournamentPage() {
         <div className="league-sections">
           <TournamentControl state={result.value.state} onStart={replace} />
           <section aria-labelledby="exhibition-bracket-title">
-            <h2 id="exhibition-bracket-title" className="league-section-title">{copy.bracket}</h2>
+            <h2 id="exhibition-bracket-title" className="league-section-title">
+              {copy.bracket}
+            </h2>
             <PlayoffBracket bracket={result.value.bracket} scope="tournament" />
           </section>
         </div>
@@ -60,7 +75,13 @@ export function ExhibitionTournamentPage() {
   );
 }
 
-function TournamentControl({ state, onStart }: { state: TournamentUpdate['state']; onStart: (update: TournamentUpdate) => void }) {
+function TournamentControl({
+  state,
+  onStart,
+}: {
+  state: TournamentUpdate['state'];
+  onStart: (update: TournamentUpdate) => void;
+}) {
   const [starting, setStarting] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -76,12 +97,27 @@ function TournamentControl({ state, onStart }: { state: TournamentUpdate['state'
     }
   }
 
-  if (state === 'playing') return <p role="status"><LeagueStatus state="live" /></p>;
-  if (state === 'complete') return <p role="status" className="league-status">{copy.tournamentComplete}</p>;
+  if (state === 'playing')
+    return (
+      <p role="status">
+        <LeagueStatus state="live" />
+      </p>
+    );
+  if (state === 'complete')
+    return (
+      <p role="status" className="league-status">
+        {copy.tournamentComplete}
+      </p>
+    );
   if (state === 'failed') return <p role="alert">{copy.tournamentStopped}</p>;
   return (
     <div className="tournament-control">
-      <button type="button" className="league-action" disabled={starting} onClick={() => void start()}>
+      <button
+        type="button"
+        className="league-action"
+        disabled={starting}
+        onClick={() => void start()}
+      >
         {starting ? copy.starting : copy.startTournament}
       </button>
       {failed && <p role="alert">{copy.startError}</p>}

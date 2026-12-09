@@ -11,14 +11,22 @@ export interface FairBallBias {
 const groundOutDirection = { groundout: 1, flyout: -1 } satisfies WeightDirections;
 const hitPowerDirection = { single: -1, double: 1, homeRun: 1 } satisfies WeightDirections;
 
-export function selectFairBall(weights: Weights<ContactOutcome>, random: Random, bias?: FairBallBias): ContactOutcome {
+export function selectFairBall(
+  weights: Weights<ContactOutcome>,
+  random: Random,
+  bias?: FairBallBias,
+): ContactOutcome {
   const outsAdjusted = tiltGroup(weights, groundOutDirection, bias?.groundBall ?? 0);
   const hitsAdjusted = tiltGroup(outsAdjusted, hitPowerDirection, bias?.power ?? 0);
   return weightedChoice(hitsAdjusted, random());
 }
 
 // Keep the selected group's total weight so a change in hit mix cannot create more hits on contact.
-function tiltGroup(weights: Weights<ContactOutcome>, directions: WeightDirections, bias: number): Weights<ContactOutcome> {
+function tiltGroup(
+  weights: Weights<ContactOutcome>,
+  directions: WeightDirections,
+  bias: number,
+): Weights<ContactOutcome> {
   if (bias === 0) return weights;
   const tilt = Math.max(-1, Math.min(1, bias));
   let originalTotal = 0;
@@ -31,10 +39,13 @@ function tiltGroup(weights: Weights<ContactOutcome>, directions: WeightDirection
   }
   if (adjustedTotal === 0) return weights;
 
-  function adjust([outcome, weight]: Weights<ContactOutcome>[number]): Weights<ContactOutcome>[number] {
+  function adjust([
+    outcome,
+    weight,
+  ]: Weights<ContactOutcome>[number]): Weights<ContactOutcome>[number] {
     const direction = directions[outcome];
     if (direction === undefined) return [outcome, weight];
-    return [outcome, weight * (1 + direction * tilt) * originalTotal / adjustedTotal];
+    return [outcome, (weight * (1 + direction * tilt) * originalTotal) / adjustedTotal];
   }
 
   const [first, ...rest] = weights;

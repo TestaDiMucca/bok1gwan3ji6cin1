@@ -2,7 +2,8 @@ import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { invalid } from './errors.ts';
 
 export function validPassword(value: unknown): string {
-  if (typeof value !== 'string' || value.length < 12 || value.length > 128) invalid('Use a password with 12–128 characters.');
+  if (typeof value !== 'string' || value.length < 12 || value.length > 128)
+    invalid('Use a password with 12–128 characters.');
   return value;
 }
 

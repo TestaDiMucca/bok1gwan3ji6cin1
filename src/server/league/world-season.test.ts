@@ -19,29 +19,57 @@ it('resumes two independent leagues and finishes both short-season brackets in t
   let app = buildApp({ dataDirectory: directory, leaguePacing: { pitchMs: 15, slatePauseMs: 10 } });
   try {
     const catalog = (await app.inject('/api/leagues')).json<LeagueDirectoryEntry[]>();
-    expect(catalog.map(({ id, clubCount }) => [id, clubCount])).toEqual([['coastal', 12], ['continental', 10]]);
-    const checkpoint = database.prepare('SELECT min(r.cursor) AS cursor FROM league_game_runs r JOIN scheduled_games g ON g.id = r.game_id WHERE g.season_id = ?');
-    const cursors = () => ['continental-1', 'coastal-1'].map((id) => Number(checkpoint.get(id)?.cursor ?? 0));
+    expect(catalog.map(({ id, clubCount }) => [id, clubCount])).toEqual([
+      ['coastal', 12],
+      ['continental', 10],
+    ]);
+    const checkpoint = database.prepare(
+      'SELECT min(r.cursor) AS cursor FROM league_game_runs r JOIN scheduled_games g ON g.id = r.game_id WHERE g.season_id = ?',
+    );
+    const cursors = () =>
+      ['continental-1', 'coastal-1'].map((id) => Number(checkpoint.get(id)?.cursor ?? 0));
     await expect.poll(() => Math.min(...cursors()), { timeout: 3000 }).toBeGreaterThan(2);
     await app.close();
     const saved = cursors();
     expect(Math.min(...saved)).toBeGreaterThan(2);
     app = buildApp({ dataDirectory: directory, leaguePacing: { pitchMs: 0, slatePauseMs: 0 } });
-    await expect.poll(() => ['continental-1', 'coastal-1'].filter((id) => readStoredPlayoffs(database, id)?.championId).length,
-      { timeout: 10000 }).toBe(2);
+    await expect
+      .poll(
+        () =>
+          ['continental-1', 'coastal-1'].filter(
+            (id) => readStoredPlayoffs(database, id)?.championId,
+          ).length,
+        { timeout: 10000 },
+      )
+      .toBe(2);
 
-    expect((await app.inject('/api/leagues/coastal/games/continental-1-regular-1-1')).statusCode).toBe(404);
+    expect(
+      (await app.inject('/api/leagues/coastal/games/continental-1-regular-1-1')).statusCode,
+    ).toBe(404);
     expect((await app.inject('/api/leagues/coastal/teams/north-1')).statusCode).toBe(404);
     expect((await app.inject('/api/leagues/unknown')).statusCode).toBe(404);
 
-    const histories = database.prepare(`
+    const histories = database
+      .prepare(
+        `
       SELECT g.season_id AS id, sum(r.detail_retained) AS retained FROM league_game_results r
       JOIN scheduled_games g ON g.id = r.game_id GROUP BY g.season_id ORDER BY g.season_id
-    `).all();
-    expect(histories).toEqual([{ id: 'coastal-1', retained: 25 }, { id: 'continental-1', retained: 25 }]);
-    const openingPlayoff = database.prepare(`SELECT id FROM scheduled_games
-      WHERE season_id='continental-1' AND phase='postseason' ORDER BY slate, slot LIMIT 1`).get();
-    const { snapshot } = (await app.inject(`/api/league/games/${openingPlayoff?.id}`)).json<ExhibitionUpdate>();
+    `,
+      )
+      .all();
+    expect(histories).toEqual([
+      { id: 'coastal-1', retained: 25 },
+      { id: 'continental-1', retained: 25 },
+    ]);
+    const openingPlayoff = database
+      .prepare(
+        `SELECT id FROM scheduled_games
+      WHERE season_id='continental-1' AND phase='postseason' ORDER BY slate, slot LIMIT 1`,
+      )
+      .get();
+    const { snapshot } = (
+      await app.inject(`/api/league/games/${openingPlayoff?.id}`)
+    ).json<ExhibitionUpdate>();
     if (snapshot?.status !== 'final') throw new Error('Expected a completed playoff opener.');
     expect(snapshot.seasonBoxPhase).toBe('postseason');
     for (const side of ['away', 'home'] as const) {
@@ -62,18 +90,43 @@ it('resumes two independent leagues and finishes both short-season brackets in t
 it('publishes one interleague fixture on both monthly calendars and refuses incompatible setup', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-paired-'));
   const database = openLeagueDatabase(directory);
-  const config = { seed: 2000, preset: 'full', mode: 'monthly', openingDate: '2028-02', calendarTimeZone: 'America/New_York' } as const;
+  const config = {
+    seed: 2000,
+    preset: 'full',
+    mode: 'monthly',
+    openingDate: '2028-02',
+    calendarTimeZone: 'America/New_York',
+  } as const;
   const app = buildApp({ dataDirectory: directory });
   try {
-    expect(() => initializeInterleague(database, { ...config, preset: 'short' })).toThrow(/standalone/);
+    expect(() => initializeInterleague(database, { ...config, preset: 'short' })).toThrow(
+      /standalone/,
+    );
     expect(initializeInterleague(database, config).created).toBe(true);
     expect(initializeInterleague(database, config).created).toBe(false);
-    expect(database.prepare('SELECT count(*) AS count FROM scheduled_games WHERE away_season_id IS NOT NULL').get()?.count).toBe(360);
-    const match = database.prepare('SELECT slate, id FROM scheduled_games WHERE away_season_id IS NOT NULL ORDER BY slate LIMIT 1').get()!;
+    expect(
+      database
+        .prepare('SELECT count(*) AS count FROM scheduled_games WHERE away_season_id IS NOT NULL')
+        .get()?.count,
+    ).toBe(360);
+    const match = database
+      .prepare(
+        'SELECT slate, id FROM scheduled_games WHERE away_season_id IS NOT NULL ORDER BY slate LIMIT 1',
+      )
+      .get()!;
     const path = `/schedule?slate=${match.slate}`;
-    const [first, second] = await Promise.all(['continental', 'coastal'].map(async (league) =>
-      (await app.inject(`/api/leagues/${league}${path}`)).json<LeagueSlate>().games.find(({ id }) => id === match.id)));
-    expect(first).toMatchObject({ interleague: true, scheduledAt: expect.any(Number), homeTimeZone: expect.any(String) });
+    const [first, second] = await Promise.all(
+      ['continental', 'coastal'].map(async (league) =>
+        (await app.inject(`/api/leagues/${league}${path}`))
+          .json<LeagueSlate>()
+          .games.find(({ id }) => id === match.id),
+      ),
+    );
+    expect(first).toMatchObject({
+      interleague: true,
+      scheduledAt: expect.any(Number),
+      homeTimeZone: expect.any(String),
+    });
     expect(second).toEqual(first);
     for (const league of ['continental', 'coastal']) {
       const response = await app.inject(`/api/leagues/${league}/games/${match.id}`);
@@ -89,12 +142,38 @@ it('publishes one interleague fixture on both monthly calendars and refuses inco
 it('keeps different modes independent and enforces one monthly time zone per world', () => {
   const database = openLeagueDatabase();
   try {
-    initializeLeague(database, { seed: 81, preset: 'short', mode: 'monthly', openingDate: '2028-02', calendarTimeZone: 'America/New_York' });
-    expect(() => initializeLeague(database, { league: 'coastal', seed: 92, preset: 'short', mode: 'monthly', openingDate: '2028-02',
-      calendarTimeZone: 'America/Los_Angeles' })).toThrow(/America\/New_York/);
-    initializeLeague(database, { league: 'coastal', seed: 92, preset: 'short', mode: 'real-time', openingDate: '2028-06-01' });
-    expect(() => initializeInterleague(database, { seed: 2000, preset: 'full', mode: 'constant' })).toThrow(/existing league schedule/);
-    expect(database.prepare('SELECT count(*) AS count FROM scheduled_games WHERE away_season_id IS NOT NULL').get()?.count).toBe(0);
+    initializeLeague(database, {
+      seed: 81,
+      preset: 'short',
+      mode: 'monthly',
+      openingDate: '2028-02',
+      calendarTimeZone: 'America/New_York',
+    });
+    expect(() =>
+      initializeLeague(database, {
+        league: 'coastal',
+        seed: 92,
+        preset: 'short',
+        mode: 'monthly',
+        openingDate: '2028-02',
+        calendarTimeZone: 'America/Los_Angeles',
+      }),
+    ).toThrow(/America\/New_York/);
+    initializeLeague(database, {
+      league: 'coastal',
+      seed: 92,
+      preset: 'short',
+      mode: 'real-time',
+      openingDate: '2028-06-01',
+    });
+    expect(() =>
+      initializeInterleague(database, { seed: 2000, preset: 'full', mode: 'constant' }),
+    ).toThrow(/existing league schedule/);
+    expect(
+      database
+        .prepare('SELECT count(*) AS count FROM scheduled_games WHERE away_season_id IS NOT NULL')
+        .get()?.count,
+    ).toBe(0);
   } finally {
     database.close();
   }
@@ -109,9 +188,15 @@ it('lets an unrelated league play through a failed write in another league', asy
     WHEN NEW.game_id LIKE 'coastal-%' BEGIN SELECT RAISE(ABORT, 'coastal fixture rejected'); END`);
   const app = buildApp({ dataDirectory: directory, leaguePacing: { pitchMs: 0, slatePauseMs: 0 } });
   try {
-    await expect.poll(async () => (await app.inject('/api/leagues/coastal')).json().season.progress.state).toBe('paused');
-    await expect.poll(() => readStoredPlayoffs(database, 'continental-1')?.championId, { timeout: 8000 }).toBeTruthy();
-    expect((await app.inject('/api/leagues/continental')).json().season.progress.state).toBe('complete');
+    await expect
+      .poll(async () => (await app.inject('/api/leagues/coastal')).json().season.progress.state)
+      .toBe('paused');
+    await expect
+      .poll(() => readStoredPlayoffs(database, 'continental-1')?.championId, { timeout: 8000 })
+      .toBeTruthy();
+    expect((await app.inject('/api/leagues/continental')).json().season.progress.state).toBe(
+      'complete',
+    );
   } finally {
     await app.close();
     database.close();
@@ -125,7 +210,12 @@ it('pauses only the selected standalone league and resumes from its committed cu
   initializeLeague(database, { seed: 42, preset: 'short' });
   initializeLeague(database, { seed: 43, preset: 'short', league: 'coastal' });
   const errors: unknown[] = [];
-  const runner = startSlateRunner(database, join(directory, 'world.sqlite'), { pitchMs: 15, slatePauseMs: 10 }, (error) => errors.push(error));
+  const runner = startSlateRunner(
+    database,
+    join(directory, 'world.sqlite'),
+    { pitchMs: 15, slatePauseMs: 10 },
+    (error) => errors.push(error),
+  );
   const read = database.prepare('SELECT cursor FROM league_game_runs WHERE game_id=?');
   const cursor = (league: string) => Number(read.get(`${league}-1-regular-1-1`)?.cursor ?? 0);
   try {

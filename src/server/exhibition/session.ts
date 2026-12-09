@@ -2,7 +2,12 @@ import { standardV2 } from '#data/simulation/profiles/standard-v2';
 import { standardV5 } from '#data/simulation/profiles/standard-v5';
 import { exhibitionCoverageTuning } from '#data/simulation/exhibition-tuning';
 import { currentSeasonEngine } from '#data/simulation/season-engine';
-import { emergencyExhibitionFixture, exhibitionFixture, exhibitionPitching, exhibitionV3Fixture } from '#fixtures/exhibition';
+import {
+  emergencyExhibitionFixture,
+  exhibitionFixture,
+  exhibitionPitching,
+  exhibitionV3Fixture,
+} from '#fixtures/exhibition';
 import type { ExhibitionScenario } from '#fixtures/exhibition-scenarios';
 import type { ExhibitionSnapshot, ExhibitionUpdate } from '#models/exhibition';
 import type { GamePitchEvent } from '#models/game-result';
@@ -16,21 +21,42 @@ function scenarioPlayback(scenario?: ExhibitionScenario) {
     const { staff } = standardV5;
     return {
       base: emergencyExhibitionFixture,
-      tuning: { ...standardV5, staff: { ...staff, manager: { ...staff.manager, hookThreshold: 0, preservation: 0 } } },
+      tuning: {
+        ...standardV5,
+        staff: { ...staff, manager: { ...staff.manager, hookThreshold: 0, preservation: 0 } },
+      },
       engine: 7,
     } as const;
   }
   return scenario
-    ? { base: { ...exhibitionFixture, seed: scenario.seed }, tuning: standardV2, engine: 2 } as const
-    : { base: exhibitionV3Fixture, tuning: exhibitionCoverageTuning, engine: currentSeasonEngine.engine };
+    ? ({
+        base: { ...exhibitionFixture, seed: scenario.seed },
+        tuning: standardV2,
+        engine: 2,
+      } as const)
+    : {
+        base: exhibitionV3Fixture,
+        tuning: exhibitionCoverageTuning,
+        engine: currentSeasonEngine.engine,
+      };
 }
 
-export function createExhibitionSession(pitchMs: () => number, onError: (error: unknown) => void, scenario?: ExhibitionScenario) {
+export function createExhibitionSession(
+  pitchMs: () => number,
+  onError: (error: unknown) => void,
+  scenario?: ExhibitionScenario,
+) {
   const { base, tuning, engine } = scenarioPlayback(scenario);
-  const fixture = { ...base, away: { ...base.away, primaryColor: '#285c72', secondaryColor: '#dbddc9' },
-    home: { ...base.home, primaryColor: '#7e3929', secondaryColor: '#f4c786' } };
+  const fixture = {
+    ...base,
+    away: { ...base.away, primaryColor: '#285c72', secondaryColor: '#dbddc9' },
+    home: { ...base.home, primaryColor: '#7e3929', secondaryColor: '#f4c786' },
+  };
   const playback = createPlayback({
-    fixture, pitchers: exhibitionPitching, tuning, engine,
+    fixture,
+    pitchers: exhibitionPitching,
+    tuning,
+    engine,
   });
   let snapshot: ExhibitionSnapshot = { ...fixture, status: 'waiting' };
   const events: GamePitchEvent[] = [];
@@ -44,7 +70,10 @@ export function createExhibitionSession(pitchMs: () => number, onError: (error: 
       if (snapshot.status === 'playing') {
         const naturalDelay = pitchDelay(pitchMs(), snapshot);
         const featured = scenario && events.length === scenario.checkpoint + 1;
-        timer = setTimeout(advance, featured ? Math.max(naturalDelay, scenarioReplayPause) : naturalDelay);
+        timer = setTimeout(
+          advance,
+          featured ? Math.max(naturalDelay, scenarioReplayPause) : naturalDelay,
+        );
       }
     } catch (error) {
       snapshot = { ...fixture, status: 'failed' };

@@ -12,13 +12,18 @@ interface WriteError {
 export type WriteReply = { ok: true } | { ok: false; error: WriteError };
 
 export function serializeWriteError(value: unknown): WriteError {
-  const fields = value && typeof value === 'object' ? value as Partial<Record<keyof WriteError, unknown>> : {};
+  const fields =
+    value && typeof value === 'object' ? (value as Partial<Record<keyof WriteError, unknown>>) : {};
   const name = typeof fields.name === 'string' ? fields.name : 'Error';
-  const message = typeof fields.message === 'string' && fields.message !== '[object Object]'
-    ? fields.message
-    : typeof value === 'string' ? value : inspect(value, { customInspect: false, depth: 3, maxStringLength: 1000 });
+  const message =
+    typeof fields.message === 'string' && fields.message !== '[object Object]'
+      ? fields.message
+      : typeof value === 'string'
+        ? value
+        : inspect(value, { customInspect: false, depth: 3, maxStringLength: 1000 });
   return {
-    name, message,
+    name,
+    message,
     stack: typeof fields.stack === 'string' ? fields.stack : undefined,
     code: typeof fields.code === 'string' ? fields.code : undefined,
     errcode: typeof fields.errcode === 'number' ? fields.errcode : undefined,

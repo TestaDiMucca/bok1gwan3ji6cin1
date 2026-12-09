@@ -4,34 +4,79 @@ import { standardV8 } from '#data/simulation/profiles/standard-v8';
 import { exhibitionFixture } from '#fixtures/exhibition';
 import type { ExhibitionTeam, LineupPlayer } from '#models/exhibition';
 import type { LineupWorkload, RecentLineupWorkload } from '#simulation/models/lineup-policy';
-import { canCover, withTrainedPositions } from '#simulation/rules/substitutions/position-eligibility';
+import {
+  canCover,
+  withTrainedPositions,
+} from '#simulation/rules/substitutions/position-eligibility';
 import { choosePregameLineup } from './pregame-lineup.ts';
 
 const context = { opposingHand: 'right', phase: 'regular', policy: standardLineupPolicy } as const;
 
 function team(): ExhibitionTeam {
   const original = exhibitionFixture.away;
-  return { ...original, lineup: original.lineup.map((player) => withTrainedPositions({ ...player, bats: 'switch', battingProfile: {}, traits: {}, fieldingProfile: {} })),
-    available: { bench: [], relief: [] } };
+  return {
+    ...original,
+    lineup: original.lineup.map((player) =>
+      withTrainedPositions({
+        ...player,
+        bats: 'switch',
+        battingProfile: {},
+        traits: {},
+        fieldingProfile: {},
+      }),
+    ),
+    available: { bench: [], relief: [] },
+  };
 }
 
 function workload(id: string, partial: Partial<RecentLineupWorkload>): LineupWorkload {
-  return { recent: new Map([[id, { consecutiveStarts: 0, consecutiveFieldStarts: 0, consecutiveCatcherStarts: 0, ...partial }]]), seasonBatting: new Map() };
+  return {
+    recent: new Map([
+      [
+        id,
+        {
+          consecutiveStarts: 0,
+          consecutiveFieldStarts: 0,
+          consecutiveCatcherStarts: 0,
+          ...partial,
+        },
+      ],
+    ]),
+    seasonBatting: new Map(),
+  };
 }
 
 it('gives a catcher a rest start to a qualified backup and keeps the regular available', () => {
   const base = team();
   const catcher = base.lineup.find(({ position }) => position === 'C')!;
-  const reserve = { ...catcher, id: 'backup-catcher', position: '1B', trainedPositions: ['C', '1B'] } as const;
+  const reserve = {
+    ...catcher,
+    id: 'backup-catcher',
+    position: '1B',
+    trainedPositions: ['C', '1B'],
+  } as const;
   const active = { ...base, available: { bench: [reserve], relief: [] } };
   const inputs = { ...context, workload: workload(catcher.id, { consecutiveCatcherStarts: 4 }) };
   const choice = choosePregameLineup(active, inputs);
-  expect(choice?.change).toMatchObject({ reason: 'rest', player: { id: reserve.id }, replaces: { id: catcher.id }, position: 'C' });
-  expect(choice?.lineup.find(({ position }) => position === 'C')).toMatchObject({ id: reserve.id, trainedPositions: ['C', '1B'] });
+  expect(choice?.change).toMatchObject({
+    reason: 'rest',
+    player: { id: reserve.id },
+    replaces: { id: catcher.id },
+    position: 'C',
+  });
+  expect(choice?.lineup.find(({ position }) => position === 'C')).toMatchObject({
+    id: reserve.id,
+    trainedPositions: ['C', '1B'],
+  });
   expect(choice?.bench.map(({ id }) => id)).toEqual([catcher.id]);
   expect(choosePregameLineup(base, inputs)).toBeUndefined();
   expect(choosePregameLineup(active, { ...inputs, phase: 'postseason' })).toBeUndefined();
-  expect(choosePregameLineup(active, { ...inputs, workload: { ...inputs.workload, scheduledBreak: true } })).toBeUndefined();
+  expect(
+    choosePregameLineup(active, {
+      ...inputs,
+      workload: { ...inputs.workload, scheduledBreak: true },
+    }),
+  ).toBeUndefined();
 });
 
 it('rotates two qualified fielders through DH while preserving their batting slots and trained roles', () => {
@@ -40,9 +85,19 @@ it('rotates two qualified fielders through DH while preserving their batting slo
   const dhSlot = base.lineup.findIndex(({ position }) => position === 'DH');
   const regular = base.lineup[fieldSlot];
   const dh = { ...base.lineup[dhSlot], trainedPositions: ['LF'] } as const;
-  const active = { ...base, lineup: base.lineup.map((player, slot) => slot === dhSlot ? dh : player) };
-  const choice = choosePregameLineup(active, { ...context, workload: workload(regular.id, { consecutiveFieldStarts: 7 }) });
-  expect(choice?.change).toMatchObject({ reason: 'dhRest', player: { id: regular.id }, position: 'DH' });
+  const active = {
+    ...base,
+    lineup: base.lineup.map((player, slot) => (slot === dhSlot ? dh : player)),
+  };
+  const choice = choosePregameLineup(active, {
+    ...context,
+    workload: workload(regular.id, { consecutiveFieldStarts: 7 }),
+  });
+  expect(choice?.change).toMatchObject({
+    reason: 'dhRest',
+    player: { id: regular.id },
+    position: 'DH',
+  });
   expect(choice?.lineup.map(({ id }) => id)).toEqual(active.lineup.map(({ id }) => id));
   expect(choice?.lineup[fieldSlot]).toMatchObject({ position: 'DH', trainedPositions: ['LF'] });
   expect(choice?.lineup[dhSlot]).toMatchObject({ position: 'LF', trainedPositions: ['LF'] });
@@ -54,11 +109,20 @@ it('lets a close platoon pair trade starts without displacing a clearly stronger
   const slot = base.lineup.findIndex(({ position }) => position === 'RF');
   const regular = { ...base.lineup[slot], bats: 'right' } as const;
   const reserve = { ...regular, id: 'left-handed-reserve', bats: 'left' } as const;
-  const club = (starter: LineupPlayer): ExhibitionTeam => ({ ...base,
-    lineup: base.lineup.map((player, index) => index === slot ? starter : player), available: { bench: [reserve], relief: [] } });
-  expect(choosePregameLineup(club(regular), context)?.change).toMatchObject({ reason: 'matchup', player: { id: reserve.id } });
+  const club = (starter: LineupPlayer): ExhibitionTeam => ({
+    ...base,
+    lineup: base.lineup.map((player, index) => (index === slot ? starter : player)),
+    available: { bench: [reserve], relief: [] },
+  });
+  expect(choosePregameLineup(club(regular), context)?.change).toMatchObject({
+    reason: 'matchup',
+    player: { id: reserve.id },
+  });
   expect(choosePregameLineup(club(regular), { ...context, opposingHand: 'left' })).toBeUndefined();
-  expect(choosePregameLineup(club({ ...regular, battingProfile: { contact: 1, power: 1 } }), context)?.change.reason).not.toBe('matchup');
+  expect(
+    choosePregameLineup(club({ ...regular, battingProfile: { contact: 1, power: 1 } }), context)
+      ?.change.reason,
+  ).not.toBe('matchup');
   expect(choosePregameLineup(club({ ...regular, bats: 'switch' }), context)).toBeUndefined();
 });
 
@@ -70,9 +134,16 @@ it('moves a stronger on-base hitter up one slot without changing positions or re
   lineup[0] = struggling;
   lineup[1] = better;
   const ah = { ...base, lineup };
-  const shortSample = { ...workload(better.id, {}), seasonBatting: new Map([[better.id, { plateAppearances: 20, onBase: 0.1, slugging: 0.1 }]]) };
+  const shortSample = {
+    ...workload(better.id, {}),
+    seasonBatting: new Map([[better.id, { plateAppearances: 20, onBase: 0.1, slugging: 0.1 }]]),
+  };
   const choice = choosePregameLineup(ah, { ...context, workload: shortSample });
-  expect(choice?.change).toMatchObject({ reason: 'battingOrder', player: { id: better.id }, battingSlot: 1 });
+  expect(choice?.change).toMatchObject({
+    reason: 'battingOrder',
+    player: { id: better.id },
+    battingSlot: 1,
+  });
   expect(choice?.lineup.slice(0, 2)).toEqual([better, struggling]);
   expect(choice?.lineup.slice(2)).toEqual(lineup.slice(2));
 });
@@ -82,15 +153,24 @@ it('keeps an everyday starter against a hot small sample and promotes a reserve 
   const regular = base.lineup.find(({ position }) => position === 'RF')!;
   const reserve = { ...regular, id: 'strong-reserve' };
   const card = { ...base, available: { bench: [reserve], relief: [] } };
-  const choose = (plateAppearances: number) => choosePregameLineup(card, { ...context, policy: standardV8.lineup, workload: {
-    ...workload(regular.id, { consecutiveStarts: 6 }),
-    seasonBatting: new Map([
-      [regular.id, { plateAppearances: 200, onBase: 0.31, slugging: 0.40 }],
-      [reserve.id, { plateAppearances, onBase: 0.40, slugging: 0.57 }],
-    ]),
-  } });
+  const choose = (plateAppearances: number) =>
+    choosePregameLineup(card, {
+      ...context,
+      policy: standardV8.lineup,
+      workload: {
+        ...workload(regular.id, { consecutiveStarts: 6 }),
+        seasonBatting: new Map([
+          [regular.id, { plateAppearances: 200, onBase: 0.31, slugging: 0.4 }],
+          [reserve.id, { plateAppearances, onBase: 0.4, slugging: 0.57 }],
+        ]),
+      },
+    });
   expect(choose(26)).toBeUndefined();
-  expect(choose(135)?.change).toMatchObject({ reason: 'performance', player: { id: reserve.id }, replaces: { id: regular.id } });
+  expect(choose(135)?.change).toMatchObject({
+    reason: 'performance',
+    player: { id: reserve.id },
+    replaces: { id: regular.id },
+  });
 });
 
 it('rests a catcher early and allows a second fatigued fielder out without reusing a rested player', () => {
@@ -102,9 +182,18 @@ it('rests a catcher early and allows a second fatigued fielder out without reusi
   const card = { ...base, available: { bench: [backup, utility], relief: [] } };
   const recent = new Map([
     [catcher.id, { consecutiveStarts: 4, consecutiveFieldStarts: 4, consecutiveCatcherStarts: 4 }],
-    [shortstop.id, { consecutiveStarts: 13, consecutiveFieldStarts: 13, consecutiveCatcherStarts: 0 }],
+    [
+      shortstop.id,
+      { consecutiveStarts: 13, consecutiveFieldStarts: 13, consecutiveCatcherStarts: 0 },
+    ],
   ]);
-  const result = choosePregameLineup(card, { ...context, policy: standardV8.lineup, workload: { recent, seasonBatting: new Map() } });
-  expect([result?.change, ...result?.extraChanges ?? []].map((change) => change?.player.id)).toEqual([backup.id, utility.id]);
+  const result = choosePregameLineup(card, {
+    ...context,
+    policy: standardV8.lineup,
+    workload: { recent, seasonBatting: new Map() },
+  });
+  expect(
+    [result?.change, ...(result?.extraChanges ?? [])].map((change) => change?.player.id),
+  ).toEqual([backup.id, utility.id]);
   expect(result?.bench.map(({ id }) => id)).toEqual([catcher.id, shortstop.id]);
 });

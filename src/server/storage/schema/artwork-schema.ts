@@ -23,7 +23,16 @@ export const artworkSchema = `
 `;
 
 export function addArtworkMetadata(database: DatabaseSync) {
-  const columns = new Set(database.prepare('PRAGMA table_info(artwork)').all().map(({ name }) => name));
-  if (!columns.has('name')) database.exec("ALTER TABLE artwork ADD COLUMN name TEXT NOT NULL DEFAULT 'Artwork.svg'");
-  if (!columns.has('colors')) database.exec("ALTER TABLE artwork ADD COLUMN colors TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(colors))");
+  const columns = new Set(
+    database
+      .prepare('PRAGMA table_info(artwork)')
+      .all()
+      .map(({ name }) => name),
+  );
+  if (!columns.has('name'))
+    database.exec("ALTER TABLE artwork ADD COLUMN name TEXT NOT NULL DEFAULT 'Artwork.svg'");
+  if (!columns.has('colors'))
+    database.exec(
+      "ALTER TABLE artwork ADD COLUMN colors TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(colors))",
+    );
 }

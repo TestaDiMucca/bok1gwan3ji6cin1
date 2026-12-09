@@ -12,7 +12,14 @@ import { openLeagueDatabase } from '#server/storage/database';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, expect, it } from 'vitest';
 import { buildApp } from '#server/app';
-import type { EditorSession, ManagedLeague, ManagedTeam, PlayerDraftPreview, SeasonDraft, WorldCity } from '#models/management';
+import type {
+  EditorSession,
+  ManagedLeague,
+  ManagedTeam,
+  PlayerDraftPreview,
+  SeasonDraft,
+  WorldCity,
+} from '#models/management';
 import type { WorldAdministration, WorldMaintenanceResult } from '#models/admin';
 import { currentSeasonEngine } from '#data/simulation/season-engine';
 import { onLand } from '#helpers/world-map';
@@ -33,18 +40,37 @@ afterEach(async () => {
 
 function auth(response: LightMyRequestResponse): Session {
   expect(response.statusCode).toBe(200);
-  return { cookie: String(response.headers['set-cookie']).split(';')[0], csrf: response.json<EditorSession>().csrf };
+  return {
+    cookie: String(response.headers['set-cookie']).split(';')[0],
+    csrf: response.json<EditorSession>().csrf,
+  };
 }
 
-function call(method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object, session?: Session, extra?: Record<string, string>) {
-  return app.inject({ method, url, payload, headers: {
-    host: 'localhost:3000', origin, ...extra, ...(session && { cookie: session.cookie, 'x-csrf-token': session.csrf }),
-  } });
+function call(
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  url: string,
+  payload?: object,
+  session?: Session,
+  extra?: Record<string, string>,
+) {
+  return app.inject({
+    method,
+    url,
+    payload,
+    headers: {
+      host: 'localhost:3000',
+      origin,
+      ...extra,
+      ...(session && { cookie: session.cookie, 'x-csrf-token': session.csrf }),
+    },
+  });
 }
 
 async function admin(dataDirectory?: string) {
   app = buildApp({ allowAdminBootstrap: true, dataDirectory });
-  const temporary = auth(await call('POST', `${root}/sign-in`, { username: 'admin', password: 'beisbol' }));
+  const temporary = auth(
+    await call('POST', `${root}/sign-in`, { username: 'admin', password: 'beisbol' }),
+  );
   return auth(await call('POST', `${root}/password`, { password: 'new host password' }, temporary));
 }
 
@@ -53,25 +79,56 @@ it('requires local bootstrap, password rotation and CSRF, then revokes disabled 
   expect((await call('GET', '/api/world')).statusCode).toBe(200);
   expect((await call('GET', `${root}/leagues`)).statusCode).toBe(401);
   const credentials = { username: 'admin', password: 'beisbol' };
-  expect((await call('POST', `${root}/sign-in`, credentials, undefined, { 'x-baseball-proxy': 'vite' })).statusCode).toBe(403);
+  expect(
+    (await call('POST', `${root}/sign-in`, credentials, undefined, { 'x-baseball-proxy': 'vite' }))
+      .statusCode,
+  ).toBe(403);
   const initial = auth(await call('POST', `${root}/sign-in`, credentials));
   expect((await call('GET', `${root}/accounts`, undefined, initial)).statusCode).toBe(403);
-  const current = auth(await call('POST', `${root}/password`, { password: 'new host password' }, initial));
+  const current = auth(
+    await call('POST', `${root}/password`, { password: 'new host password' }, initial),
+  );
   expect((await call('GET', `${root}/accounts`, undefined, initial)).statusCode).toBe(401);
   const editor = { username: 'commissioner', role: 'editor', password: 'temporary editor pass' };
-  expect((await call('POST', `${root}/accounts`, editor, { ...current, csrf: 'wrong' })).statusCode).toBe(403);
+  expect(
+    (await call('POST', `${root}/accounts`, editor, { ...current, csrf: 'wrong' })).statusCode,
+  ).toBe(403);
   expect((await call('POST', `${root}/accounts`, editor, current)).statusCode).toBe(201);
   const login = auth(await call('POST', `${root}/sign-in`, editor));
-  const ready = auth(await call('POST', `${root}/password`, { password: 'permanent editor pass' }, login));
+  const ready = auth(
+    await call('POST', `${root}/password`, { password: 'permanent editor pass' }, login),
+  );
   expect((await call('GET', `${root}/leagues`, undefined, ready)).statusCode).toBe(200);
   expect((await call('GET', `${root}/world`, undefined, ready)).statusCode).toBe(403);
   expect((await call('GET', `${root}/admin`, undefined, ready)).statusCode).toBe(403);
   expect((await call('POST', `${root}/admin/traits`, {}, ready)).statusCode).toBe(403);
-  expect((await call('POST', `${root}/admin/traits`, {}, { ...current, csrf: 'wrong' })).statusCode).toBe(403);
-  expect((await call('POST', `${root}/admin/maintenance`, { action: 'reset', confirmation: 'RESET' }, ready)).statusCode).toBe(403);
-  const results = (await call('GET', `${root}/accounts`, undefined, current)).json<{ accounts: { id: string; username: string; revision: number }[] }>();
+  expect(
+    (await call('POST', `${root}/admin/traits`, {}, { ...current, csrf: 'wrong' })).statusCode,
+  ).toBe(403);
+  expect(
+    (
+      await call(
+        'POST',
+        `${root}/admin/maintenance`,
+        { action: 'reset', confirmation: 'RESET' },
+        ready,
+      )
+    ).statusCode,
+  ).toBe(403);
+  const results = (await call('GET', `${root}/accounts`, undefined, current)).json<{
+    accounts: { id: string; username: string; revision: number }[];
+  }>();
   const account = results.accounts.find(({ username }) => username === editor.username)!;
-  expect((await call('PUT', `${root}/accounts/${account.id}`, { role: 'editor', disabled: true, revision: account.revision }, current)).statusCode).toBe(200);
+  expect(
+    (
+      await call(
+        'PUT',
+        `${root}/accounts/${account.id}`,
+        { role: 'editor', disabled: true, revision: account.revision },
+        current,
+      )
+    ).statusCode,
+  ).toBe(200);
   expect((await call('GET', `${root}/leagues`, undefined, ready)).statusCode).toBe(401);
 });
 
@@ -84,44 +141,99 @@ it('backs up and resets the current season, then reseeds without replacing world
   initializeLeague(db, { seed: 14, preset: 'short' });
   db.exec("UPDATE seasons SET engine=5 WHERE league_id='continental'");
   const world = (await call('GET', `${root}/world`, undefined, session)).json();
-  expect((await call('PUT', `${root}/world`, { ...world, name: 'Backup Test World' }, session)).statusCode).toBe(200);
+  expect(
+    (await call('PUT', `${root}/world`, { ...world, name: 'Backup Test World' }, session))
+      .statusCode,
+  ).toBe(200);
   const starting = (await call('GET', adminUrl, undefined, session)).json<WorldAdministration>();
-  const pacing = { ...starting.settings, leaguePitchMs: 2200, exhibitionPitchMs: 2300, roundPauseMs: 2400 };
-  expect((await call('PUT', `${adminUrl}/playback`, { ...pacing, leaguePitchMs: 999 }, session)).statusCode).toBe(400);
-  expect((await call('PUT', `${adminUrl}/playback`, pacing, { ...session, csrf: 'wrong' })).statusCode).toBe(403);
+  const pacing = {
+    ...starting.settings,
+    leaguePitchMs: 2200,
+    exhibitionPitchMs: 2300,
+    roundPauseMs: 2400,
+  };
+  expect(
+    (await call('PUT', `${adminUrl}/playback`, { ...pacing, leaguePitchMs: 999 }, session))
+      .statusCode,
+  ).toBe(400);
+  expect(
+    (await call('PUT', `${adminUrl}/playback`, pacing, { ...session, csrf: 'wrong' })).statusCode,
+  ).toBe(403);
   const saved = await call('PUT', `${adminUrl}/playback`, pacing, session);
   expect(saved.json()).toEqual({ ...pacing, revision: pacing.revision + 1 });
   expect((await call('PUT', `${adminUrl}/playback`, pacing, session)).statusCode).toBe(409);
 
-  const run = (slate: number) => fastForwardLeague(db, filename, { leagueId: 'continental',
-    limit: { kind: 'through-slate', slate }, signal: new AbortController().signal, slatePauseMs: 0 });
+  const run = (slate: number) =>
+    fastForwardLeague(db, filename, {
+      leagueId: 'continental',
+      limit: { kind: 'through-slate', slate },
+      signal: new AbortController().signal,
+      slatePauseMs: 0,
+    });
   expect(await run(1)).toBe(5);
-  const fixture = String(db.prepare('SELECT id FROM scheduled_games ORDER BY id LIMIT 1').get()?.id);
+  const fixture = String(
+    db.prepare('SELECT id FROM scheduled_games ORDER BY id LIMIT 1').get()?.id,
+  );
   const finals = db.prepare('SELECT count(*) AS count FROM league_game_results');
   await call('GET', '/api/league/leaders', undefined, session);
-  expect((await call('POST', `${adminUrl}/maintenance`, { action: 'reset', confirmation: 'reset' }, session)).statusCode).toBe(400);
-  const reset = await call('POST', `${adminUrl}/maintenance`, { action: 'reset', confirmation: 'RESET' }, session);
+  expect(
+    (
+      await call(
+        'POST',
+        `${adminUrl}/maintenance`,
+        { action: 'reset', confirmation: 'reset' },
+        session,
+      )
+    ).statusCode,
+  ).toBe(400);
+  const reset = await call(
+    'POST',
+    `${adminUrl}/maintenance`,
+    { action: 'reset', confirmation: 'RESET' },
+    session,
+  );
   expect(reset.statusCode).toBe(200);
   const report = reset.json<WorldMaintenanceResult>();
   expect(report.leagues).toBe(1);
   if (!report.backup) throw new Error('The normal reset must save a backup.');
-  using beforeReset = new DatabaseSync(join(worldDirectory, 'backups', report.backup), { readOnly: true });
-  expect(beforeReset.prepare('SELECT count(*) AS count FROM league_game_results').get()?.count).toBe(5);
+  using beforeReset = new DatabaseSync(join(worldDirectory, 'backups', report.backup), {
+    readOnly: true,
+  });
+  expect(
+    beforeReset.prepare('SELECT count(*) AS count FROM league_game_results').get()?.count,
+  ).toBe(5);
   expect(readSeason(beforeReset)?.engine).toBe(5);
   expect(finals.get()?.count).toBe(0);
   expect(db.prepare('SELECT id FROM scheduled_games ORDER BY id LIMIT 1').get()?.id).toBe(fixture);
   expect(readSeason(db)).toMatchObject(currentSeasonEngine);
-  const [round] = (await call('GET', adminUrl, undefined, session)).json<WorldAdministration>().rounds;
+  const [round] = (await call('GET', adminUrl, undefined, session)).json<WorldAdministration>()
+    .rounds;
   expect(round).toMatchObject({ leagueId: 'continental', seasonId: 'continental-1', slate: 1 });
-  expect((await call('POST', `${adminUrl}/round`, round, session)).json()).toEqual({ slate: 1, finalized: 5 });
+  expect((await call('POST', `${adminUrl}/round`, round, session)).json()).toEqual({
+    slate: 1,
+    finalized: 5,
+  });
   expect((await call('POST', `${adminUrl}/round`, round, session)).statusCode).toBe(409);
   expect(finals.get()?.count).toBe(5);
-  expect(db.prepare("SELECT inputs ->> '$.engine' AS engine FROM league_game_runs WHERE game_id=?").get(fixture)?.engine).toBe(currentSeasonEngine.engine);
+  expect(
+    db
+      .prepare("SELECT inputs ->> '$.engine' AS engine FROM league_game_runs WHERE game_id=?")
+      .get(fixture)?.engine,
+  ).toBe(currentSeasonEngine.engine);
 
-  const reseed = await call('POST', `${adminUrl}/maintenance`, { action: 'reseed', confirmation: 'RESEED', seed: 22, preset: 'short' }, session);
+  const reseed = await call(
+    'POST',
+    `${adminUrl}/maintenance`,
+    { action: 'reseed', confirmation: 'RESEED', seed: 22, preset: 'short' },
+    session,
+  );
   expect(reseed.statusCode).toBe(200);
   expect(reseed.json<WorldMaintenanceResult>().leagues).toBe(2);
-  expect(readSeason(db, 'coastal')).toMatchObject({ ...currentSeasonEngine, seed: 22, preset: 'short' });
+  expect(readSeason(db, 'coastal')).toMatchObject({
+    ...currentSeasonEngine,
+    seed: 22,
+    preset: 'short',
+  });
   expect(finals.get()?.count).toBe(0);
   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   expect((await call('GET', '/api/world')).json().name).toBe('Backup Test World');
@@ -132,7 +244,11 @@ it('backs up and resets the current season, then reseeds without replacing world
   expect(restarted.json<WorldAdministration>().settings).toEqual(saved.json());
 }, 15_000);
 
-type DraftRead = { league: ManagedLeague; draft: { revision: number; draft: SeasonDraft }; clubs: ManagedTeam[] };
+type DraftRead = {
+  league: ManagedLeague;
+  draft: { revision: number; draft: SeasonDraft };
+  clubs: ManagedTeam[];
+};
 
 async function createLeague(session: Session, template: 'continental' | 'coastal', name: string) {
   const response = await call('POST', `${root}/leagues`, { name, template, seed: 41 }, session);
@@ -149,15 +265,27 @@ it('creates a league with named divisions, reused cities and localized clubs, ad
   const session = await admin(worldDirectory);
   const before = (await call('GET', '/api/world')).json<{ cities: WorldCity[] }>().cities;
   const requested = before.length + 3;
-  const payload = { name: 'Locale League', template: 'continental', seed: 41, locale: 'es-MX', cityCount: requested,
-    divisionNames: ['East', 'West'] };
-  expect((await call('POST', `${root}/leagues`, { ...payload, cityCount: 101 }, session)).statusCode).toBe(400);
+  const payload = {
+    name: 'Locale League',
+    template: 'continental',
+    seed: 41,
+    locale: 'es-MX',
+    cityCount: requested,
+    divisionNames: ['East', 'West'],
+  };
+  expect(
+    (await call('POST', `${root}/leagues`, { ...payload, cityCount: 101 }, session)).statusCode,
+  ).toBe(400);
   const response = await call('POST', `${root}/leagues`, payload, session);
   expect(response.statusCode).toBe(201);
   const editor = await leagueEditor(session, response.json<ManagedLeague>().id);
   expect(editor.draft.draft.divisions.map(({ name }) => name)).toEqual(['East', 'West']);
   expect(editor.clubs).toHaveLength(10);
-  expect(editor.clubs.every((club) => localizedClubNames['es-MX'].some((nickname) => club.name.endsWith(` ${nickname}`)))).toBe(true);
+  expect(
+    editor.clubs.every((club) =>
+      localizedClubNames['es-MX'].some((nickname) => club.name.endsWith(` ${nickname}`)),
+    ),
+  ).toBe(true);
   const after = (await call('GET', '/api/world')).json<{ cities: WorldCity[] }>().cities;
   expect(after).toHaveLength(requested);
   const added = after.filter(({ id }) => !before.some((city) => city.id === id));
@@ -165,16 +293,35 @@ it('creates a league with named divisions, reused cities and localized clubs, ad
   expect(added.every(({ x, y }) => onLand(x, y))).toBe(true);
   expect(new Set(editor.clubs.map(({ cityId }) => cityId)).size).toBe(Math.min(10, requested));
 
-  const second = await call('POST', `${root}/leagues`, { ...payload, name: 'Empty League', template: 'empty', cityCount: requested + 2 }, session);
+  const second = await call(
+    'POST',
+    `${root}/leagues`,
+    { ...payload, name: 'Empty League', template: 'empty', cityCount: requested + 2 },
+    session,
+  );
   expect(second.statusCode).toBe(201);
   expect((await leagueEditor(session, second.json<ManagedLeague>().id)).clubs).toHaveLength(0);
-  expect((await call('GET', '/api/world')).json<{ cities: WorldCity[] }>().cities).toHaveLength(requested + 2);
+  expect((await call('GET', '/api/world')).json<{ cities: WorldCity[] }>().cities).toHaveLength(
+    requested + 2,
+  );
   using db = openLeagueDatabase(worldDirectory);
-  const expected = db.prepare(`SELECT c.id FROM world_cities c LEFT JOIN teams t ON t.city_id=c.id
-    GROUP BY c.id ORDER BY count(t.id),c.name,c.id LIMIT 10`).all().map(({ id }) => String(id));
-  const third = await call('POST', `${root}/leagues`, { ...payload, name: 'Reuse League', cityCount: 0 }, session);
+  const expected = db
+    .prepare(
+      `SELECT c.id FROM world_cities c LEFT JOIN teams t ON t.city_id=c.id
+    GROUP BY c.id ORDER BY count(t.id),c.name,c.id LIMIT 10`,
+    )
+    .all()
+    .map(({ id }) => String(id));
+  const third = await call(
+    'POST',
+    `${root}/leagues`,
+    { ...payload, name: 'Reuse League', cityCount: 0 },
+    session,
+  );
   expect(third.statusCode).toBe(201);
-  const reused = (await leagueEditor(session, third.json<ManagedLeague>().id)).clubs.map(({ cityId }) => cityId);
+  const reused = (await leagueEditor(session, third.json<ManagedLeague>().id)).clubs.map(
+    ({ cityId }) => cityId,
+  );
   expect(new Set(reused)).toEqual(new Set(expected));
 });
 
@@ -183,11 +330,17 @@ it('publishes two opted-in calendars once and uses the home league’s DH rule i
   const session = await admin(worldDirectory);
   const cityInput = { name: 'Cedar Landing', timeZone: 'America/Chicago', x: 28, y: 30 };
   expect((await call('POST', `${root}/world/cities`, cityInput, session)).statusCode).toBe(400);
-  const city = (await call('POST', `${root}/world/cities`, { ...cityInput, x: 200, y: 180 }, session)).json<WorldCity>();
+  const city = (
+    await call('POST', `${root}/world/cities`, { ...cityInput, x: 200, y: 180 }, session)
+  ).json<WorldCity>();
   const settings = (await call('GET', `${root}/world`, undefined, session)).json();
-  const pools = [{ kind: 'league', locale: '*', weight: 1, names: ['Cedar League'] },
-    { kind: 'first', locale: 'en-US', weight: 1, names: ['Casey'] }];
-  expect((await call('PUT', `${root}/world`, { ...settings, pools }, session)).statusCode).toBe(200);
+  const pools = [
+    { kind: 'league', locale: '*', weight: 1, names: ['Cedar League'] },
+    { kind: 'first', locale: 'en-US', weight: 1, names: ['Casey'] },
+  ];
+  expect((await call('PUT', `${root}/world`, { ...settings, pools }, session)).statusCode).toBe(
+    200,
+  );
   const names = (await call('GET', `${root}/world/names`, undefined, session)).json();
   expect(names[0]).toMatchObject({ league: 'Cedar League', firstName: 'Casey' });
   const first = await createLeague(session, 'continental', '');
@@ -197,20 +350,54 @@ it('publishes two opted-in calendars once and uses the home league’s DH rule i
   expect(roster.players[0].profile.firstName).toBe('Casey');
   const second = await createLeague(session, 'coastal', 'Lake League');
   using db = openLeagueDatabase(worldDirectory);
-  const setColor = db.prepare(`UPDATE teams SET primary_color=? WHERE division_id IN (SELECT id FROM divisions WHERE league_id=?)`);
+  const setColor = db.prepare(
+    `UPDATE teams SET primary_color=? WHERE division_id IN (SELECT id FROM divisions WHERE league_id=?)`,
+  );
   setColor.run('#123456', first.id);
   setColor.run('#654321', second.id);
   const update = async (id: string, partner: string, local: boolean) => {
-    const { draft: { draft, revision } } = await leagueEditor(session, id);
+    const {
+      draft: { draft, revision },
+    } = await leagueEditor(session, id);
     if (local) {
-      draft.divisions[0].teams.slice(0, 2).forEach((club) => Object.assign(club, { cityId: city.id }));
+      draft.divisions[0].teams
+        .slice(0, 2)
+        .forEach((club) => Object.assign(club, { cityId: city.id }));
     }
-    const edited = { draft: { ...draft, partner, rules: { ...draft.rules, designatedHitter: !local, emergencyPitchingMargin: local ? 6 : 10 } }, revision };
-    expect((await call('PUT', `${root}/leagues/${id}/draft`, { ...edited,
-      draft: { ...edited.draft, rules: { ...edited.draft.rules, emergencyPitchingMargin: 0 } },
-    }, session)).statusCode).toBe(400);
-    expect((await call('PUT', `${root}/leagues/${id}/draft`, edited, session)).statusCode).toBe(200);
-    expect((await call('PUT', `${root}/leagues/${id}/draft`, edited, session)).statusCode).toBe(409);
+    const edited = {
+      draft: {
+        ...draft,
+        partner,
+        rules: {
+          ...draft.rules,
+          designatedHitter: !local,
+          emergencyPitchingMargin: local ? 6 : 10,
+        },
+      },
+      revision,
+    };
+    expect(
+      (
+        await call(
+          'PUT',
+          `${root}/leagues/${id}/draft`,
+          {
+            ...edited,
+            draft: {
+              ...edited.draft,
+              rules: { ...edited.draft.rules, emergencyPitchingMargin: 0 },
+            },
+          },
+          session,
+        )
+      ).statusCode,
+    ).toBe(400);
+    expect((await call('PUT', `${root}/leagues/${id}/draft`, edited, session)).statusCode).toBe(
+      200,
+    );
+    expect((await call('PUT', `${root}/leagues/${id}/draft`, edited, session)).statusCode).toBe(
+      409,
+    );
   };
   await update(first.id, second.id, true);
   await update(second.id, first.id, false);
@@ -218,14 +405,24 @@ it('publishes two opted-in calendars once and uses the home league’s DH rule i
   const draft = await leagueEditor(session, first.id);
   const preview = await call('GET', `${path}/preview`, undefined, session);
   expect(preview.json()).toMatchObject({ games: 1782, ready: true, partner: second.name });
-  const publish = { revision: draft.draft.revision, partnerRevision: preview.json().partnerRevision };
+  const publish = {
+    revision: draft.draft.revision,
+    partnerRevision: preview.json().partnerRevision,
+  };
   const published = await call('POST', `${path}/publish`, publish, session);
   expect(published.statusCode).toBe(201);
   expect((await call('POST', `${path}/publish`, publish, session)).statusCode).toBe(409);
-  const world = (await call('GET', '/api/world')).json<{ clubs: { id: string; cityId: string }[] }>();
+  const world = (await call('GET', '/api/world')).json<{
+    clubs: { id: string; cityId: string }[];
+  }>();
   const reassigned = draft.draft.draft.divisions[0].teams.slice(0, 2).map(({ id }) => id);
-  expect(world.clubs.filter((club) => reassigned.includes(club.id)).map(({ cityId }) => cityId)).toEqual([city.id, city.id]);
-  for (const [league, designatedHitter] of [[first, false], [second, true]] as const) {
+  expect(
+    world.clubs.filter((club) => reassigned.includes(club.id)).map(({ cityId }) => cityId),
+  ).toEqual([city.id, city.id]);
+  for (const [league, designatedHitter] of [
+    [first, false],
+    [second, true],
+  ] as const) {
     expect((await call('GET', `/api/leagues/${league.id}`)).json()).toMatchObject({
       season: { interleague: true, rules: { designatedHitter }, format: { gamesPerClub: 162 } },
     });
@@ -236,11 +433,15 @@ it('publishes two opted-in calendars once and uses the home league’s DH rule i
     WHERE season_id=? AND away_season_id IS NOT NULL ORDER BY slate LIMIT 1`);
   const hosted = [first, second].map(({ id }) => query.get(`${id}-1`)!);
   await fastForwardLeague(db, join(worldDirectory, 'world.sqlite'), {
-    leagueId: first.id, limit: { kind: 'through-slate', slate: Math.max(...hosted.map(({ slate }) => Number(slate))) },
-    signal: new AbortController().signal, slatePauseMs: 0,
+    leagueId: first.id,
+    limit: { kind: 'through-slate', slate: Math.max(...hosted.map(({ slate }) => Number(slate))) },
+    signal: new AbortController().signal,
+    slatePauseMs: 0,
   });
   for (const [index, game] of hosted.entries()) {
-    const saved = db.prepare('SELECT inputs,status FROM league_game_runs WHERE game_id=?').get(game.id);
+    const saved = db
+      .prepare('SELECT inputs,status FROM league_game_runs WHERE game_id=?')
+      .get(game.id);
     expect(saved?.status).toBe('final');
     const { fixture } = JSON.parse(String(saved?.inputs)) as FrozenGame;
     expect(fixture.park).toBe(readTeamRoster(db, String(game.team))?.park);
@@ -250,14 +451,23 @@ it('publishes two opted-in calendars once and uses the home league’s DH rule i
       if (index === 0) expect(ninthBatter).toBe(side.startingPitcher.id);
       else expect(side.lineup.some(({ position }) => position === 'DH')).toBe(true);
     }
-    const views = await Promise.all([first, second].map(({ id }) => call('GET', `/api/leagues/${id}/games/${game.id}`)));
+    const views = await Promise.all(
+      [first, second].map(({ id }) => call('GET', `/api/leagues/${id}/games/${game.id}`)),
+    );
     expect(views.map(({ statusCode }) => statusCode)).toEqual([200, 200]);
     expect(views[0].json().snapshot.result).toEqual(views[1].json().snapshot.result);
     const [homeColor, awayColor] = index === 0 ? ['#123456', '#654321'] : ['#654321', '#123456'];
-    expect(views[0].json().snapshot).toMatchObject({ home: { primaryColor: homeColor }, away: { primaryColor: awayColor } });
-    const sharedCard = (await call('GET', `/api/leagues/${first.id}/schedule?slate=${game.slate}`)).json().games
-      .find(({ id }: { id: string }) => id === game.id);
-    expect(sharedCard).toMatchObject({ home: { primaryColor: homeColor }, away: { primaryColor: awayColor } });
+    expect(views[0].json().snapshot).toMatchObject({
+      home: { primaryColor: homeColor },
+      away: { primaryColor: awayColor },
+    });
+    const sharedCard = (await call('GET', `/api/leagues/${first.id}/schedule?slate=${game.slate}`))
+      .json()
+      .games.find(({ id }: { id: string }) => id === game.id);
+    expect(sharedCard).toMatchObject({
+      home: { primaryColor: homeColor },
+      away: { primaryColor: awayColor },
+    });
   }
 }, 20_000);
 
@@ -268,70 +478,163 @@ it('keeps live lineups frozen, applies roster changes to later games, and retain
     const league = await createLeague(session, 'continental', 'Season Archive League');
     const path = `${root}/leagues/${league.id}`;
     using db = openLeagueDatabase(directory);
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>';
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>';
     const originalLogo = stageArtwork(db, { kind: 'logo', svg }).id;
     db.prepare('UPDATE leagues SET logo_id=? WHERE id=?').run(originalLogo, league.id);
-    db.prepare('UPDATE teams SET logo_id=?,primary_color=? WHERE division_id IN (SELECT id FROM divisions WHERE league_id=?)')
-      .run(originalLogo, '#253443', league.id);
+    db.prepare(
+      'UPDATE teams SET logo_id=?,primary_color=? WHERE division_id IN (SELECT id FROM divisions WHERE league_id=?)',
+    ).run(originalLogo, '#253443', league.id);
     const { draft: start } = await leagueEditor(session, league.id);
-    const saved = await call('PUT', `${path}/draft`, { ...start,
-      draft: { ...start.draft, preset: 'short', rules: { ...start.draft.rules, designatedHitter: false } },
-    }, session);
+    const saved = await call(
+      'PUT',
+      `${path}/draft`,
+      {
+        ...start,
+        draft: {
+          ...start.draft,
+          preset: 'short',
+          rules: { ...start.draft.rules, designatedHitter: false },
+        },
+      },
+      session,
+    );
     expect(saved.statusCode).toBe(200);
-    expect((await call('POST', `${path}/publish`, { revision: saved.json().revision }, session)).statusCode).toBe(201);
+    expect(
+      (await call('POST', `${path}/publish`, { revision: saved.json().revision }, session))
+        .statusCode,
+    ).toBe(201);
     const season = `${league.id}-1`;
-    const scheduled = db.prepare('SELECT id,home_team_id,away_team_id FROM scheduled_games WHERE season_id=? ORDER BY slate, slot LIMIT 1').get(season)!;
+    const scheduled = db
+      .prepare(
+        'SELECT id,home_team_id,away_team_id FROM scheduled_games WHERE season_id=? ORDER BY slate, slot LIMIT 1',
+      )
+      .get(season)!;
     const firstGame = String(scheduled.id);
     const home = readTeamRoster(db, String(scheduled.home_team_id))!;
     const away = readTeamRoster(db, String(scheduled.away_team_id))!;
     const inputs: FrozenGame = {
-      ...leagueGameInputs({ home: { roster: home, gameNumber: 1 }, away: { roster: away, gameNumber: 1 }, seed: 24,
-        rules: { ...start.draft.rules, designatedHitter: false }, tuningProfile: 'standard-v4', phase: 'regular', engine: 4 }),
-      engine: 4, scorerVersion: 2,
+      ...leagueGameInputs({
+        home: { roster: home, gameNumber: 1 },
+        away: { roster: away, gameNumber: 1 },
+        seed: 24,
+        rules: { ...start.draft.rules, designatedHitter: false },
+        tuningProfile: 'standard-v4',
+        phase: 'regular',
+        engine: 4,
+      }),
+      engine: 4,
+      scorerVersion: 2,
     };
     const startWrite = startGameWrite(firstGame, inputs, createPlayback(inputs).snapshot());
     db.prepare(startWrite.sql).run(...startWrite.values);
     const player = home.lineup[0];
     const replacement = stageArtwork(db, { kind: 'logo', svg }).id;
-    const identity = (await call('GET', `${root}/teams/${home.team.id}`, undefined, session)).json().team;
-    expect((await call('PUT', `${root}/teams/${home.team.id}`, {
-      ...identity, logoId: replacement, primaryColor: '#553322',
-    }, session)).statusCode).toBe(200);
+    const identity = (await call('GET', `${root}/teams/${home.team.id}`, undefined, session)).json()
+      .team;
+    expect(
+      (
+        await call(
+          'PUT',
+          `${root}/teams/${home.team.id}`,
+          {
+            ...identity,
+            logoId: replacement,
+            primaryColor: '#553322',
+          },
+          session,
+        )
+      ).statusCode,
+    ).toBe(200);
     const leagueIdentity = (await leagueEditor(session, league.id)).league;
-    expect((await call('PUT', path, { ...leagueIdentity, logoId: replacement, accent: 'coast' }, session)).statusCode).toBe(200);
-    const artwork = { ...JSON.parse(String(db.prepare('SELECT player FROM roster_players WHERE id=?').get(player.id)?.player)).portrait };
+    expect(
+      (
+        await call(
+          'PUT',
+          path,
+          { ...leagueIdentity, logoId: replacement, accent: 'coast' },
+          session,
+        )
+      ).statusCode,
+    ).toBe(200);
+    const artwork = {
+      ...JSON.parse(
+        String(db.prepare('SELECT player FROM roster_players WHERE id=?').get(player.id)?.player),
+      ).portrait,
+    };
     const editedArt = { ...artwork, recipe: { ...artwork.recipe, face: '6' } };
-    const savedPlayer = await call('PUT', `${root}/teams/${home.team.id}/players/${player.id}`, {
-      revision: 0, profile: { ...player, firstName: 'Edited', portrait: editedArt },
-    }, session);
+    const savedPlayer = await call(
+      'PUT',
+      `${root}/teams/${home.team.id}/players/${player.id}`,
+      {
+        revision: 0,
+        profile: { ...player, firstName: 'Edited', portrait: editedArt },
+      },
+      session,
+    );
     expect(savedPlayer.statusCode).toBe(200);
     const pitcher = home.rotation[1];
     const { stamina, ...visibleRatings } = pitcher.pitchingProfile;
-    const savedPitcher = await call('PUT', `${root}/teams/${home.team.id}/players/${pitcher.id}`, {
-      revision: 0, profile: { ...pitcher, pitchingProfile: visibleRatings },
-    }, session);
+    const savedPitcher = await call(
+      'PUT',
+      `${root}/teams/${home.team.id}/players/${pitcher.id}`,
+      {
+        revision: 0,
+        profile: { ...pitcher, pitchingProfile: visibleRatings },
+      },
+      session,
+    );
     expect(savedPitcher.statusCode).toBe(200);
     expect(savedPitcher.json().profile.pitchingProfile.stamina).toBe(stamina);
     await fastForwardLeague(db, join(directory, 'world.sqlite'), {
-      leagueId: league.id, limit: { kind: 'complete-season' }, signal: new AbortController().signal, slatePauseMs: 0,
+      leagueId: league.id,
+      limit: { kind: 'complete-season' },
+      signal: new AbortController().signal,
+      slatePauseMs: 0,
     });
-    expect(db.prepare('SELECT inputs FROM league_game_runs WHERE game_id=?').get(firstGame)?.inputs).toBe(JSON.stringify(inputs));
-    const next = db.prepare(`
+    expect(
+      db.prepare('SELECT inputs FROM league_game_runs WHERE game_id=?').get(firstGame)?.inputs,
+    ).toBe(JSON.stringify(inputs));
+    const next = db
+      .prepare(
+        `
       SELECT run.inputs FROM league_game_runs run JOIN scheduled_games g ON g.id=run.game_id
-      WHERE g.season_id=? AND g.slate=2 AND (g.home_team_id=? OR g.away_team_id=?)`).get(season, home.team.id, home.team.id);
+      WHERE g.season_id=? AND g.slate=2 AND (g.home_team_id=? OR g.away_team_id=?)`,
+      )
+      .get(season, home.team.id, home.team.id);
     const nextInputs = JSON.parse(String(next?.inputs)) as FrozenGame;
-    const club = nextInputs.fixture.home.id === home.team.id ? nextInputs.fixture.home : nextInputs.fixture.away;
-    expect([...club.lineup, ...club.available?.bench ?? []].find(({ id }) => id === player.id)?.firstName).toBe('Edited');
+    const club =
+      nextInputs.fixture.home.id === home.team.id
+        ? nextInputs.fixture.home
+        : nextInputs.fixture.away;
+    expect(
+      [...club.lineup, ...(club.available?.bench ?? [])].find(({ id }) => id === player.id)
+        ?.firstName,
+    ).toBe('Edited');
     expect(club.lineup.at(-1)?.id).toBe(club.startingPitcher.id);
     const before = await leagueEditor(session, league.id);
     expect(before.league.canPublish).toBe(true);
-    const draft = { ...before.draft.draft, divisions: before.draft.draft.divisions.map((division, index) =>
-      index ? division : { ...division, name: 'New Division' }) };
-    const edited = await call('PUT', `${path}/draft`, { revision: before.draft.revision, draft }, session);
-    expect((await call('POST', `${path}/publish`, { revision: edited.json().revision }, session)).statusCode).toBe(201);
+    const draft = {
+      ...before.draft.draft,
+      divisions: before.draft.draft.divisions.map((division, index) =>
+        index ? division : { ...division, name: 'New Division' },
+      ),
+    };
+    const edited = await call(
+      'PUT',
+      `${path}/draft`,
+      { revision: before.draft.revision, draft },
+      session,
+    );
+    expect(
+      (await call('POST', `${path}/publish`, { revision: edited.json().revision }, session))
+        .statusCode,
+    ).toBe(201);
     const publicPath = `/api/leagues/${league.id}`;
     expect((await call('GET', `${publicPath}/seasons`)).json()).toEqual([2, 1]);
-    expect((await call('GET', `${publicPath}/standings?season=1`)).json()[0].name).toBe(before.draft.draft.divisions[0].name);
+    expect((await call('GET', `${publicPath}/standings?season=1`)).json()[0].name).toBe(
+      before.draft.draft.divisions[0].name,
+    );
     expect((await call('GET', `${publicPath}/standings`)).json()[0].name).toBe('New Division');
     const previous = await call('GET', `${publicPath}/playoffs?season=1`);
     expect(previous.json().champion).toBeTruthy();
@@ -340,14 +643,27 @@ it('keeps live lineups frozen, applies roster changes to later games, and retain
       home: { logoId: originalLogo, primaryColor: '#253443', seasonNumber: 1 },
       playerAppearance: { [player.id]: { artwork: editedArt } },
     });
-    expect((await call('GET', `${publicPath}?season=1`)).json()).toMatchObject({ logoId: originalLogo, accent: 'forest' });
-    expect((await call('GET', publicPath)).json()).toMatchObject({ logoId: replacement, accent: 'coast' });
-    expect((await call('GET', `${publicPath}/teams/${home.team.id}?season=1`)).json().team)
-      .toMatchObject({ logoId: originalLogo, primaryColor: '#253443' });
-    expect((await call('GET', `${publicPath}/teams/${home.team.id}`)).json().team)
-      .toMatchObject({ logoId: replacement, primaryColor: '#553322' });
-    expect((await call('GET', `${publicPath}/players/${player.id}/career?season=1`)).json())
-      .toMatchObject({ portrait: editedArt, team: { logoId: originalLogo, primaryColor: '#253443' } });
+    expect((await call('GET', `${publicPath}?season=1`)).json()).toMatchObject({
+      logoId: originalLogo,
+      accent: 'forest',
+    });
+    expect((await call('GET', publicPath)).json()).toMatchObject({
+      logoId: replacement,
+      accent: 'coast',
+    });
+    expect(
+      (await call('GET', `${publicPath}/teams/${home.team.id}?season=1`)).json().team,
+    ).toMatchObject({ logoId: originalLogo, primaryColor: '#253443' });
+    expect((await call('GET', `${publicPath}/teams/${home.team.id}`)).json().team).toMatchObject({
+      logoId: replacement,
+      primaryColor: '#553322',
+    });
+    expect(
+      (await call('GET', `${publicPath}/players/${player.id}/career?season=1`)).json(),
+    ).toMatchObject({
+      portrait: editedArt,
+      team: { logoId: originalLogo, primaryColor: '#253443' },
+    });
   } finally {
     await app.close();
     rmSync(directory, { recursive: true, force: true });
@@ -356,34 +672,74 @@ it('keeps live lineups frozen, applies roster changes to later games, and retain
 
 it('keeps drafted players unsigned and fills missing values without changing explicit zero ratings', async () => {
   const session = await admin();
-  const city = (await call('POST', `${root}/world/cities`, {
-    name: 'Pilot Landing', timeZone: 'UTC', x: 200, y: 180,
-  }, session)).json<WorldCity>();
+  const city = (
+    await call(
+      'POST',
+      `${root}/world/cities`,
+      {
+        name: 'Pilot Landing',
+        timeZone: 'UTC',
+        x: 200,
+        y: 180,
+      },
+      session,
+    )
+  ).json<WorldCity>();
   const path = `${root}/players`;
   expect((await call('POST', path, { role: 'batter' })).statusCode).toBe(401);
-  const created = await call('POST', path, { role: 'batter', firstName: 'Unsigned', lastName: 'Prospect' }, session);
+  const created = await call(
+    'POST',
+    path,
+    { role: 'batter', firstName: 'Unsigned', lastName: 'Prospect' },
+    session,
+  );
   expect(created.statusCode).toBe(201);
   const player = created.json();
-  const profile = { ...player.profile, nickname: 'Ace', hometown: city.id, battingProfile: { contact: 0, power: 0.42 } };
+  const profile = {
+    ...player.profile,
+    nickname: 'Ace',
+    hometown: city.id,
+    battingProfile: { contact: 0, power: 0.42 },
+  };
   const update = { profile, revision: player.revision };
-  expect((await call('PUT', `${path}/${player.id}`, { ...update, revision: null }, session)).statusCode).toBe(409);
+  expect(
+    (await call('PUT', `${path}/${player.id}`, { ...update, revision: null }, session)).statusCode,
+  ).toBe(409);
   expect((await call('PUT', `${path}/${player.id}`, update, session)).statusCode).toBe(200);
   expect((await call('PUT', `${path}/${player.id}`, update, session)).statusCode).toBe(409);
-  expect((await call('DELETE', `${root}/world/cities/${city.id}`, { revision: city.revision }, session)).statusCode).toBe(409);
+  expect(
+    (await call('DELETE', `${root}/world/cities/${city.id}`, { revision: city.revision }, session))
+      .statusCode,
+  ).toBe(409);
   expect((await call('POST', `${path}/defaults`, {}, session)).json()).toEqual({ updated: 1 });
   expect((await call('POST', `${path}/defaults`, {}, session)).json()).toEqual({ updated: 0 });
-  expect((await call('GET', `${path}/${player.id}`, undefined, session)).json().player.profile).toMatchObject({
-    age: player.profile.age, nickname: 'Ace', hometown: city.id, battingProfile: { contact: 0, power: 0.42, boxSetup: 1 },
+  expect(
+    (await call('GET', `${path}/${player.id}`, undefined, session)).json().player.profile,
+  ).toMatchObject({
+    age: player.profile.age,
+    nickname: 'Ace',
+    hometown: city.id,
+    battingProfile: { contact: 0, power: 0.42, boxSetup: 1 },
   });
   expect((await call('GET', `${path}?search=prospect`, undefined, session)).json()).toEqual({
-    hasNext: false, entries: [{ id: player.id, name: 'Unsigned Prospect', position: player.profile.position, retired: false, club: null }],
+    hasNext: false,
+    entries: [
+      {
+        id: player.id,
+        name: 'Unsigned Prospect',
+        position: player.profile.position,
+        retired: false,
+        club: null,
+      },
+    ],
   });
 });
 
 it('previews a bulk draft, validates all rows before saving and retries the same unsigned reserve batch', async () => {
   const session = await admin();
   const path = `${root}/players/bulk`;
-  const prepare = (name: string) => call('POST', `${root}/leagues`, { name, template: 'empty', seed: 81 }, session);
+  const prepare = (name: string) =>
+    call('POST', `${root}/leagues`, { name, template: 'empty', seed: 81 }, session);
   const league = (await prepare('Prospect Reserve')).json<ManagedLeague>();
   const other = (await prepare('Unselected Reserve')).json<ManagedLeague>();
   expect((await call('GET', `${path}?count=2`)).statusCode).toBe(401);
@@ -393,41 +749,71 @@ it('previews a bulk draft, validates all rows before saving and retries the same
   const { players, leagues } = response.json<PlayerDraftPreview>();
   expect(leagues.map(({ id }) => id)).toEqual([league.id, other.id]);
   expect(players.map(({ role }) => role)).toEqual(['batter', 'pitcher']);
-  const list = async (id: string) => (await call('GET', `${root}/players?reserve=${id}`, undefined, session)).json().entries;
+  const list = async (id: string) =>
+    (await call('GET', `${root}/players?reserve=${id}`, undefined, session)).json().entries;
   expect(await list(league.id)).toEqual([]);
 
-  const first = { ...players[0], profile: { ...players[0].profile, firstName: 'Reviewed', age: 30 } };
+  const first = {
+    ...players[0],
+    profile: { ...players[0].profile, firstName: 'Reviewed', age: 30 },
+  };
   const valid = { leagueId: league.id, players: [first, players[1]] };
   expect((await call('POST', path, valid, { ...session, csrf: 'invalid' })).statusCode).toBe(403);
-  const rejection = await call('POST', path, { ...valid, players: [first, { ...players[1], profile: { ...players[1].profile, age: 2 } }] }, session);
+  const rejection = await call(
+    'POST',
+    path,
+    { ...valid, players: [first, { ...players[1], profile: { ...players[1].profile, age: 2 } }] },
+    session,
+  );
   expect(rejection.statusCode).toBe(400);
   expect(rejection.json().error).toMatch(/^Player 2/);
   expect(await list(league.id)).toEqual([]);
   expect((await call('POST', path, valid, session)).statusCode).toBe(201);
   expect((await call('POST', path, valid, session)).statusCode).toBe(201);
-  expect((await call('POST', path, { ...valid, leagueId: other.id }, session)).statusCode).toBe(409);
+  expect((await call('POST', path, { ...valid, leagueId: other.id }, session)).statusCode).toBe(
+    409,
+  );
   expect(await list(other.id)).toEqual([]);
-  expect(await list(league.id)).toEqual(expect.arrayContaining(players.map(({ id }) => expect.objectContaining({
-    id, club: null, reserveLeague: { id: league.id, name: 'Prospect Reserve' },
-  }))));
+  expect(await list(league.id)).toEqual(
+    expect.arrayContaining(
+      players.map(({ id }) =>
+        expect.objectContaining({
+          id,
+          club: null,
+          reserveLeague: { id: league.id, name: 'Prospect Reserve' },
+        }),
+      ),
+    ),
+  );
   expect(await list(league.id)).toHaveLength(2);
-  expect((await call('GET', `${root}/players/${first.id}`, undefined, session)).json().player.profile).toMatchObject({ firstName: 'Reviewed', age: 30 });
+  expect(
+    (await call('GET', `${root}/players/${first.id}`, undefined, session)).json().player.profile,
+  ).toMatchObject({ firstName: 'Reviewed', age: 30 });
   const log = (await call('GET', `${root}/accounts`, undefined, session)).json().activity;
-  expect(log.filter(({ action }: { action: string }) => action === 'Drafted unsigned players')).toHaveLength(1);
+  expect(
+    log.filter(({ action }: { action: string }) => action === 'Drafted unsigned players'),
+  ).toHaveLength(1);
 });
 
 it('authorizes artwork uploads and persists a custom portrait and a league appearance setting', async () => {
   const session = await admin();
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 128"><g data-uniform="cap">' +
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 128"><g data-uniform="cap">' +
     '<rect y="4" width="80" height="20" fill="#369" data-fill="primary"/></g><rect y="24" width="80" height="100" fill="#fcb"/></svg>';
   const uploads = `${root}/uploads`;
   expect((await call('POST', uploads, { kind: 'portrait', svg })).statusCode).toBe(401);
-  expect((await call('POST', uploads, { kind: 'portrait', svg }, { ...session, csrf: 'wrong' })).statusCode).toBe(403);
+  expect(
+    (await call('POST', uploads, { kind: 'portrait', svg }, { ...session, csrf: 'wrong' }))
+      .statusCode,
+  ).toBe(403);
   const asset = await call('POST', uploads, { kind: 'portrait', svg, name: 'player.svg' }, session);
   expect(asset.statusCode).toBe(201);
   const { id } = asset.json();
   const player = (await call('POST', `${root}/players`, { role: 'batter' }, session)).json();
-  expect(player.profile).toMatchObject({ locale: expect.any(String), portrait: { recipe: expect.any(Object) } });
+  expect(player.profile).toMatchObject({
+    locale: expect.any(String),
+    portrait: { recipe: expect.any(Object) },
+  });
   const path = `${root}/players/${player.id}`;
   const profile = { ...player.profile, portrait: { ...player.profile.portrait, customId: id } };
   const updated = await call('PUT', path, { revision: player.revision, profile }, session);
@@ -437,11 +823,19 @@ it('authorizes artwork uploads and persists a custom portrait and a league appea
   expect(image.body).not.toContain('data-uniform="cap"');
   expect(image.body).toContain('#ffccbb');
 
-  const league = (await call('POST', `${root}/leagues`, { name: 'Caps test', template: 'empty' }, session)).json();
+  const league = (
+    await call('POST', `${root}/leagues`, { name: 'Caps test', template: 'empty' }, session)
+  ).json();
   expect(league.portraitCaps).toBe(true);
-  const saved = await call('PUT', `${root}/leagues/${league.id}`, { ...league, portraitCaps: false }, session);
+  const saved = await call(
+    'PUT',
+    `${root}/leagues/${league.id}`,
+    { ...league, portraitCaps: false },
+    session,
+  );
   expect(saved.json().portraitCaps).toBe(false);
   expect((await call('GET', `${root}/admin`, undefined, session)).json().uploads).toMatchObject({
-    cleanupEnabled: false, quotaBytes: 100_000_000,
+    cleanupEnabled: false,
+    quotaBytes: 100_000_000,
   });
 });

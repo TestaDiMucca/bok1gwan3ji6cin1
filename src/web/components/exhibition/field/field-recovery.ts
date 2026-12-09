@@ -1,6 +1,12 @@
 import { baseCoordinates, startingFieldCoordinates } from '#helpers/field-layout';
 import type { FieldingPosition } from '#models/exhibition';
-import type { BattedBall, BaseNumber, DefensiveAssignment, DefensiveTouch, FieldPoint } from '#models/game-result';
+import type {
+  BattedBall,
+  BaseNumber,
+  DefensiveAssignment,
+  DefensiveTouch,
+  FieldPoint,
+} from '#models/game-result';
 
 const fieldTravelPerSecond = 0.099;
 const reactionSeconds = 0.23;
@@ -11,8 +17,14 @@ function advance(from: FieldPoint, direction: FieldPoint, distance: number): Fie
   return { x: from.x + direction.x * distance, y: from.y + direction.y * distance };
 }
 
-export function shallowPickup(contact: BattedBall, touch: DefensiveTouch | undefined, landing: number, possession?: number) {
-  if (!touch || touch.at.kind !== 'contact' || touch.retires || !isOutfielder(touch.fielder)) return undefined;
+export function shallowPickup(
+  contact: BattedBall,
+  touch: DefensiveTouch | undefined,
+  landing: number,
+  possession?: number,
+) {
+  if (!touch || touch.at.kind !== 'contact' || touch.retires || !isOutfielder(touch.fielder))
+    return undefined;
   const depth = Math.hypot(contact.x, contact.y);
   if (depth === 0 || depth >= 0.66) return undefined;
   const { x, y } = startingFieldCoordinates[touch.fielder];
@@ -22,7 +34,9 @@ export function shallowPickup(contact: BattedBall, touch: DefensiveTouch | undef
   if (room <= 0.015) return undefined;
   if (possession !== undefined) {
     const distance = Math.min(room, rollPerSecond * (possession - landing));
-    return distance > 0.015 ? { point: advance(contact, direction, distance), time: possession } : undefined;
+    return distance > 0.015
+      ? { point: advance(contact, direction, distance), time: possession }
+      : undefined;
   }
 
   // Find the first point where the fielder can get to the rolling ball.
@@ -41,21 +55,32 @@ export function fielderTravelSeconds(fielder: FieldingPosition, point: FieldPoin
   return reactionSeconds + Math.hypot(point.x - start.x, point.y - start.y) / fieldTravelPerSecond;
 }
 
-export function backupStep(fielder: FieldingPosition, point: FieldPoint, seconds: number): FieldPoint | undefined {
+export function backupStep(
+  fielder: FieldingPosition,
+  point: FieldPoint,
+  seconds: number,
+): FieldPoint | undefined {
   const start = startingFieldCoordinates[fielder];
   const distance = Math.hypot(point.x - start.x, point.y - start.y);
   const range = (seconds - reactionSeconds) * fieldTravelPerSecond;
   if (range <= 0 || distance > range * 1.25 || distance <= range) return undefined;
-  return advance(start, { x: (point.x - start.x) / distance, y: (point.y - start.y) / distance }, Math.min(0.09, range));
+  return advance(
+    start,
+    { x: (point.x - start.x) / distance, y: (point.y - start.y) / distance },
+    Math.min(0.09, range),
+  );
 }
 
 export function coverageDestination(assignment: DefensiveAssignment) {
-  if (assignment.at.kind === 'base') return { base: assignment.at.base, point: baseCoordinates[assignment.at.base] };
+  if (assignment.at.kind === 'base')
+    return { base: assignment.at.base, point: baseCoordinates[assignment.at.base] };
   if (assignment.at.kind !== 'point') return undefined;
   const { point } = assignment.at;
   const base = ([1, 2, 3, 4] as const).reduce<BaseNumber>((nearest, next) => {
     const distanceTo = ({ x, y }: FieldPoint) => Math.hypot(point.x - x, point.y - y);
-    return distanceTo(baseCoordinates[next]) < distanceTo(baseCoordinates[nearest]) ? next : nearest;
+    return distanceTo(baseCoordinates[next]) < distanceTo(baseCoordinates[nearest])
+      ? next
+      : nearest;
   }, 1);
   return { base, point };
 }

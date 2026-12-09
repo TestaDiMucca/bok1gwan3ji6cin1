@@ -31,7 +31,10 @@ export interface PlayerRatingTuning {
 }
 
 export interface PitcherBattingTuning {
-  readonly batting: Pick<BatterTuning, 'zoneContactRate' | 'chaseContactRate' | 'zoneSwingRate' | 'chaseSwingRate'>;
+  readonly batting: Pick<
+    BatterTuning,
+    'zoneContactRate' | 'chaseContactRate' | 'zoneSwingRate' | 'chaseSwingRate'
+  >;
   readonly zoneRateBoost: number;
   readonly buntAttemptScale: number;
   readonly fairBall: Weights<ContactOutcome>;
@@ -66,10 +69,15 @@ export interface AdvancedPlayTuning {
 }
 
 export interface ContactTuning {
-  readonly profiles: Readonly<Record<ContactOutcome, {
-    readonly angle: readonly [number, number];
-    readonly distance: readonly [number, number];
-  }>>;
+  readonly profiles: Readonly<
+    Record<
+      ContactOutcome,
+      {
+        readonly angle: readonly [number, number];
+        readonly distance: readonly [number, number];
+      }
+    >
+  >;
   readonly lineDriveAngle: number;
   readonly flyBallAngle: number;
   readonly popupAngle: number;

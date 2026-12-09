@@ -10,7 +10,10 @@ export function leagueDataDirectory(): string {
 
 export function openLeagueDatabase(directory?: string): DatabaseSync {
   if (directory !== undefined) mkdirSync(directory, { recursive: true });
-  const database = new DatabaseSync(directory === undefined ? ':memory:' : resolve(directory, 'world.sqlite'), { timeout: 2500 });
+  const database = new DatabaseSync(
+    directory === undefined ? ':memory:' : resolve(directory, 'world.sqlite'),
+    { timeout: 2500 },
+  );
   try {
     if (directory !== undefined) database.exec('PRAGMA journal_mode = WAL');
     applyMigrations(database);
@@ -21,10 +24,14 @@ export function openLeagueDatabase(directory?: string): DatabaseSync {
   }
 }
 
-export function applyMigrations(database: DatabaseSync, steps: readonly (string | ((database: DatabaseSync) => void))[] = migrations): void {
+export function applyMigrations(
+  database: DatabaseSync,
+  steps: readonly (string | ((database: DatabaseSync) => void))[] = migrations,
+): void {
   inTransaction(database, () => {
     const version = Number(database.prepare('PRAGMA user_version').get()?.user_version);
-    if (version > steps.length) throw new Error('The world database was created by a newer version of The Baseball.');
+    if (version > steps.length)
+      throw new Error('The world database was created by a newer version of The Baseball.');
     for (let index = version; index < steps.length; index++) {
       const step = steps[index];
       if (typeof step === 'string') database.exec(step);

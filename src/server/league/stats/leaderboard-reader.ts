@@ -13,16 +13,23 @@ export function createLeaderboardReader(database: DatabaseSync) {
       JOIN teams t ON t.id=sc.team_id WHERE sc.season_id=s.id) AS roster
     FROM seasons s WHERE s.id=?
   `);
-  const cachedSeasons = new Map<string, { finals: number; latest: number | null; roster: string; players: PlayerSeasonStats[] }>();
+  const cachedSeasons = new Map<
+    string,
+    { finals: number; latest: number | null; roster: string; players: PlayerSeasonStats[] }
+  >();
 
   return (seasonId: string): readonly PlayerSeasonStats[] => {
     // The write worker can publish finals while this request reads batting and pitching.
     database.exec('BEGIN');
     try {
-      const { finals, latest } = revision.get(seasonId) as { finals: number; latest: number | null };
+      const { finals, latest } = revision.get(seasonId) as {
+        finals: number;
+        latest: number | null;
+      };
       const roster = JSON.stringify(rosterRevision.get(seasonId));
       const cached = cachedSeasons.get(seasonId);
-      if (cached?.finals === finals && cached.latest === latest && cached.roster === roster) return cached.players;
+      if (cached?.finals === finals && cached.latest === latest && cached.roster === roster)
+        return cached.players;
       const players = readPlayerStats(database, seasonId);
       cachedSeasons.set(seasonId, { finals, latest, roster, players });
       return players;

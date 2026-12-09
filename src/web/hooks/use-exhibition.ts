@@ -1,7 +1,14 @@
 import { fieldNotice } from './field-notice.ts';
 import type { ToastNotice } from '#components/ui/inline-toast';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { readExhibition, readSavedGame, startExhibition, startScenario, type SavedGameRoute, type SavedGameUpdate } from '#api/exhibition';
+import {
+  readExhibition,
+  readSavedGame,
+  startExhibition,
+  startScenario,
+  type SavedGameRoute,
+  type SavedGameUpdate,
+} from '#api/exhibition';
 import type { ExhibitionSnapshot } from '#models/exhibition';
 import type { GamePhase } from '#models/league/league';
 
@@ -27,32 +34,54 @@ export function useExhibition(game?: SavedGameRoute) {
   const cursor = useRef<number | undefined>(undefined);
   const reconnecting = useRef(false);
 
-  const applyUpdate = useCallback(({ snapshot, cursor: nextCursor, events, historyAvailable: retained, phase, seasonNumber }: SavedGameUpdate) => {
-    const previousCursor = cursor.current;
-    setAnimation((previous) => {
-      if (snapshot?.status !== 'playing' && snapshot?.status !== 'final') return null;
-      const sequence = snapshot.latest?.sequence;
-      if (nextCursor === previousCursor) return previous?.sequence === sequence ? previous : null;
-      const newest = events.at(-1);
-      if (!newest || newest.sequence !== sequence || (previousCursor !== undefined && nextCursor < previousCursor)) return null;
-      // A catch-up pitch can still show the ball path, while runners use the current snapshot.
-      const animateRunners = events.length === 1 && (previousCursor === undefined || nextCursor === previousCursor + 1);
-      return { sequence, animateRunners };
-    });
-    if (previousCursor !== undefined && nextCursor < previousCursor) setFieldPlay(null);
-    if (snapshot && !reconnecting.current && previousCursor !== undefined && nextCursor > previousCursor) {
-      const notice = fieldNotice(events, snapshot);
-      if (notice) setFieldPlay(notice);
-    }
-    cursor.current = nextCursor;
-    reconnecting.current = false;
-    setExhibition(snapshot);
-    setPhase(phase);
-    setSeasonNumber(seasonNumber);
-    setHistoryAvailable(retained ?? true);
-    setScheduled(snapshot === null);
-    setConnectionError(false);
-  }, []);
+  const applyUpdate = useCallback(
+    ({
+      snapshot,
+      cursor: nextCursor,
+      events,
+      historyAvailable: retained,
+      phase,
+      seasonNumber,
+    }: SavedGameUpdate) => {
+      const previousCursor = cursor.current;
+      setAnimation((previous) => {
+        if (snapshot?.status !== 'playing' && snapshot?.status !== 'final') return null;
+        const sequence = snapshot.latest?.sequence;
+        if (nextCursor === previousCursor) return previous?.sequence === sequence ? previous : null;
+        const newest = events.at(-1);
+        if (
+          !newest ||
+          newest.sequence !== sequence ||
+          (previousCursor !== undefined && nextCursor < previousCursor)
+        )
+          return null;
+        // A catch-up pitch can still show the ball path, while runners use the current snapshot.
+        const animateRunners =
+          events.length === 1 &&
+          (previousCursor === undefined || nextCursor === previousCursor + 1);
+        return { sequence, animateRunners };
+      });
+      if (previousCursor !== undefined && nextCursor < previousCursor) setFieldPlay(null);
+      if (
+        snapshot &&
+        !reconnecting.current &&
+        previousCursor !== undefined &&
+        nextCursor > previousCursor
+      ) {
+        const notice = fieldNotice(events, snapshot);
+        if (notice) setFieldPlay(notice);
+      }
+      cursor.current = nextCursor;
+      reconnecting.current = false;
+      setExhibition(snapshot);
+      setPhase(phase);
+      setSeasonNumber(seasonNumber);
+      setHistoryAvailable(retained ?? true);
+      setScheduled(snapshot === null);
+      setConnectionError(false);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (starting || finished) return;
@@ -62,8 +91,10 @@ export function useExhibition(game?: SavedGameRoute) {
 
     async function refresh() {
       try {
-        const update = id && source ? await readSavedGame({ id, source, leagueId }, controller.signal, cursor.current)
-          : await readExhibition(controller.signal, cursor.current);
+        const update =
+          id && source
+            ? await readSavedGame({ id, source, leagueId }, controller.signal, cursor.current)
+            : await readExhibition(controller.signal, cursor.current);
         if (controller.signal.aborted) return;
         if (!update) {
           setConnectionError(false);
@@ -101,5 +132,18 @@ export function useExhibition(game?: SavedGameRoute) {
     }
   }
 
-  return { exhibition, phase, seasonNumber, animation, fieldPlay, connectionError, starting, startError, start, missing, scheduled, historyAvailable };
+  return {
+    exhibition,
+    phase,
+    seasonNumber,
+    animation,
+    fieldPlay,
+    connectionError,
+    starting,
+    startError,
+    start,
+    missing,
+    scheduled,
+    historyAvailable,
+  };
 }

@@ -1,5 +1,13 @@
 import type { ExhibitionFixture } from '#models/exhibition';
-import type { Count, GameBoxScore, GameForfeit, GameLineScore, GamePitchEvent, GamePosition, GameResult } from '#models/game-result';
+import type {
+  Count,
+  GameBoxScore,
+  GameForfeit,
+  GameLineScore,
+  GamePitchEvent,
+  GamePosition,
+  GameResult,
+} from '#models/game-result';
 import type { GameState } from '#simulation/rules/game-flow';
 
 export const emptyCount: Count = { balls: 0, strikes: 0 };
@@ -19,7 +27,19 @@ export interface GameTermination {
   readonly result: GameResult;
 }
 
-export function positionAt(state: GameState, count: Count, fixture: ExhibitionFixture): GamePosition {
+export function positionAt(
+  state: GameState,
+  count: Count,
+  fixture: ExhibitionFixture,
+): GamePosition {
   const { inning, batting, outs, bases, runs, nextBatter } = state;
-  return { inning, batting, outs, bases, runs, count, batterId: fixture[batting].lineup[nextBatter[batting]].id };
+  return {
+    inning,
+    batting,
+    outs,
+    bases,
+    runs,
+    count,
+    batterId: fixture[batting].lineup[nextBatter[batting]].id,
+  };
 }

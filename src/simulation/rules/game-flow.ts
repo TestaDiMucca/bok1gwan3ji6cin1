@@ -44,7 +44,11 @@ export function applyPlay(state: GameState, play: ResolvedPlay, fixture: Exhibit
   return { state: beginNextHalf(next, fixture), credited };
 }
 
-export function applyRunnerPlay(state: GameState, play: RunnerPlayEvent, fixture: ExhibitionFixture) {
+export function applyRunnerPlay(
+  state: GameState,
+  play: RunnerPlayEvent,
+  fixture: ExhibitionFixture,
+) {
   const bases: [string | null, string | null, string | null] = [...state.bases];
   bases[play.from - 1] = null;
   const caught = play.outcome === 'caughtStealing';
@@ -63,7 +67,11 @@ function gameIsOver(state: GameState): boolean {
   return home > away || (state.outs === 3 && away > home);
 }
 
-function creditWalkOff(state: GameState, play: ResolvedPlay, fixture: ExhibitionFixture): ResolvedPlay {
+function creditWalkOff(
+  state: GameState,
+  play: ResolvedPlay,
+  fixture: ExhibitionFixture,
+): ResolvedPlay {
   if (play.outcome === 'homeRun') return play;
 
   const runsNeeded = state.runs.away - state.runs.home + 1;
@@ -75,7 +83,10 @@ function creditWalkOff(state: GameState, play: ResolvedPlay, fixture: Exhibition
   const outcome = walkOffOutcome(play.outcome, winningRunnerBase);
   const batterId = fixture.home.lineup[state.nextBatter.home].id;
   if (play.actions) return creditTimedWalkOff(play, outcome, winner, batterId, state.outs);
-  const bases = outcome === play.outcome ? play.bases : resolvePlay(outcome, { batterId, bases: state.bases }).bases;
+  const bases =
+    outcome === play.outcome
+      ? play.bases
+      : resolvePlay(outcome, { batterId, bases: state.bases }).bases;
   return { ...play, outcome, bases, scoredPlayerIds };
 }
 
@@ -85,9 +96,17 @@ function walkOffOutcome(outcome: PlayOutcome, winningRunnerBase: number): PlayOu
   return outcome;
 }
 
-function creditTimedWalkOff(play: ResolvedPlay, outcome: PlayOutcome, winner: string, batterId: string, outs: number): ResolvedPlay {
+function creditTimedWalkOff(
+  play: ResolvedPlay,
+  outcome: PlayOutcome,
+  winner: string,
+  batterId: string,
+  outs: number,
+): ResolvedPlay {
   const actions = play.actions ?? [];
-  const winningAction = actions.findIndex(({ type, playerId }) => type === 'run' && playerId === winner);
+  const winningAction = actions.findIndex(
+    ({ type, playerId }) => type === 'run' && playerId === winner,
+  );
   const bases: [string | null, string | null, string | null] = [...play.bases];
   if (outcome !== play.outcome && isHit(outcome)) {
     const original = bases.indexOf(batterId);
@@ -102,9 +121,10 @@ function beginNextHalf(state: GameState, fixture: ExhibitionFixture): GameState 
   const batting = state.batting === 'away' ? 'home' : 'away';
   const lineup = fixture[batting].lineup;
   const previousBatter = (state.nextBatter[batting] + lineup.length - 1) % lineup.length;
-  const automaticRunner = fixture.rules.automaticRunner && inning > fixture.rules.regulationInnings
-    ? lineup[previousBatter].id
-    : null;
+  const automaticRunner =
+    fixture.rules.automaticRunner && inning > fixture.rules.regulationInnings
+      ? lineup[previousBatter].id
+      : null;
 
   return { ...state, batting, inning, outs: 0, bases: [null, automaticRunner, null] };
 }

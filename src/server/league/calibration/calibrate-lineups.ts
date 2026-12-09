@@ -10,14 +10,20 @@ import { initializeLeague, readSeason } from '#server/league/repository';
 import { regularScheduleLength } from '#server/league/scheduling/schedule-repository';
 import { fastForwardLeague } from '#server/league/running/slate-runner';
 
-const { values } = parseArgs({ options: {
-  seed: { type: 'string', multiple: true }, rules: { type: 'string', default: 'both' }, short: { type: 'boolean' },
-  profile: { type: 'string', multiple: true },
-  'traditional-extras': { type: 'boolean' },
-} });
+const { values } = parseArgs({
+  options: {
+    seed: { type: 'string', multiple: true },
+    rules: { type: 'string', default: 'both' },
+    short: { type: 'boolean' },
+    profile: { type: 'string', multiple: true },
+    'traditional-extras': { type: 'boolean' },
+  },
+});
 const seeds = (values.seed ?? ['2025', '4117']).map(Number);
-if (seeds.some((seed) => !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff)) throw new Error('Use unsigned 32-bit seeds.');
-if (!['both', 'dh', 'non-dh'].includes(values.rules)) throw new Error('Use --rules dh, non-dh, or both.');
+if (seeds.some((seed) => !Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff))
+  throw new Error('Use unsigned 32-bit seeds.');
+if (!['both', 'dh', 'non-dh'].includes(values.rules))
+  throw new Error('Use --rules dh, non-dh, or both.');
 const modes = values.rules === 'both' ? [true, false] : [values.rules === 'dh'];
 const profiles = ['standard-v7', currentSeasonEngine.tuningProfile] as const;
 const selected = profiles.filter((profile) => !values.profile || values.profile.includes(profile));
@@ -38,17 +44,33 @@ async function calibrate(seed: number, designatedHitter: boolean, profile: Leagu
     using db = openLeagueDatabase(directory);
     initializeLeague(db, { seed, preset: values.short ? 'short' : 'full' });
     const season = readSeason(db)!;
-    const rules = { ...JSON.parse(season.rules), designatedHitter, ...(values['traditional-extras'] && { regularSeasonAutomaticRunner: false }) };
+    const rules = {
+      ...JSON.parse(season.rules),
+      designatedHitter,
+      ...(values['traditional-extras'] && { regularSeasonAutomaticRunner: false }),
+    };
     db.prepare('UPDATE seasons SET rules=? WHERE id=?').run(JSON.stringify(rules), season.id);
     const slate = regularScheduleLength(db, season.id);
     let tick = Date.UTC(2025, 2, 27);
     const games = await fastForwardLeague(db, join(directory, 'world.sqlite'), {
-      leagueId: season.leagueId, limit: { kind: 'through-slate', slate },
-      signal: new AbortController().signal, slatePauseMs: 0, tuningOverride: profile, now: () => tick++, acceleratedBatchSize: 96,
+      leagueId: season.leagueId,
+      limit: { kind: 'through-slate', slate },
+      signal: new AbortController().signal,
+      slatePauseMs: 0,
+      tuningOverride: profile,
+      now: () => tick++,
+      acceleratedBatchSize: 96,
     });
     const summary = summarizeCalibration(db);
-    if (summary.games !== games) throw new Error(`Expected ${games} completed fixtures, found ${summary.games}.`);
-    return { seed, designatedHitter, automaticRunner: rules.regularSeasonAutomaticRunner, profile, ...summary };
+    if (summary.games !== games)
+      throw new Error(`Expected ${games} completed fixtures, found ${summary.games}.`);
+    return {
+      seed,
+      designatedHitter,
+      automaticRunner: rules.regularSeasonAutomaticRunner,
+      profile,
+      ...summary,
+    };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

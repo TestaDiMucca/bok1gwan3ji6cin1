@@ -22,18 +22,55 @@ import { slatesPerPage } from '#models/league/league';
 import '#styles/tokens.css';
 import '#styles/base.css';
 
-const PortraitPreviewPage = lazy(() => import('./pages/portrait-preview.tsx').then(({ PortraitPreviewPage }) => ({ default: PortraitPreviewPage })));
-const ManageLeaguesPage = lazy(() => import('#pages/manage/manage-leagues').then(({ ManageLeaguesPage }) => ({ default: ManageLeaguesPage })));
-const ManageLeaguePage = lazy(() => import('#pages/manage/manage-leagues').then(({ ManageLeaguePage }) => ({ default: ManageLeaguePage })));
-const ManagePlayersPage = lazy(() => import('#pages/manage/manage-players').then(({ ManagePlayersPage }) => ({ default: ManagePlayersPage })));
-const ManagePlayerPage = lazy(() => import('#pages/manage/manage-player').then(({ ManagePlayerPage }) => ({ default: ManagePlayerPage })));
-const ManagePlayerBatchPage = lazy(() => import('#pages/manage/manage-player-batch').then(({ ManagePlayerBatchPage }) => ({ default: ManagePlayerBatchPage })));
+const PortraitPreviewPage = lazy(() =>
+  import('./pages/portrait-preview.tsx').then(({ PortraitPreviewPage }) => ({
+    default: PortraitPreviewPage,
+  })),
+);
+const ManageLeaguesPage = lazy(() =>
+  import('#pages/manage/manage-leagues').then(({ ManageLeaguesPage }) => ({
+    default: ManageLeaguesPage,
+  })),
+);
+const ManageLeaguePage = lazy(() =>
+  import('#pages/manage/manage-leagues').then(({ ManageLeaguePage }) => ({
+    default: ManageLeaguePage,
+  })),
+);
+const ManagePlayersPage = lazy(() =>
+  import('#pages/manage/manage-players').then(({ ManagePlayersPage }) => ({
+    default: ManagePlayersPage,
+  })),
+);
+const ManagePlayerPage = lazy(() =>
+  import('#pages/manage/manage-player').then(({ ManagePlayerPage }) => ({
+    default: ManagePlayerPage,
+  })),
+);
+const ManagePlayerBatchPage = lazy(() =>
+  import('#pages/manage/manage-player-batch').then(({ ManagePlayerBatchPage }) => ({
+    default: ManagePlayerBatchPage,
+  })),
+);
 
 const root = document.getElementById('root');
 if (!root) throw new Error('The app root is missing.');
 
-const router = createBrowserRouter([{ path: '*', element: <SessionProvider><App /></SessionProvider> }]);
-createRoot(root).render(<StrictMode><RouterProvider router={router} /></StrictMode>);
+const router = createBrowserRouter([
+  {
+    path: '*',
+    element: (
+      <SessionProvider>
+        <App />
+      </SessionProvider>
+    ),
+  },
+]);
+createRoot(root).render(
+  <StrictMode>
+    <RouterProvider router={router} />
+  </StrictMode>,
+);
 
 function App() {
   const location = useLocation();
@@ -50,41 +87,59 @@ function App() {
   const route = leagueRoute(leaguePathname, location.search);
   const inExhibition = exhibition ? 'page' : exhibitionLocation(pathname) ? 'location' : undefined;
   const view = spectatorView({ scenarios, tournament, exhibition, game, home, directory, route });
-  useEffect(() => { document.title = exhibition ? exhibitionCopy.documentTitle : leagueCopy.brand; }, [exhibition]);
-  return <LeagueScope.Provider value={leagueId}>
-    <SiteHeader exhibition={inExhibition} directory={directory} home={home} />
-    <Suspense fallback={<p role="status">{leagueCopy.loading}</p>}>
-    <Routes>
-      <Route path="/exhibition/portraits" element={<PortraitPreviewPage />} />
-      <Route path="/world" element={<WorldPage />} />
-      <Route path="/sign-in" element={<SignInPage />} />
-      <Route element={<RequireEditor admin />}>
-        <Route path="/manage/world" element={<WorldPage editing />} />
-        <Route path="/admin" element={<AdminPage />} />
-        <Route path="/admin/accounts" element={<AccountsPage />} />
-      </Route>
-      <Route element={<RequireEditor />}>
-        <Route path="/manage" element={<ManageHome />} />
-        <Route path="/manage/leagues" element={<ManageLeaguesPage />} />
-        <Route path="/manage/leagues/:id" element={<ManageLeaguePage />} />
-        <Route path="/manage/players" element={<ManagePlayersPage />} />
-        <Route path="/manage/players/bulk" element={<ManagePlayerBatchPage />} />
-        <Route path="/manage/players/:player" element={<ManagePlayerPage />} />
-        <Route path="/manage/teams/:id" element={<ManageTeamPage />} />
-        <Route path="/manage/teams/:id/players/:player" element={<ManagePlayerPage />} />
-      </Route>
-      <Route path="*" element={view} />
-    </Routes>
-    </Suspense>
-  </LeagueScope.Provider>;
+  useEffect(() => {
+    document.title = exhibition ? exhibitionCopy.documentTitle : leagueCopy.brand;
+  }, [exhibition]);
+  return (
+    <LeagueScope.Provider value={leagueId}>
+      <SiteHeader exhibition={inExhibition} directory={directory} home={home} />
+      <Suspense fallback={<p role="status">{leagueCopy.loading}</p>}>
+        <Routes>
+          <Route path="/exhibition/portraits" element={<PortraitPreviewPage />} />
+          <Route path="/world" element={<WorldPage />} />
+          <Route path="/sign-in" element={<SignInPage />} />
+          <Route element={<RequireEditor admin />}>
+            <Route path="/manage/world" element={<WorldPage editing />} />
+            <Route path="/admin" element={<AdminPage />} />
+            <Route path="/admin/accounts" element={<AccountsPage />} />
+          </Route>
+          <Route element={<RequireEditor />}>
+            <Route path="/manage" element={<ManageHome />} />
+            <Route path="/manage/leagues" element={<ManageLeaguesPage />} />
+            <Route path="/manage/leagues/:id" element={<ManageLeaguePage />} />
+            <Route path="/manage/players" element={<ManagePlayersPage />} />
+            <Route path="/manage/players/bulk" element={<ManagePlayerBatchPage />} />
+            <Route path="/manage/players/:player" element={<ManagePlayerPage />} />
+            <Route path="/manage/teams/:id" element={<ManageTeamPage />} />
+            <Route path="/manage/teams/:id/players/:player" element={<ManagePlayerPage />} />
+          </Route>
+          <Route path="*" element={view} />
+        </Routes>
+      </Suspense>
+    </LeagueScope.Provider>
+  );
 }
 
 function exhibitionLocation(pathname: string) {
   return pathname.startsWith('/exhibition/');
 }
 
-function spectatorView({ scenarios, tournament, exhibition, game, home, directory, route }: {
-  scenarios: boolean; tournament: boolean; exhibition: boolean; game?: SavedGameRoute; home: boolean; directory: boolean; route: LeagueRoute;
+function spectatorView({
+  scenarios,
+  tournament,
+  exhibition,
+  game,
+  home,
+  directory,
+  route,
+}: {
+  scenarios: boolean;
+  tournament: boolean;
+  exhibition: boolean;
+  game?: SavedGameRoute;
+  home: boolean;
+  directory: boolean;
+  route: LeagueRoute;
 }) {
   if (scenarios) return <ExhibitionScenariosPage />;
   if (tournament) return <ExhibitionTournamentPage />;
@@ -98,7 +153,8 @@ function gameRoute(path: string, leagueId?: string): SavedGameRoute | undefined 
   const scenario = /^\/exhibition\/scenarios\/([^/]+)$/.exec(path);
   if (scenario) return { source: 'scenario', id: scenario[1] };
   const match = /^\/(league|exhibition\/tournament)\/games\/([^/]+)$/.exec(path);
-  if (match) return { source: match[1] === 'league' ? 'league' : 'tournament', id: match[2], leagueId };
+  if (match)
+    return { source: match[1] === 'league' ? 'league' : 'tournament', id: match[2], leagueId };
 }
 
 function leagueRoute(path: string, search: string): LeagueRoute {
@@ -108,9 +164,14 @@ function leagueRoute(path: string, search: string): LeagueRoute {
     const page = query.get('page');
     const slate = query.get('slate');
     const olderPage = view === null && slate === null && page !== null;
-    return { kind: 'schedule', playoffs: path === '/league/playoffs' || query.get('panel') === 'playoffs', page: olderPage ? null : page,
-      slate: olderPage ? String((Number(page) - 1) * slatesPerPage + 1) : slate, team: query.get('team'),
-      view: view === 'past' || view === 'upcoming' ? view : 'current' };
+    return {
+      kind: 'schedule',
+      playoffs: path === '/league/playoffs' || query.get('panel') === 'playoffs',
+      page: olderPage ? null : page,
+      slate: olderPage ? String((Number(page) - 1) * slatesPerPage + 1) : slate,
+      team: query.get('team'),
+      view: view === 'past' || view === 'upcoming' ? view : 'current',
+    };
   }
   if (path === '/league/standings') return { kind: 'standings' };
   if (path === '/league/leaders') return { kind: 'leaders' };

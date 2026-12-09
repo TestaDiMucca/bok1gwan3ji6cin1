@@ -1,14 +1,29 @@
-.player-portrait, .portrait-sample-mark {
+.player-portrait,
+.portrait-sample-mark {
   display: block;
   block-size: auto;
   flex: none;
   aspect-ratio: 112 / 128;
 }
 
-.portrait-preview-page { max-inline-size: 62rem; }
-.portrait-preview-grid { display: grid; gap: var(--space-layout); align-items: start; }
-.portrait-examples, .portrait-controls { display: grid; gap: var(--space-layout); min-inline-size: 0; }
-.portrait-profile-example, .portrait-scale-example { margin: 0; }
+.portrait-preview-page {
+  max-inline-size: 62rem;
+}
+.portrait-preview-grid {
+  display: grid;
+  gap: var(--space-layout);
+  align-items: start;
+}
+.portrait-examples,
+.portrait-controls {
+  display: grid;
+  gap: var(--space-layout);
+  min-inline-size: 0;
+}
+.portrait-profile-example,
+.portrait-scale-example {
+  margin: 0;
+}
 
 .portrait-stage {
   display: grid;
@@ -19,16 +34,23 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
 }
-.portrait-stage .player-portrait { inline-size: min(70%, 252px); }
+.portrait-stage .player-portrait {
+  inline-size: min(70%, 252px);
+}
 
 .portrait-examples figcaption {
   margin-block-start: var(--space-xs);
   color: var(--muted-foreground);
   font-size: var(--font-size-xs);
 }
-.portrait-small-examples { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm); }
+.portrait-small-examples {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-sm);
+}
 
-.portrait-roster-example, .portrait-matchup-example {
+.portrait-roster-example,
+.portrait-matchup-example {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
@@ -38,22 +60,64 @@
   border: 1px solid var(--border);
   font-size: var(--font-size-sm);
 }
-.portrait-roster-example .player-portrait { inline-size: 28px; background: var(--muted); }
+.portrait-roster-example .player-portrait {
+  inline-size: 28px;
+  background: var(--muted);
+}
 .portrait-matchup-example {
   border-inline-start: 0.25rem solid var(--portrait-club);
   box-shadow: inset 0 -0.16rem var(--portrait-trim);
 }
-.portrait-matchup-example .player-portrait { inline-size: 56px; align-self: end; }
-.portrait-matchup-example > span:last-child { color: var(--muted-foreground); font-size: var(--font-size-xs); }
-.portrait-matchup-example strong { display: block; color: var(--foreground); font-size: var(--font-size-sm); }
-.portrait-marks { display: flex; flex-wrap: wrap; gap: var(--space-sm) var(--space-lg); color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.portrait-marks > span { display: flex; align-items: center; gap: var(--space-sm); }
-.portrait-sample-mark { inline-size: 1.65rem; }
+.portrait-matchup-example .player-portrait {
+  inline-size: 56px;
+  align-self: end;
+}
+.portrait-matchup-example > span:last-child {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-xs);
+}
+.portrait-matchup-example strong {
+  display: block;
+  color: var(--foreground);
+  font-size: var(--font-size-sm);
+}
+.portrait-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-lg);
+  color: var(--muted-foreground);
+  font-size: var(--font-size-sm);
+}
+.portrait-marks > span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+.portrait-sample-mark {
+  inline-size: 1.65rem;
+}
 
-.portrait-fieldset { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
-.portrait-fieldset legend { margin-bottom: var(--space-sm); padding: 0; font-weight: 700; }
-.portrait-layer-fields, .portrait-club-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); }
-.portrait-layer-fields .ui-select-field { display: grid; gap: var(--space-xs); }
+.portrait-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+.portrait-fieldset legend {
+  margin-bottom: var(--space-sm);
+  padding: 0;
+  font-weight: 700;
+}
+.portrait-layer-fields,
+.portrait-club-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+}
+.portrait-layer-fields .ui-select-field {
+  display: grid;
+  gap: var(--space-xs);
+}
 .portrait-scale-control {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -69,9 +133,24 @@
   margin: 0;
   accent-color: var(--primary);
 }
-.portrait-swatches { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
-.portrait-swatches label { position: relative; inline-size: 28px; block-size: 28px; cursor: pointer; }
-.portrait-swatches input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.portrait-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+.portrait-swatches label {
+  position: relative;
+  inline-size: 28px;
+  block-size: 28px;
+  cursor: pointer;
+}
+.portrait-swatches input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
 .portrait-swatches span {
   display: block;
   inline-size: 100%;
@@ -81,42 +160,111 @@
   border-radius: var(--radius-sm);
   background: linear-gradient(135deg, var(--swatch-light) 57%, var(--swatch-shade) 57%);
 }
-.portrait-swatches input:checked + span { outline: 2px solid var(--primary); outline-offset: 2px; }
-.portrait-swatches input:focus-visible + span { outline: 2px dashed var(--primary); outline-offset: 3px; }
-
-.portrait-club-fields label { display: grid; gap: var(--space-xs); color: var(--muted-foreground); font-size: var(--font-size-sm); font-weight: 650; }
-.portrait-club-fields input { inline-size: 100%; cursor: pointer; }
-.portrait-reset { justify-self: start; cursor: pointer; }
-.portrait-reset:hover { background: var(--accent); }
-
-@media (min-width: 48rem) {
-  .portrait-preview-grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+.portrait-swatches input:checked + span {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.portrait-swatches input:focus-visible + span {
+  outline: 2px dashed var(--primary);
+  outline-offset: 3px;
 }
 
-.custom-player-portrait { object-fit: contain; }
-.portrait-editor { display: grid; align-items: start; gap: var(--space-layout); }
-.portrait-editor .portrait-controls { grid-template-columns: minmax(0, 1fr); }
-.portrait-reroll-row { display: flex; align-items: end; gap: var(--space-xs); }
-.portrait-reroll-row .ui-select-field { flex: 1; min-inline-size: 0; }
-.portrait-upload { display: grid; gap: var(--space-xs); justify-items: start; min-inline-size: 0; }
-.portrait-upload input { max-inline-size: 100%; }
-.portrait-identity { display: flex; align-items: center; gap: var(--space-sm); min-inline-size: 0; }
-.portrait-identity .portrait-sample-mark { object-fit: contain; }
-.roster-portrait .player-portrait { inline-size: 28px; }
-.club-uniform-preview .player-portrait { inline-size: 64px; }
-.live-matchup .player-portrait { inline-size: 42px; }
-.live-matchup .portrait-identity span { overflow: hidden; text-overflow: ellipsis; }
-.player-profile-portrait .player-portrait { inline-size: 96px; }
-
-@media (min-width: 48rem) {
-  .portrait-editor { grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr); }
+.portrait-club-fields label {
+  display: grid;
+  gap: var(--space-xs);
+  color: var(--muted-foreground);
+  font-size: var(--font-size-sm);
+  font-weight: 650;
+}
+.portrait-club-fields input {
+  inline-size: 100%;
+  cursor: pointer;
+}
+.portrait-reset {
+  justify-self: start;
+  cursor: pointer;
+}
+.portrait-reset:hover {
+  background: var(--accent);
 }
 
-.schedule-club-mark, .box-player-mark {
+@media (min-width: 48rem) {
+  .portrait-preview-grid {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+}
+
+.custom-player-portrait {
+  object-fit: contain;
+}
+.portrait-editor {
+  display: grid;
+  align-items: start;
+  gap: var(--space-layout);
+}
+.portrait-editor .portrait-controls {
+  grid-template-columns: minmax(0, 1fr);
+}
+.portrait-reroll-row {
+  display: flex;
+  align-items: end;
+  gap: var(--space-xs);
+}
+.portrait-reroll-row .ui-select-field {
+  flex: 1;
+  min-inline-size: 0;
+}
+.portrait-upload {
+  display: grid;
+  gap: var(--space-xs);
+  justify-items: start;
+  min-inline-size: 0;
+}
+.portrait-upload input {
+  max-inline-size: 100%;
+}
+.portrait-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-inline-size: 0;
+}
+.portrait-identity .portrait-sample-mark {
+  object-fit: contain;
+}
+.roster-portrait .player-portrait {
+  inline-size: 28px;
+}
+.club-uniform-preview .player-portrait {
+  inline-size: 64px;
+}
+.live-matchup .player-portrait {
+  inline-size: 42px;
+}
+.live-matchup .portrait-identity span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.player-profile-portrait .player-portrait {
+  inline-size: 96px;
+}
+
+@media (min-width: 48rem) {
+  .portrait-editor {
+    grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
+  }
+}
+
+.schedule-club-mark,
+.box-player-mark {
   display: inline-flex;
   align-items: center;
   gap: var(--space-xs);
   vertical-align: middle;
 }
-.schedule-club-mark .portrait-sample-mark { inline-size: 1.15rem; }
-.box-player-mark .player-portrait { inline-size: 1.4rem; }
+.schedule-club-mark .portrait-sample-mark {
+  inline-size: 1.15rem;
+}
+.box-player-mark .player-portrait {
+  inline-size: 1.4rem;
+}

@@ -15,12 +15,15 @@ export function missing(message: string): never {
   throw new ManagementError(404, message);
 }
 
-export function conflict(message = 'This record has changed. Reload it before saving again.'): never {
+export function conflict(
+  message = 'This record has changed. Reload it before saving again.',
+): never {
   throw new ManagementError(409, message);
 }
 
 export function validateText(value: unknown, field: string, limit = 120): string {
-  if (typeof value !== 'string' || !value.trim() || value.length > limit) invalid(`Enter a valid ${field}.`);
+  if (typeof value !== 'string' || !value.trim() || value.length > limit)
+    invalid(`Enter a valid ${field}.`);
   return value.trim();
 }
 

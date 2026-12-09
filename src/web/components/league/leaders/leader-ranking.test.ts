@@ -3,7 +3,10 @@ import type { PlayerSeasonStats } from '#models/league/league-stats';
 import { rankLeaders } from './leader-ranking.ts';
 
 function entries(values: readonly number[]) {
-  return values.map((value, index) => ({ value, player: { id: String(index), name: `Player ${index}` } as PlayerSeasonStats }));
+  return values.map((value, index) => ({
+    value,
+    player: { id: String(index), name: `Player ${index}` } as PlayerSeasonStats,
+  }));
 }
 
 it('keeps ten rows and counts every hidden player tied across the cutoff', () => {

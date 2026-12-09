@@ -10,8 +10,13 @@ export type PlaybackSettings = PlaybackPacing & { readonly revision: number };
 
 export const leaguePlaybackFields = ['leaguePitchMs', 'roundPauseMs'] as const;
 export type LeaguePlaybackPacing = Readonly<Record<(typeof leaguePlaybackFields)[number], number>>;
-export type LeaguePlaybackSettings = { readonly [Key in keyof LeaguePlaybackPacing]: number | null } & { readonly revision: number };
-export type LeaguePlaybackEntry = LeaguePlaybackSettings & { readonly id: string; readonly name: string };
+export type LeaguePlaybackSettings = {
+  readonly [Key in keyof LeaguePlaybackPacing]: number | null;
+} & { readonly revision: number };
+export type LeaguePlaybackEntry = LeaguePlaybackSettings & {
+  readonly id: string;
+  readonly name: string;
+};
 
 export interface WorldAdministration {
   readonly uploads: UploadSettings;

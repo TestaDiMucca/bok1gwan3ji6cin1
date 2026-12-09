@@ -5,4 +5,6 @@ export interface InjuryRate {
   readonly gamesOut: readonly [minimum: number, maximum: number];
 }
 
-export type InjuryTuning = Readonly<Record<GameInjury['role'], InjuryRate>> & { readonly version: 1 };
+export type InjuryTuning = Readonly<Record<GameInjury['role'], InjuryRate>> & {
+  readonly version: 1;
+};

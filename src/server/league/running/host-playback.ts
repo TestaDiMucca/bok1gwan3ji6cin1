@@ -2,12 +2,24 @@ import { resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { PlaybackSettings } from '#models/admin';
 import { conflict } from '#server/management/errors';
-import { effectiveLeaguePlayback, readPlaybackSettings } from '#server/management/playback-settings';
+import {
+  effectiveLeaguePlayback,
+  readPlaybackSettings,
+} from '#server/management/playback-settings';
 import { startSlateRunner, type LeaguePacing } from './slate-runner.ts';
 
-export function createHostPlayback(database: DatabaseSync, directory: string | undefined, pacing: LeaguePacing | undefined,
-  exhibitionPitchMs: number, onError: (error: unknown) => void) {
-  const defaults = { leaguePitchMs: pacing?.pitchMs ?? 2000, roundPauseMs: pacing?.slatePauseMs ?? 30_000, exhibitionPitchMs };
+export function createHostPlayback(
+  database: DatabaseSync,
+  directory: string | undefined,
+  pacing: LeaguePacing | undefined,
+  exhibitionPitchMs: number,
+  onError: (error: unknown) => void,
+) {
+  const defaults = {
+    leaguePitchMs: pacing?.pitchMs ?? 2000,
+    roundPauseMs: pacing?.slatePauseMs ?? 30_000,
+    exhibitionPitchMs,
+  };
   const bootTime = pacing?.now?.() ?? Date.now();
   let settings = readPlaybackSettings(database, defaults);
   let busy = false;
@@ -15,10 +27,18 @@ export function createHostPlayback(database: DatabaseSync, directory: string | u
 
   function start() {
     if (!directory || !pacing) return undefined;
-    return startSlateRunner(database, resolve(directory, 'world.sqlite'), {
-      ...pacing, bootTime, pitchMs: settings.leaguePitchMs, slatePauseMs: settings.roundPauseMs,
-      leaguePacing: (id) => effectiveLeaguePlayback(database, id, settings),
-    }, onError);
+    return startSlateRunner(
+      database,
+      resolve(directory, 'world.sqlite'),
+      {
+        ...pacing,
+        bootTime,
+        pitchMs: settings.leaguePitchMs,
+        slatePauseMs: settings.roundPauseMs,
+        leaguePacing: (id) => effectiveLeaguePlayback(database, id, settings),
+      },
+      onError,
+    );
   }
 
   async function exclusive<T>(work: () => T | Promise<T>): Promise<T> {
@@ -35,7 +55,10 @@ export function createHostPlayback(database: DatabaseSync, directory: string | u
   }
 
   return {
-    directory, settings: (): PlaybackSettings => settings, busy: () => busy, exclusive,
+    directory,
+    settings: (): PlaybackSettings => settings,
+    busy: () => busy,
+    exclusive,
     pause: (seasonId: string) => runner?.pause(seasonId),
     failed: (id: string) => runner?.failed(id) ?? false,
     close: () => runner?.close(),

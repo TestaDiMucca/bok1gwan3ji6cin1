@@ -25,6 +25,9 @@ export function pruneHistoryWrites(): WriteStatement[] {
       ) WHERE status = 'final' AND game_id IN (${expired})`,
       values,
     },
-    { sql: `UPDATE league_game_results SET detail_retained = 0 WHERE game_id IN (${expired})`, values },
+    {
+      sql: `UPDATE league_game_results SET detail_retained = 0 WHERE game_id IN (${expired})`,
+      values,
+    },
   ];
 }

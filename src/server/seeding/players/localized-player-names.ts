@@ -1,4 +1,17 @@
-import { base, de, en, en_IN, en_NG, en_US, es_MX, Faker, fr, it, pt_BR, vi } from '@faker-js/faker';
+import {
+  base,
+  de,
+  en,
+  en_IN,
+  en_NG,
+  en_US,
+  es_MX,
+  Faker,
+  fr,
+  it,
+  pt_BR,
+  vi,
+} from '@faker-js/faker';
 import { romanizedNames } from '#data/generation/romanized-names';
 import { generatePlayerName, type PersonalNamePools } from '#helpers/generation/names';
 import { pick } from '#helpers/generation/selection';
@@ -6,10 +19,18 @@ import { seededRandom, type Random } from '#helpers/random';
 import { generationLocales } from '#models/generation-locales';
 
 const locales = [
-  { locale: en_US }, { locale: es_MX }, { locale: pt_BR }, { locale: fr },
-  { locale: de }, { locale: it }, { locale: en_IN }, { locale: en_NG },
-  { pools: romanizedNames.japanese, familyFirst: true }, { pools: romanizedNames.korean, familyFirst: true },
-  { locale: vi, familyFirst: true }, { pools: romanizedNames.chinese, familyFirst: true },
+  { locale: en_US },
+  { locale: es_MX },
+  { locale: pt_BR },
+  { locale: fr },
+  { locale: de },
+  { locale: it },
+  { locale: en_IN },
+  { locale: en_NG },
+  { pools: romanizedNames.japanese, familyFirst: true },
+  { pools: romanizedNames.korean, familyFirst: true },
+  { locale: vi, familyFirst: true },
+  { pools: romanizedNames.chinese, familyFirst: true },
 ];
 
 export function rosterPlayerName(random: Random, pools?: PersonalNamePools, localeKey?: string) {
@@ -29,5 +50,10 @@ export function rosterPlayerName(random: Random, pools?: PersonalNamePools, loca
   faker.seed(seed);
   const firstName = faker.person.firstName('male');
   const lastName = faker.person.lastName('male');
-  return { firstName, lastName, locale: chosenLocale, name: (familyFirst ? [lastName, firstName] : [firstName, lastName]).join(' ') };
+  return {
+    firstName,
+    lastName,
+    locale: chosenLocale,
+    name: (familyFirst ? [lastName, firstName] : [firstName, lastName]).join(' '),
+  };
 }

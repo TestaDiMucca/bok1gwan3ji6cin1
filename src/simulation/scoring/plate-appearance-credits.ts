@@ -1,4 +1,9 @@
-import type { GamePosition, PlateAppearanceEvent, PlayAction, PlayOutcome } from '#models/game-result';
+import type {
+  GamePosition,
+  PlateAppearanceEvent,
+  PlayAction,
+  PlayOutcome,
+} from '#models/game-result';
 import { isHit } from '#simulation/rules/play-resolution';
 
 type Bases = GamePosition['bases'];
@@ -18,7 +23,10 @@ export interface ScoringResolution {
   readonly actions?: readonly PlayAction[];
 }
 
-export function plateAppearanceCredits(play: PlateAppearanceEvent, context?: PlateAppearanceScoringContext) {
+export function plateAppearanceCredits(
+  play: PlateAppearanceEvent,
+  context?: PlateAppearanceScoringContext,
+) {
   const { outcome, scoredPlayerIds } = play;
   const walks = Number(outcome === 'walk');
   const runs = scoredPlayerIds.length;
@@ -35,7 +43,9 @@ export function plateAppearanceCredits(play: PlateAppearanceEvent, context?: Pla
     hitByPitch,
     sacrificeFlies,
     sacrificeBunts,
-    groundedIntoDoublePlay: Number(context !== undefined && outcome === 'doublePlay' && play.contact?.kind === 'groundBall'),
+    groundedIntoDoublePlay: Number(
+      context !== undefined && outcome === 'doublePlay' && play.contact?.kind === 'groundBall',
+    ),
   };
 }
 
@@ -44,6 +54,10 @@ function runsBattedIn(play: PlateAppearanceEvent, context?: PlateAppearanceScori
   if (!context || play.outcome !== 'reachedOnError') return play.scoredPlayerIds.length;
 
   const runner = context.basesBefore[2];
-  return Number(context.outsBefore < 2 && runner !== null && play.scoredPlayerIds.includes(runner)
-    && context.reconstruct(context.basesBefore, context.outsBefore).scoredPlayerIds.includes(runner));
+  return Number(
+    context.outsBefore < 2 &&
+      runner !== null &&
+      play.scoredPlayerIds.includes(runner) &&
+      context.reconstruct(context.basesBefore, context.outsBefore).scoredPlayerIds.includes(runner),
+  );
 }

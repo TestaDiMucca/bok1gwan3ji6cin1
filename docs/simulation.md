@@ -35,13 +35,13 @@ League games resume from the last saved pitch. Each league retains detailed play
 
 A running game stores its fixture, seed, rules, tuning values, engine, and scorer. Recovery regenerates events from the first pitch and checks the saved snapshot at its cursor. A published season records a baseline profile. Compatible profile releases apply the next time a game freezes its inputs, so the season can continue on the same schedule. Engine 7 seasons on `standard-v5` through `standard-v7` pick up `standard-v8` this way.
 
-| Change | Where it belongs |
-| --- | --- |
-| Adjust steal rates, pitch command, fatigue, or manager thresholds | Add a named tuning profile on the same engine. Keep prior profile entries stable, including any defaults they inherit. Try overrides in an exhibition or calibration run first. |
-| Add a small reaction to an existing game event | Add a typed option in the relevant policy and enable it through a new profile. Default missing options to the current behavior. Use a stable decision key when the reaction needs randomness. |
-| Change only animation, presentation, or playback delay | Use the rendering or pacing layer. Those changes can ship independently of game replay. |
-| Change stat credit independently of the game decisions | Use a scorer revision if the change alters persisted scoring output. |
-| Change the game state, event ordering, or replay contract incompatibly | Use an engine revision and keep the prior path available for frozen games. |
+| Change                                                                 | Where it belongs                                                                                                                                                                              |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Adjust steal rates, pitch command, fatigue, or manager thresholds      | Add a named tuning profile on the same engine. Keep prior profile entries stable, including any defaults they inherit. Try overrides in an exhibition or calibration run first.               |
+| Add a small reaction to an existing game event                         | Add a typed option in the relevant policy and enable it through a new profile. Default missing options to the current behavior. Use a stable decision key when the reaction needs randomness. |
+| Change only animation, presentation, or playback delay                 | Use the rendering or pacing layer. Those changes can ship independently of game replay.                                                                                                       |
+| Change stat credit independently of the game decisions                 | Use a scorer revision if the change alters persisted scoring output.                                                                                                                          |
+| Change the game state, event ordering, or replay contract incompatibly | Use an engine revision and keep the prior path available for frozen games.                                                                                                                    |
 
 Use the existing decision points first. Pitch target and execution already have separate draws. Steals have separate attempt and race draws. Manager choices happen at a legal break between batters or half innings, with roster and substitution rules enforced by the game. For example, a manager policy can react to consecutive walks by increasing the urgency of a pitching change at the next legal break. Persist option values or IDs that select deterministic code. The injected injury callback is a test seam. A saved injury policy would use frozen inputs and a dedicated random draw.
 
@@ -73,11 +73,11 @@ For the initial workload tuning, 300 matched games with roster seed `2025`, alte
 
 `/exhibition`, `/exhibition/tournament`, and `/exhibition/scenarios` run without league setup and reset when the server restarts. Scenarios cover a double play, advancing groundout, cutoff, and outfield assist. Saved league games retain their simulation version.
 
-| Setting | Default | Effect |
-| --- | --- | --- |
-| `LEAGUE_PITCH_MS` | 2000 | League pitch delay. Use 0 for batch simulation. |
-| `LEAGUE_SLATE_PAUSE_MS` | 30000 | Pause between league rounds. |
-| `EXHIBITION_PITCH_MS` | 1500 | Exhibition pitch delay. Pauses between batters and half innings use 2× and 4×. |
-| `LOG_LEVEL` | `warn` in dev | Set to `info` to include request and polling logs. |
+| Setting                 | Default       | Effect                                                                         |
+| ----------------------- | ------------- | ------------------------------------------------------------------------------ |
+| `LEAGUE_PITCH_MS`       | 2000          | League pitch delay. Use 0 for batch simulation.                                |
+| `LEAGUE_SLATE_PAUSE_MS` | 30000         | Pause between league rounds.                                                   |
+| `EXHIBITION_PITCH_MS`   | 1500          | Exhibition pitch delay. Pauses between batters and half innings use 2× and 4×. |
+| `LOG_LEVEL`             | `warn` in dev | Set to `info` to include request and polling logs.                             |
 
 For simulation and calibration guidance, see [AGENTS.md](../AGENTS.md) and the [implementation plan](../IMPLEMENTATION_PLAN.md).

@@ -6,7 +6,12 @@ import { careerTotals, gameCredits } from '#server/league/stats/career/career-to
 
 const sides = ['away', 'home'] as const;
 type Totals = ReturnType<typeof careerTotals>;
-type Source = { box: TeamBoxScore; starter?: string; engine: number; homers: Record<string, number> };
+type Source = {
+  box: TeamBoxScore;
+  starter?: string;
+  engine: number;
+  homers: Record<string, number>;
+};
 type SeasonSoFar = { key: string; totals: BoxSeasonTotals };
 type BoxGame = Extract<ExhibitionSnapshot, { status: 'playing' | 'final' }>;
 
@@ -24,7 +29,8 @@ const earlierGames = `
 export function createBoxSeasonReader(db: DatabaseSync) {
   const cache = new Map<string, SeasonSoFar>();
   const games = db.prepare(earlierGames);
-  const context = db.prepare(`SELECT g.phase,g.slate,g.season_id AS homeSeason,coalesce(g.away_season_id,g.season_id) AS awaySeason,
+  const context =
+    db.prepare(`SELECT g.phase,g.slate,g.season_id AS homeSeason,coalesce(g.away_season_id,g.season_id) AS awaySeason,
     home.started_at AS homeStarted,away.started_at AS awayStarted, coalesce(run.inputs ->> '$.engine',1) AS engine,
     r.completed_at AS completedAt,r.home_runs_by_batter AS homers,r.pitching_decisions AS decisions
     FROM scheduled_games g JOIN league_game_runs run ON run.game_id=g.id
@@ -44,21 +50,47 @@ export function createBoxSeasonReader(db: DatabaseSync) {
     }
 
     const box = snapshot.status === 'final' ? snapshot.result : snapshot.boxScore;
-    const homers = game.homers ? JSON.parse(String(game.homers)) as Record<string, number> : gameHomers(box);
+    const homers = game.homers
+      ? (JSON.parse(String(game.homers)) as Record<string, number>)
+      : gameHomers(box);
     const current = buildCurrent(snapshot, box, { engine: Number(game.engine), homers }, baseline);
-    return { seasonBox: current, seasonBoxPhase: game.phase === 'postseason' ? 'postseason' as const : 'regular' as const,
-      pitchingDecisions: game.decisions ? JSON.parse(String(game.decisions)) as PitchingDecisions : undefined };
+    return {
+      seasonBox: current,
+      seasonBoxPhase: game.phase === 'postseason' ? ('postseason' as const) : ('regular' as const),
+      pitchingDecisions: game.decisions
+        ? (JSON.parse(String(game.decisions)) as PitchingDecisions)
+        : undefined,
+    };
   };
 
-  function beforeGame(game: NonNullable<ReturnType<typeof context.get>>, id: string, snapshot: BoxGame) {
+  function beforeGame(
+    game: NonNullable<ReturnType<typeof context.get>>,
+    id: string,
+    snapshot: BoxGame,
+  ) {
     const totals = new Map<string, Totals>();
-    const shared = { $game: id, $phase: game.phase, $slate: game.slate, $cutoff: game.completedAt ?? Number.MAX_SAFE_INTEGER };
+    const shared = {
+      $game: id,
+      $phase: game.phase,
+      $slate: game.slate,
+      $cutoff: game.completedAt ?? Number.MAX_SAFE_INTEGER,
+    };
     for (const side of sides) {
       const season = side === 'away' ? game.awaySeason : game.homeSeason;
       for (const as of sides) {
-        for (const row of games.all({ ...shared, $side: as, $season: season, $club: snapshot[side].id })) {
+        for (const row of games.all({
+          ...shared,
+          $side: as,
+          $season: season,
+          $club: snapshot[side].id,
+        })) {
           const box = JSON.parse(String(row.box)) as TeamBoxScore;
-          addLines(totals, { box, starter: String(row.starter ?? ''), engine: Number(row.engine), homers: JSON.parse(String(row.homers)) });
+          addLines(totals, {
+            box,
+            starter: String(row.starter ?? ''),
+            engine: Number(row.engine),
+            homers: JSON.parse(String(row.homers)),
+          });
         }
       }
     }
@@ -66,15 +98,25 @@ export function createBoxSeasonReader(db: DatabaseSync) {
   }
 }
 
-function buildCurrent(snapshot: BoxGame, box: GameBoxScore, facts: Pick<Source, 'engine' | 'homers'>, baseline: BoxSeasonTotals) {
+function buildCurrent(
+  snapshot: BoxGame,
+  box: GameBoxScore,
+  facts: Pick<Source, 'engine' | 'homers'>,
+  baseline: BoxSeasonTotals,
+) {
   const totals = new Map<string, Totals>();
-  const currentCounts = snapshot.status !== 'final' || snapshot.result.forfeit?.countsStats !== false;
+  const currentCounts =
+    snapshot.status !== 'final' || snapshot.result.forfeit?.countsStats !== false;
   for (const side of sides) {
     const score = box[side];
     const starter = snapshot[side].startingPitcher.id;
     const pitchers = pitcherIds(score, starter);
-    const players = new Set([...score.batting.map(({ playerId }) => playerId), ...pitchers,
-      ...snapshot[side].available?.bench.map(({ id }) => id) ?? [], ...snapshot[side].available?.relief.map(({ id }) => id) ?? []]);
+    const players = new Set([
+      ...score.batting.map(({ playerId }) => playerId),
+      ...pitchers,
+      ...(snapshot[side].available?.bench.map(({ id }) => id) ?? []),
+      ...(snapshot[side].available?.relief.map(({ id }) => id) ?? []),
+    ]);
     for (const player of players) {
       const prior = baseline[player];
       if (prior) {
@@ -93,14 +135,30 @@ function pitcherIds(box: TeamBoxScore, starter = ''): string[] {
 }
 
 function addLines(totals: Map<string, Totals>, { box, starter, engine, homers }: Source) {
-  const players = new Set([...box.batting.map(({ playerId }) => playerId), ...pitcherIds(box, starter)]);
+  const players = new Set([
+    ...box.batting.map(({ playerId }) => playerId),
+    ...pitcherIds(box, starter),
+  ]);
   for (const player of players) {
     const total = totals.get(player) ?? careerTotals();
-    total.add(gameCredits(box, player, starter, { engine, homers: homers[player] ?? 0, homeRunsAllowed: box.details?.pitching.homeRunsAllowed ?? null }));
+    total.add(
+      gameCredits(box, player, starter, {
+        engine,
+        homers: homers[player] ?? 0,
+        homeRunsAllowed: box.details?.pitching.homeRunsAllowed ?? null,
+      }),
+    );
     totals.set(player, total);
   }
 }
 
 function gameHomers(box: GameBoxScore) {
-  return Object.fromEntries(sides.flatMap((side) => Object.entries(box[side].details?.batting ?? {}).map(([id, details]) => [id, details.homeRuns])));
+  return Object.fromEntries(
+    sides.flatMap((side) =>
+      Object.entries(box[side].details?.batting ?? {}).map(([id, details]) => [
+        id,
+        details.homeRuns,
+      ]),
+    ),
+  );
 }

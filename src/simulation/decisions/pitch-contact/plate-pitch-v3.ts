@@ -8,11 +8,20 @@ import { respondToPitch } from './batting.ts';
 import { boundedRating, shiftProbability, shiftRareOdds } from './ratings.ts';
 
 export function battingHand(batter: LineupPlayer, throws: ThrowingHand): ThrowingHand {
-  return batter.bats === 'switch' ? (throws === 'right' ? 'left' : 'right') : batter.bats ?? 'right';
+  return batter.bats === 'switch'
+    ? throws === 'right'
+      ? 'left'
+      : 'right'
+    : (batter.bats ?? 'right');
 }
 
 export function executePitch(
-  target: Pitch, hand: ThrowingHand, pitcher: PitcherProfile | undefined, tuning: V3Tuning, random: Random, scatter = 1,
+  target: Pitch,
+  hand: ThrowingHand,
+  pitcher: PitcherProfile | undefined,
+  tuning: V3Tuning,
+  random: Random,
+  scatter = 1,
 ): Pitch {
   const command = boundedRating(pitcher?.command);
   const miss = tuning.commandMiss * (1 - command * 0.18) * scatter;
@@ -27,16 +36,30 @@ export function executePitch(
 }
 
 export function respondV3(
-  pitch: Pitch, count: Count, batter: LineupPlayer, contactAdjustment: number, bunt: boolean,
-  tuning: BatterTuning, v3: V3Tuning, random: Random,
+  pitch: Pitch,
+  count: Count,
+  batter: LineupPlayer,
+  contactAdjustment: number,
+  bunt: boolean,
+  tuning: BatterTuning,
+  v3: V3Tuning,
+  random: Random,
 ): PitchOutcome {
   if (Math.abs(pitch.x) >= v3.bodyEdge && Math.abs(pitch.y) < v3.bodyHeight) return 'hitByPitch';
   if (bunt) {
     if (Math.abs(pitch.x) >= 1.17 || Math.abs(pitch.y) >= 1.17) return 'ball';
-    const chance = shiftProbability(v3.buntContact, boundedRating(batter.battingProfile?.contact) * 0.02, v3.maxCommonDelta);
+    const chance = shiftProbability(
+      v3.buntContact,
+      boundedRating(batter.battingProfile?.contact) * 0.02,
+      v3.maxCommonDelta,
+    );
     if (random() < chance) return 'inPlay';
     return random() < 0.7 ? 'foul' : 'swingingStrike';
   }
-  const chaseSwingRate = shiftProbability(tuning.chaseSwingRate, -boundedRating(batter.traits?.reads) * v3.chaseReads, v3.maxCommonDelta);
+  const chaseSwingRate = shiftProbability(
+    tuning.chaseSwingRate,
+    -boundedRating(batter.traits?.reads) * v3.chaseReads,
+    v3.maxCommonDelta,
+  );
   return respondToPitch(pitch, count, { ...tuning, chaseSwingRate }, random, contactAdjustment);
 }

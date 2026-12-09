@@ -1,7 +1,16 @@
 import { randomFor, sampleDistinct } from '#helpers/generation/selection';
 import type { LeagueDivision } from '#models/league/league';
-import { regularSeasonGameCount, withinLeagueSeries, type RegularSeasonGame } from './regular-schedule.ts';
-import { expandSeries, interleaveSeries, verifySchedule, type VenuePair } from './series-schedule.ts';
+import {
+  regularSeasonGameCount,
+  withinLeagueSeries,
+  type RegularSeasonGame,
+} from './regular-schedule.ts';
+import {
+  expandSeries,
+  interleaveSeries,
+  verifySchedule,
+  type VenuePair,
+} from './series-schedule.ts';
 
 export interface InterleagueClubGroup {
   readonly leagueId: string;
@@ -18,13 +27,19 @@ function clubsIn({ divisions }: InterleagueClubGroup): string[] {
 }
 
 export function generateInterleagueSchedule(
-  leagues: readonly [InterleagueClubGroup, InterleagueClubGroup], seed: number,
+  leagues: readonly [InterleagueClubGroup, InterleagueClubGroup],
+  seed: number,
 ): InterleagueGame[] {
   const [small, large] = [...leagues].sort((a, b) => clubsIn(a).length - clubsIn(b).length);
   const smallIds = clubsIn(small);
   const largeIds = clubsIn(large);
   const allClubs = [...smallIds, ...largeIds];
-  if (small.leagueId === large.leagueId || smallIds.length !== 10 || largeIds.length !== 12 || new Set(allClubs).size !== allClubs.length) {
+  if (
+    small.leagueId === large.leagueId ||
+    smallIds.length !== 10 ||
+    largeIds.length !== 12 ||
+    new Set(allClubs).size !== allClubs.length
+  ) {
     throw new Error('The paired calendar requires distinct ten- and twelve-club leagues.');
   }
 
@@ -36,8 +51,12 @@ export function generateInterleagueSchedule(
   verifySchedule(schedule, allClubs, regularSeasonGameCount('full'));
 
   const smallerClubs = new Set(smallIds);
-  const leagueOf = (club: string) => smallerClubs.has(club) ? small.leagueId : large.leagueId;
-  return schedule.map((game) => ({ ...game, awayLeagueId: leagueOf(game.awayId), homeLeagueId: leagueOf(game.homeId) }));
+  const leagueOf = (club: string) => (smallerClubs.has(club) ? small.leagueId : large.leagueId);
+  return schedule.map((game) => ({
+    ...game,
+    awayLeagueId: leagueOf(game.awayId),
+    homeLeagueId: leagueOf(game.homeId),
+  }));
 }
 
 function partnerGroups(league: InterleagueClubGroup, seed: number): string[][] {
@@ -50,14 +69,24 @@ function partnerGroups(league: InterleagueClubGroup, seed: number): string[][] {
 function interleagueRounds(small: readonly string[][], large: readonly string[][]): VenuePair[][] {
   // Each five-club group plays one six-club group. In each round the two idle clubs play each other.
   const firstLeg = large[0].map((_, round) => {
-    const shared = small.flatMap((clubs, group) => clubs.map((id, index) => {
-      const opponent = large[group][(index + round) % large[group].length];
-      return (round + group) % 2 === 0 ? { homeId: id, awayId: opponent } : { homeId: opponent, awayId: id };
-    }));
+    const shared = small.flatMap((clubs, group) =>
+      clubs.map((id, index) => {
+        const opponent = large[group][(index + round) % large[group].length];
+        return (round + group) % 2 === 0
+          ? { homeId: id, awayId: opponent }
+          : { homeId: opponent, awayId: id };
+      }),
+    );
     const idle = large[0].length - 1;
     const [first, second] = large.map((clubs) => clubs[(idle + round) % clubs.length]);
-    const local = round % 2 === 0 ? { homeId: first, awayId: second } : { homeId: second, awayId: first };
+    const local =
+      round % 2 === 0 ? { homeId: first, awayId: second } : { homeId: second, awayId: first };
     return [...shared, local];
   });
-  return [...firstLeg, ...firstLeg.map((round) => round.map(({ homeId, awayId }) => ({ homeId: awayId, awayId: homeId })))];
+  return [
+    ...firstLeg,
+    ...firstLeg.map((round) =>
+      round.map(({ homeId, awayId }) => ({ homeId: awayId, awayId: homeId })),
+    ),
+  ];
 }

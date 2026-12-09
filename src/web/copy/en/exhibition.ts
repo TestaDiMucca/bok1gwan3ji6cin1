@@ -1,14 +1,17 @@
 import { siteTitle } from '#models/site-title';
 
 export const exhibitionCopy = {
-  forfeitResult: (winner: string, loser: string) => `${winner} wins 9–0 by forfeit. ${loser} could not field a legal lineup.`,
+  forfeitResult: (winner: string, loser: string) =>
+    `${winner} wins 9–0 by forfeit. ${loser} could not field a legal lineup.`,
   forfeitPregame: 'Forfeit before first pitch',
-  forfeitInning: (inning: number, away: number, home: number) => `Forfeit in inning ${inning}. Score at the stoppage: ${away}–${home}.`,
+  forfeitInning: (inning: number, away: number, home: number) =>
+    `Forfeit in inning ${inning}. Score at the stoppage: ${away}–${home}.`,
   emergencyPitching: 'Position player pitching',
   injuredPitching: 'Injury exception',
   injuryReplacement: 'Injury replacement',
   doubleSwitch: 'Double switch',
-  gameInjury: (name: string, games: number) => `${name} injured · out ${games} ${games === 1 ? 'game' : 'games'}`,
+  gameInjury: (name: string, games: number) =>
+    `${name} injured · out ${games} ${games === 1 ? 'game' : 'games'}`,
   lostDesignatedHitter: 'Designated hitter lost',
   brand: siteTitle,
   title: 'Exhibition',
@@ -43,15 +46,22 @@ export const exhibitionCopy = {
   startingPitcher: 'Starting pitcher',
   openingLineupNotes: 'Starting lineup changes',
   openingChange: {
-    injury: (name: string, position: string, outgoing: string) => `${name} starts at ${position} in place of injured ${outgoing}.`,
-    availability: (name: string, position: string, outgoing: string) => `${name} starts at ${position} in place of ${outgoing} to fill out the lineup.`,
-    rest: (name: string, position: string, outgoing: string) => `${name} starts at ${position} while ${outgoing} rests.`,
+    injury: (name: string, position: string, outgoing: string) =>
+      `${name} starts at ${position} in place of injured ${outgoing}.`,
+    availability: (name: string, position: string, outgoing: string) =>
+      `${name} starts at ${position} in place of ${outgoing} to fill out the lineup.`,
+    rest: (name: string, position: string, outgoing: string) =>
+      `${name} starts at ${position} while ${outgoing} rests.`,
     dhRest: (name: string) => `${name} starts at DH for a break from fielding.`,
-    matchup: (name: string, position: string) => `${name} starts at ${position} for the pitching matchup.`,
-    performance: (name: string, position: string, outgoing: string) => `${name} earns a start at ${position} in place of ${outgoing}.`,
-    battingOrder: (name: string, slot: number) => `${name} moves up to bat ${slot === 1 ? 'first' : `in spot ${slot}`}.`,
+    matchup: (name: string, position: string) =>
+      `${name} starts at ${position} for the pitching matchup.`,
+    performance: (name: string, position: string, outgoing: string) =>
+      `${name} earns a start at ${position} in place of ${outgoing}.`,
+    battingOrder: (name: string, slot: number) =>
+      `${name} moves up to bat ${slot === 1 ? 'first' : `in spot ${slot}`}.`,
   },
-  substitution: (incoming: string, outgoing: string, role: string) => `${incoming} replaces ${outgoing} · ${role}`,
+  substitution: (incoming: string, outgoing: string, role: string) =>
+    `${incoming} replaces ${outgoing} · ${role}`,
   positionChange: (name: string, position: string) => `${name} moves to ${position}`,
   substitutionOut: (name: string) => `OUT: ${name}`,
   substitutionIn: (name: string) => `IN: ${name}`,
@@ -68,7 +78,7 @@ export const exhibitionCopy = {
   ballReturned: 'Ball returned',
   outfieldAssist: 'Outfield assist',
   fieldingOuts: (count: number) => `${count} outs recorded`,
-  runnersHeld: (count: number) => count === 1 ? 'Runner held' : `${count} runners held`,
+  runnersHeld: (count: number) => (count === 1 ? 'Runner held' : `${count} runners held`),
   fieldingCoverage: 'Coverage',
   liveScore: 'Live score',
   atBat: 'At bat',
@@ -108,10 +118,22 @@ export const scoreCopy = {
   battingNotes: (team: string) => `Batting notes · ${team}`,
   pitchingNotes: (team: string) => `Pitching notes · ${team}`,
   notes: {
-    doubles: '2B', triples: '3B', homeRuns: 'HR', totalBases: 'TB',
-    hitByPitch: 'HBP', sacrificeBunts: 'SH', sacrificeFlies: 'SF', groundedIntoDoublePlay: 'GIDP', stolenBases: 'SB', caughtStealing: 'CS',
-    scoringPosition: 'Team RISP', leftOnBase: 'Team LOB',
-    pitchesStrikes: 'Pitches–strikes', groundAirOuts: 'Groundouts–air outs', battersFaced: 'Batters faced', hitBatters: 'Hit batters',
+    doubles: '2B',
+    triples: '3B',
+    homeRuns: 'HR',
+    totalBases: 'TB',
+    hitByPitch: 'HBP',
+    sacrificeBunts: 'SH',
+    sacrificeFlies: 'SF',
+    groundedIntoDoublePlay: 'GIDP',
+    stolenBases: 'SB',
+    caughtStealing: 'CS',
+    scoringPosition: 'Team RISP',
+    leftOnBase: 'Team LOB',
+    pitchesStrikes: 'Pitches–strikes',
+    groundAirOuts: 'Groundouts–air outs',
+    battersFaced: 'Batters faced',
+    hitBatters: 'Hit batters',
   },
   lineScore: 'Line score',
   team: 'Team',
@@ -121,7 +143,17 @@ export const scoreCopy = {
   hits: 'Hits',
   errors: 'Errors',
   columns: {
-    atBats: 'AB', runs: 'R', hits: 'H', runsBattedIn: 'RBI', walks: 'BB', strikeouts: 'SO',
-    inningsPitched: 'IP', pitches: 'P', errors: 'E', earnedRuns: 'ER', homeRuns: 'HR', era: 'ERA',
+    atBats: 'AB',
+    runs: 'R',
+    hits: 'H',
+    runsBattedIn: 'RBI',
+    walks: 'BB',
+    strikeouts: 'SO',
+    inningsPitched: 'IP',
+    pitches: 'P',
+    errors: 'E',
+    earnedRuns: 'ER',
+    homeRuns: 'HR',
+    era: 'ERA',
   },
 } as const;

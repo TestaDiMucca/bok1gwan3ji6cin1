@@ -17,11 +17,23 @@ it('serves an empty league, then reads the same roster after setup reruns and ho
 
     const database = openLeagueDatabase(directory);
     try {
-      expect(initializeLeague(database, { seed: 2000, preset: 'full' })).toMatchObject({ created: true });
-      expect(initializeLeague(database, { seed: 3300, preset: 'short' })).toMatchObject({ created: false, seed: 2000, preset: 'full' });
-      expect(database.prepare('SELECT count(*) AS count FROM scheduled_games').get()?.count).toBe(810);
-      database.prepare(`UPDATE roster_players SET player = json_set(player, '$.name', ?, '$.firstName', ?, '$.lastName', ?)
-        WHERE team_id = 'north-1' AND role = 'batter' AND slot = 1`).run('陳 志明', '志明', '陳');
+      expect(initializeLeague(database, { seed: 2000, preset: 'full' })).toMatchObject({
+        created: true,
+      });
+      expect(initializeLeague(database, { seed: 3300, preset: 'short' })).toMatchObject({
+        created: false,
+        seed: 2000,
+        preset: 'full',
+      });
+      expect(database.prepare('SELECT count(*) AS count FROM scheduled_games').get()?.count).toBe(
+        810,
+      );
+      database
+        .prepare(
+          `UPDATE roster_players SET player = json_set(player, '$.name', ?, '$.firstName', ?, '$.lastName', ?)
+        WHERE team_id = 'north-1' AND role = 'batter' AND slot = 1`,
+        )
+        .run('陳 志明', '志明', '陳');
     } finally {
       database.close();
     }
@@ -42,7 +54,8 @@ it('serves an empty league, then reads the same roster after setup reruns and ho
     const [firstBatter] = team.lineup;
     expect(firstBatter.name).toBe('Chen Zhiming');
     expect((await app.inject(`/api/league/players/${firstBatter.id}`)).json()).toMatchObject({
-      name: 'Chen Zhiming', position: firstBatter.position,
+      name: 'Chen Zhiming',
+      position: firstBatter.position,
     });
     expect(team.rotation).toHaveLength(5);
     expect(team.bench).toHaveLength(4);
@@ -51,18 +64,30 @@ it('serves an empty league, then reads the same roster after setup reruns and ho
     const lastPage = (await app.inject('/api/league/schedule?page=54')).json();
     expect(lastPage.slates.map(({ number }: LeagueSlate) => number)).toEqual([160, 161, 162]);
     expect((await app.inject('/api/league/schedule?page=55')).statusCode).toBe(404);
-    expect((await app.inject('/api/league/schedule?view=past')).json()).toMatchObject({ view: 'past', slates: [], totalPages: 0 });
+    expect((await app.inject('/api/league/schedule?view=past')).json()).toMatchObject({
+      view: 'past',
+      slates: [],
+      totalPages: 0,
+    });
     expect((await app.inject('/api/league/schedule?view=upcoming&slate=5')).json()).toMatchObject({
-      view: 'upcoming', number: 2, slates: [{ number: 5 }, { number: 6 }, { number: 7 }],
+      view: 'upcoming',
+      number: 2,
+      slates: [{ number: 5 }, { number: 6 }, { number: 7 }],
     });
     expect((await app.inject('/api/league/schedule?view=invalid')).statusCode).toBe(400);
-    expect(team.nextGames[0]?.id).toBe(league.upcoming?.games.find(({ home, away }) => home.id === team.team.id || away.id === team.team.id)?.id);
+    expect(team.nextGames[0]?.id).toBe(
+      league.upcoming?.games.find(
+        ({ home, away }) => home.id === team.team.id || away.id === team.team.id,
+      )?.id,
+    );
     await app.close();
     app = buildApp({ dataDirectory: directory });
     expect((await app.inject('/api/league')).json()).toEqual(league);
     expect((await app.inject(path)).json()).toEqual(team);
     expect((await app.inject(finalSlateUrl)).json()).toEqual(finalSlate);
-    expect((await app.inject('/api/exhibition')).json()).toMatchObject({ snapshot: { status: 'waiting' } });
+    expect((await app.inject('/api/exhibition')).json()).toMatchObject({
+      snapshot: { status: 'waiting' },
+    });
   } finally {
     await app.close();
     rmSync(directory, { recursive: true, force: true });

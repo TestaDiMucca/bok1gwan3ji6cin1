@@ -17,7 +17,13 @@ export function generateSeasonName(id: string, seed: number) {
   return { name: `${adjective} ${place} Series`, abbreviation: `${adjective[0]}${place[0]}S` };
 }
 
-export function seasonLabel({ id, seed, number, displayName, abbreviation }: SeasonNaming): SeasonLabel {
+export function seasonLabel({
+  id,
+  seed,
+  number,
+  displayName,
+  abbreviation,
+}: SeasonNaming): SeasonLabel {
   if (displayName && abbreviation) return { number, name: displayName, abbreviation };
   return { number, ...generateSeasonName(id, seed) };
 }

@@ -2,7 +2,10 @@ import { expect, test } from '@playwright/test';
 import type { ExhibitionUpdate } from '#models/exhibition';
 import type { LeagueSlate } from '#models/league/league';
 
-test('the league home links to a deep roster page shared by spectators', async ({ page, context }) => {
+test('the league home links to a deep roster page shared by spectators', async ({
+  page,
+  context,
+}) => {
   await page.goto('/league');
   await expect(page.getByRole('heading', { name: 'Continental Baseball League' })).toBeVisible();
   await expect(page.getByRole('heading', { name: /^1: .+ Series$/ })).toBeVisible();
@@ -15,26 +18,34 @@ test('the league home links to a deep roster page shared by spectators', async (
   await expect(firstTeam.locator('.league-record')).toHaveText(/^\d+–\d+$/);
   await firstTeam.click();
   await expect(page.getByRole('heading', { name: teamName, exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Batting order' }).locator('tbody tr')).toHaveCount(9);
-  await expect(page.getByRole('region', { name: 'Starting rotation' }).locator('tbody tr')).toHaveCount(5);
+  await expect(page.getByRole('region', { name: 'Batting order' }).locator('tbody tr')).toHaveCount(
+    9,
+  );
+  await expect(
+    page.getByRole('region', { name: 'Starting rotation' }).locator('tbody tr'),
+  ).toHaveCount(5);
   await expect(page.getByRole('region', { name: 'Bench' }).locator('tbody tr')).toHaveCount(4);
   await expect(page.getByRole('region', { name: 'Bullpen' }).locator('tbody tr')).toHaveCount(7);
   await expect(page.getByRole('region', { name: 'Next five games' }).locator('li')).toHaveCount(5);
-  await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Teams' })).toBeVisible();
+  await expect(
+    page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Teams' }),
+  ).toBeVisible();
 
   const spectator = await context.newPage();
   await spectator.setViewportSize({ width: 390, height: 844 });
   await spectator.goto(page.url());
   await expect(spectator.getByRole('heading', { name: teamName, exact: true })).toBeVisible();
   await expect(spectator.getByRole('link', { name: 'Exhibition' })).toBeVisible();
-  expect(await spectator.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(await spectator.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    390,
+  );
 });
 
 test('the schedule opens a specific slate and links to its teams', async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/league/schedule?slate=2');
   await expect(page.getByRole('heading', { name: 'Schedule', exact: true })).toBeVisible();
-  const slate = await (await request.get('/api/league/schedule?slate=2')).json() as LeagueSlate;
+  const slate = (await (await request.get('/api/league/schedule?slate=2')).json()) as LeagueSlate;
   const slateRegion = page.getByRole('region', { name: 'Round 2 of 6' });
   const scheduleTabs = page.getByRole('tablist', { name: 'Schedule' });
   const upcoming = scheduleTabs.getByRole('tab', { name: 'Upcoming' });
@@ -69,7 +80,9 @@ test('the schedule opens a specific slate and links to its teams', async ({ page
   await expect(page.getByText('No completed games yet.')).toBeVisible();
 });
 
-test('home links to the league directory, which explains how to set up an empty world', async ({ page }) => {
+test('home links to the league directory, which explains how to set up an empty world', async ({
+  page,
+}) => {
   await page.route('**/api/leagues', (route) => route.fulfill({ json: [] }));
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'The Baseball - 扑棍二千' })).toBeVisible();
@@ -86,7 +99,9 @@ test('a live schedule score links to the game viewer and its final box score', a
   const first = page.getByRole('region', { name: 'Round 1 of 6' });
   const activeGame = first.getByRole('link', { name: /^Live · (TOP|BOT) \d+ · / }).first();
   await expect(activeGame).toBeVisible();
-  await expect(first.locator('.league-panel-heading .league-status[data-state="live"]')).toHaveCount(0);
+  await expect(
+    first.locator('.league-panel-heading .league-status[data-state="live"]'),
+  ).toHaveCount(0);
   const href = await activeGame.getAttribute('href');
   const headerLink = page.locator(`a[href="${href}"]`);
   const live = first.locator(`a[href="${href}"]`);
@@ -95,13 +110,17 @@ test('a live schedule score links to the game viewer and its final box score', a
   const line = card.getByRole('table', { name: 'Line score' });
   const compact = card.locator('.slate-card-score');
   const nextCard = first.locator('.slate-matchup').nth(1);
-  const originalTop = await nextCard.evaluate((element) => element.getBoundingClientRect().top + window.scrollY);
+  const originalTop = await nextCard.evaluate(
+    (element) => element.getBoundingClientRect().top + window.scrollY,
+  );
   await expect(line).toBeHidden();
   await expect(compact.locator('.league-record').first()).toHaveText(/^\d+–\d+$/);
   await card.hover();
   await expect(line.getByRole('columnheader', { name: '9', exact: true })).toBeVisible();
   await expect(compact).toHaveCount(0);
-  expect(await nextCard.evaluate((element) => element.getBoundingClientRect().top + window.scrollY)).toBe(originalTop);
+  expect(
+    await nextCard.evaluate((element) => element.getBoundingClientRect().top + window.scrollY),
+  ).toBe(originalTop);
   await page.getByRole('heading', { name: 'Schedule', exact: true }).hover();
   await expect(line).toBeHidden();
   const innings = card.getByRole('button', { name: 'Innings' });
@@ -132,16 +151,23 @@ test('a live schedule score links to the game viewer and its final box score', a
   await expect(bullpen).toBeVisible();
   await expect(bench.getByRole('columnheader', { name: 'AVG' })).toBeVisible();
   await expect(bullpen.getByRole('columnheader', { name: 'ERA' })).toBeVisible();
-  await expect(page.getByText('Substitute statistics are for the season through this game.')).toHaveCount(0);
+  await expect(
+    page.getByText('Substitute statistics are for the season through this game.'),
+  ).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await expect(page.locator('.game-controls').getByRole('status')).toHaveText('Final', { timeout: 25_000 });
+  await expect(page.locator('.game-controls').getByRole('status')).toHaveText('Final', {
+    timeout: 25_000,
+  });
   await expect(page.getByRole('table', { name: /^Available bench ·/ })).toHaveCount(0);
   await expect(page.getByRole('table', { name: 'Line score' })).toBeVisible();
   await page.reload();
   await expect(page.locator('.game-controls').getByRole('status')).toHaveText('Final');
   await page.goto('/league/schedule?slate=1');
-  const completedCard = page.getByRole('region', { name: 'Round 1 of 6' }).locator('.slate-matchup')
-    .filter({ has: page.getByRole('link', { name: /^Final · / }) }).first();
+  const completedCard = page
+    .getByRole('region', { name: 'Round 1 of 6' })
+    .locator('.slate-matchup')
+    .filter({ has: page.getByRole('link', { name: /^Final · / }) })
+    .first();
   await completedCard.hover();
   await expect(completedCard.getByRole('table', { name: 'Line score' })).toBeVisible();
 
@@ -149,25 +175,39 @@ test('a live schedule score links to the game viewer and its final box score', a
   let unavailableBatterId = '';
   await page.route(`**/api${href}*`, async (route) => {
     const response = await route.fetch();
-    const update = await response.json() as ExhibitionUpdate;
+    const update = (await response.json()) as ExhibitionUpdate;
     const snapshot = update.snapshot;
-    if (snapshot.status !== 'final') throw new Error('Expected a completed game for the archive view');
+    if (snapshot.status !== 'final')
+      throw new Error('Expected a completed game for the archive view');
     const side = snapshot.position.batting;
     const [firstBatter, secondBatter] = snapshot.result[side].batting;
     archivedAtBats = String(firstBatter.atBats);
     unavailableBatterId = encodeURIComponent(secondBatter.playerId);
     const player = snapshot.seasonBox?.[firstBatter.playerId];
     if (!player?.batting) throw new Error('Expected season batting for the first batter');
-    await route.fulfill({ response, json: {
-      ...update, events: [], historyAvailable: false,
-      snapshot: { ...snapshot,
-        seasonBox: {
-          ...snapshot.seasonBox,
-          [secondBatter.playerId]: { batting: null, pitching: null },
-          [firstBatter.playerId]: { ...player, batting: { ...player.batting, atBats: 100, hits: 32 } },
+    await route.fulfill({
+      response,
+      json: {
+        ...update,
+        events: [],
+        historyAvailable: false,
+        snapshot: {
+          ...snapshot,
+          seasonBox: {
+            ...snapshot.seasonBox,
+            [secondBatter.playerId]: { batting: null, pitching: null },
+            [firstBatter.playerId]: {
+              ...player,
+              batting: { ...player.batting, atBats: 100, hits: 32 },
+            },
+          },
+          latest: null,
+          lastBallInPlay: null,
+          atBat: { ...snapshot.atBat, pitches: [] },
+          result: { ...snapshot.result, plays: [] },
         },
-        latest: null, lastBallInPlay: null, atBat: { ...snapshot.atBat, pitches: [] }, result: { ...snapshot.result, plays: [] } },
-    } });
+      },
+    });
   });
   await page.goto(href!);
   await expect(page.getByText(/Detailed play history has expired/)).toBeVisible();
@@ -175,15 +215,21 @@ test('a live schedule score links to the game viewer and its final box score', a
   await expect(page.getByText('Starting lineups', { exact: true })).toHaveCount(0);
   const pitchers = page.getByRole('table', { name: /^Pitching ·/ });
   await expect(pitchers.getByRole('columnheader', { name: /^(W|L|SV|HLD)$/ })).toHaveCount(0);
-  await expect(page.getByText('AVG, OPS, and ERA are for the regular season through this game.')).toHaveCount(0);
+  await expect(
+    page.getByText('AVG, OPS, and ERA are for the regular season through this game.'),
+  ).toHaveCount(0);
   const batting = page.getByRole('table', { name: /^Batting ·/ });
   await expect(batting.getByRole('columnheader', { name: 'OBP', exact: true })).toHaveCount(0);
   const firstBatter = batting.locator('tbody tr').first().getByRole('cell');
   await expect(firstBatter.first()).toHaveText(archivedAtBats);
   await expect(firstBatter.nth(6)).toHaveText('.320');
-  const profile = page.locator(`a[href$="/players/${unavailableBatterId}"], a[href*="/players/${unavailableBatterId}?"]`);
+  const profile = page.locator(
+    `a[href$="/players/${unavailableBatterId}"], a[href*="/players/${unavailableBatterId}?"]`,
+  );
   const unavailableBatter = batting.locator('tbody tr').filter({ has: profile });
-  await expect(unavailableBatter.getByRole('cell').nth(6).getByTitle('Statistic unavailable')).toBeVisible();
+  await expect(
+    unavailableBatter.getByRole('cell').nth(6).getByTitle('Statistic unavailable'),
+  ).toBeVisible();
   await expect(batting.getByRole('rowheader', { name: 'Totals', exact: true })).toBeVisible();
   const player = pitchers.getByRole('link').first();
   const playerHref = await player.getAttribute('href');
@@ -195,7 +241,9 @@ test('a live schedule score links to the game viewer and its final box score', a
   await expect(pitchingStats.locator('tbody a').first()).toHaveText(/^[A-Z0-9]{2,4}$/);
 });
 
-test('league rules, standings, leaders, player pages, and club schedules are reachable', async ({ page }) => {
+test('league rules, standings, leaders, player pages, and club schedules are reachable', async ({
+  page,
+}) => {
   await page.goto('/league');
   const rules = page.getByRole('region', { name: 'League rules' });
   await expect(rules).toContainText('Postseason');
@@ -207,8 +255,14 @@ test('league rules, standings, leaders, player pages, and club schedules are rea
   await expect(table.getByRole('columnheader', { name: 'GB', exact: true })).toBeVisible();
   await expect(table.getByRole('columnheader', { name: 'RDIFF', exact: true })).toBeVisible();
   await expect(table.getByRole('columnheader', { name: /^(RF|RA)$/ })).toHaveCount(0);
-  await expect(page.locator('.run-differential[data-sign="positive"]').first()).toHaveCSS('color', 'rgb(36, 100, 61)');
-  await expect(page.locator('.run-differential[data-sign="negative"]').first()).toHaveCSS('color', 'rgb(160, 50, 61)');
+  await expect(page.locator('.run-differential[data-sign="positive"]').first()).toHaveCSS(
+    'color',
+    'rgb(36, 100, 61)',
+  );
+  await expect(page.locator('.run-differential[data-sign="negative"]').first()).toHaveCSS(
+    'color',
+    'rgb(160, 50, 61)',
+  );
   await table.getByRole('link').first().click();
   const batter = page.getByRole('region', { name: 'Batting order' }).getByRole('link').first();
   const player = await batter.innerText();
@@ -221,7 +275,9 @@ test('league rules, standings, leaders, player pages, and club schedules are rea
   await career.getByRole('tab', { name: 'Batting' }).focus();
   await career.getByRole('tab', { name: 'Batting' }).press('ArrowRight');
   await expect(career.getByRole('tab', { name: 'Fielding' })).toBeFocused();
-  await expect(page.getByRole('table', { name: 'Fielding' }).getByRole('columnheader', { name: 'FPCT' })).toBeVisible();
+  await expect(
+    page.getByRole('table', { name: 'Fielding' }).getByRole('columnheader', { name: 'FPCT' }),
+  ).toBeVisible();
   const postseason = page.getByRole('button', { name: 'Postseason', exact: true });
   await postseason.click();
   await expect(postseason).toBeFocused();
@@ -233,28 +289,51 @@ test('league rules, standings, leaders, player pages, and club schedules are rea
   const scouting = page.getByRole('region', { name: 'Scouting report' });
   await expect(scouting.getByRole('img', { name: /Five scouting traits/ })).toBeVisible();
   await expect(scouting.locator('dd')).toHaveCount(5);
-  for (const score of await scouting.locator('dd').allTextContents()) expect(score).toMatch(/^\d+(?:\.\d+)?$/);
+  for (const score of await scouting.locator('dd').allTextContents())
+    expect(score).toMatch(/^\d+(?:\.\d+)?$/);
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link').last().click();
-  await expect(page.getByRole('region', { name: 'Last five results' }).getByRole('link', { name: /^[WL] / }).first()).toBeVisible({ timeout: 15_000 });
+  await expect(
+    page
+      .getByRole('region', { name: 'Last five results' })
+      .getByRole('link', { name: /^[WL] / })
+      .first(),
+  ).toBeVisible({ timeout: 15_000 });
   await page.getByRole('link', { name: 'Full team schedule' }).click();
   await expect(page).toHaveURL(/\/league\/schedule\?team=/);
   await page.getByRole('tab', { name: 'Upcoming' }).click();
   await expect(page.locator('.slate-matchup')).toHaveCount(3);
   await page.getByRole('link', { name: 'Next page' }).click();
   await expect(page).toHaveURL(/\/league\/schedule\?view=upcoming&page=2&team=/);
-  await expect(page.getByRole('region', { name: 'Round 6 of 6' }).locator('.slate-matchup')).toHaveCount(1);
+  await expect(
+    page.getByRole('region', { name: 'Round 6 of 6' }).locator('.slate-matchup'),
+  ).toHaveCount(1);
   await page.getByRole('tab', { name: 'Past' }).click();
-  await expect(page.getByRole('region', { name: 'Round 1 of 6' }).locator('.slate-matchup')).toHaveCount(1);
+  await expect(
+    page.getByRole('region', { name: 'Round 1 of 6' }).locator('.slate-matchup'),
+  ).toHaveCount(1);
   await page.getByRole('link', { name: 'Leaders' }).click();
-  await expect(page.getByRole('table', { name: 'Home runs' }).getByRole('link').first()).toBeVisible();
-  await expect(page.getByRole('table', { name: 'Home runs' }).getByRole('columnheader', { name: 'POS' })).toBeVisible();
-  await expect(page.getByRole('table', { name: 'Home runs' }).locator('tbody tr').first().locator('td').first()).toHaveText(/^(C|\dB|SS|LF|CF|RF|DH)$/);
+  await expect(
+    page.getByRole('table', { name: 'Home runs' }).getByRole('link').first(),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('table', { name: 'Home runs' }).getByRole('columnheader', { name: 'POS' }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole('table', { name: 'Home runs' })
+      .locator('tbody tr')
+      .first()
+      .locator('td')
+      .first(),
+  ).toHaveText(/^(C|\dB|SS|LF|CF|RF|DH)$/);
   await expect(page.getByRole('table', { name: 'Batting average' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'On-base percentage' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'On-base plus slugging' })).toBeVisible();
   await page.getByRole('tab', { name: 'Pitching' }).click();
   await expect(page.getByRole('table', { name: 'Home runs' })).toHaveCount(0);
-  await expect(page.getByRole('table', { name: 'Walks and hits per inning pitched' })).toBeVisible();
+  await expect(
+    page.getByRole('table', { name: 'Walks and hits per inning pitched' }),
+  ).toBeVisible();
   await expect(page.getByRole('table', { name: 'Earned run average' })).toBeVisible();
   await page.getByRole('button', { name: 'Teams', exact: true }).click();
   const teamStats = page.getByRole('table', { name: 'Team stats' });
@@ -266,25 +345,70 @@ test('league rules, standings, leaders, player pages, and club schedules are rea
   for (const label of ['W–L', 'L10', 'STRK', 'RDIFF']) {
     await expect(teamStats.getByRole('columnheader', { name: label, exact: true })).toBeVisible();
   }
-  await expect(page.getByRole('table', { name: 'Earned run average' }).locator('tbody tr').first()).toBeVisible();
+  await expect(
+    page.getByRole('table', { name: 'Earned run average' }).locator('tbody tr').first(),
+  ).toBeVisible();
   await page.getByRole('tab', { name: 'Batting' }).click();
   await expect(page.getByRole('table', { name: 'On-base percentage' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Season' })).toBeVisible();
 });
 
-test('career tabs disable unavailable categories and skip them with the keyboard', async ({ page }) => {
+test('career tabs disable unavailable categories and skip them with the keyboard', async ({
+  page,
+}) => {
   await page.goto('/league/teams/north-1');
   const batter = page.getByRole('region', { name: 'Batting order' }).getByRole('link').first();
   await page.route('**/api/**/career*', async (route) => {
     const response = await route.fetch();
     const player = await response.json();
-    const batting = { games: 1, plateAppearances: 4, atBats: 4, runs: 0, hits: 1, homeRuns: 0,
-      runsBattedIn: 0, walks: 0, strikeouts: 1, totalBases: 1, hitByPitch: 0, sacrificeFlies: 0 };
-    const pitching = { appearances: 1, starts: 0, outs: 3, hits: 1, runs: 0, earnedRuns: 0, walks: 0, strikeouts: 1, pitches: 10 };
-    await route.fulfill({ response, json: { ...player, seasons: [], totals: {
-      regular: { ...player.totals.regular, batting, pitching, fielding: [], fieldingAvailability: 'unavailable' },
-      postseason: { ...player.totals.postseason, batting: null, pitching: null, fielding: [], fieldingAvailability: 'unavailable' },
-    } } });
+    const batting = {
+      games: 1,
+      plateAppearances: 4,
+      atBats: 4,
+      runs: 0,
+      hits: 1,
+      homeRuns: 0,
+      runsBattedIn: 0,
+      walks: 0,
+      strikeouts: 1,
+      totalBases: 1,
+      hitByPitch: 0,
+      sacrificeFlies: 0,
+    };
+    const pitching = {
+      appearances: 1,
+      starts: 0,
+      outs: 3,
+      hits: 1,
+      runs: 0,
+      earnedRuns: 0,
+      walks: 0,
+      strikeouts: 1,
+      pitches: 10,
+    };
+    await route.fulfill({
+      response,
+      json: {
+        ...player,
+        seasons: [],
+        totals: {
+          regular: {
+            ...player.totals.regular,
+            batting,
+            pitching,
+            fielding: [],
+            fieldingAvailability: 'unavailable',
+          },
+          postseason: {
+            ...player.totals.postseason,
+            batting: null,
+            pitching: null,
+            fielding: [],
+            fieldingAvailability: 'unavailable',
+          },
+        },
+      },
+    });
   });
   await batter.click();
   const tabs = page.getByRole('tablist', { name: 'Career statistics' });
@@ -307,14 +431,32 @@ test('career tabs disable unavailable categories and skip them with the keyboard
   await expect(batting).toHaveAttribute('aria-selected', 'true');
 });
 
-test('changing the season keeps the team stats panel and selector focus', async ({ page, request }) => {
+test('changing the season keeps the team stats panel and selector focus', async ({
+  page,
+  request,
+}) => {
   const overview = await (await request.get('/api/league')).json();
-  await page.route('**/api/league/seasons?details=1', (route) => route.fulfill({ json: [
-    { number: 2, name: 'Silver Ridge Series', abbreviation: 'SRS' }, { number: 1, name: 'Bright Gate Series', abbreviation: 'BGS' },
-  ] }));
-  await page.route('**/api/league?season=1', (route) => route.fulfill({ json: {
-    ...overview, season: { ...overview.season, number: 1, displayName: 'Bright Gate Series', abbreviation: 'BGS' },
-  } }));
+  await page.route('**/api/league/seasons?details=1', (route) =>
+    route.fulfill({
+      json: [
+        { number: 2, name: 'Silver Ridge Series', abbreviation: 'SRS' },
+        { number: 1, name: 'Bright Gate Series', abbreviation: 'BGS' },
+      ],
+    }),
+  );
+  await page.route('**/api/league?season=1', (route) =>
+    route.fulfill({
+      json: {
+        ...overview,
+        season: {
+          ...overview.season,
+          number: 1,
+          displayName: 'Bright Gate Series',
+          abbreviation: 'BGS',
+        },
+      },
+    }),
+  );
   await page.goto('/league/leaders');
   await page.getByRole('button', { name: 'Teams', exact: true }).click();
   const selector = page.getByRole('combobox', { name: 'Season' });
@@ -323,6 +465,9 @@ test('changing the season keeps the team stats panel and selector focus', async 
   await selector.selectOption('1');
   await expect(page).toHaveURL('/league/leaders?season=1');
   await expect(selector).toBeFocused();
-  await expect(page.getByRole('button', { name: 'Teams', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Teams', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await expect(page.getByRole('table', { name: 'Team stats' })).toBeVisible();
 });

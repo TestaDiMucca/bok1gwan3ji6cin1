@@ -13,7 +13,9 @@ export interface ManagerPolicy {
 }
 
 export interface StaffTuning {
-  readonly budgets: Readonly<Record<'starter' | 'long' | 'short', readonly [neutral: number, spread: number]>>;
+  readonly budgets: Readonly<
+    Record<'starter' | 'long' | 'short', readonly [neutral: number, spread: number]>
+  >;
   readonly fatigueStart: number;
   readonly fatigueSpan: number;
   readonly scatterIncrease: number;

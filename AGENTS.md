@@ -17,18 +17,18 @@ Keep startup and composition at each layer's root. Put feature code in named sub
 
 Keep at most eight files directly in each `src/` directory. When a folder grows, group related modules, their child components, and their tests in named subfolders by responsibility (for example, league statistics or game box scores). Keep tests beside the code they cover. Keep types and helpers with their feature unless they are shared across layers; shared contracts belong under `src/shared/models/` and domain-independent helpers under `src/shared/helpers/`. Avoid catch-all folders and one-file subdivisions.
 
-| Location | Alias | Responsibility |
-| --- | --- | --- |
-| `src/server/` | `#server/*` | Startup and app wiring. Put route handlers and their tests under `routes/<feature>/`. Keep server-side feature logic in named feature folders as it grows. |
-| `src/web/pages/` | `#pages/*` | Route-level screens that compose feature UI. |
-| `src/web/components/` | `#components/*` | UI pieces, grouped by feature when they belong to one. |
-| `src/web/copy/` | `#copy/*` | UI message catalogs grouped by language and feature. |
-| `src/web/api/`, `src/web/hooks/`, `src/web/styles/` | `#api/*`, `#hooks/*`, `#styles/*` | HTTP clients, React state and effects, and browser styles. |
-| `src/shared/models/` | `#models/*` | Serializable contracts shared by the browser and server. |
-| `src/shared/helpers/` | `#helpers/*` | Domain-independent utilities such as seeded randomness. |
-| `src/simulation/` | `#simulation/*` | Game orchestration and domain modules under `decisions/`, `rules/`, `scoring/`, and `models/`. |
-| `src/data/` | `#data/*` | Authored configuration and custom data, including simulation tuning profiles. |
-| `src/fixtures/` | `#fixtures/*` | Stable test and demo inputs, including preset exhibition rosters. |
+| Location                                            | Alias                             | Responsibility                                                                                                                                             |
+| --------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/server/`                                       | `#server/*`                       | Startup and app wiring. Put route handlers and their tests under `routes/<feature>/`. Keep server-side feature logic in named feature folders as it grows. |
+| `src/web/pages/`                                    | `#pages/*`                        | Route-level screens that compose feature UI.                                                                                                               |
+| `src/web/components/`                               | `#components/*`                   | UI pieces, grouped by feature when they belong to one.                                                                                                     |
+| `src/web/copy/`                                     | `#copy/*`                         | UI message catalogs grouped by language and feature.                                                                                                       |
+| `src/web/api/`, `src/web/hooks/`, `src/web/styles/` | `#api/*`, `#hooks/*`, `#styles/*` | HTTP clients, React state and effects, and browser styles.                                                                                                 |
+| `src/shared/models/`                                | `#models/*`                       | Serializable contracts shared by the browser and server.                                                                                                   |
+| `src/shared/helpers/`                               | `#helpers/*`                      | Domain-independent utilities such as seeded randomness.                                                                                                    |
+| `src/simulation/`                                   | `#simulation/*`                   | Game orchestration and domain modules under `decisions/`, `rules/`, `scoring/`, and `models/`.                                                             |
+| `src/data/`                                         | `#data/*`                         | Authored configuration and custom data, including simulation tuning profiles.                                                                              |
+| `src/fixtures/`                                     | `#fixtures/*`                     | Stable test and demo inputs, including preset exhibition rosters.                                                                                          |
 
 Use aliases when crossing folders and relative imports for files in the same folder. Import the specific file you need. Omit `.ts` and `.tsx` on aliased imports and include asset extensions such as `.css`. Define aliases in `package.json` under `imports`. The `source` condition resolves TypeScript for development, the browser build, and tests. The built Node server uses the default compiled targets.
 

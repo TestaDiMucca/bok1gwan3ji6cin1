@@ -5,8 +5,8 @@ export const capStyles = ['1', '2'] as const;
 export const jerseyStyles = ['1', '2', '3'] as const;
 
 export interface ClubUniform {
-  readonly capStyle?: typeof capStyles[number];
-  readonly jerseyStyle?: typeof jerseyStyles[number];
+  readonly capStyle?: (typeof capStyles)[number];
+  readonly jerseyStyle?: (typeof jerseyStyles)[number];
 }
 export interface UploadedArtwork {
   readonly id: string;

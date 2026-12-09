@@ -17,7 +17,10 @@
   margin-top: var(--space-xl);
 }
 
-.home-actions a { color: var(--primary); font-weight: 650; }
+.home-actions a {
+  color: var(--primary);
+  font-weight: 650;
+}
 .home-actions .home-primary {
   padding: var(--space-sm) var(--space-lg);
   border-radius: var(--radius-sm);
@@ -25,4 +28,6 @@
   background: var(--primary);
   text-decoration: none;
 }
-.home-actions .home-primary:hover { background: var(--primary-hover); }
+.home-actions .home-primary:hover {
+  background: var(--primary-hover);
+}

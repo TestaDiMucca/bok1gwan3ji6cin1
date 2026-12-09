@@ -1,7 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { LineupPlayer } from '#models/exhibition';
 import type { TeamBoxScore } from '#models/game-result';
-import type { LineupBattingStats, LineupWorkload, RecentLineupWorkload } from '#simulation/models/lineup-policy';
+import type {
+  LineupBattingStats,
+  LineupWorkload,
+  RecentLineupWorkload,
+} from '#simulation/models/lineup-policy';
 
 const workloadGames = 16;
 const catchingGames = 4;
@@ -16,36 +20,68 @@ const clubFinals = `WITH games AS (
     OR (g.away_team_id = $club AND coalesce(g.away_season_id, g.season_id) = $season))
 )`;
 
-interface RecentCardRow { lineup: string | null; fielding: string | null; scheduledAt: number | null }
+interface RecentCardRow {
+  lineup: string | null;
+  fielding: string | null;
+  scheduledAt: number | null;
+}
 
-export function recentLineupWorkload(database: DatabaseSync, clubId: string, seasonId: string, realTimeScheduledAt?: number): LineupWorkload {
+export function recentLineupWorkload(
+  database: DatabaseSync,
+  clubId: string,
+  seasonId: string,
+  realTimeScheduledAt?: number,
+): LineupWorkload {
   const parameters = { $club: clubId, $season: seasonId };
-  const rows = database.prepare(`${clubFinals}
+  const rows = database
+    .prepare(
+      `${clubFinals}
     SELECT scheduledAt, inputs -> ('$.fixture.' || side || '.lineup') AS lineup,
       box -> ('$.' || side || '.fielding') AS fielding
-    FROM games ORDER BY slate DESC, slot DESC, id DESC LIMIT ${workloadGames}`).all(parameters) as unknown as RecentCardRow[];
-  const cards = rows.flatMap(({ lineup, fielding }) => lineup === null ? [] : [{
-    lineup: JSON.parse(lineup) as readonly LineupPlayer[],
-    fielding: fielding ? JSON.parse(fielding) as TeamBoxScore['fielding'] : undefined,
-  }]);
-  const calls = cards.map(({ lineup }) => new Map(lineup.map(({ id, position }) => [id, position])));
+    FROM games ORDER BY slate DESC, slot DESC, id DESC LIMIT ${workloadGames}`,
+    )
+    .all(parameters) as unknown as RecentCardRow[];
+  const cards = rows.flatMap(({ lineup, fielding }) =>
+    lineup === null
+      ? []
+      : [
+          {
+            lineup: JSON.parse(lineup) as readonly LineupPlayer[],
+            fielding: fielding ? (JSON.parse(fielding) as TeamBoxScore['fielding']) : undefined,
+          },
+        ],
+  );
+  const calls = cards.map(
+    ({ lineup }) => new Map(lineup.map(({ id, position }) => [id, position])),
+  );
   const recent = new Map<string, RecentLineupWorkload>();
   const catcherBoxes = cards.slice(0, catchingGames);
-  const positionalOuts = catcherBoxes.length === catchingGames && catcherBoxes.every(({ fielding }) => Array.isArray(fielding));
+  const positionalOuts =
+    catcherBoxes.length === catchingGames &&
+    catcherBoxes.every(({ fielding }) => Array.isArray(fielding));
   for (const id of calls[0]?.keys() ?? []) {
     const positions = calls.map((card) => card.get(id));
-    const catcherOuts = positionalOuts ? catcherBoxes.flatMap(({ fielding }) => fielding ?? [])
-      .filter((line) => line.playerId === id && line.position === 'C').reduce((total, line) => total + line.outs, 0) : undefined;
+    const catcherOuts = positionalOuts
+      ? catcherBoxes
+          .flatMap(({ fielding }) => fielding ?? [])
+          .filter((line) => line.playerId === id && line.position === 'C')
+          .reduce((total, line) => total + line.outs, 0)
+      : undefined;
     recent.set(id, {
       consecutiveStarts: consecutive(positions, (position) => position !== undefined),
-      consecutiveFieldStarts: consecutive(positions, (position) => Boolean(position && position !== 'DH' && position !== 'P')),
+      consecutiveFieldStarts: consecutive(positions, (position) =>
+        Boolean(position && position !== 'DH' && position !== 'P'),
+      ),
       consecutiveCatcherStarts: consecutive(positions, (position) => position === 'C'),
       ...(catcherOuts !== undefined && { catcherOuts }),
     });
   }
   const seasonBatting = readLineupBatting(database, parameters);
   const prior = rows[0]?.scheduledAt;
-  const scheduledBreak = realTimeScheduledAt !== undefined && prior != null && realTimeScheduledAt - prior >= scheduledBreakMs;
+  const scheduledBreak =
+    realTimeScheduledAt !== undefined &&
+    prior != null &&
+    realTimeScheduledAt - prior >= scheduledBreakMs;
   return { recent, seasonBatting, ...(scheduledBreak && { scheduledBreak }) };
 }
 
@@ -55,7 +91,9 @@ function consecutive<T>(values: readonly T[], matches: (value: T) => boolean) {
 }
 
 function readLineupBatting(database: DatabaseSync, parameters: { $club: string; $season: string }) {
-  const rows = database.prepare(`${clubFinals}, batting AS (
+  const rows = database
+    .prepare(
+      `${clubFinals}, batting AS (
     SELECT batter.value AS line, g.box -> ('$.' || g.side || '.details.batting') -> (batter.value ->> '$.playerId') AS extras
     FROM games g CROSS JOIN json_each(g.box, '$.' || g.side || '.batting') batter WHERE g.phase = 'regular'
   ), stats AS (
@@ -67,6 +105,8 @@ function readLineupBatting(database: DatabaseSync, parameters: { $club: string; 
       AND extras ->> '$.hitByPitch' IS NOT NULL AND extras ->> '$.sacrificeFlies' IS NOT NULL GROUP BY playerId
   )
   SELECT playerId, plateAppearances, (1.0 * hits + walks + hitByPitch) / (atBats + walks + hitByPitch + sacrificeFlies) AS onBase,
-    1.0 * totalBases / atBats AS slugging FROM stats WHERE atBats > 0`).all(parameters) as unknown as (LineupBattingStats & { playerId: string })[];
+    1.0 * totalBases / atBats AS slugging FROM stats WHERE atBats > 0`,
+    )
+    .all(parameters) as unknown as (LineupBattingStats & { playerId: string })[];
   return new Map(rows.map(({ playerId, ...stats }) => [playerId, stats]));
 }

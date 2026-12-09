@@ -1,32 +1,78 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { ExhibitionTeam } from '#models/exhibition';
-import type { BattingSide, GameBoxScore, GamePitchEvent, PlayOutcome, TeamBoxScore } from '#models/game-result';
+import type {
+  BattingSide,
+  GameBoxScore,
+  GamePitchEvent,
+  PlayOutcome,
+  TeamBoxScore,
+} from '#models/game-result';
 import { createPlayback, type FrozenGame } from '#server/games/playback';
 import { isHit } from '#simulation/rules/play-resolution';
 
 const sides = ['away', 'home'] as const;
-const average = (value: number, count: number) => count > 0 ? Number((value / count).toFixed(3)) : null;
+const average = (value: number, count: number) =>
+  count > 0 ? Number((value / count).toFixed(3)) : null;
 
 function totals() {
   return {
-    runs: 0, hits: 0, atBats: 0, homeRuns: 0, strikeouts: 0, walks: 0, pa: 0, benchPa: 0,
-    starterOuts: 0, starts: 0, sixInnings: 0, starterPitches: 0, shortRestStarts: 0, reliefOutings: 0, repeatRelief: 0,
-    pinchHits: 0, reliefPinchHits: 0, doubleSwitches: 0, lineupComparisons: 0, newBatters: 0, sameNineOrderChanges: 0,
-    injuries: 0, forfeits: 0, starterBatting: pitcherBatting(), reliefBatting: pitcherBatting(),
-    lateReliefPA: 0, lateReliefPinchHits: 0,
+    runs: 0,
+    hits: 0,
+    atBats: 0,
+    homeRuns: 0,
+    strikeouts: 0,
+    walks: 0,
+    pa: 0,
+    benchPa: 0,
+    starterOuts: 0,
+    starts: 0,
+    sixInnings: 0,
+    starterPitches: 0,
+    shortRestStarts: 0,
+    reliefOutings: 0,
+    repeatRelief: 0,
+    pinchHits: 0,
+    reliefPinchHits: 0,
+    doubleSwitches: 0,
+    lineupComparisons: 0,
+    newBatters: 0,
+    sameNineOrderChanges: 0,
+    injuries: 0,
+    forfeits: 0,
+    starterBatting: pitcherBatting(),
+    reliefBatting: pitcherBatting(),
+    lateReliefPA: 0,
+    lateReliefPinchHits: 0,
   };
 }
 
 type Totals = ReturnType<typeof totals>;
-type Club = { lineup: string[]; lastStarts: Map<string, number>; games: number; relief: Set<string>; catcher: Map<string, number>; dh: Map<string, number> };
-type ResultRow = { inputs: string; box: string; homers: string; counts_stats: number; forfeiting_side: string | null };
+type Club = {
+  lineup: string[];
+  lastStarts: Map<string, number>;
+  games: number;
+  relief: Set<string>;
+  catcher: Map<string, number>;
+  dh: Map<string, number>;
+};
+type ResultRow = {
+  inputs: string;
+  box: string;
+  homers: string;
+  counts_stats: number;
+  forfeiting_side: string | null;
+};
 
 export function summarizeCalibration(db: DatabaseSync) {
   const stats = totals();
   const clubs = new Map<string, Club>();
-  const rows = db.prepare(`SELECT run.inputs, r.box_score AS box, r.home_runs_by_batter AS homers, r.counts_stats, r.forfeiting_side
+  const rows = db
+    .prepare(
+      `SELECT run.inputs, r.box_score AS box, r.home_runs_by_batter AS homers, r.counts_stats, r.forfeiting_side
     FROM league_game_results r JOIN league_game_runs run ON run.game_id=r.game_id
-    JOIN scheduled_games g ON g.id=r.game_id WHERE g.phase='regular' ORDER BY g.slate,g.slot,g.id`).iterate() as Iterable<ResultRow>;
+    JOIN scheduled_games g ON g.id=r.game_id WHERE g.phase='regular' ORDER BY g.slate,g.slot,g.id`,
+    )
+    .iterate() as Iterable<ResultRow>;
   let games = 0;
   let countedGames = 0;
   for (const row of rows) {
@@ -38,28 +84,54 @@ export function summarizeCalibration(db: DatabaseSync) {
     const box = JSON.parse(row.box) as GameBoxScore;
     for (const side of sides) {
       const team = frozen.fixture[side];
-      const club = clubs.get(team.id) ?? { lineup: [], lastStarts: new Map(), games: 0, relief: new Set(), catcher: new Map(), dh: new Map() };
+      const club = clubs.get(team.id) ?? {
+        lineup: [],
+        lastStarts: new Map(),
+        games: 0,
+        relief: new Set(),
+        catcher: new Map(),
+        dh: new Map(),
+      };
       clubs.set(team.id, club);
       recordCard(stats, club, team);
       recordBox(stats, club, team, box[side]);
     }
-    stats.homeRuns += Object.values(JSON.parse(row.homers) as Record<string, number>).reduce((sum, value) => sum + value, 0);
+    stats.homeRuns += Object.values(JSON.parse(row.homers) as Record<string, number>).reduce(
+      (sum, value) => sum + value,
+      0,
+    );
     recordMoves(stats, frozen);
   }
   const clubGames = 2 * countedGames;
   return {
-    games, forfeits: stats.forfeits, injuries: stats.injuries, runsPerClubGame: average(stats.runs, clubGames),
-    avg: average(stats.hits, stats.atBats), strikeoutRate: average(stats.strikeouts, stats.pa),
-    walkRate: average(stats.walks, stats.pa), homeRunRate: average(stats.homeRuns, stats.pa),
-    newStartersPerClubGame: average(stats.newBatters, stats.lineupComparisons), sameNineOrderChanges: stats.sameNineOrderChanges,
-    primaryCatcherStartShare: topShare(clubs, 'catcher'), primaryDhStartShare: topShare(clubs, 'dh'), benchPaShare: average(stats.benchPa, stats.pa),
-    starterInnings: average(stats.starterOuts, 3 * stats.starts), sixInningsShare: average(stats.sixInnings, stats.starts),
-    starterPitches: average(stats.starterPitches, stats.starts), shortRestStarts: stats.shortRestStarts,
+    games,
+    forfeits: stats.forfeits,
+    injuries: stats.injuries,
+    runsPerClubGame: average(stats.runs, clubGames),
+    avg: average(stats.hits, stats.atBats),
+    strikeoutRate: average(stats.strikeouts, stats.pa),
+    walkRate: average(stats.walks, stats.pa),
+    homeRunRate: average(stats.homeRuns, stats.pa),
+    newStartersPerClubGame: average(stats.newBatters, stats.lineupComparisons),
+    sameNineOrderChanges: stats.sameNineOrderChanges,
+    primaryCatcherStartShare: topShare(clubs, 'catcher'),
+    primaryDhStartShare: topShare(clubs, 'dh'),
+    benchPaShare: average(stats.benchPa, stats.pa),
+    starterInnings: average(stats.starterOuts, 3 * stats.starts),
+    sixInningsShare: average(stats.sixInnings, stats.starts),
+    starterPitches: average(stats.starterPitches, stats.starts),
+    shortRestStarts: stats.shortRestStarts,
     consecutiveReliefShare: average(stats.repeatRelief, stats.reliefOutings),
     pitcherPA: stats.starterBatting.pa + stats.reliefBatting.pa,
-    starterBatting: pitcherRates(stats.starterBatting), reliefBatting: pitcherRates(stats.reliefBatting),
-    lateReliefPHShare: average(stats.lateReliefPinchHits, stats.lateReliefPinchHits + stats.lateReliefPA),
-    pinchHits: stats.pinchHits, reliefPinchHits: stats.reliefPinchHits, doubleSwitches: stats.doubleSwitches,
+    starterBatting: pitcherRates(stats.starterBatting),
+    reliefBatting: pitcherRates(stats.reliefBatting),
+    lateReliefPHShare: average(
+      stats.lateReliefPinchHits,
+      stats.lateReliefPinchHits + stats.lateReliefPA,
+    ),
+    pinchHits: stats.pinchHits,
+    reliefPinchHits: stats.reliefPinchHits,
+    doubleSwitches: stats.doubleSwitches,
   };
 }
 
@@ -70,11 +142,15 @@ function recordCard(stats: Totals, club: Club, team: ExhibitionTeam) {
     const added = order.filter((id) => !club.lineup.includes(id)).length;
     stats.lineupComparisons++;
     stats.newBatters += added;
-    if (added === 0 && order.some((id, index) => id !== club.lineup[index])) stats.sameNineOrderChanges++;
+    if (added === 0 && order.some((id, index) => id !== club.lineup[index]))
+      stats.sameNineOrderChanges++;
   }
   club.lineup = order;
   club.games++;
-  for (const [position, counter] of [['C', club.catcher], ['DH', club.dh]] as const) {
+  for (const [position, counter] of [
+    ['C', club.catcher],
+    ['DH', club.dh],
+  ] as const) {
     const player = batting.find((batter) => batter.position === position);
     if (player) counter.set(player.id, (counter.get(player.id) ?? 0) + 1);
   }
@@ -87,7 +163,9 @@ function recordCard(stats: Totals, club: Club, team: ExhibitionTeam) {
 function recordBox(stats: Totals, club: Club, team: ExhibitionTeam, box: TeamBoxScore) {
   stats.runs += box.runs;
   const opening = new Set(team.lineup.map(({ id }) => id));
-  const pitchers = new Set(box.battingOrder?.filter(({ roles }) => roles.includes('P')).map(({ playerId }) => playerId));
+  const pitchers = new Set(
+    box.battingOrder?.filter(({ roles }) => roles.includes('P')).map(({ playerId }) => playerId),
+  );
   for (const batter of box.batting) {
     const pa = box.details?.batting[batter.playerId]?.plateAppearances ?? 0;
     stats.pa += pa;
@@ -116,15 +194,19 @@ function recordBox(stats: Totals, club: Club, team: ExhibitionTeam, box: TeamBox
 function recordMoves(stats: Totals, frozen: FrozenGame) {
   // Replay the saved inputs because the host prunes detailed events during the season.
   const replay = createPlayback(frozen);
-  const starters = { away: frozen.fixture.away.startingPitcher.id, home: frozen.fixture.home.startingPitcher.id };
+  const starters = {
+    away: frozen.fixture.away.startingPitcher.id,
+    home: frozen.fixture.home.startingPitcher.id,
+  };
   const active = { ...starters };
   while (replay.snapshot().status === 'playing') {
     const before = replay.snapshot().position;
     const event = replay.advance();
     if (!event) continue;
     stats.injuries += event.injuries?.length ?? 0;
-    const late = event.inning >= frozen.fixture.rules.regulationInnings - 3
-      && Math.abs(before.runs.home - before.runs.away) <= 4;
+    const late =
+      event.inning >= frozen.fixture.rules.regulationInnings - 3 &&
+      Math.abs(before.runs.home - before.runs.away) <= 4;
     recordSubstitutions(stats, event.substitutions, active, starters, late);
     const play = event.play;
     if (!play || play.batterId !== active[play.batting]) continue;
@@ -134,8 +216,13 @@ function recordMoves(stats: Totals, frozen: FrozenGame) {
   }
 }
 
-function recordSubstitutions(stats: Totals, changes: GamePitchEvent['substitutions'], active: Record<BattingSide, string>,
-  starters: Record<BattingSide, string>, late: boolean) {
+function recordSubstitutions(
+  stats: Totals,
+  changes: GamePitchEvent['substitutions'],
+  active: Record<BattingSide, string>,
+  starters: Record<BattingSide, string>,
+  late: boolean,
+) {
   for (const { team, position, incomingId, outgoingId, reason } of changes ?? []) {
     if (position === 'P') {
       active[team] = incomingId;
@@ -150,13 +237,20 @@ function recordSubstitutions(stats: Totals, changes: GamePitchEvent['substitutio
   }
 }
 
-function pitcherBatting() { return { pa: 0, ab: 0, h: 0, bb: 0, hbp: 0, sf: 0, tb: 0, k: 0 }; }
+function pitcherBatting() {
+  return { pa: 0, ab: 0, h: 0, bb: 0, hbp: 0, sf: 0, tb: 0, k: 0 };
+}
 type PitcherBatting = ReturnType<typeof pitcherBatting>;
 const hitBases = { single: 1, double: 2, triple: 3, homeRun: 4 } as const;
 
 function recordPitcherBatting(line: PitcherBatting, outcome: PlayOutcome) {
   line.pa++;
-  line.ab += Number(outcome !== 'walk' && outcome !== 'hitByPitch' && outcome !== 'sacrificeFly' && outcome !== 'sacrificeBunt');
+  line.ab += Number(
+    outcome !== 'walk' &&
+      outcome !== 'hitByPitch' &&
+      outcome !== 'sacrificeFly' &&
+      outcome !== 'sacrificeBunt',
+  );
   line.bb += Number(outcome === 'walk');
   line.hbp += Number(outcome === 'hitByPitch');
   line.sf += Number(outcome === 'sacrificeFly');
@@ -167,8 +261,13 @@ function recordPitcherBatting(line: PitcherBatting, outcome: PlayOutcome) {
 }
 
 function pitcherRates(line: PitcherBatting) {
-  return { pa: line.pa, avg: average(line.h, line.ab), obp: average(line.h + line.bb + line.hbp, line.ab + line.bb + line.hbp + line.sf),
-    slg: average(line.tb, line.ab), strikeoutRate: average(line.k, line.pa) };
+  return {
+    pa: line.pa,
+    avg: average(line.h, line.ab),
+    obp: average(line.h + line.bb + line.hbp, line.ab + line.bb + line.hbp + line.sf),
+    slg: average(line.tb, line.ab),
+    strikeoutRate: average(line.k, line.pa),
+  };
 }
 
 function topShare(clubs: Map<string, Club>, position: 'catcher' | 'dh') {

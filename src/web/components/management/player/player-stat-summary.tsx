@@ -15,7 +15,14 @@ function battingSummary(line: SeasonBatting | null = null) {
   return `${copy.appearances} ${games} · ${copy.battingAvg} ${average?.toFixed(3) ?? copy.dash} · ${copy.homers} ${homeRuns}`;
 }
 
-export function PlayerStatSummary({ role, season }: { role?: ManagedPlayer['role']; season?: PlayerSeasonStats }) {
-  const summary = role === 'pitcher' ? pitchingSummary(season?.pitching) : battingSummary(season?.batting);
+export function PlayerStatSummary({
+  role,
+  season,
+}: {
+  role?: ManagedPlayer['role'];
+  season?: PlayerSeasonStats;
+}) {
+  const summary =
+    role === 'pitcher' ? pitchingSummary(season?.pitching) : battingSummary(season?.batting);
   return <span className="management-subtext">{summary}</span>;
 }

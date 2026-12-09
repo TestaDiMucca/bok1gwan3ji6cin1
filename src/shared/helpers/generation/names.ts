@@ -22,6 +22,10 @@ export function playerSurname(player: { name: string; lastName?: string }): stri
   return player.lastName || player.name.trim().split(/\s+/).at(-1) || player.name;
 }
 
-export function generateLocations(pool: readonly LocationName[], count: number, random: Random): LocationName[] {
+export function generateLocations(
+  pool: readonly LocationName[],
+  count: number,
+  random: Random,
+): LocationName[] {
   return sampleDistinct(pool, count, random);
 }

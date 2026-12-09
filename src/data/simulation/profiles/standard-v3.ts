@@ -5,8 +5,12 @@ import { standardV2 } from './standard-v2.ts';
 export const standardV3: SimulationTuning = {
   ...standardV2,
   fairBall: [
-    ['groundout', 0.293], ['flyout', 0.371], ['single', 0.228],
-    ['double', 0.060], ['triple', 0.005], ['homeRun', 0.043],
+    ['groundout', 0.293],
+    ['flyout', 0.371],
+    ['single', 0.228],
+    ['double', 0.06],
+    ['triple', 0.005],
+    ['homeRun', 0.043],
   ],
   v3: {
     range: standardRangeFielding,

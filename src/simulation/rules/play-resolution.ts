@@ -1,4 +1,11 @@
-import type { BaseNumber, BaseRetirement, Hit, PlayAction, PlayOutcome, RunnerMove } from '#models/game-result';
+import type {
+  BaseNumber,
+  BaseRetirement,
+  Hit,
+  PlayAction,
+  PlayOutcome,
+  RunnerMove,
+} from '#models/game-result';
 
 export type Bases = readonly [string | null, string | null, string | null];
 
@@ -27,7 +34,9 @@ export function isHit(outcome: PlayOutcome): outcome is Hit {
 }
 
 export function resolvePlay(
-  outcome: PlayOutcome, { batterId, bases }: PlayContext, groundBallPlan: GroundBallPlan = 'batterAtFirst',
+  outcome: PlayOutcome,
+  { batterId, bases }: PlayContext,
+  groundBallPlan: GroundBallPlan = 'batterAtFirst',
 ): ResolvedPlay {
   if (isHit(outcome)) return advanceOnHit(outcome, batterId, bases);
   if (outcome === 'walk' || outcome === 'hitByPitch' || outcome === 'reachedOnError') {
@@ -41,11 +50,20 @@ function resolveGroundout(batterId: string, bases: Bases, plan: GroundBallPlan):
   const [first, second, third] = bases;
   if (plan === 'forceAtSecond' && first !== null && second === null) {
     return {
-      outcome: 'fieldersChoice', bases: [batterId, null, third], outsRecorded: 1, scoredPlayerIds: [],
+      outcome: 'fieldersChoice',
+      bases: [batterId, null, third],
+      outsRecorded: 1,
+      scoredPlayerIds: [],
       retirements: [{ playerId: first, base: 2 }],
     };
   }
-  return { outcome: 'groundout', bases, outsRecorded: 1, scoredPlayerIds: [], retirements: [{ playerId: batterId, base: 1 }] };
+  return {
+    outcome: 'groundout',
+    bases,
+    outsRecorded: 1,
+    scoredPlayerIds: [],
+    retirements: [{ playerId: batterId, base: 1 }],
+  };
 }
 
 const startingBases = [0, 1, 2, 3] as const;
@@ -60,13 +78,19 @@ export function runnerMoves(bases: Bases, batterId: string, play: ResolvedPlay):
     const base = destinations[play.bases.indexOf(playerId)];
 
     if (retirement) moves.push({ playerId, from, to: retirement.base, result: 'out' });
-    else if (play.scoredPlayerIds.includes(playerId)) moves.push({ playerId, from, to: 4, result: 'run' });
-    else if (base !== undefined && base > from) moves.push({ playerId, from, to: base, result: 'safe' });
+    else if (play.scoredPlayerIds.includes(playerId))
+      moves.push({ playerId, from, to: 4, result: 'run' });
+    else if (base !== undefined && base > from)
+      moves.push({ playerId, from, to: base, result: 'safe' });
   });
   return moves;
 }
 
-function advanceOnAward(outcome: 'walk' | 'hitByPitch' | 'reachedOnError', batterId: string, [first, second, third]: Bases): ResolvedPlay {
+function advanceOnAward(
+  outcome: 'walk' | 'hitByPitch' | 'reachedOnError',
+  batterId: string,
+  [first, second, third]: Bases,
+): ResolvedPlay {
   const forceThird = first !== null && second !== null;
   return {
     outcome,

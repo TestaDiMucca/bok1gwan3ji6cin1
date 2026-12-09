@@ -29,7 +29,10 @@ export function startExhibition() {
   return requestExhibition('/api/exhibition/start', { method: 'POST' });
 }
 
-export interface ScenarioSummary { readonly id: string; readonly label: string }
+export interface ScenarioSummary {
+  readonly id: string;
+  readonly label: string;
+}
 
 export async function readScenarios(signal: AbortSignal): Promise<ScenarioSummary[]> {
   const response = await fetch('/api/exhibition/scenarios', { signal });
@@ -38,13 +41,23 @@ export async function readScenarios(signal: AbortSignal): Promise<ScenarioSummar
 }
 
 export function startScenario(id: string) {
-  return requestExhibition(`/api/exhibition/scenarios/${encodeURIComponent(id)}/start`, { method: 'POST' });
+  return requestExhibition(`/api/exhibition/scenarios/${encodeURIComponent(id)}/start`, {
+    method: 'POST',
+  });
 }
 
-export async function readSavedGame({ id, source, leagueId }: SavedGameRoute, signal: AbortSignal, after?: number): Promise<SavedGameUpdate | null> {
+export async function readSavedGame(
+  { id, source, leagueId }: SavedGameRoute,
+  signal: AbortSignal,
+  after?: number,
+): Promise<SavedGameUpdate | null> {
   const query = after === undefined ? '' : `?after=${after}`;
-  const prefix = source === 'league' ? `${leagueApiPath(leagueId)}/games`
-    : source === 'tournament' ? '/api/exhibition/tournament/games' : '/api/exhibition/scenarios';
+  const prefix =
+    source === 'league'
+      ? `${leagueApiPath(leagueId)}/games`
+      : source === 'tournament'
+        ? '/api/exhibition/tournament/games'
+        : '/api/exhibition/scenarios';
   const response = await fetch(`${prefix}/${encodeURIComponent(id)}${query}`, { signal });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Game request failed (${response.status}).`);

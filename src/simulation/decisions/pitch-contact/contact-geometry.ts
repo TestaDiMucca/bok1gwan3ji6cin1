@@ -1,10 +1,19 @@
 import type { Random } from '#helpers/random';
 import type { FieldingPosition } from '#models/exhibition';
-import type { BattedBall, ContactKind, ContactOutcome, FairBall, FieldPoint } from '#models/game-result';
+import type {
+  BattedBall,
+  ContactKind,
+  ContactOutcome,
+  FairBall,
+  FieldPoint,
+} from '#models/game-result';
 import type { ContactTuning } from '#simulation/models/tuning';
 
 const outsByContact: Record<ContactKind, FairBall> = {
-  groundBall: 'groundout', lineDrive: 'lineout', flyBall: 'flyout', popup: 'popout',
+  groundBall: 'groundout',
+  lineDrive: 'lineout',
+  flyBall: 'flyout',
+  popup: 'popout',
 };
 
 export function classifyContact(angle: number, tuning: ContactTuning): ContactKind {
@@ -14,7 +23,11 @@ export function classifyContact(angle: number, tuning: ContactTuning): ContactKi
   return 'groundBall';
 }
 
-export function resolveContact(outcome: ContactOutcome, tuning: ContactTuning, random: Random): { outcome: FairBall; contact: BattedBall } {
+export function resolveContact(
+  outcome: ContactOutcome,
+  tuning: ContactTuning,
+  random: Random,
+): { outcome: FairBall; contact: BattedBall } {
   return resolveSampledContact(outcome, sampleContact(outcome, tuning, random));
 }
 
@@ -25,15 +38,24 @@ export function sampleContact(outcome: ContactOutcome, tuning: ContactTuning, ra
   const kind = classifyContact(launchAngle, tuning);
   const range = sample(distance, random) * (kind === 'popup' ? tuning.popupRange : 1);
   const spray = (random() * 2 - 1) * (Math.PI / 4);
-  return { range, contact: { x: Math.sin(spray) * range, y: Math.cos(spray) * range, launchAngle, kind } };
+  return {
+    range,
+    contact: { x: Math.sin(spray) * range, y: Math.cos(spray) * range, launchAngle, kind },
+  };
 }
 
-export function resolveSampledContact(outcome: ContactOutcome, { contact, range }: ReturnType<typeof sampleContact>): { outcome: FairBall; contact: BattedBall } {
+export function resolveSampledContact(
+  outcome: ContactOutcome,
+  { contact, range }: ReturnType<typeof sampleContact>,
+): { outcome: FairBall; contact: BattedBall } {
   if (outcome !== 'groundout' && outcome !== 'flyout') {
     return { outcome, contact };
   }
   const { kind } = contact;
-  return { outcome: outsByContact[kind], contact: { ...contact, fielder: fieldingPosition(contact, range) } };
+  return {
+    outcome: outsByContact[kind],
+    contact: { ...contact, fielder: fieldingPosition(contact, range) },
+  };
 }
 
 function sample([low, high]: readonly [number, number], random: Random): number {

@@ -17,10 +17,23 @@ interface AppOptions {
   allowAdminBootstrap?: boolean;
 }
 
-export function buildApp({ webRoot, logger = false, exhibitionPitchMs = 1_500, dataDirectory, leaguePacing, allowAdminBootstrap = Boolean(webRoot) }: AppOptions = {}) {
+export function buildApp({
+  webRoot,
+  logger = false,
+  exhibitionPitchMs = 1_500,
+  dataDirectory,
+  leaguePacing,
+  allowAdminBootstrap = Boolean(webRoot),
+}: AppOptions = {}) {
   const app = Fastify({ logger });
   const database = openLeagueDatabase(dataDirectory);
-  const host = createHostPlayback(database, dataDirectory, leaguePacing, exhibitionPitchMs, (error) => app.log.error(error));
+  const host = createHostPlayback(
+    database,
+    dataDirectory,
+    leaguePacing,
+    exhibitionPitchMs,
+    (error) => app.log.error(error),
+  );
   registerArtwork(app, database, host.busy);
   app.addHook('onClose', async () => {
     await host.close();
@@ -33,11 +46,41 @@ export function buildApp({ webRoot, logger = false, exhibitionPitchMs = 1_500, d
 
   if (webRoot) {
     app.register(fastifyStatic, { root: webRoot, index: false });
-    const leaguePages = ['', '/schedule', '/games/:id', '/teams', '/teams/:id', '/standings', '/leaders', '/players/:id', '/playoffs'];
-    for (const path of ['/', '/world', '/sign-in', '/admin', '/admin/accounts', '/manage', '/manage/world', '/manage/leagues',
-      '/manage/leagues/:id', '/manage/players', '/manage/players/:player', '/manage/teams/:id', '/manage/teams/:id/players/:player', '/leagues', '/exhibition', '/exhibition/tournament', '/exhibition/tournament/games/:id',
-      '/exhibition/portraits', '/exhibition/scenarios', '/exhibition/scenarios/:id', ...leaguePages.map((page) => `/league${page}`),
-      ...leaguePages.map((page) => `/leagues/:leagueId${page}`)]) {
+    const leaguePages = [
+      '',
+      '/schedule',
+      '/games/:id',
+      '/teams',
+      '/teams/:id',
+      '/standings',
+      '/leaders',
+      '/players/:id',
+      '/playoffs',
+    ];
+    for (const path of [
+      '/',
+      '/world',
+      '/sign-in',
+      '/admin',
+      '/admin/accounts',
+      '/manage',
+      '/manage/world',
+      '/manage/leagues',
+      '/manage/leagues/:id',
+      '/manage/players',
+      '/manage/players/:player',
+      '/manage/teams/:id',
+      '/manage/teams/:id/players/:player',
+      '/leagues',
+      '/exhibition',
+      '/exhibition/tournament',
+      '/exhibition/tournament/games/:id',
+      '/exhibition/portraits',
+      '/exhibition/scenarios',
+      '/exhibition/scenarios/:id',
+      ...leaguePages.map((page) => `/league${page}`),
+      ...leaguePages.map((page) => `/leagues/:leagueId${page}`),
+    ]) {
       app.get(path, (_request, reply) => reply.sendFile('index.html', { cacheControl: false }));
     }
   }

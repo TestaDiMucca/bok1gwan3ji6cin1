@@ -1,10 +1,32 @@
 import type { ExhibitionFixture, ExhibitionTeam } from '#models/exhibition';
-import type { BattingRole, BattingSide, GameBoxScore, GameLineScore, Hit, PitchOutcome, PlateAppearanceEvent, RunnerPlayEvent, TeamBoxScore, TeamLineScore } from '#models/game-result';
+import type {
+  BattingRole,
+  BattingSide,
+  GameBoxScore,
+  GameLineScore,
+  Hit,
+  PitchOutcome,
+  PlateAppearanceEvent,
+  RunnerPlayEvent,
+  TeamBoxScore,
+  TeamLineScore,
+} from '#models/game-result';
 import { isHit } from '#simulation/rules/play-resolution';
 import { createEnhancedScoring, type HalfScoringContext } from './enhanced-score.ts';
-import { createPitchingAppearances, type PitcherEntryContext } from '#simulation/scoring/pitching/pitching-appearances';
-import { emptyPitching, emptyPitchingDetails, recordPitchCredits, recordPitchingCredits } from '#simulation/scoring/pitching/pitching-credits';
-import { plateAppearanceCredits, type PlateAppearanceScoringContext } from './plate-appearance-credits.ts';
+import {
+  createPitchingAppearances,
+  type PitcherEntryContext,
+} from '#simulation/scoring/pitching/pitching-appearances';
+import {
+  emptyPitching,
+  emptyPitchingDetails,
+  recordPitchCredits,
+  recordPitchingCredits,
+} from '#simulation/scoring/pitching/pitching-credits';
+import {
+  plateAppearanceCredits,
+  type PlateAppearanceScoringContext,
+} from './plate-appearance-credits.ts';
 
 export type { PlateAppearanceScoringContext } from './plate-appearance-credits.ts';
 export type { PitcherEntryContext } from '#simulation/scoring/pitching/pitching-appearances';
@@ -19,7 +41,11 @@ function battingDetails() {
 }
 
 function startingOrder({ lineup }: ExhibitionTeam) {
-  return lineup.map(({ id, position }, slot) => ({ playerId: id, slot, roles: [position] as BattingRole[] }));
+  return lineup.map(({ id, position }, slot) => ({
+    playerId: id,
+    slot,
+    roles: [position] as BattingRole[],
+  }));
 }
 
 function teamScore(team: ExhibitionTeam, innings: number) {
@@ -49,7 +75,10 @@ export function createScorecard(fixture: ExhibitionFixture, version: ScorerVersi
   const teams = { away: teamScore(fixture.away, innings), home: teamScore(fixture.home, innings) };
   const enhanced = version >= 2 ? createEnhancedScoring(fixture) : undefined;
   const appearances = version === 3 ? createPitchingAppearances(fixture) : undefined;
-  const battingOrder = version === 3 ? { away: startingOrder(fixture.away), home: startingOrder(fixture.home) } : undefined;
+  const battingOrder =
+    version === 3
+      ? { away: startingOrder(fixture.away), home: startingOrder(fixture.home) }
+      : undefined;
 
   function recordPitch(fielding: BattingSide, outcome: PitchOutcome, pitcherId?: string) {
     const team = teams[fielding];
@@ -64,10 +93,15 @@ export function createScorecard(fixture: ExhibitionFixture, version: ScorerVersi
     }
   }
 
-  function record(play: PlateAppearanceEvent, context?: PlateAppearanceScoringContext, pitcherId?: string) {
+  function record(
+    play: PlateAppearanceEvent,
+    context?: PlateAppearanceScoringContext,
+    pitcherId?: string,
+  ) {
     ensureInning(play.inning);
     const fielding = play.batting === 'away' ? 'home' : 'away';
-    if (enhanced && !context) throw new Error('Enhanced scoring needs the states before and after each play.');
+    if (enhanced && !context)
+      throw new Error('Enhanced scoring needs the states before and after each play.');
     const credits = plateAppearanceCredits(play, enhanced ? context : undefined);
     recordPlay(teams[play.batting], teams[fielding], play, credits);
     if (enhanced && context) {
@@ -130,14 +164,28 @@ export function createScorecard(fixture: ExhibitionFixture, version: ScorerVersi
       batting: [...score.batting.values()].map((line) => ({ ...line })),
       pitching: { ...score.pitching },
       details: {
-        batting: Object.fromEntries([...score.battingDetails].map(([id, line]) => [id, { ...line, ...extras?.batting.get(id) }])),
+        batting: Object.fromEntries(
+          [...score.battingDetails].map(([id, line]) => [
+            id,
+            { ...line, ...extras?.batting.get(id) },
+          ]),
+        ),
         pitching: { ...score.pitchingDetails, ...extras?.pitching },
-        ...(extras && { scoringVersion: version === 3 ? 3 : 2, risp: { ...extras.risp }, leftOnBase: extras.leftOnBase }),
+        ...(extras && {
+          scoringVersion: version === 3 ? 3 : 2,
+          risp: { ...extras.risp },
+          leftOnBase: extras.leftOnBase,
+        }),
       },
       ...(appearances && { pitchingAppearances: appearances.snapshot(side) }),
-      ...(battingOrder && { battingOrder: [...battingOrder[side]].sort((a, b) => a.slot - b.slot).map(({ roles, ...player }) => ({
-        ...player, roles: [...roles],
-      })) }),
+      ...(battingOrder && {
+        battingOrder: [...battingOrder[side]]
+          .sort((a, b) => a.slot - b.slot)
+          .map(({ roles, ...player }) => ({
+            ...player,
+            roles: [...roles],
+          })),
+      }),
     };
   }
 
@@ -145,11 +193,24 @@ export function createScorecard(fixture: ExhibitionFixture, version: ScorerVersi
     return { away: snapshotTeam('away'), home: snapshotTeam('home') };
   }
 
-  return { recordPitch, record, recordRunnerPlay, enterBatter, enterPitcher, replaceRunner, finishHalf, lineScore, boxScore };
+  return {
+    recordPitch,
+    record,
+    recordRunnerPlay,
+    enterBatter,
+    enterPitcher,
+    replaceRunner,
+    finishHalf,
+    lineScore,
+    boxScore,
+  };
 }
 
 function recordPlay(
-  offense: ScoreAccumulator, defense: ScoreAccumulator, play: PlateAppearanceEvent, credits: ReturnType<typeof plateAppearanceCredits>,
+  offense: ScoreAccumulator,
+  defense: ScoreAccumulator,
+  play: PlateAppearanceEvent,
+  credits: ReturnType<typeof plateAppearanceCredits>,
 ) {
   const batter = offense.batting.get(play.batterId);
   if (!batter) throw new Error(`Unknown batter ${play.batterId}.`);

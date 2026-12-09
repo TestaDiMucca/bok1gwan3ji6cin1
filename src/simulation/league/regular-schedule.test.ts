@@ -13,9 +13,12 @@ describe('fixed ten-club regular season', () => {
     expect(generateRegularSchedule(divisions, seed, 'full')).toEqual(games);
 
     for (let index = 0; index < games.length; index += 15) {
-      const [opening, second, third] = [0, 1, 2].map((round) => games.slice(index + round * 5, index + (round + 1) * 5));
+      const [opening, second, third] = [0, 1, 2].map((round) =>
+        games.slice(index + round * 5, index + (round + 1) * 5),
+      );
       expect(new Set(opening.flatMap(({ homeId, awayId }) => [homeId, awayId])).size).toBe(10);
-      const pairings = (slate: typeof games) => slate.map(({ homeId, awayId, slot }) => [homeId, awayId, slot]);
+      const pairings = (slate: typeof games) =>
+        slate.map(({ homeId, awayId, slot }) => [homeId, awayId, slot]);
       expect(pairings(second)).toEqual(pairings(opening));
       expect(pairings(third)).toEqual(pairings(opening));
     }
@@ -33,9 +36,15 @@ describe('fixed ten-club regular season', () => {
           const opponent = homeId === id ? awayId : homeId;
           counts.set(opponent, (counts.get(opponent) ?? 0) + 1);
         }
-        expect([...counts].filter(([club]) => opponents.has(club)).map(([, count]) => count)).toEqual([24, 24, 24, 24]);
-        expect([...counts].filter(([club]) => !opponents.has(club)).map(([, count]) => count).sort((a, b) => a - b))
-          .toEqual([12, 12, 12, 15, 15]);
+        expect(
+          [...counts].filter(([club]) => opponents.has(club)).map(([, count]) => count),
+        ).toEqual([24, 24, 24, 24]);
+        expect(
+          [...counts]
+            .filter(([club]) => !opponents.has(club))
+            .map(([, count]) => count)
+            .sort((a, b) => a - b),
+        ).toEqual([12, 12, 12, 15, 15]);
       }
     }
   });
@@ -49,7 +58,9 @@ describe('fixed ten-club regular season', () => {
       expect(games.filter(({ awayId }) => awayId === id)).toHaveLength(3);
     }
     expect(generateRegularSchedule(divisions, 2001, 'short')).not.toEqual(games);
-    expect(() => generateRegularSchedule([divisions[0]], 2000, 'full')).toThrow('two five-club divisions');
+    expect(() => generateRegularSchedule([divisions[0]], 2000, 'full')).toThrow(
+      'two five-club divisions',
+    );
   });
 
   it.each([
@@ -80,8 +91,11 @@ describe('fixed twelve-club regular season', () => {
       }
     }
     for (let start = 0; start < games.length; start += 18) {
-      const [first, second, third] = [0, 1, 2].map((index) => games.slice(start + index * 6, start + (index + 1) * 6)
-        .map(({ homeId, awayId, slot }) => [homeId, awayId, slot]));
+      const [first, second, third] = [0, 1, 2].map((index) =>
+        games
+          .slice(start + index * 6, start + (index + 1) * 6)
+          .map(({ homeId, awayId, slot }) => [homeId, awayId, slot]),
+      );
       expect(first).toEqual(second);
       expect(first).toEqual(third);
     }
@@ -94,8 +108,14 @@ describe('fixed twelve-club regular season', () => {
     for (const { teams } of divisions) {
       const inDivision = new Set(teams.map(({ id }) => id));
       for (const { id } of teams) {
-        const home = games.filter(({ homeId }) => homeId === id).map(({ awayId }) => awayId).sort();
-        const away = games.filter(({ awayId }) => awayId === id).map(({ homeId }) => homeId).sort();
+        const home = games
+          .filter(({ homeId }) => homeId === id)
+          .map(({ awayId }) => awayId)
+          .sort();
+        const away = games
+          .filter(({ awayId }) => awayId === id)
+          .map(({ homeId }) => homeId)
+          .sort();
         expect(home).toHaveLength(3);
         expect(home.filter((id) => inDivision.has(id))).toHaveLength(2);
         expect(home).toEqual(away);
@@ -106,7 +126,8 @@ describe('fixed twelve-club regular season', () => {
 
 function fixtureDivisions(size: number): LeagueDivision[] {
   return ['north', 'south'].map((id) => ({
-    id, name: id,
+    id,
+    name: id,
     teams: Array.from({ length: size }, (_, index) => {
       const team = `${id}-${index + 1}`;
       return { id: team, name: team, abbreviation: team, location: team };

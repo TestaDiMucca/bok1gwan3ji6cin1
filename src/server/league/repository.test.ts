@@ -10,16 +10,32 @@ it('adds reserves to a previous save without changing its original roster or sch
   try {
     applyMigrations(database, migrations.slice(0, 2));
     seedLegacyLeague(database, 3300);
-    const active = database.prepare('SELECT id,team_id,role,slot,player FROM roster_players ORDER BY id').all();
+    const active = database
+      .prepare('SELECT id,team_id,role,slot,player FROM roster_players ORDER BY id')
+      .all();
     const schedule = database.prepare('SELECT * FROM scheduled_games ORDER BY id').all();
     applyMigrations(database);
     applyMigrations(database);
     expect(database.prepare('SELECT count(*) AS count FROM roster_players').get()?.count).toBe(250);
-    expect(database.prepare("SELECT id,team_id,role,slot,player FROM roster_players WHERE (role = 'batter' AND slot <= 9) OR (role = 'pitcher' AND slot <= 5) ORDER BY id").all()).toEqual(active);
-    expect(database.prepare('SELECT * FROM scheduled_games ORDER BY id').all()).toEqual(schedule.map((game) => ({
-      ...game, phase: 'regular', playoff_series: null, playoff_game: null, scheduled_at: null, home_time_zone: null,
-      away_season_id: null, away_slot: null,
-    })));
+    expect(
+      database
+        .prepare(
+          "SELECT id,team_id,role,slot,player FROM roster_players WHERE (role = 'batter' AND slot <= 9) OR (role = 'pitcher' AND slot <= 5) ORDER BY id",
+        )
+        .all(),
+    ).toEqual(active);
+    expect(database.prepare('SELECT * FROM scheduled_games ORDER BY id').all()).toEqual(
+      schedule.map((game) => ({
+        ...game,
+        phase: 'regular',
+        playoff_series: null,
+        playoff_game: null,
+        scheduled_at: null,
+        home_time_zone: null,
+        away_season_id: null,
+        away_slot: null,
+      })),
+    );
   } finally {
     database.close();
   }
@@ -52,14 +68,21 @@ it('provisions two standalone presets and retains a previously opened Continenta
   try {
     initializeLeague(database, { seed: 81, preset: 'short' });
     const results = initializeStandaloneLeagues(database, { seed: 2000, preset: 'short' });
-    expect(results.map(({ created, seed }) => [created, seed])).toEqual([[false, 81], [true, 2000]]);
+    expect(results.map(({ created, seed }) => [created, seed])).toEqual([
+      [false, 81],
+      [true, 2000],
+    ]);
     const continental = readLeague(database);
     const coastal = readLeague(database, 'coastal');
     expect(continental?.divisions.map(({ teams }) => teams.length)).toEqual([5, 5]);
     expect(coastal?.divisions.map(({ teams }) => teams.length)).toEqual([6, 6]);
     expect(continental?.season.rules.regularSeasonAutomaticRunner).toBe(true);
     expect(coastal?.season.rules.regularSeasonAutomaticRunner).toBe(false);
-    expect(initializeStandaloneLeagues(database, { seed: 4000, preset: 'short' }).every(({ created }) => !created)).toBe(true);
+    expect(
+      initializeStandaloneLeagues(database, { seed: 4000, preset: 'short' }).every(
+        ({ created }) => !created,
+      ),
+    ).toBe(true);
   } finally {
     database.close();
   }

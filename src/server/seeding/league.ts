@@ -1,9 +1,20 @@
 import { seasonFormat } from '#simulation/league/season-format';
-import { clubStyles, defaultLeagueRules, defaultLeagueTuning } from '#data/generation/league-defaults';
+import {
+  clubStyles,
+  defaultLeagueRules,
+  defaultLeagueTuning,
+} from '#data/generation/league-defaults';
 import { clubNicknames, coastalLocations, locationNames } from '#data/generation/name-pools';
 import { generateLocations } from '#helpers/generation/names';
 import { randomFor, sampleDistinct } from '#helpers/generation/selection';
-import type { ClubStyle, LeagueOverview, LeaguePreset, LeagueTeamDetail, SchedulingMode, SeasonPreset } from '#models/league/league';
+import type {
+  ClubStyle,
+  LeagueOverview,
+  LeaguePreset,
+  LeagueTeamDetail,
+  SchedulingMode,
+  SeasonPreset,
+} from '#models/league/league';
 import { generateRoster } from '#server/seeding/players/roster';
 
 export interface LeagueSeedOptions {
@@ -23,13 +34,23 @@ export interface LeagueSeed extends LeagueOverview {
 
 type SeededTeam = Omit<LeagueTeamDetail, 'nextGames' | 'recentResults'>;
 
-export function generateLeague({ seed, preset, league: leagueId = 'continental', mode = 'constant', openingDate,
-  calendarTimeZone = 'UTC' }: LeagueSeedOptions): LeagueSeed {
+export function generateLeague({
+  seed,
+  preset,
+  league: leagueId = 'continental',
+  mode = 'constant',
+  openingDate,
+  calendarTimeZone = 'UTC',
+}: LeagueSeedOptions): LeagueSeed {
   const coastal = leagueId === 'coastal';
   const divisionNames = coastal ? ['Harbor', 'Sound'] : ['North', 'South'];
   const clubsPerDivision = coastal ? 6 : 5;
   const totalClubs = divisionNames.length * clubsPerDivision;
-  const locations = generateLocations(coastal ? coastalLocations : locationNames, totalClubs, randomFor(seed, 'locations'));
+  const locations = generateLocations(
+    coastal ? coastalLocations : locationNames,
+    totalClubs,
+    randomFor(seed, 'locations'),
+  );
   const nicknames = sampleDistinct(clubNicknames, totalClubs, randomFor(seed, 'club-names'));
   const rosters: SeededTeam[] = [];
   const divisions = divisionNames.map((name, divisionIndex) => {
@@ -41,11 +62,18 @@ export function generateLeague({ seed, preset, league: leagueId = 'continental',
       const index = divisionIndex * clubsPerDivision + clubIndex;
       const location = locations[index];
       const team = {
-        id: `${id}-${clubIndex + 1}`, name: `${location.name} ${nicknames[index]}`,
-        location: location.name, abbreviation: location.abbreviation, leagueId, timeZone: location.timeZone ?? 'America/New_York',
+        id: `${id}-${clubIndex + 1}`,
+        name: `${location.name} ${nicknames[index]}`,
+        location: location.name,
+        abbreviation: location.abbreviation,
+        leagueId,
+        timeZone: location.timeZone ?? 'America/New_York',
       };
       rosters.push({
-        team, divisionName: name, park: `${location.name} Ballpark`, style,
+        team,
+        divisionName: name,
+        park: `${location.name} Ballpark`,
+        style,
         ...generateRoster({ teamId: team.id, seed, style }),
       });
       return team;
@@ -54,9 +82,23 @@ export function generateLeague({ seed, preset, league: leagueId = 'continental',
   });
 
   return {
-    id: leagueId, name: coastal ? 'Coastal Baseball League' : 'Continental Baseball League', accent: coastal ? 'coast' : 'forest',
-    seed, tuningProfile: defaultLeagueTuning, divisions, rosters,
-    season: { id: `${leagueId}-1`, number: 1, preset, mode, openingDate, calendarTimeZone,
-      rules: { ...defaultLeagueRules, regularSeasonAutomaticRunner: !coastal }, schedulePublished: false, format: seasonFormat(preset) },
+    id: leagueId,
+    name: coastal ? 'Coastal Baseball League' : 'Continental Baseball League',
+    accent: coastal ? 'coast' : 'forest',
+    seed,
+    tuningProfile: defaultLeagueTuning,
+    divisions,
+    rosters,
+    season: {
+      id: `${leagueId}-1`,
+      number: 1,
+      preset,
+      mode,
+      openingDate,
+      calendarTimeZone,
+      rules: { ...defaultLeagueRules, regularSeasonAutomaticRunner: !coastal },
+      schedulePublished: false,
+      format: seasonFormat(preset),
+    },
   };
 }

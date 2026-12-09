@@ -2,7 +2,9 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { TeamSeasonForm } from '#models/league/league-stats';
 
 export function readTeamForm(database: DatabaseSync, seasonId: string): TeamSeasonForm[] {
-  const rows = database.prepare(`
+  const rows = database
+    .prepare(
+      `
     WITH selected(id) AS (VALUES (?)), finals AS (
       SELECT g.*, r.away_runs, r.home_runs, r.winner,
              CASE WHEN r.counts_stats=1 THEN coalesce(f.box_score ->> '$.away.details.pitching.earnedRuns', r.home_runs) ELSE 0 END AS awayEarned,
@@ -23,10 +25,16 @@ export function readTeamForm(database: DatabaseSync, seasonId: string): TeamSeas
       sum(recent<=10 AND won) AS lastTenWins, sum(recent<=10 AND NOT won) AS lastTenLosses, max(latest) AS winning,
       coalesce(min(CASE WHEN won<>latest THEN recent END),count(*)+1)-1 AS streak, sum(earned) AS earnedRuns
     FROM ranked GROUP BY teamId
-  `).all(seasonId);
+  `,
+    )
+    .all(seasonId);
   return rows.map((row) => ({
-    teamId: String(row.teamId), wins: Number(row.wins), losses: Number(row.losses), runDifferential: Number(row.runDifferential),
+    teamId: String(row.teamId),
+    wins: Number(row.wins),
+    losses: Number(row.losses),
+    runDifferential: Number(row.runDifferential),
     lastTen: { wins: Number(row.lastTenWins), losses: Number(row.lastTenLosses) },
-    streak: { winning: Boolean(row.winning), games: Number(row.streak) }, earnedRuns: Number(row.earnedRuns),
+    streak: { winning: Boolean(row.winning), games: Number(row.streak) },
+    earnedRuns: Number(row.earnedRuns),
   }));
 }

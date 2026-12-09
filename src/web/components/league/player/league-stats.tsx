@@ -8,16 +8,33 @@ import { useLeagueId } from '#hooks/use-league-scope';
 
 type Column = keyof typeof copy.statsColumns;
 
-export function StatTable({ label, name, columns, children }: {
-  label: string; name: string; columns: readonly Column[]; children: ReactNode;
+export function StatTable({
+  label,
+  name,
+  columns,
+  children,
+}: {
+  label: string;
+  name: string;
+  columns: readonly Column[];
+  children: ReactNode;
 }) {
   return (
     <div className="table-scroll">
       <table className="season-stats" aria-label={label}>
-        <thead><tr><th scope="col">{name}</th>{columns.map((column) => {
-          const [short, long] = copy.statsColumns[column];
-          return <th scope="col" key={column}><abbr title={long}>{short}</abbr></th>;
-        })}</tr></thead>
+        <thead>
+          <tr>
+            <th scope="col">{name}</th>
+            {columns.map((column) => {
+              const [short, long] = copy.statsColumns[column];
+              return (
+                <th scope="col" key={column}>
+                  <abbr title={long}>{short}</abbr>
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
         <tbody>{children}</tbody>
       </table>
     </div>
@@ -30,12 +47,18 @@ export function rate(value: number | null): string {
 
 export function RunDifferentialCell({ value }: { value?: number }) {
   const sign = value === undefined || value === 0 ? undefined : value > 0 ? 'positive' : 'negative';
-  return <td className="run-differential" data-sign={sign}>{value === undefined ? '–' : copy.runDifferential(value)}</td>;
+  return (
+    <td className="run-differential" data-sign={sign}>
+      {value === undefined ? '–' : copy.runDifferential(value)}
+    </td>
+  );
 }
 
 export function StandingsTables({ divisions }: { divisions: readonly DivisionStandings[] }) {
   const leagueId = useLeagueId();
-  const playoffsSet = divisions.some(({ clubs }) => clubs.some(({ playoffSeed }) => playoffSeed !== undefined));
+  const playoffsSet = divisions.some(({ clubs }) =>
+    clubs.some(({ playoffSeed }) => playoffSeed !== undefined),
+  );
   const columns: Column[] = ['wins', 'losses', 'percentage', 'gamesBack', 'runDifferential'];
   if (playoffsSet) columns.push('playoffSeed');
 
@@ -45,14 +68,34 @@ export function StandingsTables({ divisions }: { divisions: readonly DivisionSta
         <section className="league-panel" key={id}>
           <h3>{name}</h3>
           <StatTable label={name} name={copy.team} columns={columns}>
-            {clubs.map(({ team, wins, losses, percentage, gamesBack, runsFor, runsAgainst, playoffSeed }) => (
-              <tr key={team.id}>
-                <th scope="row"><Link to={teamPath(team, leagueId)}>{team.name}</Link></th>
-                <td>{wins}</td><td>{losses}</td><td>{percentage === null ? '–' : rate(percentage)}</td>
-                <td>{gamesBack === 0 ? '–' : gamesBack}</td><RunDifferentialCell value={runsFor - runsAgainst} />
-                {playoffsSet && <td><StandingSeed seed={playoffSeed} /></td>}
-              </tr>
-            ))}
+            {clubs.map(
+              ({
+                team,
+                wins,
+                losses,
+                percentage,
+                gamesBack,
+                runsFor,
+                runsAgainst,
+                playoffSeed,
+              }) => (
+                <tr key={team.id}>
+                  <th scope="row">
+                    <Link to={teamPath(team, leagueId)}>{team.name}</Link>
+                  </th>
+                  <td>{wins}</td>
+                  <td>{losses}</td>
+                  <td>{percentage === null ? '–' : rate(percentage)}</td>
+                  <td>{gamesBack === 0 ? '–' : gamesBack}</td>
+                  <RunDifferentialCell value={runsFor - runsAgainst} />
+                  {playoffsSet && (
+                    <td>
+                      <StandingSeed seed={playoffSeed} />
+                    </td>
+                  )}
+                </tr>
+              ),
+            )}
           </StatTable>
         </section>
       ))}
@@ -64,14 +107,29 @@ function StandingSeed({ seed }: { seed: ClubStanding['playoffSeed'] }) {
   const leagueId = useLeagueId();
   const [query] = useSearchParams();
   if (!seed) return '–';
-  const reason = seed.tiebreak ? ` · ${playoffCopy.tiebreak(playoffCopy.reasons[seed.tiebreak])}` : '';
+  const reason = seed.tiebreak
+    ? ` · ${playoffCopy.tiebreak(playoffCopy.reasons[seed.tiebreak])}`
+    : '';
   const label = `${playoffCopy.seed(seed.seed)} · ${playoffCopy.berth[seed.berth]}${reason}`;
-  return <Link to={playoffSchedulePath(leagueId, query.get('season'))} aria-label={label} title={label}>{seed.seed}</Link>;
+  return (
+    <Link to={playoffSchedulePath(leagueId, query.get('season'))} aria-label={label} title={label}>
+      {seed.seed}
+    </Link>
+  );
 }
 
 export function PlayerLink({ player }: { player: { id: string; name: string } }) {
   const leagueId = useLeagueId();
   const [search] = useSearchParams();
   const season = search.get('season');
-  return <Link to={leaguePath(leagueId, `/players/${encodeURIComponent(player.id)}${season ? `?season=${encodeURIComponent(season)}` : ''}`)}>{player.name}</Link>;
+  return (
+    <Link
+      to={leaguePath(
+        leagueId,
+        `/players/${encodeURIComponent(player.id)}${season ? `?season=${encodeURIComponent(season)}` : ''}`,
+      )}
+    >
+      {player.name}
+    </Link>
+  );
 }

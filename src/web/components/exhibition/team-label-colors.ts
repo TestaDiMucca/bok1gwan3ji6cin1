@@ -3,7 +3,10 @@ import type { ExhibitionTeam } from '#models/exhibition';
 
 const colorPattern = /^#[0-9a-f]{6}$/i;
 
-export function teamLabelColors({ primaryColor, secondaryColor }: ExhibitionTeam): CSSProperties | undefined {
+export function teamLabelColors({
+  primaryColor,
+  secondaryColor,
+}: ExhibitionTeam): CSSProperties | undefined {
   if (!primaryColor || !colorPattern.test(primaryColor)) return;
   const channels = [1, 3, 5].map((start) => {
     const value = Number.parseInt(primaryColor.slice(start, start + 2), 16) / 255;
@@ -13,6 +16,7 @@ export function teamLabelColors({ primaryColor, secondaryColor }: ExhibitionTeam
   return {
     backgroundColor: primaryColor,
     color: luminance > 0.179 ? 'var(--scorebug-ink-dark)' : 'var(--scorebug-ink-light)',
-    '--scorebug-club-trim': secondaryColor && colorPattern.test(secondaryColor) ? secondaryColor : undefined,
+    '--scorebug-club-trim':
+      secondaryColor && colorPattern.test(secondaryColor) ? secondaryColor : undefined,
   } as CSSProperties;
 }

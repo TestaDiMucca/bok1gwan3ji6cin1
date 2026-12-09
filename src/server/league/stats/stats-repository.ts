@@ -1,6 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { LeagueDivision } from '#models/league/league';
-import type { DivisionStandings, PlayerSeasonStats, SeasonBatting, SeasonPitching } from '#models/league/league-stats';
+import type {
+  DivisionStandings,
+  PlayerSeasonStats,
+  SeasonBatting,
+  SeasonPitching,
+} from '#models/league/league-stats';
 import type { PlayoffSeed } from '#models/league/playoffs';
 import type { Position } from '#models/exhibition';
 import type { PlayerTraits } from '#models/player-profile';
@@ -15,24 +20,52 @@ interface RecordRow {
 }
 
 export function readRecords(database: DatabaseSync, seasonId: string): Map<string, RecordRow> {
-  const rows = database.prepare('SELECT teamId, wins, losses, runsFor, runsAgainst FROM regular_team_records WHERE seasonId = ?')
+  const rows = database
+    .prepare(
+      'SELECT teamId, wins, losses, runsFor, runsAgainst FROM regular_team_records WHERE seasonId = ?',
+    )
     .all(seasonId) as unknown as RecordRow[];
   return new Map(rows.map((row) => [row.teamId, row]));
 }
 
-export function divisionStandings(divisions: readonly LeagueDivision[], records: ReadonlyMap<string, RecordRow>, seeds: readonly PlayoffSeed[] = []): DivisionStandings[] {
-  const seedByTeam = new Map(seeds.map(({ team, seed, berth, tiebreak }) => [team.id, { seed, berth, tiebreak }]));
+export function divisionStandings(
+  divisions: readonly LeagueDivision[],
+  records: ReadonlyMap<string, RecordRow>,
+  seeds: readonly PlayoffSeed[] = [],
+): DivisionStandings[] {
+  const seedByTeam = new Map(
+    seeds.map(({ team, seed, berth, tiebreak }) => [team.id, { seed, berth, tiebreak }]),
+  );
   return divisions.map(({ id, name, teams }) => {
-    const ranked = teams.map((team) => {
-      const { wins = 0, losses = 0, runsFor = 0, runsAgainst = 0 } = records.get(team.id) ?? {};
-      const played = wins + losses;
-      return { team: { ...team, record: { wins, losses } }, wins, losses, runsFor, runsAgainst, percentage: played > 0 ? wins / played : null };
-    }).sort((a, b) => (b.wins - b.losses) - (a.wins - a.losses)
-      || (b.percentage ?? 0) - (a.percentage ?? 0) || a.team.name.localeCompare(b.team.name));
+    const ranked = teams
+      .map((team) => {
+        const { wins = 0, losses = 0, runsFor = 0, runsAgainst = 0 } = records.get(team.id) ?? {};
+        const played = wins + losses;
+        return {
+          team: { ...team, record: { wins, losses } },
+          wins,
+          losses,
+          runsFor,
+          runsAgainst,
+          percentage: played > 0 ? wins / played : null,
+        };
+      })
+      .sort(
+        (a, b) =>
+          b.wins - b.losses - (a.wins - a.losses) ||
+          (b.percentage ?? 0) - (a.percentage ?? 0) ||
+          a.team.name.localeCompare(b.team.name),
+      );
     const leader = ranked[0];
-    return { id, name, clubs: ranked.map((club) => ({
-      ...club, gamesBack: (leader.wins - club.wins + club.losses - leader.losses) / 2, playoffSeed: seedByTeam.get(club.team.id),
-    })) };
+    return {
+      id,
+      name,
+      clubs: ranked.map((club) => ({
+        ...club,
+        gamesBack: (leader.wins - club.wins + club.losses - leader.losses) / 2,
+        playoffSeed: seedByTeam.get(club.team.id),
+      })),
+    };
   });
 }
 
@@ -48,9 +81,19 @@ const gameSides = `
 
 const ownSides = `JOIN sides s ON g.seasonId = CASE s.side WHEN 'home' THEN g.homeSeasonId ELSE g.awaySeasonId END`;
 
-const battingExtras = ['plateAppearances', 'hitByPitch', 'sacrificeFlies', 'sacrificeBunts', 'groundedIntoDoublePlay', 'stolenBases', 'caughtStealing'] as const;
-const completeSums = (columns: readonly string[]) => columns.map((column) =>
-  `CASE WHEN count(*) = count(${column}) THEN sum(${column}) END AS ${column}`).join(',\n         ');
+const battingExtras = [
+  'plateAppearances',
+  'hitByPitch',
+  'sacrificeFlies',
+  'sacrificeBunts',
+  'groundedIntoDoublePlay',
+  'stolenBases',
+  'caughtStealing',
+] as const;
+const completeSums = (columns: readonly string[]) =>
+  columns
+    .map((column) => `CASE WHEN count(*) = count(${column}) THEN sum(${column}) END AS ${column}`)
+    .join(',\n         ');
 
 const battingQuery = (singlePlayer: boolean) => `${gameSides}, lines AS (
   SELECT b.value AS stats, coalesce(g.home_runs_by_batter ->> (b.value ->> '$.playerId'), 0) AS homers,
@@ -101,46 +144,112 @@ const pitchingQuery = (singlePlayer: boolean) => `${gameSides}, lines AS (
 `;
 
 interface PlayerRow {
-  id: string; name: string; role: 'batter' | 'pitcher'; teamId: string; teamName: string; location: string; abbreviation: string;
-  firstName: string | null; lastName: string | null;
+  id: string;
+  name: string;
+  role: 'batter' | 'pitcher';
+  teamId: string;
+  teamName: string;
+  location: string;
+  abbreviation: string;
+  firstName: string | null;
+  lastName: string | null;
   position: Position | null;
   traits: string | null;
 }
 
 const emptyBatting: SeasonBatting = {
-  games: 0, atBats: 0, hits: 0, homeRuns: 0, totalBases: 0, runs: 0, runsBattedIn: 0, walks: 0, strikeouts: 0,
-  plateAppearances: 0, hitByPitch: 0, sacrificeFlies: 0, sacrificeBunts: 0, groundedIntoDoublePlay: null, stolenBases: null, caughtStealing: null,
+  games: 0,
+  atBats: 0,
+  hits: 0,
+  homeRuns: 0,
+  totalBases: 0,
+  runs: 0,
+  runsBattedIn: 0,
+  walks: 0,
+  strikeouts: 0,
+  plateAppearances: 0,
+  hitByPitch: 0,
+  sacrificeFlies: 0,
+  sacrificeBunts: 0,
+  groundedIntoDoublePlay: null,
+  stolenBases: null,
+  caughtStealing: null,
 };
-const emptyPitching: SeasonPitching = { starts: 0, outs: 0, hits: 0, runs: 0, walks: 0, strikeouts: 0, pitches: 0, earnedRuns: null, hitBatters: 0 };
+const emptyPitching: SeasonPitching = {
+  starts: 0,
+  outs: 0,
+  hits: 0,
+  runs: 0,
+  walks: 0,
+  strikeouts: 0,
+  pitches: 0,
+  earnedRuns: null,
+  hitBatters: 0,
+};
 
-export function readPlayerStats(database: DatabaseSync, seasonId: string, playerId?: string): PlayerSeasonStats[] {
+export function readPlayerStats(
+  database: DatabaseSync,
+  seasonId: string,
+  playerId?: string,
+): PlayerSeasonStats[] {
   const singlePlayer = playerId !== undefined;
   const parameters = singlePlayer ? [seasonId, playerId] : [seasonId];
-  const roster = database.prepare(`
+  const roster = database
+    .prepare(
+      `
     SELECT p.id, p.player ->> '$.name' AS name, p.player ->> '$.firstName' AS firstName, p.player ->> '$.lastName' AS lastName,
            p.player ->> '$.position' AS position, ${singlePlayer ? "p.player -> '$.traits'" : 'NULL'} AS traits,
            p.role, t.id AS teamId, t.name AS teamName, t.location, t.abbreviation
     FROM roster_players p JOIN teams t ON t.id = p.team_id JOIN divisions d ON d.id = t.division_id
     JOIN season_clubs sc ON sc.team_id=t.id WHERE sc.season_id = ? ${singlePlayer ? 'AND p.id = ?' : ''} ORDER BY p.id
-  `).all(...parameters) as unknown as PlayerRow[];
-  const battingByPlayer = roster.length > 0
-    ? statLines<SeasonBatting>(database, battingQuery(singlePlayer), parameters) : new Map<string, SeasonBatting>();
-  const pitchingByPlayer = roster.length > 0
-    ? statLines<SeasonPitching>(database, pitchingQuery(singlePlayer), parameters) : new Map<string, SeasonPitching>();
-  return roster.map(({ id, name, firstName, lastName, position, traits, role, teamId, teamName, location, abbreviation }) => {
-    const batting = battingByPlayer.get(id) ?? (role === 'batter' ? emptyBatting : null);
-    return {
-      ...displayPlayerName({ id, name, firstName: firstName ?? undefined, lastName: lastName ?? undefined }),
-      position: role === 'batter' ? position ?? undefined : batting ? 'P' : undefined,
-      ...(traits && { traits: JSON.parse(traits) as PlayerTraits }),
-      team: { id: teamId, name: teamName, location, abbreviation },
-      batting,
-      pitching: pitchingByPlayer.get(id) ?? (role === 'pitcher' ? emptyPitching : null),
-    };
-  });
+  `,
+    )
+    .all(...parameters) as unknown as PlayerRow[];
+  const battingByPlayer =
+    roster.length > 0
+      ? statLines<SeasonBatting>(database, battingQuery(singlePlayer), parameters)
+      : new Map<string, SeasonBatting>();
+  const pitchingByPlayer =
+    roster.length > 0
+      ? statLines<SeasonPitching>(database, pitchingQuery(singlePlayer), parameters)
+      : new Map<string, SeasonPitching>();
+  return roster.map(
+    ({
+      id,
+      name,
+      firstName,
+      lastName,
+      position,
+      traits,
+      role,
+      teamId,
+      teamName,
+      location,
+      abbreviation,
+    }) => {
+      const batting = battingByPlayer.get(id) ?? (role === 'batter' ? emptyBatting : null);
+      return {
+        ...displayPlayerName({
+          id,
+          name,
+          firstName: firstName ?? undefined,
+          lastName: lastName ?? undefined,
+        }),
+        position: role === 'batter' ? (position ?? undefined) : batting ? 'P' : undefined,
+        ...(traits && { traits: JSON.parse(traits) as PlayerTraits }),
+        team: { id: teamId, name: teamName, location, abbreviation },
+        batting,
+        pitching: pitchingByPlayer.get(id) ?? (role === 'pitcher' ? emptyPitching : null),
+      };
+    },
+  );
 }
 
-function statLines<T>(database: DatabaseSync, query: string, parameters: readonly string[]): Map<string, T> {
+function statLines<T>(
+  database: DatabaseSync,
+  query: string,
+  parameters: readonly string[],
+): Map<string, T> {
   const rows = database.prepare(query).all(...parameters) as unknown as (T & { id: string })[];
   return new Map(rows.map(({ id, ...line }) => [id, line as T]));
 }

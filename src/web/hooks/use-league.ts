@@ -1,23 +1,46 @@
 import { useSearchParams } from 'react-router';
 import { useCallback } from 'react';
-import { readLeague, readLeagueDirectory, readLeaguePlayoffs, readLeagueSchedule, readLeagueSeasons, readLeagueTeam, readLeagueTeamForm, readLeaders, readPlayerCareer, readStandings } from '#api/league';
+import {
+  readLeague,
+  readLeagueDirectory,
+  readLeaguePlayoffs,
+  readLeagueSchedule,
+  readLeagueSeasons,
+  readLeagueTeam,
+  readLeagueTeamForm,
+  readLeaders,
+  readPlayerCareer,
+  readStandings,
+} from '#api/league';
 import type { ScheduleView } from '#models/league/league';
 import { useLeagueId } from './use-league-scope.ts';
 import { usePollingRead } from './use-polling-read.ts';
 
-function useScopedRead<T>(read: (leagueId: string | undefined, signal: AbortSignal, season?: string) => Promise<T | null>, interval: number, resetOnReadChange = true) {
+function useScopedRead<T>(
+  read: (leagueId: string | undefined, signal: AbortSignal, season?: string) => Promise<T | null>,
+  interval: number,
+  resetOnReadChange = true,
+) {
   const leagueId = useLeagueId();
   const [query] = useSearchParams();
   const season = query.get('season') ?? undefined;
-  const request = useCallback((signal: AbortSignal) => read(leagueId, signal, season), [leagueId, read, season]);
+  const request = useCallback(
+    (signal: AbortSignal) => read(leagueId, signal, season),
+    [leagueId, read, season],
+  );
   return usePollingRead(request, interval, resetOnReadChange);
 }
 
-export function useLeagueDirectory() { return usePollingRead(readLeagueDirectory, 5000); }
+export function useLeagueDirectory() {
+  return usePollingRead(readLeagueDirectory, 5000);
+}
 
 export function useLeagueSeasons() {
   const leagueId = useLeagueId();
-  const request = useCallback((signal: AbortSignal) => readLeagueSeasons(leagueId, signal), [leagueId]);
+  const request = useCallback(
+    (signal: AbortSignal) => readLeagueSeasons(leagueId, signal),
+    [leagueId],
+  );
   return usePollingRead(request, 30_000, true);
 }
 
@@ -26,29 +49,57 @@ export function useLeague() {
 }
 
 export function useLeagueTeam(teamId: string) {
-  const read = useCallback((id: string | undefined, signal: AbortSignal, season?: string) => readLeagueTeam(id, teamId, signal, season), [teamId]);
+  const read = useCallback(
+    (id: string | undefined, signal: AbortSignal, season?: string) =>
+      readLeagueTeam(id, teamId, signal, season),
+    [teamId],
+  );
   return useScopedRead(read, 1000);
 }
 
-export function useLeagueSchedule(view: ScheduleView, page: string | null, slate: string | null, team: string | null, enabled = true) {
-  const read = useCallback((id: string | undefined, signal: AbortSignal, season?: string) => enabled ? readLeagueSchedule(id, view, page, slate, team, signal, season) : Promise.resolve(null), [view, page, slate, team, enabled]);
+export function useLeagueSchedule(
+  view: ScheduleView,
+  page: string | null,
+  slate: string | null,
+  team: string | null,
+  enabled = true,
+) {
+  const read = useCallback(
+    (id: string | undefined, signal: AbortSignal, season?: string) =>
+      enabled
+        ? readLeagueSchedule(id, view, page, slate, team, signal, season)
+        : Promise.resolve(null),
+    [view, page, slate, team, enabled],
+  );
   return useScopedRead(read, 1000);
 }
 
-export function useLeaguePlayoffs() { return useScopedRead(readLeaguePlayoffs, 1000); }
+export function useLeaguePlayoffs() {
+  return useScopedRead(readLeaguePlayoffs, 1000);
+}
 
-export function useStandings() { return useScopedRead(readStandings, 2000); }
+export function useStandings() {
+  return useScopedRead(readStandings, 2000);
+}
 
-export function useLeaders() { return useScopedRead(readLeaders, 4000); }
+export function useLeaders() {
+  return useScopedRead(readLeaders, 4000);
+}
 
 export function usePlayerCareer(playerId: string) {
-  const read = useCallback((id: string | undefined, signal: AbortSignal, season?: string) =>
-    readPlayerCareer(id, playerId, signal, season), [playerId]);
+  const read = useCallback(
+    (id: string | undefined, signal: AbortSignal, season?: string) =>
+      readPlayerCareer(id, playerId, signal, season),
+    [playerId],
+  );
   return useScopedRead(read, 10_000);
 }
 
 export function useTeamForm(enabled: boolean) {
-  const read = useCallback((id: string | undefined, signal: AbortSignal, season?: string) =>
-    enabled ? readLeagueTeamForm(id, signal, season) : Promise.resolve(null), [enabled]);
+  const read = useCallback(
+    (id: string | undefined, signal: AbortSignal, season?: string) =>
+      enabled ? readLeagueTeamForm(id, signal, season) : Promise.resolve(null),
+    [enabled],
+  );
   return useScopedRead(read, 4000);
 }

@@ -9,28 +9,51 @@ import { simulatableRounds } from '#server/league/current-round';
 import { fastForwardLeague } from '#server/league/running/slate-runner';
 import { activity } from '#server/management/accounts';
 import { conflict, invalid, object } from '#server/management/errors';
-import { effectiveLeaguePlayback, listLeaguePlaybackSettings, parseLeaguePlaybackSettings, parsePlaybackSettings,
-  saveLeaguePlaybackSettings, savePlaybackSettings } from '#server/management/playback-settings';
+import {
+  effectiveLeaguePlayback,
+  listLeaguePlaybackSettings,
+  parseLeaguePlaybackSettings,
+  parsePlaybackSettings,
+  saveLeaguePlaybackSettings,
+  savePlaybackSettings,
+} from '#server/management/playback-settings';
 import { regenerateNeutralPlayerTraits } from '#server/management/players/player-traits';
 import { backfillSecondaryPositions } from '#server/management/players/secondary-positions';
-import { readReseedSelection, reseedLeagues, resetCurrentSeasons } from '#server/management/world/world-maintenance';
+import {
+  readReseedSelection,
+  reseedLeagues,
+  resetCurrentSeasons,
+} from '#server/management/world/world-maintenance';
 import { backUpDatabase } from '#server/storage/world/world-backup';
 import { acquireWorldLease } from '#server/storage/world/world-lease';
 import { requireSession } from './auth.ts';
 
-export function registerWorldAdministration(app: FastifyInstance, db: DatabaseSync, host: HostPlayback) {
+export function registerWorldAdministration(
+  app: FastifyInstance,
+  db: DatabaseSync,
+  host: HostPlayback,
+) {
   const route = '/api/manage/admin';
   app.get(route, (req) => {
     requireSession(db, req, true);
-    return { settings: host.settings(), leagues: listLeaguePlaybackSettings(db), uploads: uploadSettings(db),
-      maintenanceAvailable: Boolean(host.directory), defaultSeed: defaultLeagueSeed,
-      rounds: host.directory ? simulatableRounds(db) : [] };
+    return {
+      settings: host.settings(),
+      leagues: listLeaguePlaybackSettings(db),
+      uploads: uploadSettings(db),
+      maintenanceAvailable: Boolean(host.directory),
+      defaultSeed: defaultLeagueSeed,
+      rounds: host.directory ? simulatableRounds(db) : [],
+    };
   });
 
   app.put<{ Params: { id: string } }>(`${route}/playback/leagues/:id`, (req) => {
     const { account } = requireSession(db, req, true);
     if (host.busy()) conflict('World maintenance is already in progress.');
-    const saved = saveLeaguePlaybackSettings(db, req.params.id, parseLeaguePlaybackSettings(req.body));
+    const saved = saveLeaguePlaybackSettings(
+      db,
+      req.params.id,
+      parseLeaguePlaybackSettings(req.body),
+    );
     activity(db, account.username, 'Updated playback settings', saved.name);
     return saved;
   });
@@ -74,7 +97,8 @@ export function registerWorldAdministration(app: FastifyInstance, db: DatabaseSy
     const { confirmation, action, seed, preset, skipBackup = false } = object(req.body);
     if (action !== 'reset' && action !== 'reseed') invalid('Choose a world maintenance action.');
     if (confirmation !== action.toUpperCase()) invalid(`Type ${action.toUpperCase()} to confirm.`);
-    if (typeof skipBackup !== 'boolean' || (skipBackup && action !== 'reset')) invalid('Only a season reset can skip its backup.');
+    if (typeof skipBackup !== 'boolean' || (skipBackup && action !== 'reset'))
+      invalid('Only a season reset can skip its backup.');
     const selection = action === 'reseed' ? readReseedSelection(seed, preset) : undefined;
     const { directory } = host;
     if (!directory) conflict('World maintenance requires a persistent database.');
@@ -82,8 +106,15 @@ export function registerWorldAdministration(app: FastifyInstance, db: DatabaseSy
       using publication = acquireWorldLease(directory, 'publication');
       const backup = skipBackup ? null : basename(await backUpDatabase(db, publication.directory));
       const { account } = requireSession(db, req, true);
-      const leagues = selection ? reseedLeagues(db, selection.seed, selection.preset) : resetCurrentSeasons(db, Date.now());
-      activity(db, account.username, selection ? 'Reseeded leagues' : 'Reset current seasons', backup ?? 'Backup skipped');
+      const leagues = selection
+        ? reseedLeagues(db, selection.seed, selection.preset)
+        : resetCurrentSeasons(db, Date.now());
+      activity(
+        db,
+        account.username,
+        selection ? 'Reseeded leagues' : 'Reset current seasons',
+        backup ?? 'Backup skipped',
+      );
       return { backup, leagues };
     });
   });
@@ -91,7 +122,13 @@ export function registerWorldAdministration(app: FastifyInstance, db: DatabaseSy
   app.post(`${route}/round`, (req) => {
     requireSession(db, req, true);
     const { leagueId, seasonId, slate } = object(req.body);
-    if (typeof leagueId !== 'string' || typeof seasonId !== 'string' || typeof slate !== 'number' || !Number.isSafeInteger(slate) || slate < 1) {
+    if (
+      typeof leagueId !== 'string' ||
+      typeof seasonId !== 'string' ||
+      typeof slate !== 'number' ||
+      !Number.isSafeInteger(slate) ||
+      slate < 1
+    ) {
       invalid('Select a current constant-play league round.');
     }
     const { directory } = host;
@@ -99,11 +136,16 @@ export function registerWorldAdministration(app: FastifyInstance, db: DatabaseSy
     return host.exclusive(async () => {
       const { account } = requireSession(db, req, true);
       const round = simulatableRounds(db).find((candidate) => candidate.leagueId === leagueId);
-      if (!round || round.seasonId !== seasonId || round.slate !== slate) conflict('That round is no longer available. Select the current round.');
+      if (!round || round.seasonId !== seasonId || round.slate !== slate)
+        conflict('That round is no longer available. Select the current round.');
       using publication = acquireWorldLease(directory, 'publication');
-      const finalized = await fastForwardLeague(db, join(publication.directory, 'world.sqlite'), { leagueId,
-        limit: { kind: 'single-round', slate }, signal: new AbortController().signal, slatePauseMs: host.settings().roundPauseMs,
-        leaguePacing: (id) => effectiveLeaguePlayback(db, id, host.settings()) });
+      const finalized = await fastForwardLeague(db, join(publication.directory, 'world.sqlite'), {
+        leagueId,
+        limit: { kind: 'single-round', slate },
+        signal: new AbortController().signal,
+        slatePauseMs: host.settings().roundPauseMs,
+        leaguePacing: (id) => effectiveLeaguePlayback(db, id, host.settings()),
+      });
       activity(db, account.username, 'Simulated round', `${round.leagueName} · ${slate}`);
       return { slate, finalized };
     });

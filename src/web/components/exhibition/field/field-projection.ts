@@ -18,5 +18,8 @@ export const fieldBases = [
 ] as const;
 
 export const fielders = Object.fromEntries(
-  Object.entries(startingFieldCoordinates).map(([position, point]) => [position, projectField(point)]),
+  Object.entries(startingFieldCoordinates).map(([position, point]) => [
+    position,
+    projectField(point),
+  ]),
 ) as Readonly<Record<FieldingPosition, FieldPoint>>;

@@ -22,10 +22,16 @@ export function Lineup({ team, side }: LineupProps) {
           </li>
         ))}
       </ol>
-      <p className="starter">{copy.startingPitcher} <strong>{team.startingPitcher.name}</strong></p>
-      {team.openingChanges && team.openingChanges.length > 0 && <ul className="opening-changes" aria-label={copy.openingLineupNotes}>
-        {team.openingChanges.map((change, index) => <li key={`${change.player.id}-${change.reason}-${index}`}>{openingNote(change)}</li>)}
-      </ul>}
+      <p className="starter">
+        {copy.startingPitcher} <strong>{team.startingPitcher.name}</strong>
+      </p>
+      {team.openingChanges && team.openingChanges.length > 0 && (
+        <ul className="opening-changes" aria-label={copy.openingLineupNotes}>
+          {team.openingChanges.map((change, index) => (
+            <li key={`${change.player.id}-${change.reason}-${index}`}>{openingNote(change)}</li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

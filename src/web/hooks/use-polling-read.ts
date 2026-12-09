@@ -1,23 +1,42 @@
 import { useEffect, useState } from 'react';
 
-type ReadState<T> = { status: 'loading' } | { status: 'error' } | { status: 'ready'; value: T | null };
+type ReadState<T> =
+  { status: 'loading' } | { status: 'error' } | { status: 'ready'; value: T | null };
 
-export function usePollingRead<T>(read: (signal: AbortSignal) => Promise<T | null>, pollMs: number, resetOnReadChange = false) {
-  const [record, setRecord] = useState<{ read: typeof read; result: ReadState<T> }>(() => ({ read, result: { status: 'loading' } }));
-  const result: ReadState<T> = !resetOnReadChange || record.read === read ? record.result : { status: 'loading' };
+export function usePollingRead<T>(
+  read: (signal: AbortSignal) => Promise<T | null>,
+  pollMs: number,
+  resetOnReadChange = false,
+) {
+  const [record, setRecord] = useState<{ read: typeof read; result: ReadState<T> }>(() => ({
+    read,
+    result: { status: 'loading' },
+  }));
+  const result: ReadState<T> =
+    !resetOnReadChange || record.read === read ? record.result : { status: 'loading' };
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     let timer: number | undefined;
     function refresh() {
-      void read(controller.signal).then(
-        (value) => { if (!controller.signal.aborted) setRecord({ read, result: { status: 'ready', value } }); },
-        () => { if (!controller.signal.aborted) setRecord((previous) => previous.read === read && previous.result.status === 'ready'
-          ? previous : { read, result: { status: 'error' } }); },
-      ).finally(() => {
-        if (!controller.signal.aborted) timer = window.setTimeout(refresh, pollMs);
-      });
+      void read(controller.signal)
+        .then(
+          (value) => {
+            if (!controller.signal.aborted) setRecord({ read, result: { status: 'ready', value } });
+          },
+          () => {
+            if (!controller.signal.aborted)
+              setRecord((previous) =>
+                previous.read === read && previous.result.status === 'ready'
+                  ? previous
+                  : { read, result: { status: 'error' } },
+              );
+          },
+        )
+        .finally(() => {
+          if (!controller.signal.aborted) timer = window.setTimeout(refresh, pollMs);
+        });
     }
     refresh();
     return () => {

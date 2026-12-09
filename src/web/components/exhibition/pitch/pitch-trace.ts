@@ -36,7 +36,7 @@ export function taperedPitchPath({ start, control, end }: PitchTrace, newest: bo
   function edge(side: number) {
     return {
       start: offset(start, start, lead, side * 0.35),
-      control: offset(control, start, end, side * (outer + 0.35) / 2),
+      control: offset(control, start, end, (side * (outer + 0.35)) / 2),
       end: offset(end, approach, end, side * outer),
     };
   }
@@ -50,7 +50,7 @@ function offset(point: FieldPoint, from: FieldPoint, to: FieldPoint, width: numb
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const length = Math.hypot(dx, dy) || 1;
-  return { x: point.x - dy / length * width, y: point.y + dx / length * width };
+  return { x: point.x - (dy / length) * width, y: point.y + (dx / length) * width };
 }
 
 function pair({ x, y }: FieldPoint): string {

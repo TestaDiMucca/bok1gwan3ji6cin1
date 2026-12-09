@@ -32,7 +32,6 @@ export interface PitcherProfile {
 }
 import type { PitchKind } from './game-result.ts';
 
-
 export interface PitchOffering {
   readonly kind: PitchKind;
   readonly velocity: number;

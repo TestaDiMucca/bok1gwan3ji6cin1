@@ -5,7 +5,13 @@ import { projectPlayoffs } from './playoff-bracket.ts';
 import { seasonFormat } from '#simulation/league/season-format';
 
 const seeds: PlayoffSeed[] = [1, 2, 3, 4].map((seed) => ({
-  seed, team: { id: `club-${seed}`, name: `Club ${seed}`, abbreviation: `C${seed}`, location: `City ${seed}` },
+  seed,
+  team: {
+    id: `club-${seed}`,
+    name: `Club ${seed}`,
+    abbreviation: `C${seed}`,
+    location: `City ${seed}`,
+  },
   berth: seed <= 2 ? 'division' : 'wildCard',
 }));
 
@@ -19,7 +25,16 @@ function line(runs: number): TeamLineScore {
 
 function finish(game: PlayoffGame, winningSeed: number): PlayoffGame {
   const homeWins = game.home.id === `club-${winningSeed}`;
-  return { ...game, status: { state: 'final', inning: 9, batting: 'home', away: line(homeWins ? 2 : 3), home: line(homeWins ? 3 : 2) } };
+  return {
+    ...game,
+    status: {
+      state: 'final',
+      inning: 9,
+      batting: 'home',
+      away: line(homeWins ? 2 : 3),
+      home: line(homeWins ? 3 : 2),
+    },
+  };
 }
 
 describe('four-team playoff bracket', () => {
@@ -28,7 +43,8 @@ describe('four-team playoff bracket', () => {
     const opening = projectPlayoffs([...seeds].reverse(), format, []);
     expect(opening.bracket.seeds).toEqual(seeds);
     expect(opening.nextGames.map(({ away, home }) => [away.id, home.id])).toEqual([
-      ['club-4', 'club-1'], ['club-3', 'club-2'],
+      ['club-4', 'club-1'],
+      ['club-3', 'club-2'],
     ]);
     const first = finish(schedule(opening.nextGames[0], 163), 1);
     const second = schedule(opening.nextGames[1], 163);
@@ -41,14 +57,25 @@ describe('four-team playoff bracket', () => {
   it('uses short-series semifinal home field and drops a clinched series from future slates', () => {
     const format = seasonFormat('full');
     const opening = projectPlayoffs(seeds, format, []);
-    const games = opening.nextGames.map((matchup, index) => finish(schedule(matchup, 163), index + 1));
+    const games = opening.nextGames.map((matchup, index) =>
+      finish(schedule(matchup, 163), index + 1),
+    );
     const secondSlate = projectPlayoffs(seeds, format, games);
-    expect(secondSlate.nextGames.map(({ gameNumber, home }) => [gameNumber, home.id])).toEqual([[2, 'club-1'], [2, 'club-2']]);
-    games.push(...secondSlate.nextGames.map((matchup, index) => finish(schedule(matchup, 164), index === 0 ? 1 : 3)));
+    expect(secondSlate.nextGames.map(({ gameNumber, home }) => [gameNumber, home.id])).toEqual([
+      [2, 'club-1'],
+      [2, 'club-2'],
+    ]);
+    games.push(
+      ...secondSlate.nextGames.map((matchup, index) =>
+        finish(schedule(matchup, 164), index === 0 ? 1 : 3),
+      ),
+    );
 
     const thirdSlate = projectPlayoffs(seeds, format, games);
     expect(thirdSlate.bracket.series[0].winner).toEqual(seeds[0]);
-    expect(thirdSlate.nextGames).toEqual([{ seriesId: 'semifinal-2', gameNumber: 3, home: seeds[1].team, away: seeds[2].team }]);
+    expect(thirdSlate.nextGames).toEqual([
+      { seriesId: 'semifinal-2', gameNumber: 3, home: seeds[1].team, away: seeds[2].team },
+    ]);
     expect(thirdSlate.bracket.series[2].higher).toBeUndefined();
     expect(thirdSlate.bracket.series[2].games).toEqual([]);
   });
@@ -56,35 +83,50 @@ describe('four-team playoff bracket', () => {
   it.each([
     { preset: 'short', hosts: [2, 4, 2], finalWins: [4, 2, 4] },
     { preset: 'full', hosts: [2, 2, 4, 4, 2], finalWins: [4, 2, 4, 2, 4] },
-  ] as const)('uses the $preset final home schedule and publishes the champion after a deciding game', ({ preset, hosts, finalWins }) => {
-    const format = seasonFormat(preset);
-    const games: PlayoffGame[] = [];
-    let slate = 1;
-    for (let number = 1; number <= Math.ceil(format.semifinalGames / 2); number++) {
-      const { nextGames } = projectPlayoffs(seeds, format, games);
-      games.push(...nextGames.map((matchup, index) => finish(schedule(matchup, slate), index === 0 ? 4 : 2)));
-      slate++;
-    }
-    for (const [index, host] of hosts.entries()) {
-      const { bracket, nextGames } = projectPlayoffs(seeds, format, games);
-      expect(bracket.champion).toBeUndefined();
-      expect(nextGames).toHaveLength(1);
-      const [matchup] = nextGames;
-      expect(matchup).toMatchObject({ seriesId: 'final', gameNumber: index + 1, home: { id: `club-${host}` } });
-      games.push(finish(schedule(matchup, slate), finalWins[index]));
-      slate++;
-    }
+  ] as const)(
+    'uses the $preset final home schedule and publishes the champion after a deciding game',
+    ({ preset, hosts, finalWins }) => {
+      const format = seasonFormat(preset);
+      const games: PlayoffGame[] = [];
+      let slate = 1;
+      for (let number = 1; number <= Math.ceil(format.semifinalGames / 2); number++) {
+        const { nextGames } = projectPlayoffs(seeds, format, games);
+        games.push(
+          ...nextGames.map((matchup, index) =>
+            finish(schedule(matchup, slate), index === 0 ? 4 : 2),
+          ),
+        );
+        slate++;
+      }
+      for (const [index, host] of hosts.entries()) {
+        const { bracket, nextGames } = projectPlayoffs(seeds, format, games);
+        expect(bracket.champion).toBeUndefined();
+        expect(nextGames).toHaveLength(1);
+        const [matchup] = nextGames;
+        expect(matchup).toMatchObject({
+          seriesId: 'final',
+          gameNumber: index + 1,
+          home: { id: `club-${host}` },
+        });
+        games.push(finish(schedule(matchup, slate), finalWins[index]));
+        slate++;
+      }
 
-    const complete = projectPlayoffs(seeds, format, [...games].reverse());
-    expect(complete.bracket.champion).toEqual(seeds[3].team);
-    expect(complete.bracket.series[2].games.map(({ gameNumber }) => gameNumber)).toEqual(hosts.map((_, index) => index + 1));
-    expect(complete.nextGames).toEqual([]);
-  });
+      const complete = projectPlayoffs(seeds, format, [...games].reverse());
+      expect(complete.bracket.champion).toEqual(seeds[3].team);
+      expect(complete.bracket.series[2].games.map(({ gameNumber }) => gameNumber)).toEqual(
+        hosts.map((_, index) => index + 1),
+      );
+      expect(complete.nextGames).toEqual([]);
+    },
+  );
 
   it('does not publish an unneeded deciding game after a sweep', () => {
     const format = seasonFormat('short');
     const opening = projectPlayoffs(seeds, format, []);
-    const games = opening.nextGames.map((matchup, index) => finish(schedule(matchup, 7), index + 1));
+    const games = opening.nextGames.map((matchup, index) =>
+      finish(schedule(matchup, 7), index + 1),
+    );
     for (const slate of [8, 9]) {
       const { nextGames } = projectPlayoffs(seeds, format, games);
       games.push(finish(schedule(nextGames[0], slate), 1));

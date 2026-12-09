@@ -1,7 +1,15 @@
 import type { ExhibitionFixture } from '#models/exhibition';
-import type { BattingSide, GamePosition, PlateAppearanceEvent, RunnerPlayEvent } from '#models/game-result';
+import type {
+  BattingSide,
+  GamePosition,
+  PlateAppearanceEvent,
+  RunnerPlayEvent,
+} from '#models/game-result';
 import { createEarnedRunTracker } from '#simulation/scoring/pitching/earned-runs';
-import type { plateAppearanceCredits, PlateAppearanceScoringContext } from './plate-appearance-credits.ts';
+import type {
+  plateAppearanceCredits,
+  PlateAppearanceScoringContext,
+} from './plate-appearance-credits.ts';
 
 type Half = Pick<PlateAppearanceEvent, 'batting' | 'inning'>;
 type Credits = ReturnType<typeof plateAppearanceCredits>;
@@ -9,7 +17,15 @@ type Credits = ReturnType<typeof plateAppearanceCredits>;
 export type HalfScoringContext = Half & { readonly bases?: GamePosition['bases'] };
 
 function emptyBattingDetails() {
-  return { plateAppearances: 0, hitByPitch: 0, sacrificeFlies: 0, sacrificeBunts: 0, groundedIntoDoublePlay: 0, stolenBases: 0, caughtStealing: 0 };
+  return {
+    plateAppearances: 0,
+    hitByPitch: 0,
+    sacrificeFlies: 0,
+    sacrificeBunts: 0,
+    groundedIntoDoublePlay: 0,
+    stolenBases: 0,
+    caughtStealing: 0,
+  };
 }
 
 function teamDetails(team: ExhibitionFixture['away']) {
@@ -28,13 +44,18 @@ export function createEnhancedScoring(fixture: ExhibitionFixture) {
 
   function halfAt({ batting, inning }: Half) {
     if (half?.batting !== batting || half.inning !== inning) {
-      const automaticRunner = fixture.rules.automaticRunner && inning > fixture.rules.regulationInnings;
+      const automaticRunner =
+        fixture.rules.automaticRunner && inning > fixture.rules.regulationInnings;
       half = { batting, inning, leftOnBase: Number(automaticRunner) };
     }
     return half;
   }
 
-  function record(play: PlateAppearanceEvent, context: PlateAppearanceScoringContext, credits: Credits) {
+  function record(
+    play: PlateAppearanceEvent,
+    context: PlateAppearanceScoringContext,
+    credits: Credits,
+  ) {
     const offense = teams[play.batting];
     const defense = teams[play.batting === 'away' ? 'home' : 'away'];
     const batter = offense.batting.get(play.batterId);
@@ -77,5 +98,12 @@ export function createEnhancedScoring(fixture: ExhibitionFixture) {
     if (!batting.has(id)) batting.set(id, emptyBattingDetails());
   }
 
-  return { teams, record, recordRunner, finishHalf, enterBatter, replaceRunner: earned.replaceRunner };
+  return {
+    teams,
+    record,
+    recordRunner,
+    finishHalf,
+    enterBatter,
+    replaceRunner: earned.replaceRunner,
+  };
 }

@@ -9,14 +9,20 @@ import { restoreWriteError, serializeWriteError } from './write-errors.ts';
 import { createWriteQueue } from './write-queue.ts';
 
 it('serializes SQLite and plain-object errors without coercing them to [object Object]', async () => {
-  const reported = restoreWriteError(serializeWriteError({ message: 'Database busy', code: 'SQLITE_BUSY', errcode: 5 }));
+  const reported = restoreWriteError(
+    serializeWriteError({ message: 'Database busy', code: 'SQLITE_BUSY', errcode: 5 }),
+  );
   expect(reported).toMatchObject({ message: 'Database busy', code: 'SQLITE_BUSY', errcode: 5 });
-  expect(serializeWriteError({ code: 'failed', detail: { stage: 'open' } }).message).toContain("stage: 'open'");
+  expect(serializeWriteError({ code: 'failed', detail: { stage: 'open' } }).message).toContain(
+    "stage: 'open'",
+  );
 
   const directory = mkdtempSync(join(tmpdir(), 'baseball-write-error-'));
   const queue = createWriteQueue(join(directory, 'test.sqlite'));
   try {
-    await expect(queue.write([{ sql: 'INSERT INTO missing_table VALUES (1)', values: [] }])).rejects.toMatchObject({
+    await expect(
+      queue.write([{ sql: 'INSERT INTO missing_table VALUES (1)', values: [] }]),
+    ).rejects.toMatchObject({
       message: expect.stringContaining('no such table: missing_table'),
       code: 'ERR_SQLITE_ERROR',
       errcode: 1,
@@ -33,7 +39,9 @@ it('commits a write while Node reports watch dependencies', async () => {
   const filename = join(directory, 'test.sqlite');
   const entry = join(directory, 'entry.mjs');
   const moduleUrl = new URL('./write-queue.ts', import.meta.url).href;
-  writeFileSync(entry, `
+  writeFileSync(
+    entry,
+    `
     import { createWriteQueue } from ${JSON.stringify(moduleUrl)};
     const queue = createWriteQueue(${JSON.stringify(filename)});
     try {
@@ -44,7 +52,8 @@ it('commits a write while Node reports watch dependencies', async () => {
     } finally {
       await queue.close();
     }
-  `);
+  `,
+  );
   // Match the environment and IPC of a Node watch-mode child without starting an OS file watcher.
   const child = fork(entry, [], {
     execArgv: ['--conditions=source'],
@@ -53,11 +62,15 @@ it('commits a write while Node reports watch dependencies', async () => {
     timeout: 3500,
   });
   let output = '';
-  child.stdout?.on('data', (chunk) => { output += chunk; });
-  child.stderr?.on('data', (chunk) => { output += chunk; });
+  child.stdout?.on('data', (chunk) => {
+    output += chunk;
+  });
+  child.stderr?.on('data', (chunk) => {
+    output += chunk;
+  });
   const dependencies: string[] = [];
   child.on('message', (message: { 'watch:import'?: string[] }) => {
-    dependencies.push(...message['watch:import'] ?? []);
+    dependencies.push(...(message['watch:import'] ?? []));
   });
   try {
     const [code] = await once(child, 'close');

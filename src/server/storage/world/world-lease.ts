@@ -13,12 +13,21 @@ export function acquireWorldLease(directory: string, kind: LeaseKind = 'runner')
     lease.exec('BEGIN IMMEDIATE');
   } catch (error) {
     lease.close();
-    if (error instanceof Error && 'errcode' in error && (error.errcode === 5 || error.errcode === 6)) {
-      const owner = kind === 'runner' ? 'Stop its server or wait for the other development command.' : 'Wait for the other setup or development command.';
+    if (
+      error instanceof Error &&
+      'errcode' in error &&
+      (error.errcode === 5 || error.errcode === 6)
+    ) {
+      const owner =
+        kind === 'runner'
+          ? 'Stop its server or wait for the other development command.'
+          : 'Wait for the other setup or development command.';
       throw new Error(`The world in ${canonical} is busy. ${owner}`, { cause: error });
     }
     throw error;
   }
-  const close = () => { if (lease.isOpen) lease.close(); };
+  const close = () => {
+    if (lease.isOpen) lease.close();
+  };
   return { directory: canonical, close, [Symbol.dispose]: close };
 }

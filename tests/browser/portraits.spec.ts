@@ -5,8 +5,13 @@ test('mixes portrait variants and palettes at all preview sizes', async ({ page 
   await page.getByRole('link', { name: 'Portrait preview' }).click();
   await expect(page.getByRole('heading', { name: 'Portrait preview' })).toBeVisible();
   const art = page.getByRole('img', { name: 'Player portrait preview' });
-  await expect(art.locator('[data-asset="faces/1/piece.svg"] [data-fill="skin"]').first()).toHaveCSS('fill', 'rgb(211, 155, 123)');
-  await expect(art.locator('[data-asset="hair/1/front.svg"] [data-fill="hair"]')).toHaveCSS('fill', 'rgb(101, 72, 60)');
+  await expect(
+    art.locator('[data-asset="faces/1/piece.svg"] [data-fill="skin"]').first(),
+  ).toHaveCSS('fill', 'rgb(211, 155, 123)');
+  await expect(art.locator('[data-asset="hair/1/front.svg"] [data-fill="hair"]')).toHaveCSS(
+    'fill',
+    'rgb(101, 72, 60)',
+  );
   const neutral = await art.screenshot();
 
   await page.getByRole('combobox', { name: 'Eyes', exact: true }).selectOption('2');
@@ -29,29 +34,55 @@ test('mixes portrait variants and palettes at all preview sizes', async ({ page 
   await page.getByLabel('Primary').fill('#763842');
   await page.getByLabel('Secondary').fill('#d5ab51');
 
-  const layers = await art.locator('[data-asset]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-asset')));
+  const layers = await art
+    .locator('[data-asset]')
+    .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-asset')));
   expect(layers.indexOf('hair/2/back.svg')).toBeLessThan(layers.indexOf('faces/2/piece.svg'));
   expect(layers.indexOf('faces/2/piece.svg')).toBeLessThan(layers.indexOf('hair/2/front.svg'));
   expect(layers.indexOf('hair/2/front.svg')).toBeLessThan(layers.indexOf('caps/1/piece.svg'));
   expect(layers).toContain('facial-hair/1/piece.svg');
   expect(layers.at(-1)).toBe('caps/1/piece.svg');
-  expect(layers.indexOf('accessories/1/piece.svg')).toBeLessThan(layers.indexOf('caps/1/piece.svg'));
+  expect(layers.indexOf('accessories/1/piece.svg')).toBeLessThan(
+    layers.indexOf('caps/1/piece.svg'),
+  );
   await expect(page.locator('[data-asset="faces/2/piece.svg"]')).toHaveCount(3);
-  await expect(art.locator('[data-asset="faces/2/piece.svg"] [data-fill="skin"]').first()).toHaveCSS('fill', 'rgb(100, 63, 53)');
-  await expect(art.locator('[data-asset="hair/2/back.svg"] [data-fill="hair"]').first()).toHaveCSS('fill', 'rgb(229, 197, 139)');
-  await expect(art.locator('[data-asset="hair/2/front.svg"] [data-fill="hair"]').first()).toHaveCSS('fill', 'rgb(229, 197, 139)');
-  await expect(art.locator('[data-asset="caps/1/piece.svg"] [data-fill="primary"]').first()).toHaveCSS('fill', 'rgb(118, 56, 66)');
-  await expect(art.locator('[data-asset="jerseys/3/piece.svg"] [data-fill="secondary"]').first()).toHaveCSS('fill', 'rgb(213, 171, 81)');
-  await expect(page.locator('.portrait-matchup-example')).toHaveCSS('border-left-color', 'rgb(118, 56, 66)');
+  await expect(
+    art.locator('[data-asset="faces/2/piece.svg"] [data-fill="skin"]').first(),
+  ).toHaveCSS('fill', 'rgb(100, 63, 53)');
+  await expect(art.locator('[data-asset="hair/2/back.svg"] [data-fill="hair"]').first()).toHaveCSS(
+    'fill',
+    'rgb(229, 197, 139)',
+  );
+  await expect(art.locator('[data-asset="hair/2/front.svg"] [data-fill="hair"]').first()).toHaveCSS(
+    'fill',
+    'rgb(229, 197, 139)',
+  );
+  await expect(
+    art.locator('[data-asset="caps/1/piece.svg"] [data-fill="primary"]').first(),
+  ).toHaveCSS('fill', 'rgb(118, 56, 66)');
+  await expect(
+    art.locator('[data-asset="jerseys/3/piece.svg"] [data-fill="secondary"]').first(),
+  ).toHaveCSS('fill', 'rgb(213, 171, 81)');
+  await expect(page.locator('.portrait-matchup-example')).toHaveCSS(
+    'border-left-color',
+    'rgb(118, 56, 66)',
+  );
   const variant = await art.screenshot();
   expect(variant.equals(neutral)).toBe(false);
   await info.attach('Neutral portrait', { body: neutral, contentType: 'image/png' });
   await info.attach('Layered variant', { body: variant, contentType: 'image/png' });
-  await info.attach('Portrait preview', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+  await info.attach('Portrait preview', {
+    body: await page.screenshot({ fullPage: true }),
+    contentType: 'image/png',
+  });
   await page.getByRole('combobox', { name: 'Accessory', exact: true }).selectOption('2');
   await page.getByRole('combobox', { name: 'Jersey', exact: true }).selectOption('2');
-  await expect(art.locator('[data-asset="accessories/2/piece.svg"] [data-stroke="skinShade"]')).toHaveCSS('stroke', 'rgb(72, 41, 32)');
-  await expect(art.locator('[data-asset="jerseys/2/piece.svg"] [data-fill="secondary"]').first()).toHaveCSS('fill', 'rgb(213, 171, 81)');
+  await expect(
+    art.locator('[data-asset="accessories/2/piece.svg"] [data-stroke="skinShade"]'),
+  ).toHaveCSS('stroke', 'rgb(72, 41, 32)');
+  await expect(
+    art.locator('[data-asset="jerseys/2/piece.svg"] [data-fill="secondary"]').first(),
+  ).toHaveCSS('fill', 'rgb(213, 171, 81)');
 
   await page.getByRole('button', { name: 'Randomize layers' }).click();
   await expect(page.getByRole('radio', { name: 'Deep umber' })).toBeChecked();
@@ -90,7 +121,9 @@ test('renders every expanded facial feature and hairstyle in the preview', async
   for (const id of ['8', '11', '12', '13']) {
     await page.getByRole('combobox', { name: 'Hairstyle', exact: true }).selectOption(id);
     await expect(art.locator(`[data-asset="hair/${id}/back.svg"]`)).toBeVisible();
-    const layers = await art.locator('[data-asset]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-asset')));
+    const layers = await art
+      .locator('[data-asset]')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-asset')));
     expect(layers.indexOf(`hair/${id}/back.svg`)).toBeLessThan(layers.indexOf('faces/6/piece.svg'));
     expect(layers.indexOf(`hair/${id}/front.svg`)).toBeLessThan(layers.indexOf('caps/1/piece.svg'));
   }
@@ -104,14 +137,22 @@ test('scales all portrait layers around the same bottom-center anchor', async ({
   const preview = page.getByRole('img', { name: 'Player portrait preview' });
   const width = page.getByRole('slider', { name: 'Portrait width' });
   const height = page.getByRole('slider', { name: 'Portrait height' });
-  const measure = () => preview.locator(':scope > g').evaluate((element: SVGGElement) => {
-    const matrix = element.getScreenCTM()!;
-    const canvas = (element.ownerSVGElement)!.getScreenCTM()!;
-    const local = canvas.inverse().multiply(matrix);
-    const anchor = new DOMPoint(56, 128).matrixTransform(local);
-    const bounds = element.getBBox();
-    return { width: local.a, height: local.d, x: anchor.x, y: anchor.y, left: bounds.x * local.a + local.e, top: bounds.y * local.d + local.f };
-  });
+  const measure = () =>
+    preview.locator(':scope > g').evaluate((element: SVGGElement) => {
+      const matrix = element.getScreenCTM()!;
+      const canvas = element.ownerSVGElement!.getScreenCTM()!;
+      const local = canvas.inverse().multiply(matrix);
+      const anchor = new DOMPoint(56, 128).matrixTransform(local);
+      const bounds = element.getBBox();
+      return {
+        width: local.a,
+        height: local.d,
+        x: anchor.x,
+        y: anchor.y,
+        left: bounds.x * local.a + local.e,
+        top: bounds.y * local.d + local.f,
+      };
+    });
 
   await width.press('End');
   let scale = await measure();
@@ -125,9 +166,15 @@ test('scales all portrait layers around the same bottom-center anchor', async ({
   expect(scale.left).toBeGreaterThan(0);
   expect(scale.top).toBeGreaterThan(0);
   const transform = await preview.locator(':scope > g').getAttribute('transform');
-  expect(await page.locator('.player-portrait > g').evaluateAll((layers) =>
-    layers.map((layer) => layer.getAttribute('transform')))).toEqual([transform, transform, transform]);
-  await info.attach('Full round face at maximum scale', { body: await preview.screenshot(), contentType: 'image/png' });
+  expect(
+    await page
+      .locator('.player-portrait > g')
+      .evaluateAll((layers) => layers.map((layer) => layer.getAttribute('transform'))),
+  ).toEqual([transform, transform, transform]);
+  await info.attach('Full round face at maximum scale', {
+    body: await preview.screenshot(),
+    contentType: 'image/png',
+  });
 
   await page.getByRole('button', { name: 'Reset sample' }).click();
   await expect(width).toHaveValue('100');

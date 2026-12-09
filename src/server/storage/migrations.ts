@@ -1,4 +1,7 @@
-import { clubUniformSchema, seasonBrandingSchema } from '#server/storage/schema/season-branding-schema';
+import {
+  clubUniformSchema,
+  seasonBrandingSchema,
+} from '#server/storage/schema/season-branding-schema';
 import { pitchingDecisionsSchema } from '#server/storage/schema/pitching-decisions-schema';
 import { addArtworkMetadata, artworkSchema } from '#server/storage/schema/artwork-schema';
 import { relocateWorldCities } from '#server/storage/world/relocate-world-cities';
@@ -211,7 +214,7 @@ export const migrations = [
   backfillSeasonNames,
   artworkSchema,
   addArtworkMetadata,
-  "ALTER TABLE seasons ADD COLUMN playback_paused INTEGER NOT NULL DEFAULT 0 CHECK(playback_paused IN (0,1))",
+  'ALTER TABLE seasons ADD COLUMN playback_paused INTEGER NOT NULL DEFAULT 0 CHECK(playback_paused IN (0,1))',
   pitchingDecisionsSchema,
   seasonBrandingSchema,
   leaguePlaybackSchema,
@@ -219,7 +222,9 @@ export const migrations = [
 ] as const;
 
 function backfillSeasonNames(database: DatabaseSync): void {
-  database.exec('ALTER TABLE seasons ADD COLUMN display_name TEXT; ALTER TABLE seasons ADD COLUMN abbreviation TEXT;');
+  database.exec(
+    'ALTER TABLE seasons ADD COLUMN display_name TEXT; ALTER TABLE seasons ADD COLUMN abbreviation TEXT;',
+  );
   const update = database.prepare('UPDATE seasons SET display_name=?, abbreviation=? WHERE id=?');
   for (const { id, seed } of database.prepare('SELECT id,seed FROM seasons').all()) {
     const { name, abbreviation } = generateSeasonName(String(id), Number(seed));
@@ -231,7 +236,9 @@ function addScheduleLineScores(database: DatabaseSync): void {
   // Early slate-runner databases were already at version 4 before the completion timestamp was added.
   const resultColumns = database.prepare('PRAGMA table_info(league_game_results)').all();
   if (!resultColumns.some(({ name }) => name === 'completed_at')) {
-    database.exec('ALTER TABLE league_game_results ADD COLUMN completed_at INTEGER NOT NULL DEFAULT 0');
+    database.exec(
+      'ALTER TABLE league_game_results ADD COLUMN completed_at INTEGER NOT NULL DEFAULT 0',
+    );
   }
   database.exec(`
     ALTER TABLE league_game_runs ADD COLUMN away_innings TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(away_innings));

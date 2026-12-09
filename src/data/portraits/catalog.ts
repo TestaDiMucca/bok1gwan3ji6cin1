@@ -25,8 +25,15 @@ export const hairColors = {
 } as const satisfies Record<string, TonalPair>;
 
 export const portraitSlots = {
-  face: 'faces', eyes: 'eyes', nose: 'noses', mouth: 'mouths', hair: 'hair',
-  facialHair: 'facial-hair', accessory: 'accessories', cap: 'caps', jersey: 'jerseys',
+  face: 'faces',
+  eyes: 'eyes',
+  nose: 'noses',
+  mouth: 'mouths',
+  hair: 'hair',
+  facialHair: 'facial-hair',
+  accessory: 'accessories',
+  cap: 'caps',
+  jersey: 'jerseys',
 } as const;
 
 export type PortraitSlot = keyof typeof portraitSlots;
@@ -42,8 +49,17 @@ export interface PortraitColors {
 }
 
 export const neutralPortrait: PortraitRecipe = {
-  face: '1', eyes: '1', nose: '1', mouth: '1', hair: '1', facialHair: 'none', accessory: 'none', cap: 'none', jersey: '1',
-  skinTone: 'warm', hairColor: 'chestnut',
+  face: '1',
+  eyes: '1',
+  nose: '1',
+  mouth: '1',
+  hair: '1',
+  facialHair: 'none',
+  accessory: 'none',
+  cap: 'none',
+  jersey: '1',
+  skinTone: 'warm',
+  hairColor: 'chestnut',
 };
 
 export const neutralUniform: PortraitColors = { primary: '#58615f', secondary: '#e4d6bb' };
@@ -63,7 +79,8 @@ export function readPortraitCatalog(paths: Iterable<string>): PortraitCatalog {
     const match = filePattern.exec(asset);
     if (!match) continue;
     const [, folder, id, section] = match;
-    if (!knownFolders.has(folder) || (folder === 'hair') === (section === 'piece') || id === 'none') continue;
+    if (!knownFolders.has(folder) || (folder === 'hair') === (section === 'piece') || id === 'none')
+      continue;
     const variants = folders.get(folder as Folder) ?? new Map<string, Variant>();
     const variant = variants.get(id) ?? {};
     variant[section as PieceSection] = asset;
@@ -74,7 +91,9 @@ export function readPortraitCatalog(paths: Iterable<string>): PortraitCatalog {
 }
 
 export function portraitOptions(catalog: PortraitCatalog, slot: PortraitSlot): string[] {
-  const ids = [...catalog.get(portraitSlots[slot])?.keys() ?? []].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  const ids = [...(catalog.get(portraitSlots[slot])?.keys() ?? [])].sort((a, b) =>
+    a.localeCompare(b, 'en', { numeric: true }),
+  );
   return optionalSlots.has(slot) ? ['none', ...ids] : ids;
 }
 
@@ -90,7 +109,11 @@ export function pickPortraitOption(slot: PortraitSlot, options: readonly string[
   return weightedChoice([weight(first), ...rest.map(weight)], random());
 }
 
-export function generatePortrait(catalog: PortraitCatalog, random: Random, base = neutralPortrait): PortraitRecipe {
+export function generatePortrait(
+  catalog: PortraitCatalog,
+  random: Random,
+  base = neutralPortrait,
+): PortraitRecipe {
   const recipe = { ...base };
   for (const slot of Object.keys(portraitSlots) as PortraitSlot[]) {
     const options = portraitOptions(catalog, slot);
@@ -99,7 +122,12 @@ export function generatePortrait(catalog: PortraitCatalog, random: Random, base 
   return recipe;
 }
 
-function piece(catalog: PortraitCatalog, folder: Folder, id: string, section: PieceSection = 'piece') {
+function piece(
+  catalog: PortraitCatalog,
+  folder: Folder,
+  id: string,
+  section: PieceSection = 'piece',
+) {
   return catalog.get(folder)?.get(id)?.[section];
 }
 

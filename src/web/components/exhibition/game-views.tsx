@@ -15,25 +15,41 @@ interface GameViewsProps {
 
 export function GameViews({ exhibition, animation, fieldPlay }: GameViewsProps) {
   const { away, home, atBat, latest, position } = exhibition;
-  const batter = [...gamePlayers(away), ...gamePlayers(home)].find(({ id }) => id === atBat.batterId);
-  const atBatSide = atBat.pitches.length > 0 ? latest?.batting ?? position.batting : position.batting;
-  const pitcher = gamePitcher(atBatSide === 'away' ? home : away, atBat.pitches.length > 0 ? latest?.pitcherId : position.fielders?.P);
+  const batter = [...gamePlayers(away), ...gamePlayers(home)].find(
+    ({ id }) => id === atBat.batterId,
+  );
+  const atBatSide =
+    atBat.pitches.length > 0 ? (latest?.batting ?? position.batting) : position.batting;
+  const pitcher = gamePitcher(
+    atBatSide === 'away' ? home : away,
+    atBat.pitches.length > 0 ? latest?.pitcherId : position.fielders?.P,
+  );
   const ballInPlay = latest?.contact ? latest : exhibition.lastBallInPlay;
 
   return (
     <div className="exhibition-views">
       <Ballpark exhibition={exhibition} animation={animation} fieldPlay={fieldPlay} />
       <StrikeZone atBat={atBat} batterName={batter?.name} throws={pitcher.throws} />
-      <BallInPlay event={ballInPlay} teams={exhibition} stale={Boolean(ballInPlay && isEarlierPlay(exhibition, ballInPlay))} />
+      <BallInPlay
+        event={ballInPlay}
+        teams={exhibition}
+        stale={Boolean(ballInPlay && isEarlierPlay(exhibition, ballInPlay))}
+      />
     </div>
   );
 }
 
-function isEarlierPlay(exhibition: GameViewsProps['exhibition'], contact: NonNullable<GameViewsProps['exhibition']['latest']>) {
+function isEarlierPlay(
+  exhibition: GameViewsProps['exhibition'],
+  contact: NonNullable<GameViewsProps['exhibition']['latest']>,
+) {
   const { position } = exhibition;
   if (contact.inning !== position.inning || contact.batting !== position.batting) return true;
   if (exhibition.status === 'playing') {
-    return exhibition.recentPlays.filter(({ sequence, play }) => sequence > contact.sequence && play).length >= 2;
+    return (
+      exhibition.recentPlays.filter(({ sequence, play }) => sequence > contact.sequence && play)
+        .length >= 2
+    );
   }
   const plays = exhibition.result.plays;
   const index = plays.findLastIndex((play) => play.contact !== undefined);

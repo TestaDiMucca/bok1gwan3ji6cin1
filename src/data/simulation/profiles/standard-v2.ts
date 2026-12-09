@@ -12,8 +12,12 @@ export const standardV2: SimulationTuning = {
     foulRate: 0.45,
   },
   fairBall: [
-    ['groundout', 0.302], ['flyout', 0.37], ['single', 0.217],
-    ['double', 0.062], ['triple', 0.005], ['homeRun', 0.044],
+    ['groundout', 0.302],
+    ['flyout', 0.37],
+    ['single', 0.217],
+    ['double', 0.062],
+    ['triple', 0.005],
+    ['homeRun', 0.044],
   ],
   advanced: {
     doublePlay: 0.32,

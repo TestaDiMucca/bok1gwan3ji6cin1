@@ -7,19 +7,34 @@ export function seedLegacyLeague(database: DatabaseSync, seed: number) {
   const league = generateLeague({ seed, preset: 'short' });
   const { id, number, preset, rules } = league.season;
   database.prepare('INSERT INTO leagues VALUES (?, ?)').run(league.id, league.name);
-  database.prepare('INSERT INTO seasons VALUES (?, ?, ?, ?, ?, ?, ?, 1)').run(id, league.id, number, seed, preset, JSON.stringify(rules), 'standard-v1');
+  database
+    .prepare('INSERT INTO seasons VALUES (?, ?, ?, ?, ?, ?, ?, 1)')
+    .run(id, league.id, number, seed, preset, JSON.stringify(rules), 'standard-v1');
   const insertDivision = database.prepare('INSERT INTO divisions VALUES (?, ?, ?, ?)');
   const insertTeam = database.prepare('INSERT INTO teams VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
   for (const [divisionIndex, { id, name, teams }] of league.divisions.entries()) {
     insertDivision.run(id, league.id, name, divisionIndex + 1);
     for (const [index, team] of teams.entries()) {
       const roster = league.rosters.find(({ team: club }) => club.id === team.id)!;
-      insertTeam.run(team.id, id, index + 1, team.name, team.location, team.abbreviation, roster.park, roster.style);
+      insertTeam.run(
+        team.id,
+        id,
+        index + 1,
+        team.name,
+        team.location,
+        team.abbreviation,
+        roster.park,
+        roster.style,
+      );
       insertRosterPlayers(database, team.id, roster.lineup, roster.rotation, [], []);
     }
   }
   const insertFixture = database.prepare('INSERT INTO scheduled_games VALUES (?, ?, ?, ?, ?, ?)');
-  for (const { slate, slot, awayId, homeId } of generateRegularSchedule(league.divisions, seed, preset)) {
+  for (const { slate, slot, awayId, homeId } of generateRegularSchedule(
+    league.divisions,
+    seed,
+    preset,
+  )) {
     insertFixture.run(`${id}-regular-${slate}-${slot}`, id, slate, slot, awayId, homeId);
   }
 }

@@ -9,7 +9,11 @@ export function emptyPitchingDetails() {
   return { strikes: 0, battersFaced: 0, homeRunsAllowed: 0, groundOuts: 0, airOuts: 0 };
 }
 
-export function recordPitchCredits(pitching: ReturnType<typeof emptyPitching>, details: ReturnType<typeof emptyPitchingDetails>, outcome: PitchOutcome) {
+export function recordPitchCredits(
+  pitching: ReturnType<typeof emptyPitching>,
+  details: ReturnType<typeof emptyPitchingDetails>,
+  outcome: PitchOutcome,
+) {
   pitching.pitches++;
   details.strikes += Number(outcome !== 'ball' && outcome !== 'hitByPitch');
 }
@@ -17,8 +21,10 @@ export function recordPitchCredits(pitching: ReturnType<typeof emptyPitching>, d
 const airOutcomes = new Set(['flyout', 'lineout', 'popout', 'sacrificeFly']);
 
 export function recordPitchingCredits(
-  pitching: ReturnType<typeof emptyPitching>, details: ReturnType<typeof emptyPitchingDetails>,
-  { outcome, outsRecorded, contact }: PlateAppearanceEvent, { hits, walks, strikeouts }: ReturnType<typeof plateAppearanceCredits>,
+  pitching: ReturnType<typeof emptyPitching>,
+  details: ReturnType<typeof emptyPitchingDetails>,
+  { outcome, outsRecorded, contact }: PlateAppearanceEvent,
+  { hits, walks, strikeouts }: ReturnType<typeof plateAppearanceCredits>,
 ) {
   pitching.outs += outsRecorded;
   pitching.hits += hits;
@@ -26,8 +32,12 @@ export function recordPitchingCredits(
   pitching.strikeouts += strikeouts;
   details.battersFaced++;
   details.homeRunsAllowed += Number(outcome === 'homeRun');
-  if (outcome === 'groundout' || outcome === 'doublePlay' || outcome === 'sacrificeBunt'
-    || (outcome === 'fieldersChoice' && contact?.kind === 'groundBall')) {
+  if (
+    outcome === 'groundout' ||
+    outcome === 'doublePlay' ||
+    outcome === 'sacrificeBunt' ||
+    (outcome === 'fieldersChoice' && contact?.kind === 'groundBall')
+  ) {
     details.groundOuts += Number(outsRecorded > 0);
   }
   if (airOutcomes.has(outcome)) details.airOuts += outsRecorded;

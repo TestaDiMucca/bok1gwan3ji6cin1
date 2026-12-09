@@ -5,7 +5,13 @@ import { leaguePath, teamPath } from '#api/league-path';
 import { leagueCopy } from '#copy/en/league';
 import { playoffCopy as copy } from '#copy/en/playoffs';
 import { useLeagueId } from '#hooks/use-league-scope';
-import type { PlayoffBracket as Bracket, PlayoffGame, PlayoffRound, PlayoffSeed, PlayoffSeries } from '#models/league/playoffs';
+import type {
+  PlayoffBracket as Bracket,
+  PlayoffGame,
+  PlayoffRound,
+  PlayoffSeed,
+  PlayoffSeries,
+} from '#models/league/playoffs';
 import { LeagueStatus } from './league-labels.tsx';
 import '#styles/playoff-bracket.css';
 
@@ -25,19 +31,34 @@ export function PlayoffBracket({ bracket, scope }: { bracket: Bracket; scope: Br
       )}
       <div className="playoff-rounds">
         {(['semifinal', 'final'] as const).map((round) => (
-          <RoundColumn key={round} round={round} series={series.filter((entry) => entry.round === round)} scope={scope} />
+          <RoundColumn
+            key={round}
+            round={round}
+            series={series.filter((entry) => entry.round === round)}
+            scope={scope}
+          />
         ))}
       </div>
     </div>
   );
 }
 
-function RoundColumn({ round, series, scope }: { round: PlayoffRound; series: readonly PlayoffSeries[]; scope: BracketScope }) {
+function RoundColumn({
+  round,
+  series,
+  scope,
+}: {
+  round: PlayoffRound;
+  series: readonly PlayoffSeries[];
+  scope: BracketScope;
+}) {
   const heading = useId();
   return (
     <section className="playoff-round" data-round={round} aria-labelledby={heading}>
       <h3 id={heading}>{roundTitles[round]}</h3>
-      {series.map((entry) => <SeriesCard key={entry.id} series={entry} scope={scope} />)}
+      {series.map((entry) => (
+        <SeriesCard key={entry.id} series={entry} scope={scope} />
+      ))}
     </section>
   );
 }
@@ -57,32 +78,58 @@ function SeriesCard({ series, scope }: { series: PlayoffSeries; scope: BracketSc
       </ul>
       {games.length > 0 ? (
         <ol className="league-list playoff-games">
-          {games.map((game) => <GameRow key={game.id} game={game} scope={scope} />)}
+          {games.map((game) => (
+            <GameRow key={game.id} game={game} scope={scope} />
+          ))}
         </ol>
-      ) : <p className="playoff-series-pending">{copy.pendingGame}</p>}
+      ) : (
+        <p className="playoff-series-pending">{copy.pendingGame}</p>
+      )}
     </article>
   );
 }
 
-function SeedRow({ entry, wins, winner, scope }: { entry?: PlayoffSeed; wins: number; winner?: PlayoffSeed; scope: BracketScope }) {
+function SeedRow({
+  entry,
+  wins,
+  winner,
+  scope,
+}: {
+  entry?: PlayoffSeed;
+  wins: number;
+  winner?: PlayoffSeed;
+  scope: BracketScope;
+}) {
   const leagueId = useLeagueId();
   if (!entry) return <li className="playoff-seed playoff-seed-pending">{copy.pendingTeam}</li>;
 
   const won = winner?.team.id === entry.team.id;
   return (
     <li className="playoff-seed" data-winner={won || undefined}>
-      <span className="playoff-seed-number"><span className="visually-hidden">{copy.seed(entry.seed)}</span><span aria-hidden="true">{entry.seed}</span></span>
+      <span className="playoff-seed-number">
+        <span className="visually-hidden">{copy.seed(entry.seed)}</span>
+        <span aria-hidden="true">{entry.seed}</span>
+      </span>
       <div>
-        {scope === 'league'
-          ? <Link to={teamPath(entry.team, leagueId)} className={entry.team.logoId ? 'schedule-club-mark' : undefined}>
-            {entry.team.logoId && <IdentityMark kind="club" identity={entry.team} />}{entry.team.name}
+        {scope === 'league' ? (
+          <Link
+            to={teamPath(entry.team, leagueId)}
+            className={entry.team.logoId ? 'schedule-club-mark' : undefined}
+          >
+            {entry.team.logoId && <IdentityMark kind="club" identity={entry.team} />}
+            {entry.team.name}
           </Link>
-          : <strong>{entry.team.name}</strong>}
+        ) : (
+          <strong>{entry.team.name}</strong>
+        )}
         {entry.berth !== 'exhibition' && <p>{copy.berth[entry.berth]}</p>}
         {entry.tiebreak && <p>{copy.tiebreak(copy.reasons[entry.tiebreak])}</p>}
         {won && <p className="playoff-winner">{copy.seriesWinner}</p>}
       </div>
-      <strong className="playoff-score"><span className="visually-hidden">{copy.wins(wins)}</span><span aria-hidden="true">{wins}</span></strong>
+      <strong className="playoff-score">
+        <span className="visually-hidden">{copy.wins(wins)}</span>
+        <span aria-hidden="true">{wins}</span>
+      </strong>
     </li>
   );
 }
@@ -91,14 +138,23 @@ function GameRow({ game, scope }: { game: PlayoffGame; scope: BracketScope }) {
   const leagueId = useLeagueId();
   const { id, gameNumber, away, home, status } = game;
   const state = status?.state ?? 'scheduled';
-  const matchup = status ? `${away.name} ${status.away.runs} – ${home.name} ${status.home.runs}` : leagueCopy.matchup(away.name, home.name);
+  const matchup = status
+    ? `${away.name} ${status.away.runs} – ${home.name} ${status.home.runs}`
+    : leagueCopy.matchup(away.name, home.name);
   const prefix = scope === 'league' ? leaguePath(leagueId) : '/exhibition/tournament';
   return (
     <li>
-      <Link className="playoff-game" to={`${prefix}/games/${encodeURIComponent(id)}`} aria-label={copy.gameLink(gameNumber, matchup, leagueCopy.progress[state])}>
+      <Link
+        className="playoff-game"
+        to={`${prefix}/games/${encodeURIComponent(id)}`}
+        aria-label={copy.gameLink(gameNumber, matchup, leagueCopy.progress[state])}
+      >
         <span>{copy.game(gameNumber)}</span>
         <span className="playoff-game-score">
-          {away.abbreviation}{status ? ` ${status.away.runs} – ${home.abbreviation} ${status.home.runs}` : ` ${leagueCopy.at} ${home.abbreviation}`}
+          {away.abbreviation}
+          {status
+            ? ` ${status.away.runs} – ${home.abbreviation} ${status.home.runs}`
+            : ` ${leagueCopy.at} ${home.abbreviation}`}
         </span>
         <LeagueStatus state={state} />
       </Link>

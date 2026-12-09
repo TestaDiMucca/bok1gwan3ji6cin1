@@ -8,7 +8,9 @@ export function HomePage() {
       <h1>{copy.brand}</h1>
       <p>{copy.homeIntro}</p>
       <div className="home-actions">
-        <Link className="home-primary" to="/leagues">{copy.browseLeagues}</Link>
+        <Link className="home-primary" to="/leagues">
+          {copy.browseLeagues}
+        </Link>
         <Link to="/exhibition">{copy.watchExhibition}</Link>
       </div>
     </main>

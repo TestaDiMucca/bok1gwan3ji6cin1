@@ -3,7 +3,13 @@ import type { GamePhase, LeagueScheduleWindow, ScheduleView } from '#models/leag
 import type { PlayoffGame, PlayoffSeriesId } from '#models/league/playoffs';
 import { readRecords } from '#server/league/stats/stats-repository';
 import type { DatabaseSync } from 'node:sqlite';
-import { slatesPerPage, type LeagueTeamSummary, type LeagueScheduledGame, type LeagueSchedulePage, type LeagueSlate } from '#models/league/league';
+import {
+  slatesPerPage,
+  type LeagueTeamSummary,
+  type LeagueScheduledGame,
+  type LeagueSchedulePage,
+  type LeagueSlate,
+} from '#models/league/league';
 import { displayPlayerName } from '#server/players/display-name';
 import { readClock } from '#server/league/clock-repository';
 
@@ -26,17 +32,29 @@ interface GameRow {
   awayName: string;
   awayLocation: string;
   awayAbbreviation: string;
-  homeLogo: string | null; awayLogo: string | null;
-  homePrimary: string | null; homeSecondary: string | null;
-  awayPrimary: string | null; awaySecondary: string | null;
-  homeLinkSeason: number | null; awayLinkSeason: number | null;
+  homeLogo: string | null;
+  awayLogo: string | null;
+  homePrimary: string | null;
+  homeSecondary: string | null;
+  awayPrimary: string | null;
+  awaySecondary: string | null;
+  homeLinkSeason: number | null;
+  awayLinkSeason: number | null;
   state: 'live' | 'final' | null;
   forfeitingSide: 'away' | 'home' | null;
-  winningName: string | null; losingName: string | null; saveName: string | null;
-  inning: number; batting: 'away' | 'home';
-  awayRuns: number; awayHits: number; awayErrors: number;
-  homeRuns: number; homeHits: number; homeErrors: number;
-  awayInnings: string; homeInnings: string;
+  winningName: string | null;
+  losingName: string | null;
+  saveName: string | null;
+  inning: number;
+  batting: 'away' | 'home';
+  awayRuns: number;
+  awayHits: number;
+  awayErrors: number;
+  homeRuns: number;
+  homeHits: number;
+  homeErrors: number;
+  awayInnings: string;
+  homeInnings: string;
 }
 
 const gamesQuery = `
@@ -67,35 +85,66 @@ const gamesQuery = `
   LEFT JOIN roster_players sv ON sv.id=f.pitching_decisions ->> '$.savePitcherId'
 `;
 
-function gameFromRow(row: GameRow, records: ReadonlyMap<string, SeasonRecord>): LeagueScheduledGame {
+function gameFromRow(
+  row: GameRow,
+  records: ReadonlyMap<string, SeasonRecord>,
+): LeagueScheduledGame {
   return {
-    id: row.id, slate: row.slate, phase: row.phase, scheduledAt: row.scheduledAt ?? undefined,
+    id: row.id,
+    slate: row.slate,
+    phase: row.phase,
+    scheduledAt: row.scheduledAt ?? undefined,
     pitcherDecisions: scheduleDecisions(row),
-    homeTimeZone: row.homeTimeZone ?? undefined, interleague: row.awaySeasonId !== null || undefined,
-    status: row.state ? {
-      state: row.state, inning: row.inning, batting: row.batting,
-      ...(row.forfeitingSide && { forfeitingSide: row.forfeitingSide }),
-      away: { runs: row.awayRuns, hits: row.awayHits, errors: row.awayErrors, innings: parseInnings(row.awayInnings) },
-      home: { runs: row.homeRuns, hits: row.homeHits, errors: row.homeErrors, innings: parseInnings(row.homeInnings) },
-    } : undefined,
+    homeTimeZone: row.homeTimeZone ?? undefined,
+    interleague: row.awaySeasonId !== null || undefined,
+    status: row.state
+      ? {
+          state: row.state,
+          inning: row.inning,
+          batting: row.batting,
+          ...(row.forfeitingSide && { forfeitingSide: row.forfeitingSide }),
+          away: {
+            runs: row.awayRuns,
+            hits: row.awayHits,
+            errors: row.awayErrors,
+            innings: parseInnings(row.awayInnings),
+          },
+          home: {
+            runs: row.homeRuns,
+            hits: row.homeHits,
+            errors: row.homeErrors,
+            innings: parseInnings(row.homeInnings),
+          },
+        }
+      : undefined,
     away: scheduledClub(row, records, 'away'),
     home: scheduledClub(row, records, 'home'),
   };
 }
 
-function scheduledClub(row: GameRow, records: ReadonlyMap<string, SeasonRecord>, side: 'away' | 'home'): LeagueTeamSummary {
+function scheduledClub(
+  row: GameRow,
+  records: ReadonlyMap<string, SeasonRecord>,
+  side: 'away' | 'home',
+): LeagueTeamSummary {
   const id = row[`${side}Id`];
   return {
-    id, name: row[`${side}Name`], location: row[`${side}Location`], abbreviation: row[`${side}Abbreviation`],
-    leagueId: row[`${side}LeagueId`], record: teamRecord(records, id), logoId: row[`${side}Logo`],
-    primaryColor: row[`${side}Primary`] ?? undefined, secondaryColor: row[`${side}Secondary`] ?? undefined,
+    id,
+    name: row[`${side}Name`],
+    location: row[`${side}Location`],
+    abbreviation: row[`${side}Abbreviation`],
+    leagueId: row[`${side}LeagueId`],
+    record: teamRecord(records, id),
+    logoId: row[`${side}Logo`],
+    primaryColor: row[`${side}Primary`] ?? undefined,
+    secondaryColor: row[`${side}Secondary`] ?? undefined,
     seasonNumber: row[`${side}LinkSeason`] ?? undefined,
   };
 }
 
 function scheduleDecisions({ winningName, losingName, saveName }: GameRow) {
   if (!winningName && !losingName && !saveName) return undefined;
-  const label = (name: string | null) => name ? displayPlayerName({ name }).name : undefined;
+  const label = (name: string | null) => (name ? displayPlayerName({ name }).name : undefined);
   return { winner: label(winningName), loser: label(losingName), save: label(saveName) };
 }
 
@@ -109,49 +158,108 @@ function parseInnings(value: string): readonly (number | null)[] {
 }
 
 export function scheduleLength(database: DatabaseSync, seasonId: string): number {
-  return Number(database.prepare('SELECT max(slate) AS last FROM season_schedule WHERE calendar_season_id = ?').get(seasonId)?.last);
+  return Number(
+    database
+      .prepare('SELECT max(slate) AS last FROM season_schedule WHERE calendar_season_id = ?')
+      .get(seasonId)?.last,
+  );
 }
 
 export function regularScheduleLength(database: DatabaseSync, seasonId: string): number {
-  return Number(database.prepare("SELECT max(slate) AS last FROM season_schedule WHERE calendar_season_id = ? AND phase = 'regular'").get(seasonId)?.last);
+  return Number(
+    database
+      .prepare(
+        "SELECT max(slate) AS last FROM season_schedule WHERE calendar_season_id = ? AND phase = 'regular'",
+      )
+      .get(seasonId)?.last,
+  );
 }
 
 export function readPlayoffGames(database: DatabaseSync, seasonId: string): PlayoffGame[] {
   const records = calendarRecords(database, seasonId);
-  const rows = database.prepare(`${gamesQuery} WHERE g.calendar_season_id = ? AND g.playoff_series IS NOT NULL ORDER BY g.slate, g.calendar_slot`)
+  const rows = database
+    .prepare(
+      `${gamesQuery} WHERE g.calendar_season_id = ? AND g.playoff_series IS NOT NULL ORDER BY g.slate, g.calendar_slot`,
+    )
     .all(seasonId) as unknown as GameRow[];
   return rows.map((row) => {
-    if (row.seriesId === null || row.gameNumber === null) throw new Error(`Invalid playoff schedule row ${row.id}.`);
+    if (row.seriesId === null || row.gameNumber === null)
+      throw new Error(`Invalid playoff schedule row ${row.id}.`);
     return { ...gameFromRow(row, records), seriesId: row.seriesId, gameNumber: row.gameNumber };
   });
 }
 
-export function teamGameNumber(database: DatabaseSync, seasonId: string, beforeSlate: number, teamId: string): number {
-  const row = database.prepare(`SELECT count(*) AS played FROM season_schedule WHERE calendar_season_id = ? AND slate < ?
-    AND (away_team_id = ? OR home_team_id = ?)`).get(seasonId, beforeSlate, teamId, teamId);
+export function teamGameNumber(
+  database: DatabaseSync,
+  seasonId: string,
+  beforeSlate: number,
+  teamId: string,
+): number {
+  const row = database
+    .prepare(
+      `SELECT count(*) AS played FROM season_schedule WHERE calendar_season_id = ? AND slate < ?
+    AND (away_team_id = ? OR home_team_id = ?)`,
+    )
+    .get(seasonId, beforeSlate, teamId, teamId);
   return Number(row?.played) + 1;
 }
 
-export function readSlate(database: DatabaseSync, seasonId: string, number: number, now = Date.now()): LeagueSlate | undefined {
+export function readSlate(
+  database: DatabaseSync,
+  seasonId: string,
+  number: number,
+  now = Date.now(),
+): LeagueSlate | undefined {
   const totalSlates = scheduleLength(database, seasonId);
   if (number < 1 || number > totalSlates) return undefined;
-  const rows = database.prepare(`${gamesQuery} WHERE g.calendar_season_id = ? AND g.slate = ? ORDER BY g.calendar_slot`).all(seasonId, number);
+  const rows = database
+    .prepare(
+      `${gamesQuery} WHERE g.calendar_season_id = ? AND g.slate = ? ORDER BY g.calendar_slot`,
+    )
+    .all(seasonId, number);
   const records = calendarRecords(database, seasonId);
-  return slateStatus({ number, totalSlates, games: (rows as unknown as GameRow[]).map((row) => gameFromRow(row, records)) }, readClock(database, seasonId), now);
+  return slateStatus(
+    {
+      number,
+      totalSlates,
+      games: (rows as unknown as GameRow[]).map((row) => gameFromRow(row, records)),
+    },
+    readClock(database, seasonId),
+    now,
+  );
 }
 
-export function readSchedulePage(database: DatabaseSync, seasonId: string, number: number, teamId?: string, now = Date.now()): LeagueSchedulePage | undefined {
+export function readSchedulePage(
+  database: DatabaseSync,
+  seasonId: string,
+  number: number,
+  teamId?: string,
+  now = Date.now(),
+): LeagueSchedulePage | undefined {
   const totalSlates = scheduleLength(database, seasonId);
   const totalPages = Math.ceil(totalSlates / slatesPerPage);
   if (number < 1 || number > totalPages) return undefined;
   const first = (number - 1) * slatesPerPage + 1;
   const last = Math.min(totalSlates, first + slatesPerPage - 1);
-  return { number, totalPages, totalSlates, slates: readSlateRange(database, seasonId, first, last, totalSlates, teamId, now) };
+  return {
+    number,
+    totalPages,
+    totalSlates,
+    slates: readSlateRange(database, seasonId, first, last, totalSlates, teamId, now),
+  };
 }
 
-export function readScheduleWindow(database: DatabaseSync, seasonId: string, selection: {
-  view: ScheduleView; page: number; slate?: number; teamId?: string;
-}, now = Date.now()): LeagueScheduleWindow | undefined {
+export function readScheduleWindow(
+  database: DatabaseSync,
+  seasonId: string,
+  selection: {
+    view: ScheduleView;
+    page: number;
+    slate?: number;
+    teamId?: string;
+  },
+  now = Date.now(),
+): LeagueScheduleWindow | undefined {
   const totalSlates = scheduleLength(database, seasonId);
   const current = readClock(database, seasonId)?.slate ?? 1;
   const { slate, teamId } = selection;
@@ -159,13 +267,24 @@ export function readScheduleWindow(database: DatabaseSync, seasonId: string, sel
   const view = slate === undefined ? selection.view : viewForSlate(slate, current);
   const [start, end] = viewBounds(view, current, totalSlates);
   const totalPages = Math.max(0, Math.ceil((end - start + 1) / slatesPerPage));
-  const offset = slate === undefined ? (selection.page - 1) * slatesPerPage : view === 'past' ? end - slate : slate - start;
+  const offset =
+    slate === undefined
+      ? (selection.page - 1) * slatesPerPage
+      : view === 'past'
+        ? end - slate
+        : slate - start;
   const number = Math.floor(offset / slatesPerPage) + 1;
   if (number > Math.max(1, totalPages)) return undefined;
   const details = { view, number, totalPages, totalSlates };
   if (!totalPages) return { ...details, slates: [] };
-  const highest = view === 'past' ? end - (number - 1) * slatesPerPage : Math.min(end, start + number * slatesPerPage - 1);
-  const lowest = view === 'past' ? Math.max(start, highest - slatesPerPage + 1) : start + (number - 1) * slatesPerPage;
+  const highest =
+    view === 'past'
+      ? end - (number - 1) * slatesPerPage
+      : Math.min(end, start + number * slatesPerPage - 1);
+  const lowest =
+    view === 'past'
+      ? Math.max(start, highest - slatesPerPage + 1)
+      : start + (number - 1) * slatesPerPage;
   const slates = readSlateRange(database, seasonId, lowest, highest, totalSlates, teamId, now);
   return { ...details, slates: view === 'past' ? slates.reverse() : slates };
 }
@@ -181,47 +300,87 @@ function viewBounds(view: ScheduleView, current: number, total: number): [number
   return [current, Math.min(current, total)];
 }
 
-function readSlateRange(database: DatabaseSync, seasonId: string, first: number, last: number, totalSlates: number, teamId: string | undefined, now: number): LeagueSlate[] {
-  const slates = Array.from({ length: last - first + 1 }, (_, index) => ({ number: first + index, totalSlates, games: [] as LeagueScheduledGame[] }));
-  const rows = database.prepare(`${gamesQuery} WHERE g.calendar_season_id = ? AND g.slate BETWEEN ? AND ? ORDER BY g.slate, g.calendar_slot`)
+function readSlateRange(
+  database: DatabaseSync,
+  seasonId: string,
+  first: number,
+  last: number,
+  totalSlates: number,
+  teamId: string | undefined,
+  now: number,
+): LeagueSlate[] {
+  const slates = Array.from({ length: last - first + 1 }, (_, index) => ({
+    number: first + index,
+    totalSlates,
+    games: [] as LeagueScheduledGame[],
+  }));
+  const rows = database
+    .prepare(
+      `${gamesQuery} WHERE g.calendar_season_id = ? AND g.slate BETWEEN ? AND ? ORDER BY g.slate, g.calendar_slot`,
+    )
     .all(seasonId, first, last) as unknown as GameRow[];
   const clock = readClock(database, seasonId);
   const records = calendarRecords(database, seasonId);
   for (const row of rows) slates[row.slate - first].games.push(gameFromRow(row, records));
   return slates.map((slate) => {
     const full = slateStatus(slate, clock, now);
-    return teamId === undefined ? full : { ...full, games: full.games.filter(({ away, home }) => away.id === teamId || home.id === teamId) };
+    return teamId === undefined
+      ? full
+      : {
+          ...full,
+          games: full.games.filter(({ away, home }) => away.id === teamId || home.id === teamId),
+        };
   });
 }
 
-export function readTeamGames(database: DatabaseSync, seasonId: string, teamId: string, final: boolean): LeagueScheduledGame[] {
+export function readTeamGames(
+  database: DatabaseSync,
+  seasonId: string,
+  teamId: string,
+  final: boolean,
+): LeagueScheduledGame[] {
   const predicate = final ? "r.status = 'final'" : "r.status IS NOT 'final'";
   const order = final ? 'g.slate DESC, g.calendar_slot DESC' : 'g.slate, g.calendar_slot';
-  const rows = database.prepare(`${gamesQuery}
+  const rows = database
+    .prepare(
+      `${gamesQuery}
     WHERE g.calendar_season_id = ? AND (g.home_team_id = ? OR g.away_team_id = ?) AND ${predicate} ORDER BY ${order} LIMIT 5
-  `).all(seasonId, teamId, teamId) as unknown as GameRow[];
+  `,
+    )
+    .all(seasonId, teamId, teamId) as unknown as GameRow[];
   const records = calendarRecords(database, seasonId);
   return rows.map((row) => gameFromRow(row, records));
 }
 
 function calendarRecords(database: DatabaseSync, seasonId: string): Map<string, SeasonRecord> {
   const records = readRecords(database, seasonId);
-  const partner = database.prepare('SELECT partner_season_id AS id FROM seasons WHERE id = ?').get(seasonId)?.id;
+  const partner = database
+    .prepare('SELECT partner_season_id AS id FROM seasons WHERE id = ?')
+    .get(seasonId)?.id;
   if (typeof partner === 'string') {
     for (const [id, record] of readRecords(database, partner)) records.set(id, record);
   }
   return records;
 }
 
-function slateStatus(slate: LeagueSlate, clock: ReturnType<typeof readClock>, now: number): LeagueSlate {
-  if (slate.games.length && slate.games.every(({ status }) => status?.state === 'final')) return { ...slate, status: 'final' };
+function slateStatus(
+  slate: LeagueSlate,
+  clock: ReturnType<typeof readClock>,
+  now: number,
+): LeagueSlate {
+  if (slate.games.length && slate.games.every(({ status }) => status?.state === 'final'))
+    return { ...slate, status: 'final' };
   if (slate.games.some(({ status }) => status)) return { ...slate, status: 'live' };
   if (clock?.slate === slate.number && clock.resumeAt > now) return { ...slate, status: 'break' };
   return { ...slate, status: 'scheduled' };
 }
 
 export function scheduledGameContext(database: DatabaseSync, gameId: string, leagueId: string) {
-  return database.prepare(`
+  return database
+    .prepare(
+      `
     SELECT g.phase,s.number AS seasonNumber FROM season_schedule g JOIN seasons s ON s.id = g.calendar_season_id WHERE g.id = ? AND s.league_id = ?
-  `).get(gameId, leagueId) as { phase: GamePhase; seasonNumber: number } | undefined;
+  `,
+    )
+    .get(gameId, leagueId) as { phase: GamePhase; seasonNumber: number } | undefined;
 }

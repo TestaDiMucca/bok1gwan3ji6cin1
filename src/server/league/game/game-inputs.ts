@@ -11,7 +11,8 @@ import { emergencyStartingCard } from './emergency-card.ts';
 import type { RotationWorkload } from '#server/league/workload/rotation-workload';
 
 interface ClubGame {
-  readonly roster: Pick<LeagueTeamDetail, 'team' | 'lineup' | 'rotation' | 'park'> & Partial<Pick<LeagueTeamDetail, 'bench' | 'bullpen' | 'injuredList'>>;
+  readonly roster: Pick<LeagueTeamDetail, 'team' | 'lineup' | 'rotation' | 'park'> &
+    Partial<Pick<LeagueTeamDetail, 'bench' | 'bullpen' | 'injuredList'>>;
   readonly gameNumber: number;
   readonly recentPitches?: ReadonlyMap<string, number>;
   readonly pitcherBatting?: ReadonlyMap<string, number>;
@@ -31,91 +32,193 @@ interface LeagueGame {
   readonly lineupPolicy?: LineupPolicy;
 }
 
-export function leagueGameInputs({ away, home, seed, rules, phase, tuningProfile, engine = 3, lineupPolicy }: LeagueGame) {
+export function leagueGameInputs({
+  away,
+  home,
+  seed,
+  rules,
+  phase,
+  tuningProfile,
+  engine = 3,
+  lineupPolicy,
+}: LeagueGame) {
   const { designatedHitter: dh } = rules;
   const { awayCard, homeCard } = gameCards(away, home, engine, dh, phase, lineupPolicy);
-  if (!awayCard.legal && !homeCard.legal) throw new Error('Both clubs are short of a legal starting nine. Commissioner review is required.');
-  const pregameForfeit: GameForfeit | undefined = awayCard.legal && homeCard.legal ? undefined : {
-    losingSide: awayCard.legal ? 'home' : 'away', inning: 1, stage: 'pregame', countsStats: false,
-  };
+  if (!awayCard.legal && !homeCard.legal)
+    throw new Error(
+      'Both clubs are short of a legal starting nine. Commissioner review is required.',
+    );
+  const pregameForfeit: GameForfeit | undefined =
+    awayCard.legal && homeCard.legal
+      ? undefined
+      : {
+          losingSide: awayCard.legal ? 'home' : 'away',
+          inning: 1,
+          stage: 'pregame',
+          countsStats: false,
+        };
   const fixture: ExhibitionFixture = {
-    seed, park: home.roster.park, away: awayCard.club, home: homeCard.club,
+    seed,
+    park: home.roster.park,
+    away: awayCard.club,
+    home: homeCard.club,
     rules: {
       regulationInnings: rules.regulationInnings,
       designatedHitter: rules.designatedHitter,
-      automaticRunner: phase === 'regular' ? rules.regularSeasonAutomaticRunner : rules.postseasonAutomaticRunner,
+      automaticRunner:
+        phase === 'regular' ? rules.regularSeasonAutomaticRunner : rules.postseasonAutomaticRunner,
       ...(engine >= 7 && { emergencyPitchingMargin: rules.emergencyPitchingMargin ?? 8 }),
     },
   };
-  const pitchers: PitchingMatchup = { away: repertoire(awayCard.club), home: repertoire(homeCard.club) };
-  return { fixture, pitchers, tuning: leagueTuningProfiles[tuningProfile], ...(pregameForfeit && { pregameForfeit }) };
+  const pitchers: PitchingMatchup = {
+    away: repertoire(awayCard.club),
+    home: repertoire(homeCard.club),
+  };
+  return {
+    fixture,
+    pitchers,
+    tuning: leagueTuningProfiles[tuningProfile],
+    ...(pregameForfeit && { pregameForfeit }),
+  };
 }
 
-function gameCards(away: ClubGame, home: ClubGame, engine: SimulationEngine, dh: boolean, phase: LeagueGame['phase'], policy?: LineupPolicy) {
+function gameCards(
+  away: ClubGame,
+  home: ClubGame,
+  engine: SimulationEngine,
+  dh: boolean,
+  phase: LeagueGame['phase'],
+  policy?: LineupPolicy,
+) {
   if (engine < 7) {
     const pitcherBats = engine === 4 && !dh;
-    return { awayCard: { club: gameTeam(away, pitcherBats, engine >= 5, dh), legal: true },
-      homeCard: { club: gameTeam(home, pitcherBats, engine >= 5, dh), legal: true } };
+    return {
+      awayCard: { club: gameTeam(away, pitcherBats, engine >= 5, dh), legal: true },
+      homeCard: { club: gameTeam(home, pitcherBats, engine >= 5, dh), legal: true },
+    };
   }
   const awayCard = nextCard(away, dh, Boolean(policy));
   const homeCard = nextCard(home, dh, Boolean(policy));
   if (!policy || !awayCard.legal || !homeCard.legal) return { awayCard, homeCard };
-  return { awayCard: { ...awayCard, club: applyOpeningPolicy(awayCard.club, away, homeCard.club, phase, policy) },
-    homeCard: { ...homeCard, club: applyOpeningPolicy(homeCard.club, home, awayCard.club, phase, policy) } };
+  return {
+    awayCard: {
+      ...awayCard,
+      club: applyOpeningPolicy(awayCard.club, away, homeCard.club, phase, policy),
+    },
+    homeCard: {
+      ...homeCard,
+      club: applyOpeningPolicy(homeCard.club, home, awayCard.club, phase, policy),
+    },
+  };
 }
 
 function repertoire(team: ExhibitionTeam): PitchingMatchup['away'] {
-  return (team.startingPitcher as Partial<LeaguePitcher>).repertoire ?? [{ kind: 'fastball', velocity: 75 }];
+  return (
+    (team.startingPitcher as Partial<LeaguePitcher>).repertoire ?? [
+      { kind: 'fastball', velocity: 75 },
+    ]
+  );
 }
 
 function completeRoster(roster: ClubGame['roster']) {
   return { ...roster, bench: roster.bench ?? [], bullpen: roster.bullpen ?? [] };
 }
 
-function applyOpeningPolicy(team: ExhibitionTeam, club: ClubGame, opponent: ExhibitionTeam, phase: LeagueGame['phase'], policy: LineupPolicy) {
+function applyOpeningPolicy(
+  team: ExhibitionTeam,
+  club: ClubGame,
+  opponent: ExhibitionTeam,
+  phase: LeagueGame['phase'],
+  policy: LineupPolicy,
+) {
   const slot = (club.gameNumber - 1) % Math.max(1, club.roster.rotation.length);
-  return openWithLineup(team, completeRoster(club.roster), slot, { phase, policy, opposingHand: opponent.startingPitcher.throws, workload: club.lineupWorkload });
+  return openWithLineup(team, completeRoster(club.roster), slot, {
+    phase,
+    policy,
+    opposingHand: opponent.startingPitcher.throws,
+    workload: club.lineupWorkload,
+  });
 }
 
-function nextCard({ roster, gameNumber, recentPitches = new Map(), pitcherBatting = new Map(), nonDhHome, rotationWorkload }: ClubGame, dh: boolean,
-  prepareTraining: boolean) {
+function nextCard(
+  {
+    roster,
+    gameNumber,
+    recentPitches = new Map(),
+    pitcherBatting = new Map(),
+    nonDhHome,
+    rotationWorkload,
+  }: ClubGame,
+  dh: boolean,
+  prepareTraining: boolean,
+) {
   function profile(pitcher: LeaguePitcher, prior: number) {
-    return { ...pitcher, trainedPitcher: true, pitcherBattingFamiliarity: Math.min(1, prior + (pitcherBatting.get(pitcher.id) ?? 0) / 80) };
+    return {
+      ...pitcher,
+      trainedPitcher: true,
+      pitcherBattingFamiliarity: Math.min(1, prior + (pitcherBatting.get(pitcher.id) ?? 0) / 80),
+    };
   }
-  const team = { ...completeRoster(roster), lineup: normalizePositions(roster.lineup, prepareTraining),
-    bench: normalizePositions(roster.bench ?? [], prepareTraining), bullpen: (roster.bullpen ?? []).map((pitcher) => profile(pitcher, nonDhHome ? 0.15 : 0)),
-    rotation: roster.rotation.map((pitcher) => profile(pitcher, nonDhHome ? 0.35 : 0.06)) };
+  const team = {
+    ...completeRoster(roster),
+    lineup: normalizePositions(roster.lineup, prepareTraining),
+    bench: normalizePositions(roster.bench ?? [], prepareTraining),
+    bullpen: (roster.bullpen ?? []).map((pitcher) => profile(pitcher, nonDhHome ? 0.15 : 0)),
+    rotation: roster.rotation.map((pitcher) => profile(pitcher, nonDhHome ? 0.35 : 0.06)),
+  };
   const slot = (gameNumber - 1) % Math.max(1, roster.rotation.length);
   try {
     const club = startingCard(team, slot, dh, recentPitches, rotationWorkload);
     if (club.lineup.length === 9) return { club, legal: true };
-  }
-  catch (error) {
+  } catch (error) {
     if (!(error instanceof StartingCardUnavailable)) throw error;
   }
   return emergencyStartingCard(team, slot, dh, recentPitches, rotationWorkload);
 }
 
-function normalizePositions<T extends LineupPlayer>(players: readonly T[], enabled: boolean): readonly T[] {
+function normalizePositions<T extends LineupPlayer>(
+  players: readonly T[],
+  enabled: boolean,
+): readonly T[] {
   return enabled ? players.map(withTrainedPositions) : players;
 }
 
-function gameTeam({ roster, gameNumber, recentPitches = new Map() }: ClubGame, pitcherBats: boolean, active: boolean, dh: boolean): ExhibitionTeam & { startingPitcher: LeaguePitcher } {
+function gameTeam(
+  { roster, gameNumber, recentPitches = new Map() }: ClubGame,
+  pitcherBats: boolean,
+  active: boolean,
+  dh: boolean,
+): ExhibitionTeam & { startingPitcher: LeaguePitcher } {
   if (!Number.isSafeInteger(gameNumber) || gameNumber < 1 || roster.rotation.length === 0) {
     throw new Error('A league game requires a positive club game number and a starting rotation.');
   }
   const slot = (gameNumber - 1) % roster.rotation.length;
-  if (active) return startingCard({ ...roster, bench: roster.bench ?? [], bullpen: roster.bullpen ?? [] }, slot, dh, recentPitches);
+  if (active)
+    return startingCard(
+      { ...roster, bench: roster.bench ?? [], bullpen: roster.bullpen ?? [] },
+      slot,
+      dh,
+      recentPitches,
+    );
   const startingPitcher = roster.rotation[slot];
   const lineup = pitcherBats ? pitcherLineup(roster.lineup, startingPitcher) : roster.lineup;
   return { ...roster.team, lineup, startingPitcher } satisfies ExhibitionTeam;
 }
 
-function pitcherLineup(lineup: readonly LineupPlayer[], starter: ExhibitionTeam['startingPitcher']): readonly LineupPlayer[] {
+function pitcherLineup(
+  lineup: readonly LineupPlayer[],
+  starter: ExhibitionTeam['startingPitcher'],
+): readonly LineupPlayer[] {
   const positionPlayers = lineup.filter(({ position }) => position !== 'DH');
-  if (positionPlayers.length !== 8 || new Set(positionPlayers.map(({ position }) => position)).size !== 8) {
+  if (
+    positionPlayers.length !== 8 ||
+    new Set(positionPlayers.map(({ position }) => position)).size !== 8
+  ) {
     throw new Error('A game without a designated hitter requires eight position players.');
   }
   const { id, name, firstName, lastName, bats, traits, battingProfile } = starter;
-  return [...positionPlayers, { id, name, firstName, lastName, bats, traits, battingProfile, position: 'P' }];
+  return [
+    ...positionPlayers,
+    { id, name, firstName, lastName, bats, traits, battingProfile, position: 'P' },
+  ];
 }

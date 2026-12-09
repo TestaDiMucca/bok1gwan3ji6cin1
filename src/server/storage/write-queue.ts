@@ -23,11 +23,14 @@ export function createWriteQueue(filename: string) {
   const source = import.meta.url.endsWith('.ts');
   // Node's watch mode also sends dependency notifications over the default worker channel.
   const { port1, port2 } = new MessageChannel();
-  const worker = new Worker(new URL(source ? './write-worker.ts' : './write-worker.js', import.meta.url), {
-    workerData: { filename, port: port2 } satisfies WriteWorkerData,
-    transferList: [port2],
-    execArgv: source ? ['--conditions=source'] : [],
-  });
+  const worker = new Worker(
+    new URL(source ? './write-worker.ts' : './write-worker.js', import.meta.url),
+    {
+      workerData: { filename, port: port2 } satisfies WriteWorkerData,
+      transferList: [port2],
+      execArgv: source ? ['--conditions=source'] : [],
+    },
+  );
   const pending: WriteRequest[] = [];
   let active: WriteRequest[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -49,7 +52,8 @@ export function createWriteQueue(filename: string) {
   }
 
   port1.on('message', (replies: readonly WriteReply[]) => {
-    if (replies.length !== active.length) return fail(new Error('SQLite writer returned an incomplete batch.'));
+    if (replies.length !== active.length)
+      return fail(new Error('SQLite writer returned an incomplete batch.'));
     for (const [index, reply] of replies.entries()) {
       if (reply.ok) active[index].resolve();
       else active[index].reject(restoreWriteError(reply.error));
@@ -65,7 +69,8 @@ export function createWriteQueue(filename: string) {
   function write(statements: readonly WriteStatement[]): Promise<void> {
     if (failure || closed) return Promise.reject(failure ?? new Error('SQLite writer is closed.'));
     if (!statements.length) return Promise.resolve();
-    if (pending.length >= 32) return Promise.reject(new Error('SQLite write queue exceeded its pending limit.'));
+    if (pending.length >= 32)
+      return Promise.reject(new Error('SQLite write queue exceeded its pending limit.'));
     return new Promise((resolve, reject) => {
       pending.push({ statements, resolve, reject });
       if (!timer && !active.length) timer = setTimeout(flush, 10);

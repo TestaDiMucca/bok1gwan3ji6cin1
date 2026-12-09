@@ -2,7 +2,13 @@ import { baseballCopy, playLabel, runnerPlayLabel } from '#copy/en/baseball/base
 import { exhibitionCopy as copy } from '#copy/en/exhibition';
 import { gamePlayers } from '#helpers/game-players';
 import type { ExhibitionSnapshot } from '#models/exhibition';
-import type { GameInjury, GameResult, PlateAppearanceEvent, RunnerPlayEvent, SubstitutionEvent } from '#models/game-result';
+import type {
+  GameInjury,
+  GameResult,
+  PlateAppearanceEvent,
+  RunnerPlayEvent,
+  SubstitutionEvent,
+} from '#models/game-result';
 import { InningTag } from '#components/exhibition/inning-tag';
 import { SubstitutionLog } from './substitution-log.tsx';
 
@@ -11,7 +17,9 @@ interface PlayLogProps {
 }
 
 export function PlayLog({ exhibition: { away, home, result } }: PlayLogProps) {
-  const names = new Map([...gamePlayers(away), ...gamePlayers(home)].map(({ id, name }) => [id, name]));
+  const names = new Map(
+    [...gamePlayers(away), ...gamePlayers(home)].map(({ id, name }) => [id, name]),
+  );
   const byInning = new Map<number, LogEntry[]>();
   for (const play of orderedLog(result)) {
     const inningPlays = byInning.get(play.inning);
@@ -27,30 +35,45 @@ export function PlayLog({ exhibition: { away, home, result } }: PlayLogProps) {
         <details key={inning} open={inning === finalInning}>
           <summary>{copy.inning(inning)}</summary>
           <ol className="play-list">
-            {plays.map((play, index) => 'changes' in play ? (
-              <li key={index}><InningTag batting={play.batting} inning={play.inning} /> <SubstitutionLog changes={play.changes} names={names} /></li>
-            ) : 'gamesOut' in play ? (
-              <li key={index}><InningTag batting={play.batting} inning={play.inning} /> {copy.gameInjury(names.get(play.playerId) ?? play.playerId, play.gamesOut)}</li>
-            ) : 'runnerId' in play ? (
-              <li key={index}><InningTag batting={play.batting} inning={play.inning} /> {names.get(play.runnerId)} · {runnerPlayLabel(play)}</li>
-            ) : (
-              <li key={index}>
-                <details>
-                  <summary>
-                    <InningTag batting={play.batting} inning={play.inning} /> {names.get(play.batterId)} · {playLabel(play)}
-                    {play.contact && ` · ${play.contact.launchAngle}°${play.contact.fielder ? ` · ${play.contact.fielder}` : ''}`}
-                    {play.scoredPlayerIds.length > 0 && ` · ${copy.scored(play.scoredPlayerIds.map((id) => names.get(id)).join(', '))}`}
-                  </summary>
-                  <ol className="pitch-list">
-                    {play.pitches.map((pitch, pitchIndex) => (
-                      <li key={pitchIndex}>
-                        {pitch.countBefore.balls}–{pitch.countBefore.strikes} · {baseballCopy.pitchDescription(pitch)}
-                      </li>
-                    ))}
-                  </ol>
-                </details>
-              </li>
-            ))}
+            {plays.map((play, index) =>
+              'changes' in play ? (
+                <li key={index}>
+                  <InningTag batting={play.batting} inning={play.inning} />{' '}
+                  <SubstitutionLog changes={play.changes} names={names} />
+                </li>
+              ) : 'gamesOut' in play ? (
+                <li key={index}>
+                  <InningTag batting={play.batting} inning={play.inning} />{' '}
+                  {copy.gameInjury(names.get(play.playerId) ?? play.playerId, play.gamesOut)}
+                </li>
+              ) : 'runnerId' in play ? (
+                <li key={index}>
+                  <InningTag batting={play.batting} inning={play.inning} />{' '}
+                  {names.get(play.runnerId)} · {runnerPlayLabel(play)}
+                </li>
+              ) : (
+                <li key={index}>
+                  <details>
+                    <summary>
+                      <InningTag batting={play.batting} inning={play.inning} />{' '}
+                      {names.get(play.batterId)} · {playLabel(play)}
+                      {play.contact &&
+                        ` · ${play.contact.launchAngle}°${play.contact.fielder ? ` · ${play.contact.fielder}` : ''}`}
+                      {play.scoredPlayerIds.length > 0 &&
+                        ` · ${copy.scored(play.scoredPlayerIds.map((id) => names.get(id)).join(', '))}`}
+                    </summary>
+                    <ol className="pitch-list">
+                      {play.pitches.map((pitch, pitchIndex) => (
+                        <li key={pitchIndex}>
+                          {pitch.countBefore.balls}–{pitch.countBefore.strikes} ·{' '}
+                          {baseballCopy.pitchDescription(pitch)}
+                        </li>
+                      ))}
+                    </ol>
+                  </details>
+                </li>
+              ),
+            )}
           </ol>
         </details>
       ))}
@@ -62,8 +85,10 @@ type LogEntry = PlateAppearanceEvent | RunnerPlayEvent | SubstitutionEvent | Gam
 
 function orderedLog({ plays, runnerPlays = [], substitutions = [], injuries = [] }: GameResult) {
   const entries: LogEntry[] = [];
-  const between = [...substitutions, ...runnerPlays, ...injuries].sort((a, b) => a.afterPlateAppearances - b.afterPlateAppearances
-    || (a.sequence ?? 0) - (b.sequence ?? 0));
+  const between = [...substitutions, ...runnerPlays, ...injuries].sort(
+    (a, b) =>
+      a.afterPlateAppearances - b.afterPlateAppearances || (a.sequence ?? 0) - (b.sequence ?? 0),
+  );
   let cursor = 0;
   for (let index = 0; index <= plays.length; index++) {
     while (between[cursor]?.afterPlateAppearances === index) entries.push(between[cursor++]);

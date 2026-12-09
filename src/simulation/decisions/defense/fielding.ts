@@ -1,27 +1,54 @@
 import { baseCoordinates, startingFieldCoordinates } from '#helpers/field-layout';
 import type { Random } from '#helpers/random';
 import type { FieldingPosition } from '#models/exhibition';
-import type { BaseNumber, BattedBall, DefensiveAssignment, DefensiveTouch, FieldPoint, PlayOutcome } from '#models/game-result';
+import type {
+  BaseNumber,
+  BattedBall,
+  DefensiveAssignment,
+  DefensiveTouch,
+  FieldPoint,
+  PlayOutcome,
+} from '#models/game-result';
 import type { SimulationTuning } from '#simulation/models/tuning';
 import type { Bases, GroundBallPlan, ResolvedPlay } from '#simulation/rules/play-resolution';
 
-export function chooseGroundBallPlan(outcome: PlayOutcome, [first, second]: Bases, tuning: SimulationTuning['fielding'], random: Random): GroundBallPlan {
-  if (outcome === 'groundout' && first !== null && second === null && random() < tuning.forceSecondRate) return 'forceAtSecond';
+export function chooseGroundBallPlan(
+  outcome: PlayOutcome,
+  [first, second]: Bases,
+  tuning: SimulationTuning['fielding'],
+  random: Random,
+): GroundBallPlan {
+  if (
+    outcome === 'groundout' &&
+    first !== null &&
+    second === null &&
+    random() < tuning.forceSecondRate
+  )
+    return 'forceAtSecond';
   return 'batterAtFirst';
 }
 
 export function defensiveTouches(
-  contact: BattedBall | undefined, play: ResolvedPlay, batterId: string, firstBaseCarryDistance?: number,
+  contact: BattedBall | undefined,
+  play: ResolvedPlay,
+  batterId: string,
+  firstBaseCarryDistance?: number,
 ): DefensiveTouch[] {
   if (!contact || play.outcome === 'homeRun') return [];
 
   let holder = firstFielder(contact);
   const caught = contact.fielder && contact.kind !== 'groundBall';
-  const touches: DefensiveTouch[] = [{ fielder: holder, at: { kind: 'contact' }, ...(caught && { retires: batterId }) }];
+  const touches: DefensiveTouch[] = [
+    { fielder: holder, at: { kind: 'contact' }, ...(caught && { retires: batterId }) },
+  ];
 
   for (const retirement of play.retirements ?? []) {
     holder = receiveAt(retirement.base, holder, contact, firstBaseCarryDistance);
-    touches.push({ fielder: holder, at: { kind: 'base', base: retirement.base }, retires: retirement.playerId });
+    touches.push({
+      fielder: holder,
+      at: { kind: 'base', base: retirement.base },
+      retires: retirement.playerId,
+    });
   }
 
   const returned = throwWithoutRetirement(contact, play, holder, firstBaseCarryDistance);
@@ -29,18 +56,28 @@ export function defensiveTouches(
 }
 
 function throwWithoutRetirement(
-  contact: BattedBall, play: ResolvedPlay, holder: FieldingPosition, firstBaseCarryDistance?: number,
+  contact: BattedBall,
+  play: ResolvedPlay,
+  holder: FieldingPosition,
+  firstBaseCarryDistance?: number,
 ): DefensiveTouch | undefined {
   if (contact.fielding?.throwArrivalMs !== undefined && !play.retirements?.length) {
-    return { fielder: receiveAt(1, holder, contact, firstBaseCarryDistance), at: { kind: 'base', base: 1 } };
+    return {
+      fielder: receiveAt(1, holder, contact, firstBaseCarryDistance),
+      at: { kind: 'base', base: 1 },
+    };
   }
   if (play.outcome === 'sacrificeFly') return { fielder: 'C', at: { kind: 'base', base: 4 } };
-  if (!contact.fielder && isOutfielder(holder)) return { fielder: holder === 'RF' ? '2B' : 'SS', at: returnTarget(play.outcome) };
+  if (!contact.fielder && isOutfielder(holder))
+    return { fielder: holder === 'RF' ? '2B' : 'SS', at: returnTarget(play.outcome) };
   return undefined;
 }
 
 export function advancedFielding(
-  contact: BattedBall | undefined, play: ResolvedPlay, batterId: string, firstBaseCarryDistance?: number,
+  contact: BattedBall | undefined,
+  play: ResolvedPlay,
+  batterId: string,
+  firstBaseCarryDistance?: number,
 ) {
   if (!contact || play.outcome === 'homeRun') return { defense: [] };
 
@@ -63,12 +100,24 @@ export function advancedFielding(
     defense.push({ fielder: receiver, at: { kind: 'base', base }, retires: playerId });
   }
 
-  return recordAssignments(defense, contact, retirement ? undefined : target, firstBaseCarryDistance);
+  return recordAssignments(
+    defense,
+    contact,
+    retirement ? undefined : target,
+    firstBaseCarryDistance,
+  );
 }
 
-function recordAssignments(defense: DefensiveTouch[], contact: BattedBall, heldBase?: BaseNumber, firstBaseCarryDistance?: number) {
-  const coverage = firstBaseCarryDistance === undefined ? backupCoverage(defense, heldBase)
-    : coordinatedCoverage(defense, contact, firstBaseCarryDistance, heldBase);
+function recordAssignments(
+  defense: DefensiveTouch[],
+  contact: BattedBall,
+  heldBase?: BaseNumber,
+  firstBaseCarryDistance?: number,
+) {
+  const coverage =
+    firstBaseCarryDistance === undefined
+      ? backupCoverage(defense, heldBase)
+      : coordinatedCoverage(defense, contact, firstBaseCarryDistance, heldBase);
   return { defense, ...(coverage.length > 0 ? { coverage } : {}) };
 }
 
@@ -82,7 +131,10 @@ function chooseCutoff(outfielder: FieldingPosition, base: BaseNumber): FieldingP
   return outfielder === 'RF' ? '2B' : 'SS';
 }
 
-function backupCoverage(defense: readonly DefensiveTouch[], heldBase?: BaseNumber): DefensiveAssignment[] {
+function backupCoverage(
+  defense: readonly DefensiveTouch[],
+  heldBase?: BaseNumber,
+): DefensiveAssignment[] {
   const last = defense.at(-1);
   const base = last?.at.kind === 'base' ? last.at.base : heldBase;
   if (!last || base === undefined) return [];
@@ -92,19 +144,23 @@ function backupCoverage(defense: readonly DefensiveTouch[], heldBase?: BaseNumbe
   const backup = candidates.find((fielder) => !touched.has(fielder));
   if (heldBase !== undefined) {
     const bag = coverBase(heldBase, last.fielder, baseCoordinates[heldBase]);
-    if (!touched.has(bag) && bag !== backup) coverage.push({ fielder: bag, at: { kind: 'base', base: heldBase } });
+    if (!touched.has(bag) && bag !== backup)
+      coverage.push({ fielder: bag, at: { kind: 'base', base: heldBase } });
   }
   if (backup) coverage.push({ fielder: backup, at: { kind: 'point', point: backupPoints[base] } });
   return coverage;
 }
 
 function coordinatedCoverage(
-  defense: readonly DefensiveTouch[], contact: BattedBall, firstBaseCarryDistance: number, heldBase?: BaseNumber,
+  defense: readonly DefensiveTouch[],
+  contact: BattedBall,
+  firstBaseCarryDistance: number,
+  heldBase?: BaseNumber,
 ): DefensiveAssignment[] {
   const last = defense.at(-1);
   if (!last) return [];
   const busy = new Set(defense.map(({ fielder }) => fielder));
-  const bases = new Set(defense.flatMap(({ at }) => at.kind === 'base' ? [at.base] : []));
+  const bases = new Set(defense.flatMap(({ at }) => (at.kind === 'base' ? [at.base] : [])));
   const coverage: DefensiveAssignment[] = [];
   if (heldBase !== undefined) {
     const fielder = receiveAt(heldBase, last.fielder, contact, firstBaseCarryDistance);
@@ -122,11 +178,17 @@ function coordinatedCoverage(
 }
 
 const backupFielders: Readonly<Record<BaseNumber, readonly FieldingPosition[]>> = {
-  1: ['RF', 'P'], 2: ['CF', 'RF', 'LF'], 3: ['P', 'LF'], 4: ['P'],
+  1: ['RF', 'P'],
+  2: ['CF', 'RF', 'LF'],
+  3: ['P', 'LF'],
+  4: ['P'],
 };
 
 const backupPoints: Readonly<Record<BaseNumber, FieldPoint>> = {
-  1: { x: 0.32, y: 0.17 }, 2: { x: 0, y: 0.58 }, 3: { x: -0.32, y: 0.19 }, 4: { x: -0.065, y: -0.13 },
+  1: { x: 0.32, y: 0.17 },
+  2: { x: 0, y: 0.58 },
+  3: { x: -0.32, y: 0.19 },
+  4: { x: -0.065, y: -0.13 },
 };
 
 export function retrieveHit({ x, y }: BattedBall): FieldingPosition {
@@ -144,29 +206,51 @@ function firstFielder(contact: BattedBall): FieldingPosition {
 const catcherReturnDistance = 0.09;
 const firstBase = baseCoordinates[1];
 const firstBaseman = startingFieldCoordinates['1B'];
-const firstBaseReturnDistance = Math.hypot(firstBaseman.x - firstBase.x, firstBaseman.y - firstBase.y);
+const firstBaseReturnDistance = Math.hypot(
+  firstBaseman.x - firstBase.x,
+  firstBaseman.y - firstBase.y,
+);
 
-function receiveAt(base: BaseNumber, holder: FieldingPosition, contact: BattedBall, firstBaseCarryDistance?: number): FieldingPosition {
+function receiveAt(
+  base: BaseNumber,
+  holder: FieldingPosition,
+  contact: BattedBall,
+  firstBaseCarryDistance?: number,
+): FieldingPosition {
   if (firstBaseCarryDistance === undefined) return coverBase(base, holder, contact);
   if (base === 1) {
     // After feeding second, the first baseman also has to reverse direction in time for the return throw.
-    const reach = holder === '1B' ? firstBaseCarryDistance : Math.min(firstBaseCarryDistance, firstBaseReturnDistance);
-    const firstBasemanAway = firstFielder(contact) === '1B'
-      && Math.hypot(contact.x - firstBase.x, contact.y - firstBase.y) > reach;
+    const reach =
+      holder === '1B'
+        ? firstBaseCarryDistance
+        : Math.min(firstBaseCarryDistance, firstBaseReturnDistance);
+    const firstBasemanAway =
+      firstFielder(contact) === '1B' &&
+      Math.hypot(contact.x - firstBase.x, contact.y - firstBase.y) > reach;
     return firstBasemanAway ? 'P' : '1B';
   }
   if (base === 2 && holder === '1B') return 'SS';
-  if (base === 4 && holder === 'C' && Math.hypot(contact.x, contact.y) > catcherReturnDistance) return 'P';
+  if (base === 4 && holder === 'C' && Math.hypot(contact.x, contact.y) > catcherReturnDistance)
+    return 'P';
   return coverBase(base, holder, contact);
 }
 
-function coverBase(base: BaseNumber, holder: FieldingPosition, contact: FieldPoint): FieldingPosition {
+function coverBase(
+  base: BaseNumber,
+  holder: FieldingPosition,
+  contact: FieldPoint,
+): FieldingPosition {
   switch (base) {
     case 1:
-      return holder === '1B' && Math.hypot(contact.x - 0.235, contact.y - 0.235) > 0.16 ? 'P' : '1B';
-    case 2: return holder === '2B' ? 'SS' : '2B';
-    case 3: return '3B';
-    case 4: return 'C';
+      return holder === '1B' && Math.hypot(contact.x - 0.235, contact.y - 0.235) > 0.16
+        ? 'P'
+        : '1B';
+    case 2:
+      return holder === '2B' ? 'SS' : '2B';
+    case 3:
+      return '3B';
+    case 4:
+      return 'C';
   }
 }
 

@@ -15,8 +15,12 @@ describe('strike-zone pitch traces', () => {
         expect(right.start.y).toBe(64);
         expect(right.end).toEqual({ x: 120 + 34 * x, y: 126 - 46 * y });
         for (const axis of ['x', 'y'] as const) {
-          expect(right.control[axis]).toBeGreaterThanOrEqual(Math.min(right.start[axis], right.end[axis]));
-          expect(right.control[axis]).toBeLessThanOrEqual(Math.max(right.start[axis], right.end[axis]));
+          expect(right.control[axis]).toBeGreaterThanOrEqual(
+            Math.min(right.start[axis], right.end[axis]),
+          );
+          expect(right.control[axis]).toBeLessThanOrEqual(
+            Math.max(right.start[axis], right.end[axis]),
+          );
         }
         for (const point of ['start', 'control', 'end'] as const) {
           expect(right[point].x + left[point].x).toBeCloseTo(240);
@@ -28,7 +32,9 @@ describe('strike-zone pitch traces', () => {
   });
 
   it('shows glove-side slider movement, arm-side changeup fade, and a more downward curve', () => {
-    const [fastball, slider, curve, change] = kinds.map((kind) => pitchTrace({ kind, x: 1.6, y: -1, velocity: 90 }, 'right'));
+    const [fastball, slider, curve, change] = kinds.map((kind) =>
+      pitchTrace({ kind, x: 1.6, y: -1, velocity: 90 }, 'right'),
+    );
     const middleX = (fastball.start.x + fastball.end.x) / 2;
     expect(slider.control.x).toBeLessThan(middleX);
     expect(change.control.x).toBeGreaterThan(middleX);
@@ -39,7 +45,10 @@ describe('strike-zone pitch traces', () => {
 
   it('widens the ribbon toward the plate marker', () => {
     const trace = pitchTrace({ kind: 'curveball', x: 0, y: 0, velocity: 79 }, 'right');
-    const coordinates = taperedPitchPath(trace, true).match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+    const coordinates =
+      taperedPitchPath(trace, true)
+        .match(/-?\d+(?:\.\d+)?/g)
+        ?.map(Number) ?? [];
     const [sx, sy, , , ex, ey, rx, ry, , , tx, ty] = coordinates;
     expect(Math.hypot(sx - tx, sy - ty)).toBeCloseTo(0.7);
     expect(Math.hypot(ex - rx, ey - ry)).toBeCloseTo(6.2);

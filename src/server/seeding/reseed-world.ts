@@ -14,9 +14,13 @@ export async function reseedWorld(directory: string, options: Parameters<typeof 
   try {
     const existing = join(publication.directory, 'world.sqlite');
     const messages = seedReplacement(staging, options, existsSync(existing) ? existing : undefined);
-    const saved = existsSync(existing) ? await backUpWorld(existing, publication.directory) : undefined;
+    const saved = existsSync(existing)
+      ? await backUpWorld(existing, publication.directory)
+      : undefined;
     if (existsSync(`${existing}-wal`) || existsSync(`${existing}-shm`)) {
-      throw new Error(`SQLite still has open files for ${existing}. Close all other connections and retry.`);
+      throw new Error(
+        `SQLite still has open files for ${existing}. Close all other connections and retry.`,
+      );
     }
     renameSync(join(staging, 'world.sqlite'), existing);
     return { directory: publication.directory, messages, backup: saved };
@@ -25,11 +29,16 @@ export async function reseedWorld(directory: string, options: Parameters<typeof 
   }
 }
 
-function seedReplacement(staging: string, options: Parameters<typeof setUpLeagues>[1], previous?: string): string[] {
+function seedReplacement(
+  staging: string,
+  options: Parameters<typeof setUpLeagues>[1],
+  previous?: string,
+): string[] {
   using database = openLeagueDatabase(staging);
   const messages = setUpLeagues(database, options);
   if (previous) importBranding(database, previous);
-  if (database.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok') throw new Error('The replacement world failed its SQLite integrity check.');
+  if (database.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok')
+    throw new Error('The replacement world failed its SQLite integrity check.');
   checkpoint(database);
   return messages;
 }
@@ -42,5 +51,8 @@ async function backUpWorld(filename: string, directory: string): Promise<string>
 
 function checkpoint(database: DatabaseSync): void {
   const checkpoint = database.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
-  if (checkpoint?.busy !== 0) throw new Error('SQLite could not checkpoint the world. Close all other connections and retry.');
+  if (checkpoint?.busy !== 0)
+    throw new Error(
+      'SQLite could not checkpoint the world. Close all other connections and retry.',
+    );
 }

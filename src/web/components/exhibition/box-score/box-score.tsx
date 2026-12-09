@@ -27,20 +27,49 @@ export function BoxScore({ exhibition, league }: BoxScoreProps) {
   return (
     <section className="scorecard" aria-labelledby="box-score-title">
       <h2 id="box-score-title">{copy.boxScore}</h2>
-      <LineScore teams={exhibition} score={live ? exhibition.lineScore : exhibition.result} position={live ? position : undefined}
-        renderTeam={league && ((side) => <span className="schedule-club-mark">
-          <IdentityMark kind="club" identity={exhibition[side]} />
-          <abbr title={exhibition[side].name} aria-label={exhibition[side].name}>{exhibition[side].abbreviation}</abbr>
-        </span>)} />
-      <TabBlock label={copy.teamBoxScores} selected={selected} onSelect={(side) => setManual({ half, side })}
+      <LineScore
+        teams={exhibition}
+        score={live ? exhibition.lineScore : exhibition.result}
+        position={live ? position : undefined}
+        renderTeam={
+          league &&
+          ((side) => (
+            <span className="schedule-club-mark">
+              <IdentityMark kind="club" identity={exhibition[side]} />
+              <abbr title={exhibition[side].name} aria-label={exhibition[side].name}>
+                {exhibition[side].abbreviation}
+              </abbr>
+            </span>
+          ))
+        }
+      />
+      <TabBlock
+        label={copy.teamBoxScores}
+        selected={selected}
+        onSelect={(side) => setManual({ half, side })}
         tabs={sides.map((id) => ({
-          id, label: exhibition[id].name,
-          content: <TeamBoxTables team={exhibition[id]} score={scores[id]} season={exhibition.seasonBox}
-            showReserves={live}
-            appearance={live ? undefined : exhibition.playerAppearance}
-            playerHref={league && ((playerId) => leaguePath(exhibition[id].leagueId ?? league.leagueId, `/players/${encodeURIComponent(playerId)}${seasonSuffix(exhibition[id].seasonNumber)}`))}
-            activeBatter={live && position.batting === id ? position.batterId : undefined} />,
-        }))} />
+          id,
+          label: exhibition[id].name,
+          content: (
+            <TeamBoxTables
+              team={exhibition[id]}
+              score={scores[id]}
+              season={exhibition.seasonBox}
+              showReserves={live}
+              appearance={live ? undefined : exhibition.playerAppearance}
+              playerHref={
+                league &&
+                ((playerId) =>
+                  leaguePath(
+                    exhibition[id].leagueId ?? league.leagueId,
+                    `/players/${encodeURIComponent(playerId)}${seasonSuffix(exhibition[id].seasonNumber)}`,
+                  ))
+              }
+              activeBatter={live && position.batting === id ? position.batterId : undefined}
+            />
+          ),
+        }))}
+      />
     </section>
   );
 }

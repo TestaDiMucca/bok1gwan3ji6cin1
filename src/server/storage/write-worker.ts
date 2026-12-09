@@ -28,7 +28,8 @@ function writeRequest(statements: readonly WriteStatement[]): WriteReply {
         prepared.set(sql, query);
       }
       const { changes } = query.run(...values);
-      if (expectChanges !== undefined && changes !== expectChanges) throw new Error('A league checkpoint changed before it could be saved.');
+      if (expectChanges !== undefined && changes !== expectChanges)
+        throw new Error('A league checkpoint changed before it could be saved.');
     }
     database.exec('RELEASE request');
     return { ok: true };

@@ -16,7 +16,11 @@ export function pick<T>(pool: readonly T[], random: Random): T {
 }
 
 export function sampleDistinct<T>(pool: readonly T[], count: number, random: Random): T[] {
-  if (!Number.isInteger(count) || count < 0 || count > pool.length) throw new Error('Sample size must fit the pool.');
+  if (!Number.isInteger(count) || count < 0 || count > pool.length)
+    throw new Error('Sample size must fit the pool.');
   const available = [...pool];
-  return Array.from({ length: count }, () => available.splice(randomInteger(random, 0, available.length - 1), 1)[0]);
+  return Array.from(
+    { length: count },
+    () => available.splice(randomInteger(random, 0, available.length - 1), 1)[0],
+  );
 }

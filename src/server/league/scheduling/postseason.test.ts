@@ -17,19 +17,34 @@ it('crowns one durable short-season champion and recovers between the clinch and
   const options = { dataDirectory: directory, leaguePacing: { pitchMs: 0, slatePauseMs: 0 } };
   let app = buildApp(options);
   try {
-    await expect.poll(() => readStoredPlayoffs(database, 'continental-1')?.championId, { timeout: 8_000 }).toBeTruthy();
+    await expect
+      .poll(() => readStoredPlayoffs(database, 'continental-1')?.championId, { timeout: 8_000 })
+      .toBeTruthy();
     const bracket = (await app.inject('/api/league/playoffs')).json<PlayoffBracket>();
-    expect(bracket.seeds.map(({ berth }) => berth)).toEqual(['division', 'division', 'wildCard', 'wildCard']);
+    expect(bracket.seeds.map(({ berth }) => berth)).toEqual([
+      'division',
+      'division',
+      'wildCard',
+      'wildCard',
+    ]);
     expect(bracket.series.map(({ bestOf }) => bestOf)).toEqual([1, 1, 3]);
     const matches = bracket.series.flatMap(({ games }) => games);
     expect(matches.length).toBeGreaterThanOrEqual(4);
     expect(matches.length).toBeLessThanOrEqual(5);
     expect(matches.every(({ status }) => status?.state === 'final')).toBe(true);
     const game = (await app.inject(`/api/league/games/${matches[0].id}`)).json();
-    expect(game).toMatchObject({ phase: 'postseason', snapshot: { status: 'final', rules: { automaticRunner: false } } });
-    const first = database.prepare('SELECT inputs FROM league_game_runs WHERE game_id = ?').get(matches[0].id);
+    expect(game).toMatchObject({
+      phase: 'postseason',
+      snapshot: { status: 'final', rules: { automaticRunner: false } },
+    });
+    const first = database
+      .prepare('SELECT inputs FROM league_game_runs WHERE game_id = ?')
+      .get(matches[0].id);
     const { fixture } = JSON.parse(String(first?.inputs)) as FrozenGame;
-    expect([fixture.away.startingPitcher.id, fixture.home.startingPitcher.id]).toEqual([`${fixture.away.id}-p2`, `${fixture.home.id}-p2`]);
+    expect([fixture.away.startingPitcher.id, fixture.home.startingPitcher.id]).toEqual([
+      `${fixture.away.id}-p2`,
+      `${fixture.home.id}-p2`,
+    ]);
 
     const divisions = (await app.inject('/api/league/standings')).json<DivisionStandings[]>();
     const records = divisions.flatMap(({ clubs }) => clubs);
@@ -49,13 +64,22 @@ it('crowns one durable short-season champion and recovers between the clinch and
     await app.close();
     database.exec('UPDATE season_playoffs SET champion_team_id = NULL');
     app = buildApp(options);
-    await expect.poll(() => readStoredPlayoffs(database, 'continental-1')?.championId, { timeout: 5_000 }).toBe(bracket.champion?.id);
+    await expect
+      .poll(() => readStoredPlayoffs(database, 'continental-1')?.championId, { timeout: 5_000 })
+      .toBe(bracket.champion?.id);
     expect((await app.inject('/api/league/playoffs')).json()).toEqual(bracket);
     expect((await app.inject('/api/league')).json()).toMatchObject({
       season: { phase: 'postseason', format: { gamesPerClub: 6 }, progress: { state: 'complete' } },
     });
-    expect(database.prepare('SELECT count(*) AS count, sum(detail_retained) AS retained FROM league_game_results').get()).toEqual({
-      count: 30 + matches.length, retained: 25,
+    expect(
+      database
+        .prepare(
+          'SELECT count(*) AS count, sum(detail_retained) AS retained FROM league_game_results',
+        )
+        .get(),
+    ).toEqual({
+      count: 30 + matches.length,
+      retained: 25,
     });
   } finally {
     await app.close();

@@ -1,16 +1,61 @@
-.scorecard > .tab-block { margin-top: var(--space-sm); }
-.game-box-tables { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-layout); }
-.game-box-reserves { display: grid; gap: var(--space-md); }
-.game-box-table { min-width: 29rem; }
-.game-box-table abbr { text-decoration: none; }
-.game-box-notes { margin-top: var(--space-md); font-size: var(--font-size-sm); }
-.game-box-notes h3 { font-size: inherit; }
-.game-box-notes dl { margin: var(--space-sm) 0 0; }
-.game-box-notes dl > div { display: flex; gap: var(--space-sm); align-items: baseline; }
-.game-box-notes dt { flex-shrink: 0; font-weight: 650; }
-.game-box-notes dd { margin: 0; color: var(--muted-foreground); overflow-wrap: anywhere; }
-.team-contact { margin-top: 0.4rem; color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.box-score-at-bat { background: var(--accent); }
-.box-score-position { color: var(--muted-foreground); font-size: 0.75em; }
-.game-box-table .box-score-reserve { padding-inline-start: 1rem; }
-.team-stats tfoot { border-top: 2px solid var(--border-table); font-weight: 700; }
+.scorecard > .tab-block {
+  margin-top: var(--space-sm);
+}
+.game-box-tables {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-layout);
+}
+.game-box-reserves {
+  display: grid;
+  gap: var(--space-md);
+}
+.game-box-table {
+  min-width: 29rem;
+}
+.game-box-table abbr {
+  text-decoration: none;
+}
+.game-box-notes {
+  margin-top: var(--space-md);
+  font-size: var(--font-size-sm);
+}
+.game-box-notes h3 {
+  font-size: inherit;
+}
+.game-box-notes dl {
+  margin: var(--space-sm) 0 0;
+}
+.game-box-notes dl > div {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: baseline;
+}
+.game-box-notes dt {
+  flex-shrink: 0;
+  font-weight: 650;
+}
+.game-box-notes dd {
+  margin: 0;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.team-contact {
+  margin-top: 0.4rem;
+  color: var(--muted-foreground);
+  font-size: var(--font-size-sm);
+}
+.box-score-at-bat {
+  background: var(--accent);
+}
+.box-score-position {
+  color: var(--muted-foreground);
+  font-size: 0.75em;
+}
+.game-box-table .box-score-reserve {
+  padding-inline-start: 1rem;
+}
+.team-stats tfoot {
+  border-top: 2px solid var(--border-table);
+  font-weight: 700;
+}

@@ -2,10 +2,19 @@ import { useEffect, useState } from 'react';
 import '#styles/controls/ui-controls.css';
 
 export type ToastNotice = { readonly sequence: number } & (
-  { readonly message: string } | { readonly lines: readonly { readonly text: string; readonly muted?: boolean }[] }
+  | { readonly message: string }
+  | { readonly lines: readonly { readonly text: string; readonly muted?: boolean }[] }
 );
 
-export function InlineToast({ label, notice, durationMs = 2000 }: { label: string; notice: ToastNotice | null; durationMs?: number }) {
+export function InlineToast({
+  label,
+  notice,
+  durationMs = 2000,
+}: {
+  label: string;
+  notice: ToastNotice | null;
+  durationMs?: number;
+}) {
   const [expired, expire] = useState<number>();
   const sequence = notice?.sequence;
   useEffect(() => {
@@ -13,8 +22,19 @@ export function InlineToast({ label, notice, durationMs = 2000 }: { label: strin
     const timer = window.setTimeout(() => expire(sequence), durationMs);
     return () => window.clearTimeout(timer);
   }, [sequence, durationMs]);
-  return <div className="ui-inline-toast" role="status" aria-label={label} aria-atomic="true">
-    {notice && sequence !== expired && <div className="ui-toast-content">{'message' in notice ? notice.message :
-      notice.lines.map(({ text, muted }, index) => <div key={index} className={muted ? 'ui-toast-muted' : undefined}>{text}</div>)}</div>}
-  </div>;
+  return (
+    <div className="ui-inline-toast" role="status" aria-label={label} aria-atomic="true">
+      {notice && sequence !== expired && (
+        <div className="ui-toast-content">
+          {'message' in notice
+            ? notice.message
+            : notice.lines.map(({ text, muted }, index) => (
+                <div key={index} className={muted ? 'ui-toast-muted' : undefined}>
+                  {text}
+                </div>
+              ))}
+        </div>
+      )}
+    </div>
+  );
 }

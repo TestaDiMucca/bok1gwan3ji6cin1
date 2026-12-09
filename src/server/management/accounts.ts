@@ -6,13 +6,21 @@ import { conflict, invalid, missing, validateText } from './errors.ts';
 
 const cookie = 'baseball_session';
 const sessionLife = 12 * 60 * 60 * 1000;
-const columns = 'id, username, password_hash AS passwordHash, role, revision, disabled, must_change AS mustChange';
+const columns =
+  'id, username, password_hash AS passwordHash, role, revision, disabled, must_change AS mustChange';
 export type AccountRow = Omit<AccountSummary, 'disabled' | 'mustChange'> & {
-  disabled: number; mustChange: number; passwordHash: string;
+  disabled: number;
+  mustChange: number;
+  passwordHash: string;
 };
 
 export function activity(db: DatabaseSync, actor: string, action: string, subject: string) {
-  db.prepare('INSERT INTO management_activity(actor, action, subject, at) VALUES (?,?,?,?)').run(actor, action, subject, Date.now());
+  db.prepare('INSERT INTO management_activity(actor, action, subject, at) VALUES (?,?,?,?)').run(
+    actor,
+    action,
+    subject,
+    Date.now(),
+  );
 }
 
 function digest(value: string): string {
@@ -20,17 +28,36 @@ function digest(value: string): string {
 }
 
 export function accountByName(db: DatabaseSync, username: string): AccountRow | undefined {
-  return db.prepare(`SELECT ${columns} FROM accounts WHERE username=?`).get(username) as AccountRow | undefined;
+  return db.prepare(`SELECT ${columns} FROM accounts WHERE username=?`).get(username) as
+    AccountRow | undefined;
 }
 
-function publicAccount({ id, username, role, revision, disabled, mustChange }: AccountRow): AccountSummary {
-  return { id, username, role, revision, disabled: Boolean(disabled), mustChange: Boolean(mustChange) };
+function publicAccount({
+  id,
+  username,
+  role,
+  revision,
+  disabled,
+  mustChange,
+}: AccountRow): AccountSummary {
+  return {
+    id,
+    username,
+    role,
+    revision,
+    disabled: Boolean(disabled),
+    mustChange: Boolean(mustChange),
+  };
 }
 
 export function createSession(db: DatabaseSync, account: AccountRow) {
   const token = randomBytes(32).toString('hex');
   db.prepare('DELETE FROM account_sessions WHERE expires_at<=?').run(Date.now());
-  db.prepare('INSERT INTO account_sessions VALUES (?,?,?)').run(digest(token), account.id, Date.now() + sessionLife);
+  db.prepare('INSERT INTO account_sessions VALUES (?,?,?)').run(
+    digest(token),
+    account.id,
+    Date.now() + sessionLife,
+  );
   return token;
 }
 
@@ -42,11 +69,18 @@ export function sessionCookie(token: string | undefined, secure: boolean) {
   return `${cookie}=${token ?? ''}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${token ? sessionLife / 1000 : 0}${secure ? '; Secure' : ''}`;
 }
 
-export function currentSession(db: DatabaseSync, token: string | undefined): EditorSession | undefined {
+export function currentSession(
+  db: DatabaseSync,
+  token: string | undefined,
+): EditorSession | undefined {
   if (!token) return;
-  const account = db.prepare(`SELECT ${columns} FROM accounts WHERE disabled=0 AND id=(
+  const account = db
+    .prepare(
+      `SELECT ${columns} FROM accounts WHERE disabled=0 AND id=(
     SELECT account_id FROM account_sessions WHERE digest=? AND expires_at>?
-  )`).get(digest(token), Date.now()) as AccountRow | undefined;
+  )`,
+    )
+    .get(digest(token), Date.now()) as AccountRow | undefined;
   return account && { account: publicAccount(account), csrf: digest(`baseball-csrf:${token}`) };
 }
 
@@ -55,46 +89,73 @@ export function revokeSession(db: DatabaseSync, token: string) {
 }
 
 export function listAccounts(db: DatabaseSync) {
-  return (db.prepare(`SELECT ${columns} FROM accounts ORDER BY username`).all() as unknown as AccountRow[]).map(publicAccount);
+  return (
+    db.prepare(`SELECT ${columns} FROM accounts ORDER BY username`).all() as unknown as AccountRow[]
+  ).map(publicAccount);
 }
 
 export function addAccount(db: DatabaseSync, username: string, role: AccountRole, hash: string) {
   if (accountByName(db, username)) conflict('That username is already in use.');
-  db.prepare('INSERT INTO accounts (id, username, password_hash, role) VALUES (?,?,?,?)').run(randomUUID(), username, hash, role);
+  db.prepare('INSERT INTO accounts (id, username, password_hash, role) VALUES (?,?,?,?)').run(
+    randomUUID(),
+    username,
+    hash,
+    role,
+  );
   return accountByName(db, username)!;
 }
 
 export function bootstrapAccount(db: DatabaseSync, hash: string) {
   return inTransaction(db, () => {
-    if (db.prepare('SELECT 1 FROM accounts LIMIT 1').get()) conflict('The first account is already set up.');
+    if (db.prepare('SELECT 1 FROM accounts LIMIT 1').get())
+      conflict('The first account is already set up.');
     return addAccount(db, 'admin', 'admin', hash);
   });
 }
 
-export function updateAccount(db: DatabaseSync, id: string, revision: unknown, update: { disabled?: boolean; role?: AccountRole; hash?: string; temporary?: boolean }) {
+export function updateAccount(
+  db: DatabaseSync,
+  id: string,
+  revision: unknown,
+  update: { disabled?: boolean; role?: AccountRole; hash?: string; temporary?: boolean },
+) {
   return inTransaction(db, () => {
-    const old = db.prepare(`SELECT ${columns} FROM accounts WHERE id=?`).get(id) as AccountRow | undefined;
+    const old = db.prepare(`SELECT ${columns} FROM accounts WHERE id=?`).get(id) as
+      AccountRow | undefined;
     if (!old) missing('Account not found.');
     if (old.revision !== revision) conflict();
     const disabled = update.disabled ?? Boolean(old.disabled);
     const role = update.role ?? old.role;
     if (disabled || role !== 'admin') ensureAdminRemains(db, old);
-    db.prepare('UPDATE accounts SET disabled=?, role=?, password_hash=?, must_change=?, revision=revision+1 WHERE id=?')
-      .run(Number(disabled), role, update.hash ?? old.passwordHash, update.hash ? Number(update.temporary ?? false) : old.mustChange, id);
+    db.prepare(
+      'UPDATE accounts SET disabled=?, role=?, password_hash=?, must_change=?, revision=revision+1 WHERE id=?',
+    ).run(
+      Number(disabled),
+      role,
+      update.hash ?? old.passwordHash,
+      update.hash ? Number(update.temporary ?? false) : old.mustChange,
+      id,
+    );
     db.prepare('DELETE FROM account_sessions WHERE account_id=?').run(id);
     return accountByName(db, old.username)!;
   });
 }
 
 function ensureAdminRemains(db: DatabaseSync, account: AccountRow) {
-  if (account.role === 'admin' && !account.disabled && !db.prepare(
-    "SELECT 1 FROM accounts WHERE id<>? AND role='admin' AND disabled=0 LIMIT 1",
-  ).get(account.id)) conflict('Keep at least one active admin.');
+  if (
+    account.role === 'admin' &&
+    !account.disabled &&
+    !db
+      .prepare("SELECT 1 FROM accounts WHERE id<>? AND role='admin' AND disabled=0 LIMIT 1")
+      .get(account.id)
+  )
+    conflict('Keep at least one active admin.');
 }
 
 export function username(value: unknown): string {
   const normalized = validateText(value, 'username', 48).toLowerCase();
-  if (!/^[a-z0-9][a-z0-9_.-]{1,47}$/.test(normalized)) invalid('Use 2–48 letters, numbers, dots, underscores or hyphens.');
+  if (!/^[a-z0-9][a-z0-9_.-]{1,47}$/.test(normalized))
+    invalid('Use 2–48 letters, numbers, dots, underscores or hyphens.');
   return normalized;
 }
 

@@ -1,11 +1,18 @@
 import type { BaseNumber, Hit, PlayAction, PlayOutcome } from '#models/game-result';
-import { isHit, resolvePlay, type Bases, type PlayContext, type ResolvedPlay } from './play-resolution.ts';
+import {
+  isHit,
+  resolvePlay,
+  type Bases,
+  type PlayContext,
+  type ResolvedPlay,
+} from './play-resolution.ts';
 
 export interface AdvancedPlayContext extends PlayContext {
   readonly outs: number;
 }
 
-export type GroundPlay = 'batterAtFirst' | 'advance' | 'forceAtSecond' | 'forceAtThird' | 'forceAtHome' | 'doublePlay';
+export type GroundPlay =
+  'batterAtFirst' | 'advance' | 'forceAtSecond' | 'forceAtThird' | 'forceAtHome' | 'doublePlay';
 export type ExtraBaseAttempt = 'hold' | 'safe' | 'out';
 
 export interface AdvancementPlan {
@@ -17,12 +24,21 @@ export interface AdvancementPlan {
 type BasesInPlay = [string | null, string | null, string | null];
 type Out = Extract<PlayAction, { type: 'out' }>;
 
-const hitDistance: Readonly<Record<Hit, BaseNumber>> = { single: 1, double: 2, triple: 3, homeRun: 4 };
+const hitDistance: Readonly<Record<Hit, BaseNumber>> = {
+  single: 1,
+  double: 2,
+  triple: 3,
+  homeRun: 4,
+};
 const baseNumbers = [1, 2, 3, 4] as const;
 const descendingBases = [2, 1, 0] as const;
 const forceTargets = { forceAtSecond: 2, forceAtThird: 3, forceAtHome: 4 } as const;
 
-export function resolveAdvancedPlay(outcome: PlayOutcome, context: AdvancedPlayContext, plan: AdvancementPlan): ResolvedPlay {
+export function resolveAdvancedPlay(
+  outcome: PlayOutcome,
+  context: AdvancedPlayContext,
+  plan: AdvancementPlan,
+): ResolvedPlay {
   if (isHit(outcome)) return resolveHit(outcome, context, plan);
   if (outcome === 'groundout') return resolveGroundBall(context, plan.ground ?? 'batterAtFirst');
   return resolvePlay(outcome, context);
@@ -49,10 +65,16 @@ function resolveGroundBall(context: AdvancedPlayContext, plan: GroundPlay): Reso
   return orderedPlay('groundout', destinations, actions, outs);
 }
 
-function resolveForce({ batterId, bases, outs }: AdvancedPlayContext, target: 2 | 3 | 4, trailingOuts: readonly Out[] = []): ResolvedPlay {
+function resolveForce(
+  { batterId, bases, outs }: AdvancedPlayContext,
+  target: 2 | 3 | 4,
+  trailingOuts: readonly Out[] = [],
+): ResolvedPlay {
   const forcedRunner = bases[target - 2];
   if (!forcedRunner) throw new Error('A force requires a runner.');
-  const actions: PlayAction[] = [{ type: 'out', playerId: forcedRunner, kind: 'force', base: target }];
+  const actions: PlayAction[] = [
+    { type: 'out', playerId: forcedRunner, kind: 'force', base: target },
+  ];
   const destinations: BasesInPlay = [trailingOuts.length ? null : batterId, null, null];
   for (const index of descendingBases) {
     const runner = bases[index];
@@ -61,10 +83,19 @@ function resolveForce({ batterId, bases, outs }: AdvancedPlayContext, target: 2 
     placeRunner(runner, baseNumbers[index + Number(forced)], destinations, actions);
   }
   actions.push(...trailingOuts);
-  return orderedPlay(trailingOuts.length ? 'doublePlay' : 'fieldersChoice', destinations, actions, outs);
+  return orderedPlay(
+    trailingOuts.length ? 'doublePlay' : 'fieldersChoice',
+    destinations,
+    actions,
+    outs,
+  );
 }
 
-function resolveHit(outcome: Hit, { batterId, bases, outs }: AdvancedPlayContext, plan: AdvancementPlan): ResolvedPlay {
+function resolveHit(
+  outcome: Hit,
+  { batterId, bases, outs }: AdvancedPlayContext,
+  plan: AdvancementPlan,
+): ResolvedPlay {
   const distance = hitDistance[outcome];
   const destinations: BasesInPlay = [null, null, null];
   const actions: PlayAction[] = [];
@@ -99,12 +130,22 @@ function resolveHit(outcome: Hit, { batterId, bases, outs }: AdvancedPlayContext
   };
 }
 
-function placeRunner(runner: string, base: BaseNumber, destinations: BasesInPlay, actions: PlayAction[]) {
+function placeRunner(
+  runner: string,
+  base: BaseNumber,
+  destinations: BasesInPlay,
+  actions: PlayAction[],
+) {
   if (base === 4) actions.push({ type: 'run', playerId: runner });
   else destinations[base - 1] = runner;
 }
 
-export function orderedPlay(outcome: PlayOutcome, bases: Bases, planned: readonly PlayAction[], previousOuts: number): ResolvedPlay {
+export function orderedPlay(
+  outcome: PlayOutcome,
+  bases: Bases,
+  planned: readonly PlayAction[],
+  previousOuts: number,
+): ResolvedPlay {
   let outsRecorded = 0;
   const actions: PlayAction[] = [];
   for (const action of planned) {
@@ -114,11 +155,17 @@ export function orderedPlay(outcome: PlayOutcome, bases: Bases, planned: readonl
 
   const last = actions.at(-1);
   // A third-out force or batter-runner out before first nullifies every run on the play.
-  const runsNullified = last?.type === 'out' && previousOuts + outsRecorded === 3 && last.kind !== 'tag';
+  const runsNullified =
+    last?.type === 'out' && previousOuts + outsRecorded === 3 && last.kind !== 'tag';
   const credited = runsNullified ? actions.filter(({ type }) => type === 'out') : actions;
   return {
-    outcome, bases, outsRecorded, actions: credited,
-    scoredPlayerIds: credited.flatMap((action) => action.type === 'run' ? [action.playerId] : []),
-    retirements: credited.flatMap((action) => action.type === 'out' ? [{ playerId: action.playerId, base: action.base }] : []),
+    outcome,
+    bases,
+    outsRecorded,
+    actions: credited,
+    scoredPlayerIds: credited.flatMap((action) => (action.type === 'run' ? [action.playerId] : [])),
+    retirements: credited.flatMap((action) =>
+      action.type === 'out' ? [{ playerId: action.playerId, base: action.base }] : [],
+    ),
   };
 }

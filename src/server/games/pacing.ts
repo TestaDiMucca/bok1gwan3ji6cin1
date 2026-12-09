@@ -4,15 +4,22 @@ import { gamePitcher, gamePlayers } from '#helpers/game-players';
 const neutral = 1;
 
 function multiplier(value: number | undefined, max: number): number {
-  return value === undefined || !Number.isFinite(value) ? neutral : Math.max(neutral, Math.min(max, value));
+  return value === undefined || !Number.isFinite(value)
+    ? neutral
+    : Math.max(neutral, Math.min(max, value));
 }
 
-export function pitchDelay(pitchMs: number, snapshot: Extract<ExhibitionSnapshot, { status: 'playing' | 'final' }>): number {
+export function pitchDelay(
+  pitchMs: number,
+  snapshot: Extract<ExhibitionSnapshot, { status: 'playing' | 'final' }>,
+): number {
   const { latest, position } = snapshot;
   if (!latest || pitchMs === 0) return pitchMs;
   if (position.batting !== latest.batting) return pitchMs * 4;
   if (latest.play) {
-    const nextBatter = gamePlayers(snapshot[position.batting]).find(({ id }) => id === position.batterId);
+    const nextBatter = gamePlayers(snapshot[position.batting]).find(
+      ({ id }) => id === position.batterId,
+    );
     return pitchMs * 2 * multiplier(nextBatter?.battingProfile?.boxSetup, 1.25);
   }
   const fielding = position.batting === 'away' ? 'home' : 'away';

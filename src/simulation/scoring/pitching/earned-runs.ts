@@ -1,12 +1,23 @@
-import type { BattingSide, GamePosition, PlateAppearanceEvent, RunnerPlayEvent } from '#models/game-result';
-import type { PlateAppearanceScoringContext, ScoringResolution } from '#simulation/scoring/plate-appearance-credits';
+import type {
+  BattingSide,
+  GamePosition,
+  PlateAppearanceEvent,
+  RunnerPlayEvent,
+} from '#models/game-result';
+import type {
+  PlateAppearanceScoringContext,
+  ScoringResolution,
+} from '#simulation/scoring/plate-appearance-credits';
 
 type Half = Pick<PlateAppearanceEvent, 'batting' | 'inning'>;
 type Bases = GamePosition['bases'];
 
 function openHalf({ batting, inning }: Half, bases: Bases = [null, null, null], outs = 0) {
   return {
-    batting, inning, bases, outs,
+    batting,
+    inning,
+    bases,
+    outs,
     trips: new Map<string, number>(),
     nextTrip: 0,
     actualRuns: new Set<number>(),
@@ -20,7 +31,8 @@ export function createEarnedRunTracker() {
   let current: Inning | undefined;
 
   function inningAt(event: Half): Inning {
-    if (current?.batting !== event.batting || current.inning !== event.inning) current = openHalf(event);
+    if (current?.batting !== event.batting || current.inning !== event.inning)
+      current = openHalf(event);
     return current;
   }
 
@@ -29,7 +41,9 @@ export function createEarnedRunTracker() {
   }
 
   function record(
-    play: PlateAppearanceEvent, context: PlateAppearanceScoringContext, actualRuns = play.scoredPlayerIds,
+    play: PlateAppearanceEvent,
+    context: PlateAppearanceScoringContext,
+    actualRuns = play.scoredPlayerIds,
     cleanRuns?: (before: Bases, resolution: ScoringResolution) => readonly string[],
   ): number {
     const inning = inningAt(play);
@@ -47,7 +61,8 @@ export function createEarnedRunTracker() {
   function recordRunner(play: RunnerPlayEvent) {
     const inning = inningAt(play);
     const { from, to, runnerId, outcome } = play;
-    if (inning.outs >= 3 || inning.bases[from - 1] !== runnerId || inning.bases[to - 1] !== null) return false;
+    if (inning.outs >= 3 || inning.bases[from - 1] !== runnerId || inning.bases[to - 1] !== null)
+      return false;
 
     const bases: [string | null, string | null, string | null] = [...inning.bases];
     bases[from - 1] = null;
@@ -60,7 +75,7 @@ export function createEarnedRunTracker() {
   function replaceRunner(side: BattingSide, outgoing: string, incoming: string) {
     if (current?.batting !== side) return;
     const [first, second, third] = current.bases;
-    const replace = (id: string | null) => id === outgoing ? incoming : id;
+    const replace = (id: string | null) => (id === outgoing ? incoming : id);
     current.bases = [replace(first), replace(second), replace(third)];
     const trip = current.trips.get(outgoing);
     if (trip !== undefined) current.trips.set(incoming, trip);
@@ -70,15 +85,32 @@ export function createEarnedRunTracker() {
   return { beginHalf, record, recordRunner, replaceRunner };
 }
 
-function errorlessPlay(inning: Inning, play: PlateAppearanceEvent, context: PlateAppearanceScoringContext): ScoringResolution {
+function errorlessPlay(
+  inning: Inning,
+  play: PlateAppearanceEvent,
+  context: PlateAppearanceScoringContext,
+): ScoringResolution {
   // The automatic runner is absent from the reconstruction and costs no out.
-  const differs = inning.outs !== context.outsBefore || inning.bases.some((runner, index) => runner !== context.basesBefore[index]);
-  if (differs || play.outcome === 'reachedOnError') return context.reconstruct(inning.bases, inning.outs);
-  return { bases: context.basesAfter, outsRecorded: play.outsRecorded, scoredPlayerIds: play.scoredPlayerIds,
-    outcome: play.outcome, actions: play.actions };
+  const differs =
+    inning.outs !== context.outsBefore ||
+    inning.bases.some((runner, index) => runner !== context.basesBefore[index]);
+  if (differs || play.outcome === 'reachedOnError')
+    return context.reconstruct(inning.bases, inning.outs);
+  return {
+    bases: context.basesAfter,
+    outsRecorded: play.outsRecorded,
+    scoredPlayerIds: play.scoredPlayerIds,
+    outcome: play.outcome,
+    actions: play.actions,
+  };
 }
 
-function matchingRuns(inning: Inning, scorers: readonly string[], runs: Set<number>, otherRuns: ReadonlySet<number>): number {
+function matchingRuns(
+  inning: Inning,
+  scorers: readonly string[],
+  runs: Set<number>,
+  otherRuns: ReadonlySet<number>,
+): number {
   let earned = 0;
   for (const runner of scorers) {
     let trip = inning.trips.get(runner);

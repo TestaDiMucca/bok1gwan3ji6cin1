@@ -1,5 +1,12 @@
 node_modules/
 dist/
+
 playwright-report/
+calibration/
+*calibration.md
 test-results/
+
 /.baseball-data/
+
+
+/examples/

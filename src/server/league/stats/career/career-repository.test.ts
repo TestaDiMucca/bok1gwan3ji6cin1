@@ -8,8 +8,17 @@ import { readPlayerCareer } from './career-repository.ts';
 import { initializeLeague } from '#server/league/repository';
 
 const pitching = { outs: 3, hits: 1, runs: 1, walks: 0, strikeouts: 1, pitches: 12 };
-const empty: TeamBoxScore = { innings: [0], runs: 0, hits: 0, errors: 0, fairContacts: 0, groundBalls: 0, batting: [], pitching,
-  pitchingAppearances: [] };
+const empty: TeamBoxScore = {
+  innings: [0],
+  runs: 0,
+  hits: 0,
+  errors: 0,
+  fairContacts: 0,
+  groundBalls: 0,
+  batting: [],
+  pitching,
+  pitchingAppearances: [],
+};
 
 it('uses frozen teams and final box credits across seasons and phases, including archived shared games', () => {
   using database = openLeagueDatabase();
@@ -20,51 +29,204 @@ it('uses frozen teams and final box credits across seasons and phases, including
       SELECT 'continental-2', league_id, 2, seed, preset, rules, tuning_profile FROM seasons WHERE id='continental-1';
     UPDATE teams SET name='Current Club Name' WHERE id='north-1';
   `);
-  const id = String(database.prepare("SELECT id FROM roster_players WHERE team_id='north-1' AND role='batter' ORDER BY slot LIMIT 1").get()?.id);
-  const hometown = database.prepare('SELECT id,name FROM world_cities ORDER BY id LIMIT 1').get()!;
-  database.prepare(`UPDATE roster_players SET player=json_patch(player, json(?)) WHERE id=?`).run(
-    JSON.stringify({ nickname: 'Ace', hometown: hometown.id, age: 28, height: 185, weight: 90, hobbies: 'Chess', bats: 'switch', throws: 'right' }), id,
+  const id = String(
+    database
+      .prepare(
+        "SELECT id FROM roster_players WHERE team_id='north-1' AND role='batter' ORDER BY slot LIMIT 1",
+      )
+      .get()?.id,
   );
-  const starter = String(database.prepare("SELECT id FROM roster_players WHERE team_id='north-1' AND role='pitcher' ORDER BY slot LIMIT 1").get()?.id);
-  const hitter = (atBats: number, hits: number) => ({ playerId: id, atBats, hits, runs: hits, runsBattedIn: hits, walks: 0, strikeouts: 0 });
+  const hometown = database.prepare('SELECT id,name FROM world_cities ORDER BY id LIMIT 1').get()!;
+  database
+    .prepare(`UPDATE roster_players SET player=json_patch(player, json(?)) WHERE id=?`)
+    .run(
+      JSON.stringify({
+        nickname: 'Ace',
+        hometown: hometown.id,
+        age: 28,
+        height: 185,
+        weight: 90,
+        hobbies: 'Chess',
+        bats: 'switch',
+        throws: 'right',
+      }),
+      id,
+    );
+  const starter = String(
+    database
+      .prepare(
+        "SELECT id FROM roster_players WHERE team_id='north-1' AND role='pitcher' ORDER BY slot LIMIT 1",
+      )
+      .get()?.id,
+  );
+  const hitter = (atBats: number, hits: number) => ({
+    playerId: id,
+    atBats,
+    hits,
+    runs: hits,
+    runsBattedIn: hits,
+    walks: 0,
+    strikeouts: 0,
+  });
   const saved: TeamBoxScore = {
-    ...empty, batting: [hitter(4, 1)],
-    pitchingAppearances: [{ ...pitching, playerId: id, started: false,
-      details: { strikes: 8, battersFaced: 3, homeRunsAllowed: 0, groundOuts: 2, airOuts: 0, earnedRuns: 0, hitBatters: 1 } }],
+    ...empty,
+    batting: [hitter(4, 1)],
+    pitchingAppearances: [
+      {
+        ...pitching,
+        playerId: id,
+        started: false,
+        details: {
+          strikes: 8,
+          battersFaced: 3,
+          homeRunsAllowed: 0,
+          groundOuts: 2,
+          airOuts: 0,
+          earnedRuns: 0,
+          hitBatters: 1,
+        },
+      },
+    ],
     fielding: [
-      { playerId: id, position: 'C', games: 1, starts: 1, outs: 12, putouts: 2, assists: 1, errors: 1, doublePlays: 0 },
-      { playerId: id, position: 'LF', games: 1, starts: 0, outs: 15, putouts: 3, assists: 1, errors: 0, doublePlays: 1 },
-    ], details: { batting: { [id]: { doubles: 0, triples: 0, homeRuns: 1, totalBases: 4, plateAppearances: 4, hitByPitch: 0, sacrificeFlies: 0 } }, pitching: {} },
+      {
+        playerId: id,
+        position: 'C',
+        games: 1,
+        starts: 1,
+        outs: 12,
+        putouts: 2,
+        assists: 1,
+        errors: 1,
+        doublePlays: 0,
+      },
+      {
+        playerId: id,
+        position: 'LF',
+        games: 1,
+        starts: 0,
+        outs: 15,
+        putouts: 3,
+        assists: 1,
+        errors: 0,
+        doublePlays: 1,
+      },
+    ],
+    details: {
+      batting: {
+        [id]: {
+          doubles: 0,
+          triples: 0,
+          homeRuns: 1,
+          totalBases: 4,
+          plateAppearances: 4,
+          hitByPitch: 0,
+          sacrificeFlies: 0,
+        },
+      },
+      pitching: {},
+    },
   };
-  const club = { id: 'north-1', name: 'Frozen Club', abbreviation: 'FC', location: 'Old town', lineup: [{ id, name: 'Recorded Player', position: 'C' }],
-    startingPitcher: { id: starter, name: 'Starter', throws: 'right' } };
+  const club = {
+    id: 'north-1',
+    name: 'Frozen Club',
+    abbreviation: 'FC',
+    location: 'Old town',
+    lineup: [{ id, name: 'Recorded Player', position: 'C' }],
+    startingPitcher: { id: starter, name: 'Starter', throws: 'right' },
+  };
 
-  persist(database, 'legacy', 'continental-1', 'regular', {
-    home: { ...empty, batting: [hitter(2, 2)], pitchingAppearances: undefined }, away: { ...empty, batting: [{ ...hitter(4, 1), playerId: 'opponent' }] },
-  }, { home: club }, { engine: 2, homeRuns: { opponent: 1 } });
-  persist(database, 'shared', 'coastal-1', 'regular', { away: saved, home: empty }, { away: club }, { shared: true, homeRuns: { [id]: 1 } });
-  persist(database, 'playoff', 'continental-2', 'postseason', { home: { ...saved, batting: [hitter(4, 4)] }, away: empty }, { home: club });
-  persist(database, 'pre-regulation-forfeit', 'continental-2', 'regular', { home: { ...saved, batting: [hitter(99, 99)] }, away: empty }, { home: club }, { countsStats: false });
+  persist(
+    database,
+    'legacy',
+    'continental-1',
+    'regular',
+    {
+      home: { ...empty, batting: [hitter(2, 2)], pitchingAppearances: undefined },
+      away: { ...empty, batting: [{ ...hitter(4, 1), playerId: 'opponent' }] },
+    },
+    { home: club },
+    { engine: 2, homeRuns: { opponent: 1 } },
+  );
+  persist(
+    database,
+    'shared',
+    'coastal-1',
+    'regular',
+    { away: saved, home: empty },
+    { away: club },
+    { shared: true, homeRuns: { [id]: 1 } },
+  );
+  persist(
+    database,
+    'playoff',
+    'continental-2',
+    'postseason',
+    { home: { ...saved, batting: [hitter(4, 4)] }, away: empty },
+    { home: club },
+  );
+  persist(
+    database,
+    'pre-regulation-forfeit',
+    'continental-2',
+    'regular',
+    { home: { ...saved, batting: [hitter(99, 99)] }, away: empty },
+    { home: club },
+    { countsStats: false },
+  );
 
   const career = readPlayerCareer(database, id)!;
   expect(career).not.toHaveProperty('battingProfile');
-  expect(career.biography).toMatchObject({ nickname: 'Ace', hometown: hometown.name, age: 28, height: 185, weight: 90,
-    hobbies: 'Chess', bats: 'switch', throws: 'right' });
+  expect(career.biography).toMatchObject({
+    nickname: 'Ace',
+    hometown: hometown.name,
+    age: 28,
+    height: 185,
+    weight: 90,
+    hobbies: 'Chess',
+    bats: 'switch',
+    throws: 'right',
+  });
   const old = career.seasons.find(({ seasonId }) => seasonId === 'continental-1')!;
-  const modern = career.seasons.find(({ seasonId, phase }) => seasonId === 'continental-2' && phase === 'regular')!;
+  const modern = career.seasons.find(
+    ({ seasonId, phase }) => seasonId === 'continental-2' && phase === 'regular',
+  )!;
   expect(career.team.name).toBe('Current Club Name');
   expect(old.fieldingAvailability).toBe('unavailable');
   expect(old.fielding).toEqual([]);
   expect(old.batting).toMatchObject({ hits: 2, doubles: null, triples: null, totalBases: null });
-  expect(modern.team).toMatchObject({ id: 'north-1', name: 'Frozen Club', leagueId: 'continental' });
+  expect(modern.team).toMatchObject({
+    id: 'north-1',
+    name: 'Frozen Club',
+    leagueId: 'continental',
+  });
   expect(modern.fieldingAvailability).toBe('recorded');
-  expect(modern.fielding.map(({ position, games, starts, outs }) => [position, games, starts, outs])).toEqual([['C', 1, 1, 12], ['LF', 1, 0, 15]]);
-  expect(modern.pitching).toMatchObject({ starts: 0, appearances: 1, outs: 3, earnedRuns: 0, homeRunsAllowed: 0, battersFaced: 3,
-    strikes: 8, groundOuts: 2, airOuts: 0 });
+  expect(
+    modern.fielding.map(({ position, games, starts, outs }) => [position, games, starts, outs]),
+  ).toEqual([
+    ['C', 1, 1, 12],
+    ['LF', 1, 0, 15],
+  ]);
+  expect(modern.pitching).toMatchObject({
+    starts: 0,
+    appearances: 1,
+    outs: 3,
+    earnedRuns: 0,
+    homeRunsAllowed: 0,
+    battersFaced: 3,
+    strikes: 8,
+    groundOuts: 2,
+    airOuts: 0,
+  });
   expect(modern.batting).toMatchObject({ doubles: 0, triples: 0, totalBases: 4 });
   expect(sluggingPercentage(modern.batting!.totalBases, modern.batting!.atBats)).toBe(1);
   const { regular, postseason } = career.totals;
-  expect(regular.batting).toMatchObject({ games: 2, atBats: 6, hits: 3, homeRuns: 1, totalBases: null });
+  expect(regular.batting).toMatchObject({
+    games: 2,
+    atBats: 6,
+    hits: 3,
+    homeRuns: 1,
+    totalBases: null,
+  });
   expect(battingAverage(regular.batting!)).toBe(0.5);
   expect(sluggingPercentage(regular.batting!.totalBases, regular.batting!.atBats)).toBeNull();
   expect(regular.fieldingAvailability).toBe('partial');
@@ -72,23 +234,67 @@ it('uses frozen teams and final box credits across seasons and phases, including
   expect(postseason.batting).toMatchObject({ games: 1, hits: 4 });
   expect(readPlayerCareer(database, id, 'coastal')).toBeUndefined();
   expect(readPlayerCareer(database, starter)?.totals.regular.pitching).toMatchObject({
-    appearances: 1, starts: 1, homeRunsAllowed: 1, earnedRuns: 1, strikes: null, battersFaced: null,
+    appearances: 1,
+    starts: 1,
+    homeRunsAllowed: 1,
+    earnedRuns: 1,
+    strikes: null,
+    battersFaced: null,
   });
 
   database.prepare('DELETE FROM roster_players WHERE id=?').run(id);
-  expect(readPlayerCareer(database, id)).toMatchObject({ name: 'Recorded Player', team: { id: 'north-1', name: 'Frozen Club' } });
+  expect(readPlayerCareer(database, id)).toMatchObject({
+    name: 'Recorded Player',
+    team: { id: 'north-1', name: 'Frozen Club' },
+  });
 });
 
-function persist(database: DatabaseSync, id: string, season: string, phase: GamePhase, box: GameBoxScore, fixture: object, options: {
-  engine?: number; shared?: boolean; countsStats?: boolean; homeRuns?: Record<string, number>;
-} = {}) {
+function persist(
+  database: DatabaseSync,
+  id: string,
+  season: string,
+  phase: GamePhase,
+  box: GameBoxScore,
+  fixture: object,
+  options: {
+    engine?: number;
+    shared?: boolean;
+    countsStats?: boolean;
+    homeRuns?: Record<string, number>;
+  } = {},
+) {
   const { engine = 7, shared, countsStats = true, homeRuns = {} } = options;
-  const slate = Number(database.prepare('SELECT count(*) AS total FROM scheduled_games').get()?.total) + 1;
-  const home = shared ? database.prepare("SELECT id FROM teams WHERE id LIKE 'coastal-%' ORDER BY id LIMIT 1").get()?.id : 'north-1';
-  database.prepare(`INSERT INTO scheduled_games (id,season_id,slate,slot,away_team_id,home_team_id,phase,away_season_id,away_slot)
-    VALUES (?,?,?,1,?,?,?,?,?)`).run(id, season, slate, shared ? 'north-1' : 'north-2', home!, phase, shared ? 'continental-2' : null, shared ? 1 : null);
-  database.prepare(`INSERT INTO league_game_runs (game_id,inputs,snapshot,cursor,status,inning,batting,away_runs,home_runs,away_hits,home_hits,away_errors,home_errors)
-    VALUES (?,?,'{}',0,'final',9,'away',0,1,0,1,0,0)`).run(id, JSON.stringify({ engine, fixture }));
-  database.prepare(`INSERT INTO league_game_results (game_id,completed_at,box_score,home_runs_by_batter,detail_retained,counts_stats)
-    VALUES (?,?,?,?,0,?)`).run(id, slate, JSON.stringify(box), JSON.stringify(homeRuns), Number(countsStats));
+  const slate =
+    Number(database.prepare('SELECT count(*) AS total FROM scheduled_games').get()?.total) + 1;
+  const home = shared
+    ? database.prepare("SELECT id FROM teams WHERE id LIKE 'coastal-%' ORDER BY id LIMIT 1").get()
+        ?.id
+    : 'north-1';
+  database
+    .prepare(
+      `INSERT INTO scheduled_games (id,season_id,slate,slot,away_team_id,home_team_id,phase,away_season_id,away_slot)
+    VALUES (?,?,?,1,?,?,?,?,?)`,
+    )
+    .run(
+      id,
+      season,
+      slate,
+      shared ? 'north-1' : 'north-2',
+      home!,
+      phase,
+      shared ? 'continental-2' : null,
+      shared ? 1 : null,
+    );
+  database
+    .prepare(
+      `INSERT INTO league_game_runs (game_id,inputs,snapshot,cursor,status,inning,batting,away_runs,home_runs,away_hits,home_hits,away_errors,home_errors)
+    VALUES (?,?,'{}',0,'final',9,'away',0,1,0,1,0,0)`,
+    )
+    .run(id, JSON.stringify({ engine, fixture }));
+  database
+    .prepare(
+      `INSERT INTO league_game_results (game_id,completed_at,box_score,home_runs_by_batter,detail_retained,counts_stats)
+    VALUES (?,?,?,?,0,?)`,
+    )
+    .run(id, slate, JSON.stringify(box), JSON.stringify(homeRuns), Number(countsStats));
 }

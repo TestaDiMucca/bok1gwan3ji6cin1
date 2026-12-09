@@ -5,7 +5,12 @@ import type { PitchingTuning } from '#simulation/models/tuning';
 
 export type PitchingMatchup = Readonly<Record<BattingSide, PitchRepertoire>>;
 
-export function selectPitch(repertoire: PitchRepertoire, count: Count, tuning: PitchingTuning, random: Random): Pitch {
+export function selectPitch(
+  repertoire: PitchRepertoire,
+  count: Count,
+  tuning: PitchingTuning,
+  random: Random,
+): Pitch {
   const [first, ...other] = repertoire;
   const choices: Weights<PitchOffering> = [
     [first, tuning.mix[first.kind]],
@@ -19,7 +24,11 @@ export function selectPitch(repertoire: PitchRepertoire, count: Count, tuning: P
   return { kind: offering.kind, velocity, ...location };
 }
 
-function pitchLocation(inZone: boolean, chaseWidth: number, random: Random): Pick<Pitch, 'x' | 'y'> {
+function pitchLocation(
+  inZone: boolean,
+  chaseWidth: number,
+  random: Random,
+): Pick<Pitch, 'x' | 'y'> {
   const across = random() * 2 - 1;
   if (inZone) return { x: across, y: random() * 2 - 1 };
 

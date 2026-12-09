@@ -17,8 +17,20 @@ export function SeasonSelection() {
     else search.delete('season');
     change(search);
   }
-  return <SelectField label={managementCopy.season} value={query.get('season') ?? ''} onChange={(event) => changeSeason(event.target.value)}>
-    <option value="">{managementCopy.latestSeason} · {copy.namedSeason(seasons[0].number, seasons[0].name)}</option>
-    {seasons.map(({ number, name }) => <option key={number} value={number}>{copy.namedSeason(number, name)}</option>)}
-  </SelectField>;
+  return (
+    <SelectField
+      label={managementCopy.season}
+      value={query.get('season') ?? ''}
+      onChange={(event) => changeSeason(event.target.value)}
+    >
+      <option value="">
+        {managementCopy.latestSeason} · {copy.namedSeason(seasons[0].number, seasons[0].name)}
+      </option>
+      {seasons.map(({ number, name }) => (
+        <option key={number} value={number}>
+          {copy.namedSeason(number, name)}
+        </option>
+      ))}
+    </SelectField>
+  );
 }

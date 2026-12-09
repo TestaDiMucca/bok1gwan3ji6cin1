@@ -5,14 +5,35 @@ import { createPlayback } from './playback.ts';
 import { pitchDelay } from './pacing.ts';
 
 it('scales ordinary pitch delays and between-batter waits while preserving defaults and events', () => {
-  const original = createPlayback({ fixture: exhibitionFixture, pitchers: exhibitionPitching, tuning: exhibitionTuning, engine: 1 });
+  const original = createPlayback({
+    fixture: exhibitionFixture,
+    pitchers: exhibitionPitching,
+    tuning: exhibitionTuning,
+    engine: 1,
+  });
   const fixture = {
     ...exhibitionFixture,
-    away: { ...exhibitionFixture.away, lineup: exhibitionFixture.away.lineup.map((batter) => ({ ...batter, battingProfile: { boxSetup: 1.25 } })) },
-    home: { ...exhibitionFixture.home, startingPitcher: { ...exhibitionFixture.home.startingPitcher,
-      pitchingProfile: { pitchPace: 1.75, stretchPace: 1.2 } } },
+    away: {
+      ...exhibitionFixture.away,
+      lineup: exhibitionFixture.away.lineup.map((batter) => ({
+        ...batter,
+        battingProfile: { boxSetup: 1.25 },
+      })),
+    },
+    home: {
+      ...exhibitionFixture.home,
+      startingPitcher: {
+        ...exhibitionFixture.home.startingPitcher,
+        pitchingProfile: { pitchPace: 1.75, stretchPace: 1.2 },
+      },
+    },
   };
-  const timed = createPlayback({ fixture, pitchers: exhibitionPitching, tuning: exhibitionTuning, engine: 1 });
+  const timed = createPlayback({
+    fixture,
+    pitchers: exhibitionPitching,
+    tuning: exhibitionTuning,
+    engine: 1,
+  });
   const observed = new Set<string>();
   while (timed.snapshot().status === 'playing' && observed.size < 4) {
     const event = timed.advance();
@@ -24,10 +45,19 @@ it('scales ordinary pitch delays and between-batter waits while preserving defau
     const delay = pitchDelay(100, snapshot);
     expect(pitchDelay(200, snapshot)).toBe(delay * 2);
     expect(pitchDelay(0, snapshot)).toBe(0);
-    if (snapshot.position.batting === 'home') { expect([base, delay]).toEqual([400, 400]); observed.add('change'); }
-    else if (event.play) { expect([base, delay]).toEqual([200, 250]); observed.add('batter'); }
-    else if (snapshot.position.bases.some(Boolean)) { expect([base, delay]).toEqual([100, 200]); observed.add('stretch'); }
-    else { expect([base, delay]).toEqual([100, 175]); observed.add('pitch'); }
+    if (snapshot.position.batting === 'home') {
+      expect([base, delay]).toEqual([400, 400]);
+      observed.add('change');
+    } else if (event.play) {
+      expect([base, delay]).toEqual([200, 250]);
+      observed.add('batter');
+    } else if (snapshot.position.bases.some(Boolean)) {
+      expect([base, delay]).toEqual([100, 200]);
+      observed.add('stretch');
+    } else {
+      expect([base, delay]).toEqual([100, 175]);
+      observed.add('pitch');
+    }
   }
   expect(observed).toEqual(new Set(['change', 'batter', 'pitch', 'stretch']));
 });

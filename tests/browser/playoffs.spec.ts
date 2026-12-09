@@ -2,44 +2,113 @@ import { expect, test } from '@playwright/test';
 import type { LeagueGameScore, LeagueTeamSummary } from '#models/league/league';
 import type { PlayoffBracket, PlayoffSeed } from '#models/league/playoffs';
 
-const clubs: readonly LeagueTeamSummary[] = ['Breakwater Gulls', 'Ironwood Foxes', 'Limestone Oaks', 'Cedar Point Owls'].map((name, index) => ({
-  id: `playoff-club-${index}`, name, location: 'Playoff fixture', abbreviation: ['BRK', 'IRN', 'LIM', 'CED'][index],
+const clubs: readonly LeagueTeamSummary[] = [
+  'Breakwater Gulls',
+  'Ironwood Foxes',
+  'Limestone Oaks',
+  'Cedar Point Owls',
+].map((name, index) => ({
+  id: `playoff-club-${index}`,
+  name,
+  location: 'Playoff fixture',
+  abbreviation: ['BRK', 'IRN', 'LIM', 'CED'][index],
 }));
 const seeds: readonly PlayoffSeed[] = clubs.map((team, index) => ({
-  team, seed: index + 1, berth: index < 2 ? 'division' : 'wildCard', tiebreak: index === 0 ? 'headToHead' : undefined,
+  team,
+  seed: index + 1,
+  berth: index < 2 ? 'division' : 'wildCard',
+  tiebreak: index === 0 ? 'headToHead' : undefined,
 }));
 const finalScore: LeagueGameScore = {
-  state: 'final', inning: 9, batting: 'home',
-  away: { innings: [0], runs: 0, hits: 4, errors: 0 }, home: { innings: [2], runs: 2, hits: 6, errors: 0 },
+  state: 'final',
+  inning: 9,
+  batting: 'home',
+  away: { innings: [0], runs: 0, hits: 4, errors: 0 },
+  home: { innings: [2], runs: 2, hits: 6, errors: 0 },
 };
 const bracket: PlayoffBracket = {
   seeds,
   champion: clubs[0],
   series: [
-    { id: 'semifinal-1', round: 'semifinal', bestOf: 3, higher: seeds[0], lower: seeds[3], wins: { higher: 2, lower: 0 }, winner: seeds[0], games: [
-      { id: 'browser-playoff-game', seriesId: 'semifinal-1', gameNumber: 1, slate: 7, away: clubs[3], home: clubs[0], status: finalScore },
-    ] },
-    { id: 'semifinal-2', round: 'semifinal', bestOf: 3, higher: seeds[1], lower: seeds[2], wins: { higher: 2, lower: 1 }, winner: seeds[1], games: [] },
-    { id: 'final', round: 'final', bestOf: 5, higher: seeds[0], lower: seeds[1], wins: { higher: 3, lower: 1 }, winner: seeds[0], games: [] },
+    {
+      id: 'semifinal-1',
+      round: 'semifinal',
+      bestOf: 3,
+      higher: seeds[0],
+      lower: seeds[3],
+      wins: { higher: 2, lower: 0 },
+      winner: seeds[0],
+      games: [
+        {
+          id: 'browser-playoff-game',
+          seriesId: 'semifinal-1',
+          gameNumber: 1,
+          slate: 7,
+          away: clubs[3],
+          home: clubs[0],
+          status: finalScore,
+        },
+      ],
+    },
+    {
+      id: 'semifinal-2',
+      round: 'semifinal',
+      bestOf: 3,
+      higher: seeds[1],
+      lower: seeds[2],
+      wins: { higher: 2, lower: 1 },
+      winner: seeds[1],
+      games: [],
+    },
+    {
+      id: 'final',
+      round: 'final',
+      bestOf: 5,
+      higher: seeds[0],
+      lower: seeds[1],
+      wins: { higher: 3, lower: 1 },
+      winner: seeds[0],
+      games: [],
+    },
   ],
 };
 
-test('the league bracket reveals seeds, series scores and playoff game navigation', async ({ page }) => {
+test('the league bracket reveals seeds, series scores and playoff game navigation', async ({
+  page,
+}) => {
   let published = false;
-  await page.route('**/api/league/playoffs', (route) => route.fulfill({ json: published ? bracket : null }));
-  await page.route('**/api/league/games/browser-playoff-game*', (route) => route.fulfill({ json: {
-    snapshot: null, phase: 'postseason', cursor: 0, events: [],
-  } }));
+  await page.route('**/api/league/playoffs', (route) =>
+    route.fulfill({ json: published ? bracket : null }),
+  );
+  await page.route('**/api/league/games/browser-playoff-game*', (route) =>
+    route.fulfill({
+      json: {
+        snapshot: null,
+        phase: 'postseason',
+        cursor: 0,
+        events: [],
+      },
+    }),
+  );
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/league/playoffs');
-  await expect(page.getByRole('navigation', { name: 'League', exact: true }).getByRole('link', { name: 'Playoffs' })).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: 'Playoffs', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(
+    page
+      .getByRole('navigation', { name: 'League', exact: true })
+      .getByRole('link', { name: 'Playoffs' }),
+  ).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Playoffs', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await expect(page.getByText('The bracket will be set after the regular season.')).toBeVisible();
   published = true;
   const first = page.getByRole('article', { name: 'Semifinal 1' });
   await expect(first.getByText('Tiebreak · Head-to-head record', { exact: true })).toBeVisible();
   await expect(first.getByText('2 series wins', { exact: true })).toHaveCount(1);
-  await expect(page.getByRole('region', { name: 'Champion', exact: true })).toContainText('Breakwater Gulls');
+  await expect(page.getByRole('region', { name: 'Champion', exact: true })).toContainText(
+    'Breakwater Gulls',
+  );
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
   const firstGame = first.getByRole('link', { name: /Game 1 · .* · Final/ });
@@ -47,7 +116,10 @@ test('the league bracket reveals seeds, series scores and playoff game navigatio
   await expect(page).toHaveURL('/league/games/browser-playoff-game');
   await expect(page.getByText('Waiting for first pitch.')).toBeVisible();
   const trail = page.getByRole('navigation', { name: 'Breadcrumb' });
-  await expect(trail.getByRole('link', { name: 'Playoffs' })).toHaveAttribute('href', '/league/schedule?panel=playoffs');
+  await expect(trail.getByRole('link', { name: 'Playoffs' })).toHaveAttribute(
+    'href',
+    '/league/schedule?panel=playoffs',
+  );
   await expect(trail.getByRole('link', { name: 'Schedule' })).toHaveCount(0);
 });
 
@@ -58,27 +130,62 @@ test('spectators can start the exhibition tournament and open a bracket game', a
   await expect(page.getByRole('region', { name: 'Semifinals' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start tournament' })).toBeEnabled();
   await page.getByRole('button', { name: 'Start tournament' }).click();
-  const gameLink = page.getByRole('region', { name: 'Semifinals' }).getByRole('link', { name: /^Game 1 ·/ }).first();
+  const gameLink = page
+    .getByRole('region', { name: 'Semifinals' })
+    .getByRole('link', { name: /^Game 1 ·/ })
+    .first();
   await expect(gameLink).toBeVisible();
   const href = await gameLink.getAttribute('href');
   expect(href).toMatch(/^\/exhibition\/tournament\/games\//);
   await gameLink.click();
   await expect(page).toHaveURL(href!);
   await expect(page.getByLabel('Latest pitch')).toContainText('mph', { timeout: 15_000 });
-  await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Exhibition tournament' }))
-    .toHaveAttribute('href', '/exhibition/tournament');
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Breadcrumb' })
+      .getByRole('link', { name: 'Exhibition tournament' }),
+  ).toHaveAttribute('href', '/exhibition/tournament');
 });
 
 test('standings reveal playoff seeds without replacing games behind', async ({ page }) => {
-  await page.route('**/api/league/standings', (route) => route.fulfill({ json: [{ id: 'fixture', name: 'Fixture division', clubs: [
-    { team: clubs[0], wins: 5, losses: 1, percentage: 5 / 6, gamesBack: 0, runsFor: 14, runsAgainst: 8,
-      playoffSeed: { seed: 1, berth: 'division', tiebreak: 'headToHead' } },
-    { team: clubs[1], wins: 1, losses: 5, percentage: 1 / 6, gamesBack: 4, runsFor: 8, runsAgainst: 14 },
-  ] }] }));
+  await page.route('**/api/league/standings', (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: 'fixture',
+          name: 'Fixture division',
+          clubs: [
+            {
+              team: clubs[0],
+              wins: 5,
+              losses: 1,
+              percentage: 5 / 6,
+              gamesBack: 0,
+              runsFor: 14,
+              runsAgainst: 8,
+              playoffSeed: { seed: 1, berth: 'division', tiebreak: 'headToHead' },
+            },
+            {
+              team: clubs[1],
+              wins: 1,
+              losses: 5,
+              percentage: 1 / 6,
+              gamesBack: 4,
+              runsFor: 8,
+              runsAgainst: 14,
+            },
+          ],
+        },
+      ],
+    }),
+  );
   await page.goto('/league/standings');
   const table = page.getByRole('table', { name: 'Fixture division' });
   await expect(table.getByRole('columnheader', { name: 'GB', exact: true })).toBeVisible();
   await expect(table.getByRole('columnheader', { name: 'Seed', exact: true })).toBeVisible();
-  await expect(table.getByRole('link', { name: /Seed 1 · Division winner/ })).toHaveAttribute('href', '/league/schedule?panel=playoffs');
+  await expect(table.getByRole('link', { name: /Seed 1 · Division winner/ })).toHaveAttribute(
+    'href',
+    '/league/schedule?panel=playoffs',
+  );
   await expect(table.getByRole('row').last().getByRole('cell').last()).toHaveText('–');
 });

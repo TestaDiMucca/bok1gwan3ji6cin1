@@ -4,7 +4,9 @@ export function ReadError({ message, retry }: { message: string; retry: () => vo
   return (
     <div className="league-panel league-empty">
       <p role="alert">{message}</p>
-      <button type="button" className="league-action" onClick={retry}>{copy.retry}</button>
+      <button type="button" className="league-action" onClick={retry}>
+        {copy.retry}
+      </button>
     </div>
   );
 }

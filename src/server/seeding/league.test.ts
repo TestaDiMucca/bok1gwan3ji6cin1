@@ -15,54 +15,96 @@ describe('league seeding', () => {
     expect(new Set(full.rosters.map(({ team }) => team.abbreviation)).size).toBe(10);
     expect(new Set(full.rosters.map(({ style }) => style)).size).toBe(5);
 
-    const players = full.rosters.flatMap(({ lineup, rotation, bench, bullpen }) => [...lineup, ...rotation, ...bench, ...bullpen]);
+    const players = full.rosters.flatMap(({ lineup, rotation, bench, bullpen }) => [
+      ...lineup,
+      ...rotation,
+      ...bench,
+      ...bullpen,
+    ]);
     expect(new Set(players.map(({ id }) => id)).size).toBe(250);
-    expect(players.every(({ name, firstName, lastName }) => firstName && lastName &&
-      (name === `${firstName} ${lastName}` || name === `${lastName} ${firstName}`))).toBe(true);
+    expect(
+      players.every(
+        ({ name, firstName, lastName }) =>
+          firstName &&
+          lastName &&
+          (name === `${firstName} ${lastName}` || name === `${lastName} ${firstName}`),
+      ),
+    ).toBe(true);
     expect(new Set(players.map(({ name }) => name)).size).toBeGreaterThan(225);
-    expect(players.every(({ traits }) => traits && Object.keys(traits).length === 5 &&
-      Object.values(traits).every((value) => value >= -1 && value <= 1))).toBe(true);
+    expect(
+      players.every(
+        ({ traits }) =>
+          traits &&
+          Object.keys(traits).length === 5 &&
+          Object.values(traits).every((value) => value >= -1 && value <= 1),
+      ),
+    ).toBe(true);
     expect(new Set(players.map(({ traits }) => traits?.reads)).size).toBeGreaterThan(30);
     for (const { lineup, rotation, bench, bullpen } of full.rosters) {
-      expect(lineup.map(({ position }) => position).sort()).toEqual(['1B', '2B', '3B', 'C', 'CF', 'DH', 'LF', 'RF', 'SS']);
-      expect(new Set(lineup.map(({ battingProfile }) => JSON.stringify(battingProfile))).size).toBeGreaterThan(1);
+      expect(lineup.map(({ position }) => position).sort()).toEqual([
+        '1B',
+        '2B',
+        '3B',
+        'C',
+        'CF',
+        'DH',
+        'LF',
+        'RF',
+        'SS',
+      ]);
+      expect(
+        new Set(lineup.map(({ battingProfile }) => JSON.stringify(battingProfile))).size,
+      ).toBeGreaterThan(1);
       expect(rotation).toHaveLength(5);
       expect(bench).toHaveLength(4);
       expect(bullpen).toHaveLength(7);
       expect(bench.find(({ position }) => position === '1B')?.throws).toBe('right');
       expect(rotation.some(({ throws }) => throws === 'left')).toBe(true);
-      expect(lineup.find(({ position }) => position === 'C')?.fieldingProfile?.exchange).toBeTypeOf('number');
+      expect(lineup.find(({ position }) => position === 'C')?.fieldingProfile?.exchange).toBeTypeOf(
+        'number',
+      );
       for (const { repertoire } of rotation) {
         expect(repertoire[0].kind).toBe('fastball');
         expect(new Set(repertoire.map(({ kind }) => kind)).size).toBe(3);
-        expect(repertoire.slice(1).every(({ velocity }) => velocity < repertoire[0].velocity)).toBe(true);
+        expect(repertoire.slice(1).every(({ velocity }) => velocity < repertoire[0].velocity)).toBe(
+          true,
+        );
       }
     }
   });
 
   it('passes the actual club lineups, chosen starters and phase rules to the shared engine', () => {
     const [away, home] = full.rosters;
-    const game = { away: { roster: away, gameNumber: 6 }, home: { roster: home, gameNumber: 3 },
-      seed: 30, rules: full.season.rules, tuningProfile: full.tuningProfile };
+    const game = {
+      away: { roster: away, gameNumber: 6 },
+      home: { roster: home, gameNumber: 3 },
+      seed: 30,
+      rules: full.season.rules,
+      tuningProfile: full.tuningProfile,
+    };
     const { fixture, pitchers, tuning } = leagueGameInputs({ ...game, phase: 'regular' });
     expect(fixture.away.lineup).toBe(away.lineup);
     expect(fixture.away.startingPitcher).toEqual(away.rotation[0]);
     expect(fixture.home.startingPitcher).toEqual(home.rotation[2]);
     expect(pitchers.home).toBe(home.rotation[2].repertoire);
     expect(fixture.rules.automaticRunner).toBe(true);
-    expect(leagueGameInputs({ ...game, phase: 'postseason' }).fixture.rules.automaticRunner).toBe(false);
-    expect(simulateGame(fixture, pitchers, tuning, 3).away.batting.map(({ playerId }) => playerId)).toEqual(
-      away.lineup.map(({ id }) => id),
+    expect(leagueGameInputs({ ...game, phase: 'postseason' }).fixture.rules.automaticRunner).toBe(
+      false,
     );
+    expect(
+      simulateGame(fixture, pitchers, tuning, 3).away.batting.map(({ playerId }) => playerId),
+    ).toEqual(away.lineup.map(({ id }) => id));
   });
 });
 
 it('generates mostly field-capable DHs, with fewer DH-only players among younger hitters', () => {
-  const players = Array.from({ length: 800 }, (_, seed) => generateDraftPlayer({ id: `dh-spec-${seed}`, seed, role: 'batter', position: 'DH' }))
-    .filter((player) => 'position' in player);
+  const players = Array.from({ length: 800 }, (_, seed) =>
+    generateDraftPlayer({ id: `dh-spec-${seed}`, seed, role: 'batter', position: 'DH' }),
+  ).filter((player) => 'position' in player);
   const under26 = players.filter(({ age }) => age !== undefined && age < 26);
   const over31 = players.filter(({ age }) => age !== undefined && age >= 32);
-  const onlyDh = (group: typeof players) => group.filter(({ trainedPositions }) => !trainedPositions?.length).length / group.length;
+  const onlyDh = (group: typeof players) =>
+    group.filter(({ trainedPositions }) => !trainedPositions?.length).length / group.length;
   expect(onlyDh(players)).toBeGreaterThan(0);
   expect(onlyDh(players)).toBeLessThan(0.12);
   expect(onlyDh(under26)).toBeLessThan(0.05);

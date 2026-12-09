@@ -9,5 +9,5 @@ export function shiftProbability(baseline: number, delta: number, limit: number)
 
 export function shiftRareOdds(baseline: number, adjustment: number, limit: number): number {
   const multiplier = limit ** boundedRating(adjustment);
-  return baseline * multiplier / (1 - baseline + baseline * multiplier);
+  return (baseline * multiplier) / (1 - baseline + baseline * multiplier);
 }

@@ -2,13 +2,21 @@ import { expect, it } from 'vitest';
 import { standardV5 } from '#data/simulation/profiles/standard-v5';
 import type { GamePitcher } from '#models/exhibition';
 import { hookReason } from '#simulation/decisions/managers/manager';
-import { mayReplacePitcher, newOuting, pitcherFatigue, recordCommand, workloadBudget } from './workload.ts';
+import {
+  mayReplacePitcher,
+  newOuting,
+  pitcherFatigue,
+  recordCommand,
+  workloadBudget,
+} from './workload.ts';
 
 const staff = standardV5.staff;
 const pitcher: GamePitcher = { id: 'starter', name: 'Starter', throws: 'right' };
 
 it('uses a flat, nonlinear and capped fatigue curve with a neutral legacy stamina default', () => {
-  const budgets = [-1, 0, 1].map((stamina) => workloadBudget({ ...pitcher, pitchingProfile: { stamina } }, staff));
+  const budgets = [-1, 0, 1].map((stamina) =>
+    workloadBudget({ ...pitcher, pitchingProfile: { stamina } }, staff),
+  );
   expect(budgets).toEqual([80, 88, 96]);
   expect(workloadBudget(pitcher, staff)).toBe(88);
   const [low, neutral, high] = budgets.map((budget) => pitcherFatigue(90, budget, staff));

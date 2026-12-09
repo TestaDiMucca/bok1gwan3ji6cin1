@@ -26,10 +26,14 @@ export function motionGeometry({ start, steps }: MotionTrack) {
   let previous = start;
 
   for (const { at, point, control } of steps) {
-    const distance = control ? quadraticLength(previous, control, point) : separation(previous, point);
+    const distance = control
+      ? quadraticLength(previous, control, point)
+      : separation(previous, point);
     times.push(at);
     distances.push((distances.at(-1) ?? 0) + distance);
-    path += control ? ` Q${relative(control, start)} ${relative(point, start)}` : ` L${relative(point, start)}`;
+    path += control
+      ? ` Q${relative(control, start)} ${relative(point, start)}`
+      : ` L${relative(point, start)}`;
     previous = point;
   }
 
@@ -38,7 +42,8 @@ export function motionGeometry({ start, steps }: MotionTrack) {
   return {
     end,
     motion: {
-      path, duration,
+      path,
+      duration,
       keyTimes: times.map((time) => time / duration).join(';'),
       keyPoints: distances.map((distance) => distance / length).join(';'),
     },
@@ -63,7 +68,10 @@ function quadraticLength(start: FieldPoint, control: FieldPoint, end: FieldPoint
     const a = (1 - t) ** 2;
     const b = 2 * t * (1 - t);
     const c = t ** 2;
-    const point = { x: a * start.x + b * control.x + c * end.x, y: a * start.y + b * control.y + c * end.y };
+    const point = {
+      x: a * start.x + b * control.x + c * end.x,
+      y: a * start.y + b * control.y + c * end.y,
+    };
     length += separation(point, last);
     last = point;
   }

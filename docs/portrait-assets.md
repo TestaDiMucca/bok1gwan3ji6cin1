@@ -6,12 +6,12 @@ Open [Portrait preview](http://127.0.0.1:5173/exhibition/portraits) in a running
 
 The active men's pool lives under `assets/defaults/portraits/v1/m`. The neutral league and club marks are `assets/defaults/logos/league.svg` and `club.svg`. A future women's pool can sit beside `m` with its own defaults and matching parts. These files are shared application defaults. Edit them in the repository and rebuild for a deployed host.
 
-| Piece | Required files in a pool |
-| --- | --- |
-| Face, eyes, nose, mouth, and jersey | A neutral `1/piece.svg` under each of `faces`, `eyes`, `noses`, `mouths`, and `jerseys`. |
-| Neck | One shared `necks/1/piece.svg`, aligned with every face and jersey. |
-| Hair | A neutral `hair/1/front.svg`. Add `back.svg` in the same numbered folder when hair passes behind the face or shoulders. |
-| Cap, facial hair, and accessories | Optional `piece.svg` files in numbered folders under `caps`, `facial-hair`, and `accessories`. The preview supplies **None**. |
+| Piece                               | Required files in a pool                                                                                                      |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Face, eyes, nose, mouth, and jersey | A neutral `1/piece.svg` under each of `faces`, `eyes`, `noses`, `mouths`, and `jerseys`.                                      |
+| Neck                                | One shared `necks/1/piece.svg`, aligned with every face and jersey.                                                           |
+| Hair                                | A neutral `hair/1/front.svg`. Add `back.svg` in the same numbered folder when hair passes behind the face or shoulders.       |
+| Cap, facial hair, and accessories   | Optional `piece.svg` files in numbered folders under `caps`, `facial-hair`, and `accessories`. The preview supplies **None**. |
 
 Copy an existing numbered folder to add a variant. For example, `m/eyes/9/piece.svg` appears as **Variant 9** automatically. Give bundled artwork descriptive labels in `src/web/copy/en/portraits.ts`. Keep existing IDs stable so a portrait recipe can still find its pieces.
 
@@ -33,12 +33,12 @@ Add an entry by slot and variant ID in `portraitWeights` when a piece should app
 - Use groups, paths, circles, ellipses, rectangles, polygons, polylines, or lines. The renderer accepts basic geometry, transforms, opacity, fill rules, and stroke width, linecap, and linejoin. Convert text, clones, and complex effects to independent paths before saving. Avoid clipping masks, gradients, external references, and embedded images. Check that the background stays transparent and the pieces read at small sizes.
 - Use `back.svg` for strands behind the head and `front.svg` for fringe or other strands crossing it. The renderer draws the jersey, rear hair, neck, face, facial hair, eyes, nose, mouth, front hair, accessories, and cap in that order. Test long hair with the cap, glasses, and both faces.
 
-| Area | Color keys |
-| --- | --- |
-| Skin | `skin`, `skinShade` |
-| Hair and facial hair | `hair`, `hairShade` |
-| Uniform and cap | `primary`, `primaryShade`, `secondary`, `secondaryShade` |
-| Shared details | `ink`, `eyeWhite`, `iris`, `glint` |
+| Area                 | Color keys                                               |
+| -------------------- | -------------------------------------------------------- |
+| Skin                 | `skin`, `skinShade`                                      |
+| Hair and facial hair | `hair`, `hairShade`                                      |
+| Uniform and cap      | `primary`, `primaryShade`, `secondary`, `secondaryShade` |
+| Shared details       | `ink`, `eyeWhite`, `iris`, `glint`                       |
 
 For example, `<path fill="#d39b7b" data-fill="skin" d="…"/>` uses its warm tan fallback in a vector editor and the selected skin tone in the browser.
 
@@ -46,9 +46,9 @@ Reload the dev preview after adding files. A production build bundles the discov
 
 ## SVG uploads
 
-| Upload | Canvas | Recoloring |
-| --- | --- | --- |
-| League or club logo | Transparent SVG with a finite, positive `viewBox`. A square canvas is convenient for badges. | Keep authored colors by default. To opt into branding colors, tag individual shapes with `data-fill` or `data-stroke` set to `primary`, `secondary`, `primaryShade`, or `secondaryShade`. |
+| Upload                 | Canvas                                                                                                                           | Recoloring                                                                                                                                                                                     |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| League or club logo    | Transparent SVG with a finite, positive `viewBox`. A square canvas is convenient for badges.                                     | Keep authored colors by default. To opt into branding colors, tag individual shapes with `data-fill` or `data-stroke` set to `primary`, `secondary`, `primaryShade`, or `secondaryShade`.      |
 | Custom player portrait | One transparent, fully composed SVG using `viewBox="0 0 112 128"`. Use the default neck and shoulders as an alignment reference. | Only tagged cap or jersey shapes inherit club colors. The face, hair, accessories, and untagged uniform details keep their authored colors. A portrait without uniform tags displays as drawn. |
 
 For a custom portrait, wrap recolorable cap or jersey shapes in a group marked `data-uniform="cap"` or `data-uniform="jersey"`. Add the palette tags to individual shapes inside that group and keep literal fallback colors on the shapes. Split a shape if one part should keep its original color. The renderer changes only the tagged paint channel.

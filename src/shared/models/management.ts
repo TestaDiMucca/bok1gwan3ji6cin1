@@ -1,4 +1,9 @@
-import type { LeagueAccent, LeagueRules, SchedulingMode, SeasonPreset } from '#models/league/league';
+import type {
+  LeagueAccent,
+  LeagueRules,
+  SchedulingMode,
+  SeasonPreset,
+} from '#models/league/league';
 import type { ClubUniform } from './artwork.ts';
 
 export type AccountRole = 'editor' | 'admin';
@@ -117,4 +122,15 @@ export interface PlayerDraftResult {
 
 export const bulkPlayerDraftLimit = 50;
 
-export const directoryPositions = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'] as const;
+export const directoryPositions = [
+  'P',
+  'C',
+  '1B',
+  '2B',
+  '3B',
+  'SS',
+  'LF',
+  'CF',
+  'RF',
+  'DH',
+] as const;

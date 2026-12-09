@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 
-test('each featured exhibition play can start independently and shows its fielding outcome', async ({ page }) => {
+test('each featured exhibition play can start independently and shows its fielding outcome', async ({
+  page,
+}) => {
   await page.goto('/exhibition');
   await page.getByRole('link', { name: 'Play scenarios' }).click();
   await expect(page.getByRole('heading', { name: 'Play scenarios' })).toBeVisible();
@@ -19,8 +21,13 @@ test('each featured exhibition play can start independently and shows its fieldi
     await expect(page.locator('.fielding-credit')).toContainText(description);
     if (id === 'double-play') {
       const field = page.getByRole('region', { name: 'On the field' });
-      await expect(field.getByRole('status', { name: 'Play result on the field' })).toHaveText('Double play');
-      await expect(page.locator('.scorebug-team abbr').first()).toHaveCSS('background-color', 'rgb(40, 92, 114)');
+      await expect(field.getByRole('status', { name: 'Play result on the field' })).toHaveText(
+        'Double play',
+      );
+      await expect(page.locator('.scorebug-team abbr').first()).toHaveCSS(
+        'background-color',
+        'rgb(40, 92, 114)',
+      );
       const fielder = field.locator('.fielder:visible').first();
       const tooltip = fielder.locator('.fielder-tooltip');
       await expect(fielder).toHaveCSS('user-select', 'none');
@@ -29,15 +36,23 @@ test('each featured exhibition play can start independently and shows its fieldi
       await fielder.hover();
       await expect(tooltip).toBeVisible();
     }
-    if (id === 'cutoff-hold') await expect(page.locator('.fielder-motion .fielder-covering').first()).toBeVisible();
-    await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Play scenarios' }).click();
+    if (id === 'cutoff-hold')
+      await expect(page.locator('.fielder-motion .fielder-covering').first()).toBeVisible();
+    await page
+      .getByRole('navigation', { name: 'Breadcrumb' })
+      .getByRole('link', { name: 'Play scenarios' })
+      .click();
   }
 });
 
-test('the emergency lineup scenario announces both defensive moves in extra innings', async ({ page }) => {
+test('the emergency lineup scenario announces both defensive moves in extra innings', async ({
+  page,
+}) => {
   await page.goto('/exhibition/scenarios');
   await page.getByRole('link', { name: 'Emergency lineup in extra innings' }).click();
   await page.getByRole('button', { name: 'Start scenario' }).click();
-  await expect(page.getByText('Niko Sato moves to P · Position player pitching', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText('Niko Sato moves to P · Position player pitching', { exact: true }),
+  ).toBeVisible();
   await expect(page.getByText('Theo Reed moves to 2B', { exact: true }).last()).toBeVisible();
 });

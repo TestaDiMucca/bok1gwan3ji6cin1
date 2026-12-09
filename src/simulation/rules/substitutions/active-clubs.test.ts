@@ -8,60 +8,106 @@ import { createScorecard } from '#simulation/scoring/score-game';
 import { activeFielders, createActiveClubs } from './active-clubs.ts';
 import { openingState, type GameState } from '#simulation/rules/game-flow';
 
-const injury = (side: GameInjury['side'], playerId: string, role: GameInjury['role']): GameInjury => (
-  { sequence: 8, batting: 'away', inning: 1, afterPlateAppearances: 2, side, playerId, role, gamesOut: 5 }
-);
+const injury = (
+  side: GameInjury['side'],
+  playerId: string,
+  role: GameInjury['role'],
+): GameInjury => ({
+  sequence: 8,
+  batting: 'away',
+  inning: 1,
+  afterPlateAppearances: 2,
+  side,
+  playerId,
+  role,
+  gamesOut: 5,
+});
 
 function reserve(id: string, original: LineupPlayer, contact: number, speed: number): LineupPlayer {
   return { ...original, id, traits: { speed }, battingProfile: { contact } };
 }
 
-it.each([standardV5.staff, standardV7.staff])('uses legal pinch hitters and runners once and retains their slots (%#)', (staff) => {
-  const away = exhibitionFixture.away;
-  const [runner, hitter] = away.lineup;
-  const runners = reserve('pinch-runner', runner, 0, 1);
-  const better = reserve('pinch-hitter', hitter, 1, 0);
-  const catcher = { ...better, id: 'backup-catcher', secondaryPositions: ['C'] as const };
-  const offense = { ...away, lineup: [reserve(runner.id, runner, 0, -1), reserve(hitter.id, hitter, -1, 0), ...away.lineup.slice(2)],
-    available: { bench: [runners, catcher, better], relief: [] } } satisfies ExhibitionTeam;
-  const fixture = { ...exhibitionFixture, away: offense };
-  const score = createScorecard(fixture, 3);
-  const clubs = createActiveClubs(fixture, staff, score);
-  const state: GameState = { ...openingState, inning: 8, bases: [null, runner.id, null], nextBatter: { away: 1, home: 0 } };
+it.each([standardV5.staff, standardV7.staff])(
+  'uses legal pinch hitters and runners once and retains their slots (%#)',
+  (staff) => {
+    const away = exhibitionFixture.away;
+    const [runner, hitter] = away.lineup;
+    const runners = reserve('pinch-runner', runner, 0, 1);
+    const better = reserve('pinch-hitter', hitter, 1, 0);
+    const catcher = { ...better, id: 'backup-catcher', secondaryPositions: ['C'] as const };
+    const offense = {
+      ...away,
+      lineup: [
+        reserve(runner.id, runner, 0, -1),
+        reserve(hitter.id, hitter, -1, 0),
+        ...away.lineup.slice(2),
+      ],
+      available: { bench: [runners, catcher, better], relief: [] },
+    } satisfies ExhibitionTeam;
+    const fixture = { ...exhibitionFixture, away: offense };
+    const score = createScorecard(fixture, 3);
+    const clubs = createActiveClubs(fixture, staff, score);
+    const state: GameState = {
+      ...openingState,
+      inning: 8,
+      bases: [null, runner.id, null],
+      nextBatter: { away: 1, home: 0 },
+    };
 
-  expect(clubs.prepare(state, false)).toEqual({ state, changes: [] });
-  const changes = clubs.prepare(state, true);
-  expect(changes.state.bases).toEqual([null, 'pinch-runner', null]);
-  expect(changes.changes).toMatchObject([
-    { slot: 0, incomingId: 'pinch-runner', position: 'PR' }, { slot: 1, incomingId: 'pinch-hitter', position: 'PH' },
-  ]);
-  expect(clubs.prepare(changes.state, true).changes).toEqual([]);
-  clubs.prepare({ ...openingState, inning: 8, batting: 'home' }, true);
-  const active = clubs.fixture().away;
-  expect(new Set(Object.values(activeFielders(active))).size).toBe(9);
-  expect(active.lineup.slice(0, 2).map(({ id }) => id)).toEqual(['pinch-runner', 'pinch-hitter']);
-  expect(score.boxScore().away.battingOrder?.filter(({ slot }) => slot < 2)).toMatchObject([
-    { playerId: runner.id, slot: 0 }, { playerId: 'pinch-runner', slot: 0 },
-    { playerId: hitter.id, slot: 1 }, { playerId: 'pinch-hitter', slot: 1 },
-  ]);
-});
+    expect(clubs.prepare(state, false)).toEqual({ state, changes: [] });
+    const changes = clubs.prepare(state, true);
+    expect(changes.state.bases).toEqual([null, 'pinch-runner', null]);
+    expect(changes.changes).toMatchObject([
+      { slot: 0, incomingId: 'pinch-runner', position: 'PR' },
+      { slot: 1, incomingId: 'pinch-hitter', position: 'PH' },
+    ]);
+    expect(clubs.prepare(changes.state, true).changes).toEqual([]);
+    clubs.prepare({ ...openingState, inning: 8, batting: 'home' }, true);
+    const active = clubs.fixture().away;
+    expect(new Set(Object.values(activeFielders(active))).size).toBe(9);
+    expect(active.lineup.slice(0, 2).map(({ id }) => id)).toEqual(['pinch-runner', 'pinch-hitter']);
+    expect(score.boxScore().away.battingOrder?.filter(({ slot }) => slot < 2)).toMatchObject([
+      { playerId: runner.id, slot: 0 },
+      { playerId: 'pinch-runner', slot: 0 },
+      { playerId: hitter.id, slot: 1 },
+      { playerId: 'pinch-hitter', slot: 1 },
+    ]);
+  },
+);
 
 it('allows a pinch hitter who can catch to replace a fielder only when another viable spare catcher remains', () => {
   const { away } = exhibitionFixture;
   const hitter = { ...reserve(away.lineup[0].id, away.lineup[0], -0.6, 0), bats: 'right' as const };
-  const catcher = { ...reserve('catcher-hitter', hitter, 0.5, 0), secondaryPositions: ['CF'] as const, position: 'C' as const };
+  const catcher = {
+    ...reserve('catcher-hitter', hitter, 0.5, 0),
+    secondaryPositions: ['CF'] as const,
+    position: 'C' as const,
+  };
   const backup = { ...catcher, id: 'backup', secondaryPositions: [] };
   const state = { ...openingState, inning: 8, outs: 1 };
-  for (const [bench, expected] of [[[catcher], []], [[catcher, backup], [catcher.id]]] as const) {
-    const fixture = { ...exhibitionFixture, away: { ...away, lineup: [hitter, ...away.lineup.slice(1)], available: { bench, relief: [] } } };
+  for (const [bench, expected] of [
+    [[catcher], []],
+    [[catcher, backup], [catcher.id]],
+  ] as const) {
+    const fixture = {
+      ...exhibitionFixture,
+      away: {
+        ...away,
+        lineup: [hitter, ...away.lineup.slice(1)],
+        available: { bench, relief: [] },
+      },
+    };
     const score = createScorecard(fixture, 3);
     const clubs = createActiveClubs(fixture, standardV7.staff, score);
-    expect(clubs.prepare(state, true).changes.map(({ incomingId }) => incomingId)).toEqual(expected);
+    expect(clubs.prepare(state, true).changes.map(({ incomingId }) => incomingId)).toEqual(
+      expected,
+    );
     clubs.prepare({ ...openingState, inning: 8, batting: 'home' }, true);
     const lineup = clubs.fixture().away.lineup;
     expect(lineup[0].position).toBe('CF');
-    expect(score.boxScore().away.battingOrder?.find(({ playerId }) => playerId === catcher.id)?.roles)
-      .toEqual(expected.length ? ['PH', 'CF'] : undefined);
+    expect(
+      score.boxScore().away.battingOrder?.find(({ playerId }) => playerId === catcher.id)?.roles,
+    ).toEqual(expected.length ? ['PH', 'CF'] : undefined);
   }
 });
 
@@ -73,9 +119,14 @@ it('protects a sole emergency catcher path even when it uses multiple trained fi
     return player.position === 'LF' ? reserve(player.id, player, -1, 0) : player;
   });
   const slot = lineup.findIndex(({ position }) => position === 'LF');
-  const outfielder = { ...reserve('reserve-fielder', lineup[slot], 1, 0), secondaryPositions: ['3B'] as const };
-  const fixture = { ...exhibitionFixture,
-    away: { ...away, lineup, available: { bench: [outfielder], relief: [] } } };
+  const outfielder = {
+    ...reserve('reserve-fielder', lineup[slot], 1, 0),
+    secondaryPositions: ['3B'] as const,
+  };
+  const fixture = {
+    ...exhibitionFixture,
+    away: { ...away, lineup, available: { bench: [outfielder], relief: [] } },
+  };
   const clubs = createActiveClubs(fixture, standardV7.staff, createScorecard(fixture, 3));
   const state = { ...openingState, inning: 8, nextBatter: { away: slot, home: 0 } };
   expect(clubs.prepare(state, true).changes).toEqual([]);
@@ -86,52 +137,122 @@ it('uses the incoming pitcher for the pinch-hit matchup after honoring the mid-i
   const hitter = reserve(away.lineup[0].id, away.lineup[0], -0.6, 0);
   const left = { ...reserve('left-hitter', hitter, 0.5, 0), bats: 'left' as const };
   const right = { ...left, id: 'right-hitter', bats: 'right' as const };
-  const arm = { ...home.startingPitcher, id: 'new-pitcher', throws: 'left' as const, workloadRole: 'short' as const,
-    repertoire: [{ kind: 'fastball', velocity: 94 }] as const };
-  const fixture = { ...exhibitionFixture, away: { ...away, lineup: [hitter, ...away.lineup.slice(1)], available: { bench: [left, right], relief: [] } },
-    home: { ...home, startingPitcher: { ...home.startingPitcher, throws: 'right' as const }, available: { bench: [], relief: [arm] } } };
-  const staff = { ...standardV7.staff, manager: { ...standardV7.staff.manager, hookThreshold: 0, preservation: 0 } };
+  const arm = {
+    ...home.startingPitcher,
+    id: 'new-pitcher',
+    throws: 'left' as const,
+    workloadRole: 'short' as const,
+    repertoire: [{ kind: 'fastball', velocity: 94 }] as const,
+  };
+  const fixture = {
+    ...exhibitionFixture,
+    away: {
+      ...away,
+      lineup: [hitter, ...away.lineup.slice(1)],
+      available: { bench: [left, right], relief: [] },
+    },
+    home: {
+      ...home,
+      startingPitcher: { ...home.startingPitcher, throws: 'right' as const },
+      available: { bench: [], relief: [arm] },
+    },
+  };
+  const staff = {
+    ...standardV7.staff,
+    manager: { ...standardV7.staff.manager, hookThreshold: 0, preservation: 0 },
+  };
   const blocked = createActiveClubs(fixture, staff, createScorecard(fixture, 3));
   for (let count = 0; count < 2; count++) blocked.settle('home', 0, true, false);
   const state = { ...openingState, inning: 8, outs: 1 };
-  expect(blocked.prepare(state, true).changes.map(({ incomingId }) => incomingId)).toEqual([left.id]);
+  expect(blocked.prepare(state, true).changes.map(({ incomingId }) => incomingId)).toEqual([
+    left.id,
+  ]);
   const allowed = createActiveClubs(fixture, staff, createScorecard(fixture, 3));
   for (let count = 0; count < 3; count++) allowed.settle('home', 0, true, false);
-  expect(allowed.prepare(state, true).changes.map(({ incomingId }) => incomingId)).toEqual([arm.id, right.id]);
+  expect(allowed.prepare(state, true).changes.map(({ incomingId }) => incomingId)).toEqual([
+    arm.id,
+    right.id,
+  ]);
 });
 
 it('records a fielding replacement with no plate appearances and leaves the DH in place', () => {
   const home = exhibitionFixture.home;
   const slot = home.lineup.findIndex(({ position }) => position === 'CF');
   const current = home.lineup[slot];
-  const weak = { ...current, fieldingProfile: { handling: -1, arm: -1 }, traits: { speed: -1, reads: -1 } };
-  const sub = { ...current, id: 'defensive-reserve', fieldingProfile: { handling: 1, arm: 1 }, traits: { speed: 1, reads: 1 } };
-  const fixture = { ...exhibitionFixture, home: { ...home,
-    lineup: home.lineup.map((player, index) => index === slot ? weak : player), available: { bench: [sub], relief: [] },
-  } };
+  const weak = {
+    ...current,
+    fieldingProfile: { handling: -1, arm: -1 },
+    traits: { speed: -1, reads: -1 },
+  };
+  const sub = {
+    ...current,
+    id: 'defensive-reserve',
+    fieldingProfile: { handling: 1, arm: 1 },
+    traits: { speed: 1, reads: 1 },
+  };
+  const fixture = {
+    ...exhibitionFixture,
+    home: {
+      ...home,
+      lineup: home.lineup.map((player, index) => (index === slot ? weak : player)),
+      available: { bench: [sub], relief: [] },
+    },
+  };
   const score = createScorecard(fixture, 3);
   const clubs = createActiveClubs(fixture, standardV5.staff, score);
-  const { changes } = clubs.prepare({ ...openingState, inning: 9, runs: { away: 0, home: 1 } }, true);
-  expect(changes).toEqual([{ team: 'home', outgoingId: current.id, incomingId: sub.id, position: 'CF', slot, reason: 'defense' }]);
-  expect(clubs.fixture().home.lineup.find(({ position }) => position === 'DH')).toEqual(home.lineup.find(({ position }) => position === 'DH'));
+  const { changes } = clubs.prepare(
+    { ...openingState, inning: 9, runs: { away: 0, home: 1 } },
+    true,
+  );
+  expect(changes).toEqual([
+    {
+      team: 'home',
+      outgoingId: current.id,
+      incomingId: sub.id,
+      position: 'CF',
+      slot,
+      reason: 'defense',
+    },
+  ]);
+  expect(clubs.fixture().home.lineup.find(({ position }) => position === 'DH')).toEqual(
+    home.lineup.find(({ position }) => position === 'DH'),
+  );
   expect(score.boxScore().home.details?.batting[sub.id].plateAppearances).toBe(0);
 });
 
 it('replaces an injured runner in the batting slot and follows them onto the field', () => {
   const current = exhibitionFixture.away.lineup[0];
   const sub = { ...current, id: 'running-reserve' };
-  const fixture = { ...exhibitionFixture, away: { ...exhibitionFixture.away, available: { bench: [sub], relief: [] } } };
+  const fixture = {
+    ...exhibitionFixture,
+    away: { ...exhibitionFixture.away, available: { bench: [sub], relief: [] } },
+  };
   const score = createScorecard(fixture, 3);
   const clubs = createActiveClubs(fixture, standardV5.staff, score, true);
-  const state: GameState = { ...openingState, bases: [current.id, null, null], nextBatter: { away: 1, home: 0 } };
+  const state: GameState = {
+    ...openingState,
+    bases: [current.id, null, null],
+    nextBatter: { away: 1, home: 0 },
+  };
   clubs.injure(injury('away', current.id, 'runner'));
   const { changes, state: replaced } = clubs.prepare(state, true);
   expect(replaced.bases).toEqual([sub.id, null, null]);
-  expect(changes).toEqual([{ team: 'away', outgoingId: current.id, incomingId: sub.id, slot: 0, position: 'PR', reason: 'injuredPositionPlayer' }]);
+  expect(changes).toEqual([
+    {
+      team: 'away',
+      outgoingId: current.id,
+      incomingId: sub.id,
+      slot: 0,
+      position: 'PR',
+      reason: 'injuredPositionPlayer',
+    },
+  ]);
   const nextHalf = { ...openingState, batting: 'home' } as const;
   expect(clubs.prepare(nextHalf, true).changes).toEqual([]);
   expect(activeFielders(clubs.fixture().away).CF).toBe(sub.id);
-  expect(score.boxScore().away.battingOrder?.find(({ playerId }) => playerId === sub.id)?.roles).toEqual(['PR', 'CF']);
+  expect(
+    score.boxScore().away.battingOrder?.find(({ playerId }) => playerId === sub.id)?.roles,
+  ).toEqual(['PR', 'CF']);
 });
 
 it('loses the DH to field nine when a fielder is injured and the reserves are exhausted', () => {
@@ -147,17 +268,33 @@ it('loses the DH to field nine when a fielder is injured and the reserves are ex
   expect(active.lineup[slot]).toMatchObject({ id: home.startingPitcher.id, position: 'P' });
   expect(active.lineup.find(({ id }) => id === dh.id)?.position).toBe('C');
   expect(new Set(Object.values(activeFielders(active))).size).toBe(9);
-  expect(changes).toEqual(expect.arrayContaining([
-    expect.objectContaining({ reason: 'injuredPositionPlayer', incomingId: home.startingPitcher.id }),
-    expect.objectContaining({ reason: 'dhLost', outgoingId: dh.id, incomingId: dh.id }),
-  ]));
+  expect(changes).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        reason: 'injuredPositionPlayer',
+        incomingId: home.startingPitcher.id,
+      }),
+      expect.objectContaining({ reason: 'dhLost', outgoingId: dh.id, incomingId: dh.id }),
+    ]),
+  );
 });
 
 it('replaces an injured non-DH pitcher on base and lets the relief pitcher defend afterward', () => {
   const { away } = exhibitionFixture;
-  const relief = { ...away.startingPitcher, id: 'reliever', workloadRole: 'short' as const, repertoire: [{ kind: 'fastball', velocity: 93 }] as const };
-  const nonDh = { ...away, lineup: [...away.lineup.filter(({ position }) => position !== 'DH'),
-    { ...away.startingPitcher, position: 'P' as const }], available: { bench: [], relief: [relief] } };
+  const relief = {
+    ...away.startingPitcher,
+    id: 'reliever',
+    workloadRole: 'short' as const,
+    repertoire: [{ kind: 'fastball', velocity: 93 }] as const,
+  };
+  const nonDh = {
+    ...away,
+    lineup: [
+      ...away.lineup.filter(({ position }) => position !== 'DH'),
+      { ...away.startingPitcher, position: 'P' as const },
+    ],
+    available: { bench: [], relief: [relief] },
+  };
   const fixture = { ...exhibitionFixture, away: nonDh };
   const score = createScorecard(fixture, 3);
   const clubs = createActiveClubs(fixture, standardV5.staff, score, true);
@@ -165,8 +302,22 @@ it('replaces an injured non-DH pitcher on base and lets the relief pitcher defen
   const offense: GameState = { ...openingState, bases: [away.startingPitcher.id, null, null] };
   const replaced = clubs.prepare(offense, true);
   expect(replaced.state.bases).toEqual([relief.id, null, null]);
-  expect(replaced.changes).toContainEqual(expect.objectContaining({ incomingId: relief.id, slot: 8, position: 'PR', reason: 'injuredPitcher' }));
+  expect(replaced.changes).toContainEqual(
+    expect.objectContaining({
+      incomingId: relief.id,
+      slot: 8,
+      position: 'PR',
+      reason: 'injuredPitcher',
+    }),
+  );
   const defense = { ...openingState, batting: 'home' as const };
-  expect(clubs.prepare(defense, true).changes).toContainEqual(expect.objectContaining({ incomingId: relief.id, slot: 8, position: 'P', reason: 'injuredPitcher' }));
+  expect(clubs.prepare(defense, true).changes).toContainEqual(
+    expect.objectContaining({
+      incomingId: relief.id,
+      slot: 8,
+      position: 'P',
+      reason: 'injuredPitcher',
+    }),
+  );
   expect(clubs.fixture().away.startingPitcher.id).toBe(relief.id);
 });

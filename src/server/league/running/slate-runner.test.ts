@@ -20,12 +20,23 @@ it('paces each league independently and uses the global default for an unset ove
   using database = openLeagueDatabase(directory);
   initializeLeague(database, { seed: 81, preset: 'short' });
   initializeLeague(database, { seed: 81, preset: 'short', league: 'coastal' });
-  saveLeaguePlaybackSettings(database, 'continental', { revision: 0, leaguePitchMs: 1000, roundPauseMs: null });
+  saveLeaguePlaybackSettings(database, 'continental', {
+    revision: 0,
+    leaguePitchMs: 1000,
+    roundPauseMs: null,
+  });
   let time = Date.UTC(2026, 11, 7);
-  const app = buildApp({ dataDirectory: directory, leaguePacing: {
-    pitchMs: 10_000, slatePauseMs: 30_000, now: () => time, wait: (_, signal) => sleep(5, undefined, { signal }),
-  } });
-  const cursor = (league: string) => readStoredGame(database, `${league}-1-regular-1-1`)?.cursor ?? 0;
+  const app = buildApp({
+    dataDirectory: directory,
+    leaguePacing: {
+      pitchMs: 10_000,
+      slatePauseMs: 30_000,
+      now: () => time,
+      wait: (_, signal) => sleep(5, undefined, { signal }),
+    },
+  });
+  const cursor = (league: string) =>
+    readStoredGame(database, `${league}-1-regular-1-1`)?.cursor ?? 0;
   try {
     await expect.poll(() => [cursor('continental'), cursor('coastal')]).toEqual([1, 1]);
     time += 5000;
@@ -47,7 +58,10 @@ it('keeps reads responsive under write contention and resumes a short season fro
   const firstId = 'continental-1-regular-1-1';
   const secondId = 'continental-1-regular-2-1';
   const seasonId = 'continental-1';
-  let app = buildApp({ dataDirectory: directory, leaguePacing: { pitchMs: 20, slatePauseMs: 650 } });
+  let app = buildApp({
+    dataDirectory: directory,
+    leaguePacing: { pitchMs: 20, slatePauseMs: 650 },
+  });
   try {
     database.exec('BEGIN IMMEDIATE');
     await sleep(80);
@@ -56,21 +70,35 @@ it('keeps reads responsive under write contention and resumes a short season fro
     expect(readStoredGame(database, firstId)).toBeUndefined();
     database.exec('ROLLBACK');
 
-    await expect.poll(() => readStoredGame(database, firstId)?.cursor ?? 0, { timeout: 2500 }).toBeGreaterThan(1);
+    await expect
+      .poll(() => readStoredGame(database, firstId)?.cursor ?? 0, { timeout: 2500 })
+      .toBeGreaterThan(1);
     const liveStandings = (await app.inject('/api/league/standings')).json<DivisionStandings[]>();
-    expect(liveStandings.flatMap(({ clubs }) => clubs).every(({ wins, losses }) => wins === 0 && losses === 0)).toBe(true);
+    expect(
+      liveStandings
+        .flatMap(({ clubs }) => clubs)
+        .every(({ wins, losses }) => wins === 0 && losses === 0),
+    ).toBe(true);
     await app.close();
     const checkpoint = readStoredGame(database, firstId)!;
     const frozen = JSON.parse(checkpoint.inputs) as FrozenGame;
     const clubId = frozen.fixture.away.id;
     const catcher = frozen.fixture.away.lineup.find(({ position }) => position === 'C')!;
     placeOnInjuredList(database, catcher.id, 1);
-    expect(readInjuredList(database, clubId)).toEqual([expect.objectContaining({ id: catcher.id, gamesRemaining: 1 })]);
+    expect(readInjuredList(database, clubId)).toEqual([
+      expect.objectContaining({ id: catcher.id, gamesRemaining: 1 }),
+    ]);
     expect(readStoredGame(database, firstId)?.inputs).toBe(checkpoint.inputs);
-    const clubGameAt = database.prepare(`SELECT id FROM scheduled_games WHERE season_id=? AND slate=? AND (away_team_id=? OR home_team_id=?)`);
+    const clubGameAt = database.prepare(
+      `SELECT id FROM scheduled_games WHERE season_id=? AND slate=? AND (away_team_id=? OR home_team_id=?)`,
+    );
     expect(seed).toBe(81);
-    database.prepare(`UPDATE league_game_runs
-      SET snapshot = json_remove(snapshot, '$.boxScore.away.details', '$.boxScore.home.details') WHERE game_id = ?`).run(firstId);
+    database
+      .prepare(
+        `UPDATE league_game_runs
+      SET snapshot = json_remove(snapshot, '$.boxScore.away.details', '$.boxScore.home.details') WHERE game_id = ?`,
+      )
+      .run(firstId);
 
     app = buildApp({ dataDirectory: directory, leaguePacing: { pitchMs: 0, slatePauseMs: 650 } });
     await expect.poll(() => readClock(database, seasonId)?.slate, { timeout: 3500 }).toBe(2);
@@ -79,71 +107,130 @@ it('keeps reads responsive under write contention and resumes a short season fro
     expect(readStoredGame(database, secondId)).toBeUndefined();
     const between = (await app.inject('/api/league/schedule?slate=2')).json();
     expect(between.status).toBe('break');
-    expect((await app.inject('/api/league/schedule?view=past')).json()).toMatchObject({ view: 'past', slates: [{ number: 1, status: 'final' }] });
-    expect((await app.inject('/api/league/schedule?view=current')).json()).toMatchObject({ view: 'current', slates: [{ number: 2, status: 'break' }] });
+    expect((await app.inject('/api/league/schedule?view=past')).json()).toMatchObject({
+      view: 'past',
+      slates: [{ number: 1, status: 'final' }],
+    });
+    expect((await app.inject('/api/league/schedule?view=current')).json()).toMatchObject({
+      view: 'current',
+      slates: [{ number: 2, status: 'break' }],
+    });
 
-    const finished = (await app.inject(`/api/league/games/${firstId}?after=${checkpoint.cursor}`)).json<ExhibitionUpdate>();
+    const finished = (
+      await app.inject(`/api/league/games/${firstId}?after=${checkpoint.cursor}`)
+    ).json<ExhibitionUpdate>();
     expect(finished.cursor).toBeGreaterThan(checkpoint.cursor);
-    expect(finished.snapshot).toMatchObject({ status: 'final', result: simulateGame(frozen.fixture, frozen.pitchers, frozen.tuning, frozen.engine) });
+    expect(finished.snapshot).toMatchObject({
+      status: 'final',
+      result: simulateGame(frozen.fixture, frozen.pitchers, frozen.tuning, frozen.engine),
+    });
     const persisted = readStoredGame(database, firstId)!;
     expect(persisted.inputs).toBe(checkpoint.inputs);
     if (finished.snapshot?.status !== 'final') throw new Error('Expected a final game.');
     const firstBatter = finished.snapshot.result.away.batting[0];
-    expect(finished.snapshot.seasonBox?.[firstBatter.playerId]?.batting?.atBats).toBe(firstBatter.atBats);
+    expect(finished.snapshot.seasonBox?.[firstBatter.playerId]?.batting?.atBats).toBe(
+      firstBatter.atBats,
+    );
     expect(finished.snapshot.pitchingDecisions?.winningPitcherId).toBeTruthy();
     // The already started game does not serve any of the stint.
     expect(readInjuredList(database, clubId)[0]?.gamesRemaining).toBe(1);
 
     await expect.poll(() => readClock(database, seasonId)?.slate, { timeout: 10_000 }).toBe(7);
-    for (const [slate, eligible] of [[2, false], [3, true]] as const) {
+    for (const [slate, eligible] of [
+      [2, false],
+      [3, true],
+    ] as const) {
       const id = String(clubGameAt.get(seasonId, slate, clubId, clubId)?.id);
       const inputs = JSON.parse(readStoredGame(database, id)!.inputs) as FrozenGame;
       const club = inputs.fixture.away.id === clubId ? inputs.fixture.away : inputs.fixture.home;
       expect(club.lineup.some(({ id }) => id === catcher.id)).toBe(eligible);
     }
     expect(readInjuredList(database, clubId)).toEqual([]);
-    expect(database.prepare('SELECT count(*) AS count FROM league_game_results').get()?.count).toBe(30);
-    expect(database.prepare('SELECT sum(detail_retained) AS count FROM league_game_results').get()?.count).toBe(25);
+    expect(database.prepare('SELECT count(*) AS count FROM league_game_results').get()?.count).toBe(
+      30,
+    );
+    expect(
+      database.prepare('SELECT sum(detail_retained) AS count FROM league_game_results').get()
+        ?.count,
+    ).toBe(25);
     expect((await app.inject('/api/league/schedule?view=current&slate=3')).json()).toMatchObject({
-      view: 'past', number: 2, slates: [{ number: 3 }, { number: 2 }, { number: 1 }],
+      view: 'past',
+      number: 2,
+      slates: [{ number: 3 }, { number: 2 }, { number: 1 }],
     });
-    expect(database.prepare(`
+    expect(
+      database
+        .prepare(
+          `
       SELECT count(*) AS count FROM league_game_runs AS r JOIN league_game_results f ON f.game_id = r.game_id
       WHERE f.detail_retained = 1 AND r.cursor <>
         (SELECT count(*) FROM league_game_events AS e WHERE e.game_id = r.game_id)
-    `).get()?.count).toBe(0);
+    `,
+        )
+        .get()?.count,
+    ).toBe(0);
 
-    const readStandings = async () => (await app.inject('/api/league/standings')).json<DivisionStandings[]>();
-    await expect.poll(async () => (await readStandings()).flatMap(({ clubs }) => clubs).filter(({ playoffSeed }) => playoffSeed).length).toBe(4);
+    const readStandings = async () =>
+      (await app.inject('/api/league/standings')).json<DivisionStandings[]>();
+    await expect
+      .poll(
+        async () =>
+          (await readStandings())
+            .flatMap(({ clubs }) => clubs)
+            .filter(({ playoffSeed }) => playoffSeed).length,
+      )
+      .toBe(4);
     const standings = await readStandings();
     const players = (await app.inject('/api/league/leaders')).json<PlayerSeasonStats[]>();
     expectSeasonTotals(standings, players, database);
 
     await app.close();
     app = buildApp({ dataDirectory: directory });
-    const archived = (await app.inject(`/api/league/games/${firstId}?after=0`)).json<ExhibitionUpdate>();
+    const archived = (
+      await app.inject(`/api/league/games/${firstId}?after=0`)
+    ).json<ExhibitionUpdate>();
     const expected = simulateGame(frozen.fixture, frozen.pitchers, frozen.tuning, frozen.engine);
     if (archived.snapshot?.status !== 'final') throw new Error('Expected a final archived game.');
     const historicalBatter = archived.snapshot.result.away.batting[0];
-    expect(archived.snapshot.seasonBox?.[historicalBatter.playerId]?.batting?.atBats).toBe(historicalBatter.atBats);
+    expect(archived.snapshot.seasonBox?.[historicalBatter.playerId]?.batting?.atBats).toBe(
+      historicalBatter.atBats,
+    );
     expect(archived.snapshot.pitchingDecisions).toEqual(finished.snapshot.pitchingDecisions);
-    expect((await app.inject('/api/league/schedule?slate=1')).json().games[0].pitcherDecisions).toMatchObject({
-      winner: expect.any(String), loser: expect.any(String),
+    expect(
+      (await app.inject('/api/league/schedule?slate=1')).json().games[0].pitcherDecisions,
+    ).toMatchObject({
+      winner: expect.any(String),
+      loser: expect.any(String),
     });
-    expect(archived).toMatchObject({ historyAvailable: false, events: [], snapshot: {
-      status: 'final', latest: null, lastBallInPlay: null, atBat: { pitches: [] },
-      result: { away: expected.away, home: expected.home, plays: [] },
-    } });
-    expect(archived.snapshot.status === 'final' && archived.snapshot.result.runnerPlays).toBeUndefined();
+    expect(archived).toMatchObject({
+      historyAvailable: false,
+      events: [],
+      snapshot: {
+        status: 'final',
+        latest: null,
+        lastBallInPlay: null,
+        atBat: { pitches: [] },
+        result: { away: expected.away, home: expected.home, plays: [] },
+      },
+    });
+    expect(
+      archived.snapshot.status === 'final' && archived.snapshot.result.runnerPlays,
+    ).toBeUndefined();
     expect((await app.inject('/api/league/standings')).json()).toEqual(standings);
     expect((await app.inject('/api/league/leaders')).json()).toEqual(players);
 
-    const retained = (await app.inject(`/api/league/games/${secondId}?after=0`)).json<ExhibitionUpdate>();
+    const retained = (
+      await app.inject(`/api/league/games/${secondId}?after=0`)
+    ).json<ExhibitionUpdate>();
     expect(retained.historyAvailable).toBe(true);
     expect(retained.events).toHaveLength(40);
 
     database.prepare("UPDATE scheduled_games SET phase = 'postseason' WHERE id = ?").run(secondId);
-    expectSeasonTotals((await app.inject('/api/league/standings')).json(), (await app.inject('/api/league/leaders')).json(), database);
+    expectSeasonTotals(
+      (await app.inject('/api/league/standings')).json(),
+      (await app.inject('/api/league/leaders')).json(),
+      database,
+    );
   } finally {
     if (database.isTransaction) database.exec('ROLLBACK');
     await app.close();
@@ -152,34 +239,63 @@ it('keeps reads responsive under write contention and resumes a short season fro
   }
 }, 15_000);
 
-function expectSeasonTotals(standings: DivisionStandings[], players: PlayerSeasonStats[], database: ReturnType<typeof openLeagueDatabase>) {
+function expectSeasonTotals(
+  standings: DivisionStandings[],
+  players: PlayerSeasonStats[],
+  database: ReturnType<typeof openLeagueDatabase>,
+) {
   const clubs = standings.flatMap(({ clubs }) => clubs);
-  const inputs = database.prepare(`SELECT run.inputs FROM league_game_runs run JOIN scheduled_games g ON g.id = run.game_id
-    WHERE g.phase = 'regular'`).all();
+  const inputs = database
+    .prepare(
+      `SELECT run.inputs FROM league_game_runs run JOIN scheduled_games g ON g.id = run.game_id
+    WHERE g.phase = 'regular'`,
+    )
+    .all();
   const games = inputs.map(({ inputs }) => {
     const frozen = JSON.parse(String(inputs)) as FrozenGame;
-    return { fixture: frozen.fixture, result: simulateGame(frozen.fixture, frozen.pitchers, frozen.tuning, frozen.engine) };
+    return {
+      fixture: frozen.fixture,
+      result: simulateGame(frozen.fixture, frozen.pitchers, frozen.tuning, frozen.engine),
+    };
   });
   for (const club of clubs) {
-    const scores = games.flatMap(({ fixture, result }) => (['away', 'home'] as const).filter((side) => fixture[side].id === club.team.id)
-      .map((side) => [result[side].runs, result[side === 'home' ? 'away' : 'home'].runs]));
-    expect(club).toMatchObject({ wins: scores.filter(([scored, allowed]) => scored > allowed).length,
+    const scores = games.flatMap(({ fixture, result }) =>
+      (['away', 'home'] as const)
+        .filter((side) => fixture[side].id === club.team.id)
+        .map((side) => [result[side].runs, result[side === 'home' ? 'away' : 'home'].runs]),
+    );
+    expect(club).toMatchObject({
+      wins: scores.filter(([scored, allowed]) => scored > allowed).length,
       losses: scores.filter(([scored, allowed]) => scored < allowed).length,
-      runsFor: scores.reduce((total, [scored]) => total + scored, 0), runsAgainst: scores.reduce((total, [, allowed]) => total + allowed, 0) });
+      runsFor: scores.reduce((total, [scored]) => total + scored, 0),
+      runsAgainst: scores.reduce((total, [, allowed]) => total + allowed, 0),
+    });
   }
   for (const player of players) {
     if (player.batting) {
-      const plays = games.flatMap(({ result }) => result.plays.filter(({ batterId }) => batterId === player.id));
+      const plays = games.flatMap(({ result }) =>
+        result.plays.filter(({ batterId }) => batterId === player.id),
+      );
       const types: string[] = ['single', 'double', 'triple', 'homeRun'];
       const hits = plays.filter(({ outcome }) => types.includes(outcome));
-      expect(player.batting).toMatchObject({ hits: hits.length, homeRuns: hits.filter(({ outcome }) => outcome === 'homeRun').length,
-        totalBases: hits.reduce((total, { outcome }) => total + types.indexOf(outcome) + 1, 0) });
+      expect(player.batting).toMatchObject({
+        hits: hits.length,
+        homeRuns: hits.filter(({ outcome }) => outcome === 'homeRun').length,
+        totalBases: hits.reduce((total, { outcome }) => total + types.indexOf(outcome) + 1, 0),
+      });
     }
     if (player.pitching) {
-      const appearances = games.flatMap(({ result }) => (['away', 'home'] as const)
-        .flatMap((side) => result[side].pitchingAppearances?.filter(({ playerId }) => playerId === player.id) ?? []));
-      expect(player.pitching).toMatchObject({ starts: appearances.filter(({ started }) => started).length,
-        outs: appearances.reduce((total, { outs }) => total + outs, 0) });
+      const appearances = games.flatMap(({ result }) =>
+        (['away', 'home'] as const).flatMap(
+          (side) =>
+            result[side].pitchingAppearances?.filter(({ playerId }) => playerId === player.id) ??
+            [],
+        ),
+      );
+      expect(player.pitching).toMatchObject({
+        starts: appearances.filter(({ started }) => started).length,
+        outs: appearances.reduce((total, { outs }) => total + outs, 0),
+      });
     }
   }
 }

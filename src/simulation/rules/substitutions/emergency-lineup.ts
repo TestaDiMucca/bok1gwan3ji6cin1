@@ -5,14 +5,28 @@ import { canCover } from './position-eligibility.ts';
 const alignment = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'] as const;
 const defaultMargin = 8;
 
-export function canUseEmergencyPitcher(inning: number, regulation: number, lead: number, injured: boolean, margin = defaultMargin) {
+export function canUseEmergencyPitcher(
+  inning: number,
+  regulation: number,
+  lead: number,
+  injured: boolean,
+  margin = defaultMargin,
+) {
   return inning > regulation || Math.abs(lead) >= margin || injured;
 }
 
-export function regulationReached({ inning, batting, runs }: GameState, regulation: number, homeInningRuns = 0) {
+export function regulationReached(
+  { inning, batting, runs }: GameState,
+  regulation: number,
+  homeInningRuns = 0,
+) {
   const official = Math.min(5, regulation);
-  return inning > official || (inning === official && batting === 'home'
-    && (runs.home > runs.away || (runs.home === runs.away && homeInningRuns > 0)));
+  return (
+    inning > official ||
+    (inning === official &&
+      batting === 'home' &&
+      (runs.home > runs.away || (runs.home === runs.away && homeInningRuns > 0)))
+  );
 }
 
 interface EmergencyContext {
@@ -34,11 +48,18 @@ interface EmergencyPlan {
 export function emergencyLineup(context: EmergencyContext): EmergencyPlan | undefined {
   const { lineup, pitcher, pitcherSlot, bench, pitched, injured } = context;
   const dhSlot = lineup.findIndex(({ position }) => position === 'DH');
-  const candidates = [...bench.map((player) => ({ player, slot: -1 })), ...lineup.map((player, slot) => ({ player, slot }))];
+  const candidates = [
+    ...bench.map((player) => ({ player, slot: -1 })),
+    ...lineup.map((player, slot) => ({ player, slot })),
+  ];
   const incumbentBats = dhSlot < 0 || pitcherSlot >= 0;
   let best: EmergencyPlan | undefined;
 
-  function consider(player: LineupPlayer, slot: number, replacements: ReadonlyMap<number, LineupPlayer>) {
+  function consider(
+    player: LineupPlayer,
+    slot: number,
+    replacements: ReadonlyMap<number, LineupPlayer>,
+  ) {
     const batting = lineup.map((batter, index) => replacements.get(index) ?? batter);
     if (slot >= 0) batting[slot] = { ...player, position: 'P', trainedPitcher: false };
     const choice = assignDefense(batting, slot >= 0 ? slot : dhSlot);
@@ -61,7 +82,16 @@ export function emergencyLineup(context: EmergencyContext): EmergencyPlan | unde
     if (!incumbentBats) consider(player, slot, new Map());
     for (const substitute of bench) consider(player, slot, new Map([[vacancy, substitute]]));
     if (incumbentBats && !injured && lineup[pitcherSlot]?.id === pitcher.id) {
-      consider(player, slot, new Map([[pitcherSlot, { ...pitcher, position: 'P', trainedPitcher: pitcher.trainedPitcher ?? true }]]));
+      consider(
+        player,
+        slot,
+        new Map([
+          [
+            pitcherSlot,
+            { ...pitcher, position: 'P', trainedPitcher: pitcher.trainedPitcher ?? true },
+          ],
+        ]),
+      );
     }
   }
   candidates.forEach(considerCandidate);
@@ -70,16 +100,25 @@ export function emergencyLineup(context: EmergencyContext): EmergencyPlan | unde
 
 function assignmentCost(player: LineupPlayer, position: Position) {
   const trained = player.trainedPositions;
-  if (player.position === position && !player.unfamiliarPosition && (!trained || canCover(player, position))) return 0;
-  if (trained ? canCover(player, position) : player.secondaryPositions?.includes(position)) return 4;
+  if (
+    player.position === position &&
+    !player.unfamiliarPosition &&
+    (!trained || canCover(player, position))
+  )
+    return 0;
+  if (trained ? canCover(player, position) : player.secondaryPositions?.includes(position))
+    return 4;
   return player.position === position ? 16 : 20;
 }
 
 export function assignDefense(lineup: LineupPlayer[], excluded: number) {
   if (lineup.length !== 9 || excluded < 0) return undefined;
-  const slots = lineup.flatMap((_, slot) => slot === excluded ? [] : [slot]);
+  const slots = lineup.flatMap((_, slot) => (slot === excluded ? [] : [slot]));
   const memo = new Map<number, { cost: number; positions: readonly Position[] }>();
-  function place(index: number, occupied: number): { cost: number; positions: readonly Position[] } {
+  function place(
+    index: number,
+    occupied: number,
+  ): { cost: number; positions: readonly Position[] } {
     if (index === slots.length) return { cost: 0, positions: [] };
     const cached = memo.get(occupied);
     if (cached) return cached;
@@ -105,7 +144,19 @@ export function assignDefense(lineup: LineupPlayer[], excluded: number) {
 
 function assignPosition(player: LineupPlayer, position: Position): LineupPlayer {
   if (player.position === position) return player;
-  const previous = !player.trainedPositions && player.position !== 'P' && player.position !== 'DH' && !player.unfamiliarPosition ? player.position : undefined;
-  return { ...player, position, unfamiliarPosition: assignmentCost(player, position) >= 16 || undefined,
-    ...(previous && { secondaryPositions: [...new Set([...player.secondaryPositions ?? [], previous])] }) };
+  const previous =
+    !player.trainedPositions &&
+    player.position !== 'P' &&
+    player.position !== 'DH' &&
+    !player.unfamiliarPosition
+      ? player.position
+      : undefined;
+  return {
+    ...player,
+    position,
+    unfamiliarPosition: assignmentCost(player, position) >= 16 || undefined,
+    ...(previous && {
+      secondaryPositions: [...new Set([...(player.secondaryPositions ?? []), previous])],
+    }),
+  };
 }

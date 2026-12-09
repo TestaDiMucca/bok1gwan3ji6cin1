@@ -16,14 +16,17 @@ test('the short league crowns a champion and opens the clinching box score', asy
   try {
     initializeLeague(database, { seed: 2000, preset: 'short' });
     teamId = String(database.prepare('SELECT id FROM teams ORDER BY id LIMIT 1').get()?.id);
-    const catcher = readTeamRoster(database, teamId)!.lineup.find(({ position }) => position === 'C')!;
+    const catcher = readTeamRoster(database, teamId)!.lineup.find(
+      ({ position }) => position === 'C',
+    )!;
     injured = catcher.name;
     placeOnInjuredList(database, catcher.id, 12);
   } finally {
     database.close();
   }
   const app = buildApp({
-    dataDirectory: directory, leaguePacing: { pitchMs: 0, slatePauseMs: 0 },
+    dataDirectory: directory,
+    leaguePacing: { pitchMs: 0, slatePauseMs: 0 },
     webRoot: fileURLToPath(new URL('../../dist/web', import.meta.url)),
   });
 
@@ -37,20 +40,29 @@ test('the short league crowns a champion and opens the clinching box score', asy
     await expect(playoffs).toBeVisible({ timeout: 15_000 });
     await playoffs.click();
     await expect(page).toHaveURL(`${url}/league/schedule?panel=playoffs`);
-    await expect(page.getByRole('region', { name: 'Champion', exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('region', { name: 'Champion', exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
     const final = page.getByRole('article', { name: 'Final', exact: true });
-    await final.getByRole('link', { name: /^Game .* · Final$/ }).last().click();
+    await final
+      .getByRole('link', { name: /^Game .* · Final$/ })
+      .last()
+      .click();
     await expect(page).toHaveURL(/\/league\/games\/continental-1-postseason-final-\d$/);
     await expect(page.getByRole('table', { name: 'Line score' })).toBeVisible();
     const pitching = page.getByRole('table', { name: /^Pitching ·/ });
-    await expect(page.getByText('AVG, OPS, and ERA are for the postseason through this game.')).toHaveCount(0);
+    await expect(
+      page.getByText('AVG, OPS, and ERA are for the postseason through this game.'),
+    ).toHaveCount(0);
     await expect(pitching.getByRole('columnheader', { name: /^(W|L|SV|HLD)$/ })).toHaveCount(0);
     await expect(pitching.getByRole('rowheader', { name: 'Totals', exact: true })).toBeVisible();
     await expect.poll(() => pitching.locator('tbody tr').count()).toBeGreaterThan(1);
     const playLog = page.getByRole('region', { name: 'Play log' });
     await expect(playLog).toBeVisible();
     await expect(playLog.getByText(/replaces.* · P/).first()).toBeAttached();
-    await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Playoffs' })).toHaveAttribute('href', '/league/schedule?panel=playoffs&season=1');
+    await expect(
+      page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Playoffs' }),
+    ).toHaveAttribute('href', '/league/schedule?panel=playoffs&season=1');
   } finally {
     await app.close();
     rmSync(directory, { recursive: true, force: true });

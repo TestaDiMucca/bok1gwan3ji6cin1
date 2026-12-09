@@ -13,12 +13,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<EditorSession | null>();
   useEffect(() => {
     const abort = new AbortController();
-    void readSession(abort.signal).then((value) => {
-      if (!abort.signal.aborted) setSession(value);
-    }).catch(() => { if (!abort.signal.aborted) setSession(null); });
+    void readSession(abort.signal)
+      .then((value) => {
+        if (!abort.signal.aborted) setSession(value);
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) setSession(null);
+      });
     return () => abort.abort();
   }, []);
-  return <SessionContext.Provider value={{ session, setSession }}>{children}</SessionContext.Provider>;
+  return (
+    <SessionContext.Provider value={{ session, setSession }}>{children}</SessionContext.Provider>
+  );
 }
 
 export function useEditorSession() {
@@ -31,7 +37,13 @@ export function RequireEditor({ admin = false }: { admin?: boolean }) {
   const { session } = useEditorSession();
   const location = useLocation();
   if (session === undefined) return <p role="status">{copy.loading}</p>;
-  if (!session || session.account.mustChange) return <Navigate to="/sign-in" replace state={{ back: location.pathname }} />;
-  if (admin && session.account.role !== 'admin') return <main id="main-content"><p role="alert">{copy.adminOnly}</p></main>;
+  if (!session || session.account.mustChange)
+    return <Navigate to="/sign-in" replace state={{ back: location.pathname }} />;
+  if (admin && session.account.role !== 'admin')
+    return (
+      <main id="main-content">
+        <p role="alert">{copy.adminOnly}</p>
+      </main>
+    );
   return <Outlet />;
 }

@@ -1,7 +1,18 @@
 import type { CSSProperties } from 'react';
-import { hairColors, neutralUniform, portraitPieces, skinTones, type PortraitColors, type PortraitRecipe } from '#data/portraits/catalog';
+import {
+  hairColors,
+  neutralUniform,
+  portraitPieces,
+  skinTones,
+  type PortraitColors,
+  type PortraitRecipe,
+} from '#data/portraits/catalog';
 import { portraitAsset, portraitCatalog } from '../../assets/portraits/catalog.ts';
-import { portraitHeight, portraitViewBox, portraitWidth } from '../../assets/portraits/svg-piece.ts';
+import {
+  portraitHeight,
+  portraitViewBox,
+  portraitWidth,
+} from '../../assets/portraits/svg-piece.ts';
 import '#styles/portraits.css';
 
 export interface PortraitProportions {
@@ -16,7 +27,12 @@ interface PortraitProps {
   readonly label?: string;
 }
 
-export function PlayerPortrait({ recipe, colors = neutralUniform, proportions, label }: PortraitProps) {
+export function PlayerPortrait({
+  recipe,
+  colors = neutralUniform,
+  proportions,
+  label,
+}: PortraitProps) {
   const [skin, skinShade] = skinTones[recipe.skinTone];
   const [hair, hairShade] = hairColors[recipe.hairColor];
   const palette = {
@@ -25,17 +41,33 @@ export function PlayerPortrait({ recipe, colors = neutralUniform, proportions, l
     '--portrait-hair': hair,
     '--portrait-hair-shade': hairShade,
     '--portrait-primary': colors.primary,
-    '--portrait-primary-shade': 'color-mix(in srgb, var(--portrait-primary) 75%, var(--portrait-ink))',
+    '--portrait-primary-shade':
+      'color-mix(in srgb, var(--portrait-primary) 75%, var(--portrait-ink))',
     '--portrait-secondary': colors.secondary,
-    '--portrait-secondary-shade': 'color-mix(in srgb, var(--portrait-secondary) 73%, var(--portrait-ink))',
+    '--portrait-secondary-shade':
+      'color-mix(in srgb, var(--portrait-secondary) 73%, var(--portrait-ink))',
   } as CSSProperties;
   const { width, height } = proportions ?? { width: 1, height: 1 };
   const anchorX = portraitWidth / 2;
   const transform = `translate(${anchorX} ${portraitHeight}) scale(${width} ${height}) translate(${-anchorX} ${-portraitHeight})`;
-  return <svg className="player-portrait" viewBox={portraitViewBox} width={portraitWidth} height={portraitHeight} style={palette}
-    role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
-    <g transform={transform}>
-      {portraitPieces(portraitCatalog, recipe).map((asset) => <g key={asset} data-asset={asset}>{portraitAsset(asset)}</g>)}
-    </g>
-  </svg>;
+  return (
+    <svg
+      className="player-portrait"
+      viewBox={portraitViewBox}
+      width={portraitWidth}
+      height={portraitHeight}
+      style={palette}
+      role={label ? 'img' : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+    >
+      <g transform={transform}>
+        {portraitPieces(portraitCatalog, recipe).map((asset) => (
+          <g key={asset} data-asset={asset}>
+            {portraitAsset(asset)}
+          </g>
+        ))}
+      </g>
+    </svg>
+  );
 }

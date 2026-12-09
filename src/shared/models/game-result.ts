@@ -2,11 +2,19 @@ import type { FieldingPosition, Position } from './exhibition.ts';
 
 export type BattingSide = 'away' | 'home';
 export type PitchKind = 'fastball' | 'slider' | 'curveball' | 'changeup';
-export type PitchOutcome = 'ball' | 'calledStrike' | 'swingingStrike' | 'foul' | 'inPlay' | 'hitByPitch';
+export type PitchOutcome =
+  'ball' | 'calledStrike' | 'swingingStrike' | 'foul' | 'inPlay' | 'hitByPitch';
 export type Hit = 'single' | 'double' | 'triple' | 'homeRun';
 export type ContactOutcome = Hit | 'groundout' | 'flyout';
 export type FairBall = ContactOutcome | 'lineout' | 'popout' | 'fieldersChoice' | 'doublePlay';
-export type PlayOutcome = FairBall | 'walk' | 'strikeout' | 'hitByPitch' | 'sacrificeFly' | 'sacrificeBunt' | 'reachedOnError';
+export type PlayOutcome =
+  | FairBall
+  | 'walk'
+  | 'strikeout'
+  | 'hitByPitch'
+  | 'sacrificeFly'
+  | 'sacrificeBunt'
+  | 'reachedOnError';
 export type ContactKind = 'groundBall' | 'lineDrive' | 'flyBall' | 'popup';
 export type BaseNumber = 1 | 2 | 3 | 4;
 
@@ -24,7 +32,9 @@ export interface BaseRetirement {
 
 export interface DefensiveTouch {
   readonly fielder: FieldingPosition;
-  readonly at: { readonly kind: 'contact' | 'position' } | { readonly kind: 'base'; readonly base: BaseNumber }
+  readonly at:
+    | { readonly kind: 'contact' | 'position' }
+    | { readonly kind: 'base'; readonly base: BaseNumber }
     | { readonly kind: 'point'; readonly point: FieldPoint };
   readonly retires?: string;
 }
@@ -36,7 +46,12 @@ export interface DefensiveAssignment {
 
 export type PlayAction =
   | { readonly type: 'run'; readonly playerId: string }
-  | { readonly type: 'out'; readonly playerId: string; readonly base: BaseNumber; readonly kind: 'batterBeforeFirst' | 'force' | 'tag' };
+  | {
+      readonly type: 'out';
+      readonly playerId: string;
+      readonly base: BaseNumber;
+      readonly kind: 'batterBeforeFirst' | 'force' | 'tag';
+    };
 
 export interface Count {
   readonly balls: number;
@@ -97,8 +112,19 @@ export interface GamePosition {
 
 export type ActiveFielders = Readonly<Partial<Record<FieldingPosition, string>>>;
 export type BattingRole = Position | 'P' | 'PH' | 'PR';
-export type SubstitutionReason = 'workload' | 'command' | 'pitcherSlot' | 'pinchHit' | 'pinchRun' | 'defense'
-  | 'emergencyPitcher' | 'injuredPitcher' | 'injuredPositionPlayer' | 'reassignment' | 'dhLost' | 'doubleSwitch';
+export type SubstitutionReason =
+  | 'workload'
+  | 'command'
+  | 'pitcherSlot'
+  | 'pinchHit'
+  | 'pinchRun'
+  | 'defense'
+  | 'emergencyPitcher'
+  | 'injuredPitcher'
+  | 'injuredPositionPlayer'
+  | 'reassignment'
+  | 'dhLost'
+  | 'doubleSwitch';
 
 export interface GameSubstitution {
   readonly team: BattingSide;

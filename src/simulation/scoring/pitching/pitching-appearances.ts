@@ -1,16 +1,42 @@
 import type { ExhibitionFixture } from '#models/exhibition';
-import type { BattingSide, GamePosition, PitchingAppearance, PlateAppearanceEvent, PitchOutcome, RunnerPlayEvent } from '#models/game-result';
+import type {
+  BattingSide,
+  GamePosition,
+  PitchingAppearance,
+  PlateAppearanceEvent,
+  PitchOutcome,
+  RunnerPlayEvent,
+} from '#models/game-result';
 import { createEarnedRunTracker } from './earned-runs.ts';
-import { emptyPitching, emptyPitchingDetails, recordPitchCredits, recordPitchingCredits } from './pitching-credits.ts';
-import { pitcherResponsibilityAfterPlay, replaceResponsibleRunner, retireResponsibleRunner, type RunnerResponsibility } from './pitcher-responsibility.ts';
-import type { plateAppearanceCredits, PlateAppearanceScoringContext, ScoringResolution } from '#simulation/scoring/plate-appearance-credits';
+import {
+  emptyPitching,
+  emptyPitchingDetails,
+  recordPitchCredits,
+  recordPitchingCredits,
+} from './pitching-credits.ts';
+import {
+  pitcherResponsibilityAfterPlay,
+  replaceResponsibleRunner,
+  retireResponsibleRunner,
+  type RunnerResponsibility,
+} from './pitcher-responsibility.ts';
+import type {
+  plateAppearanceCredits,
+  PlateAppearanceScoringContext,
+  ScoringResolution,
+} from '#simulation/scoring/plate-appearance-credits';
 
 type Bases = GamePosition['bases'];
 type Credits = ReturnType<typeof plateAppearanceCredits>;
 export type PitcherEntryContext = Pick<GamePosition, 'inning' | 'outs' | 'bases'>;
 
 function pitchingAppearance(playerId: string, started: boolean) {
-  return { ...emptyPitching(), playerId, started, details: { ...emptyPitchingDetails(), earnedRuns: 0, hitBatters: 0 } };
+  return {
+    ...emptyPitching(),
+    playerId,
+    started,
+    details: { ...emptyPitchingDetails(), earnedRuns: 0, hitBatters: 0 },
+  };
 }
 
 type Appearance = ReturnType<typeof pitchingAppearance>;
@@ -36,7 +62,10 @@ function clubPitching(starterId: string) {
 }
 
 export function createPitchingAppearances({ away, home, rules }: ExhibitionFixture) {
-  const clubs = { away: clubPitching(away.startingPitcher.id), home: clubPitching(home.startingPitcher.id) };
+  const clubs = {
+    away: clubPitching(away.startingPitcher.id),
+    home: clubPitching(home.startingPitcher.id),
+  };
 
   function enterPitcher(side: BattingSide, id: string, context?: PitcherEntryContext) {
     const club = clubs[side];
@@ -52,18 +81,35 @@ export function createPitchingAppearances({ away, home, rules }: ExhibitionFixtu
   function halfAt(batting: BattingSide, inning: number, bases: Bases): DefensiveHalf {
     const club = clubs[opposite(batting)];
     if (club.half?.inning !== inning) {
-      const automaticRunner = rules.automaticRunner && inning > rules.regulationInnings ? bases[1] ?? undefined : undefined;
-      const responsibility = automaticRunner ? new Map([[automaticRunner, club.active]]) : new Map<string, string>();
-      club.half = { inning, automaticRunner, responsibility, shadows: new Map([[club.active, {
-        tracker: createEarnedRunTracker(), responsibility: new Map(),
-      }]]) };
+      const automaticRunner =
+        rules.automaticRunner && inning > rules.regulationInnings
+          ? (bases[1] ?? undefined)
+          : undefined;
+      const responsibility = automaticRunner
+        ? new Map([[automaticRunner, club.active]])
+        : new Map<string, string>();
+      club.half = {
+        inning,
+        automaticRunner,
+        responsibility,
+        shadows: new Map([
+          [
+            club.active,
+            {
+              tracker: createEarnedRunTracker(),
+              responsibility: new Map(),
+            },
+          ],
+        ]),
+      };
     }
     return club.half;
   }
 
   function activeAppearance(side: BattingSide, pitcherId?: string) {
     const { active, appearances } = clubs[side];
-    if (pitcherId !== undefined && pitcherId !== active) throw new Error(`Unexpected pitcher ${pitcherId}, active pitcher is ${active}.`);
+    if (pitcherId !== undefined && pitcherId !== active)
+      throw new Error(`Unexpected pitcher ${pitcherId}, active pitcher is ${active}.`);
     return appearances.get(active)!;
   }
 
@@ -72,7 +118,12 @@ export function createPitchingAppearances({ away, home, rules }: ExhibitionFixtu
     recordPitchCredits(appearance, appearance.details, outcome);
   }
 
-  function record(play: PlateAppearanceEvent, context: PlateAppearanceScoringContext, credits: Credits, pitcherId?: string) {
+  function record(
+    play: PlateAppearanceEvent,
+    context: PlateAppearanceScoringContext,
+    credits: Credits,
+    pitcherId?: string,
+  ) {
     const fielding = opposite(play.batting);
     const club = clubs[fielding];
     const active = activeAppearance(fielding, pitcherId);
@@ -81,20 +132,33 @@ export function createPitchingAppearances({ away, home, rules }: ExhibitionFixtu
     active.details.hitBatters += credits.hitByPitch;
 
     const { onBase, scored } = pitcherResponsibilityAfterPlay(half.responsibility, {
-      pitcherId: active.playerId, batterId: play.batterId, outcome: play.outcome, actions: play.actions,
-      basesBefore: context.basesBefore, basesAfter: context.basesAfter, scoredPlayerIds: play.scoredPlayerIds,
+      pitcherId: active.playerId,
+      batterId: play.batterId,
+      outcome: play.outcome,
+      actions: play.actions,
+      basesBefore: context.basesBefore,
+      basesAfter: context.basesAfter,
+      scoredPlayerIds: play.scoredPlayerIds,
     });
     half.responsibility = onBase;
     half.automaticRunner = remainingAutomaticRunner(half.automaticRunner, onBase);
     for (const id of scored.values()) club.appearances.get(id)!.runs++;
     for (const [id, shadow] of half.shadows) {
-      club.appearances.get(id)!.details.earnedRuns += creditEarnedRuns(shadow, id, active, play, context, scored);
+      club.appearances.get(id)!.details.earnedRuns += creditEarnedRuns(
+        shadow,
+        id,
+        active,
+        play,
+        context,
+        scored,
+      );
     }
   }
 
   function recordRunner(play: RunnerPlayEvent, pitcherId?: string) {
     const fielding = opposite(play.batting);
-    const bases: Bases = play.from === 1 ? [play.runnerId, null, null] : [null, play.runnerId, null];
+    const bases: Bases =
+      play.from === 1 ? [play.runnerId, null, null] : [null, play.runnerId, null];
     const half = halfAt(play.batting, play.inning, bases);
     const active = activeAppearance(fielding, pitcherId);
     if (play.outcome === 'caughtStealing') {
@@ -121,7 +185,10 @@ export function createPitchingAppearances({ away, home, rules }: ExhibitionFixtu
   }
 
   function snapshot(side: BattingSide): PitchingAppearance[] {
-    return [...clubs[side].appearances.values()].map(({ details, ...appearance }) => ({ ...appearance, details: { ...details } }));
+    return [...clubs[side].appearances.values()].map(({ details, ...appearance }) => ({
+      ...appearance,
+      details: { ...details },
+    }));
   }
 
   return { enterPitcher, recordPitch, record, recordRunner, replaceRunner, snapshot };
@@ -131,22 +198,42 @@ function opposite(side: BattingSide): BattingSide {
   return side === 'away' ? 'home' : 'away';
 }
 
-function startShadow(batting: BattingSide, context: PitcherEntryContext, half: DefensiveHalf): PitcherShadow {
+function startShadow(
+  batting: BattingSide,
+  context: PitcherEntryContext,
+  half: DefensiveHalf,
+): PitcherShadow {
   const { automaticRunner, responsibility } = half;
   const [first, second, third] = context.bases;
-  const clean = (id: string | null) => id === automaticRunner ? null : id;
+  const clean = (id: string | null) => (id === automaticRunner ? null : id);
   const tracker = createEarnedRunTracker();
-  tracker.beginHalf({ batting, inning: context.inning }, [clean(first), clean(second), clean(third)], context.outs);
-  return { tracker, responsibility: automaticRunner ? retireResponsibleRunner(responsibility, automaticRunner) : responsibility };
+  tracker.beginHalf(
+    { batting, inning: context.inning },
+    [clean(first), clean(second), clean(third)],
+    context.outs,
+  );
+  return {
+    tracker,
+    responsibility: automaticRunner
+      ? retireResponsibleRunner(responsibility, automaticRunner)
+      : responsibility,
+  };
 }
 
-function remainingAutomaticRunner(runnerId: string | undefined, responsibility: RunnerResponsibility) {
+function remainingAutomaticRunner(
+  runnerId: string | undefined,
+  responsibility: RunnerResponsibility,
+) {
   return runnerId && responsibility.has(runnerId) ? runnerId : undefined;
 }
 
 function creditEarnedRuns(
-  shadow: PitcherShadow, id: string, active: Appearance, play: PlateAppearanceEvent,
-  context: PlateAppearanceScoringContext, scored: ReadonlyMap<string, string>,
+  shadow: PitcherShadow,
+  id: string,
+  active: Appearance,
+  play: PlateAppearanceEvent,
+  context: PlateAppearanceScoringContext,
+  scored: ReadonlyMap<string, string>,
 ) {
   return shadow.tracker.record(play, context, runnersChargedTo(scored, id), (before, clean) => {
     const credit = reconstructCharges(shadow.responsibility, before, clean, active.playerId, play);
@@ -156,14 +243,23 @@ function creditEarnedRuns(
 }
 
 function reconstructCharges(
-  previous: RunnerResponsibility, before: Bases, clean: ScoringResolution, pitcherId: string, play: PlateAppearanceEvent,
+  previous: RunnerResponsibility,
+  before: Bases,
+  clean: ScoringResolution,
+  pitcherId: string,
+  play: PlateAppearanceEvent,
 ) {
   return pitcherResponsibilityAfterPlay(previous, {
-    pitcherId, batterId: play.batterId, outcome: clean.outcome ?? play.outcome, actions: clean.actions,
-    basesBefore: before, basesAfter: clean.bases, scoredPlayerIds: clean.scoredPlayerIds,
+    pitcherId,
+    batterId: play.batterId,
+    outcome: clean.outcome ?? play.outcome,
+    actions: clean.actions,
+    basesBefore: before,
+    basesAfter: clean.bases,
+    scoredPlayerIds: clean.scoredPlayerIds,
   });
 }
 
 function runnersChargedTo(runs: ReadonlyMap<string, string>, pitcherId: string) {
-  return [...runs].flatMap(([runner, owner]) => owner === pitcherId ? [runner] : []);
+  return [...runs].flatMap(([runner, owner]) => (owner === pitcherId ? [runner] : []));
 }

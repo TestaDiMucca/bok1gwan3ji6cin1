@@ -6,8 +6,15 @@ export function leagueApiPath(leagueId: string | undefined, path = '') {
   return `/api${leaguePath(leagueId, path)}`;
 }
 
-export function teamPath(team: { id: string; leagueId?: string; seasonNumber?: number | null }, leagueId: string | undefined, interleague = false) {
-  return leaguePath(interleague ? team.leagueId ?? leagueId : leagueId, `/teams/${encodeURIComponent(team.id)}${seasonSuffix(team.seasonNumber)}`);
+export function teamPath(
+  team: { id: string; leagueId?: string; seasonNumber?: number | null },
+  leagueId: string | undefined,
+  interleague = false,
+) {
+  return leaguePath(
+    interleague ? (team.leagueId ?? leagueId) : leagueId,
+    `/teams/${encodeURIComponent(team.id)}${seasonSuffix(team.seasonNumber)}`,
+  );
 }
 
 export function seasonSuffix(season?: number | null) {

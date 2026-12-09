@@ -10,47 +10,107 @@ import { applyPlay, openingState } from './game-flow.ts';
 import type { Bases } from './play-resolution.ts';
 
 const loaded = ['first', 'second', 'third'] as const;
-const fairGrounder: BattedBall = { x: -0.2, y: 0.35, launchAngle: -10, kind: 'groundBall', fielder: 'SS' };
+const fairGrounder: BattedBall = {
+  x: -0.2,
+  y: 0.35,
+  launchAngle: -10,
+  kind: 'groundBall',
+  fielder: 'SS',
+};
 
 describe('v2 baserunning and credit', () => {
   it('retires forced lead runners at third and home while advancing the following runners', () => {
-    const forceThird = resolveAdvancedPlay('groundout', { batterId: 'batter', bases: ['first', 'second', null], outs: 0 }, { ground: 'forceAtThird' });
-    expect(forceThird).toMatchObject({ outcome: 'fieldersChoice', bases: ['batter', 'first', null], scoredPlayerIds: [],
-      actions: [{ type: 'out', playerId: 'second', kind: 'force', base: 3 }] });
+    const forceThird = resolveAdvancedPlay(
+      'groundout',
+      { batterId: 'batter', bases: ['first', 'second', null], outs: 0 },
+      { ground: 'forceAtThird' },
+    );
+    expect(forceThird).toMatchObject({
+      outcome: 'fieldersChoice',
+      bases: ['batter', 'first', null],
+      scoredPlayerIds: [],
+      actions: [{ type: 'out', playerId: 'second', kind: 'force', base: 3 }],
+    });
 
-    const forceHome = resolveAdvancedPlay('groundout', { batterId: 'batter', bases: loaded, outs: 2 }, { ground: 'forceAtHome' });
-    expect(forceHome).toMatchObject({ outcome: 'fieldersChoice', bases: ['batter', 'first', 'second'], scoredPlayerIds: [],
-      actions: [{ type: 'out', playerId: 'third', kind: 'force', base: 4 }] });
-    expect(advancedFielding(fairGrounder, forceHome, 'batter').defense.at(-1)).toMatchObject({ fielder: 'C', retires: 'third' });
+    const forceHome = resolveAdvancedPlay(
+      'groundout',
+      { batterId: 'batter', bases: loaded, outs: 2 },
+      { ground: 'forceAtHome' },
+    );
+    expect(forceHome).toMatchObject({
+      outcome: 'fieldersChoice',
+      bases: ['batter', 'first', 'second'],
+      scoredPlayerIds: [],
+      actions: [{ type: 'out', playerId: 'third', kind: 'force', base: 4 }],
+    });
+    expect(advancedFielding(fairGrounder, forceHome, 'batter').defense.at(-1)).toMatchObject({
+      fielder: 'C',
+      retires: 'third',
+    });
   });
 
   it('keeps both halves of a double play ordered and erases a run on a third out before first', () => {
     const ground = { ground: 'doublePlay' } as const;
     const start = { batterId: 'batter', bases: loaded, outs: 0 };
     const twoOuts = resolveAdvancedPlay('groundout', start, ground);
-    expect(twoOuts).toMatchObject({ outcome: 'doublePlay', outsRecorded: 2, scoredPlayerIds: ['third'],
-      retirements: [{ playerId: 'first', base: 2 }, { playerId: 'batter', base: 1 }] });
+    expect(twoOuts).toMatchObject({
+      outcome: 'doublePlay',
+      outsRecorded: 2,
+      scoredPlayerIds: ['third'],
+      retirements: [
+        { playerId: 'first', base: 2 },
+        { playerId: 'batter', base: 1 },
+      ],
+    });
     expect(advancedFielding(fairGrounder, twoOuts, 'batter')).toMatchObject({
-      defense: [{ fielder: 'SS' }, { fielder: '2B', retires: 'first' }, { fielder: '1B', retires: 'batter' }],
+      defense: [
+        { fielder: 'SS' },
+        { fielder: '2B', retires: 'first' },
+        { fielder: '1B', retires: 'batter' },
+      ],
       coverage: [{ fielder: 'RF' }],
     });
 
     const thirdOut = resolveAdvancedPlay('groundout', { ...start, outs: 1 }, ground);
-    expect(thirdOut).toMatchObject({ outsRecorded: 2, scoredPlayerIds: [], actions: [
-      { type: 'out', playerId: 'first', kind: 'force' }, { type: 'out', playerId: 'batter', kind: 'batterBeforeFirst' },
-    ] });
+    expect(thirdOut).toMatchObject({
+      outsRecorded: 2,
+      scoredPlayerIds: [],
+      actions: [
+        { type: 'out', playerId: 'first', kind: 'force' },
+        { type: 'out', playerId: 'batter', kind: 'batterBeforeFirst' },
+      ],
+    });
   });
 
   it('awards a run on an advancing grounder but omits RBI on a ground-ball double play', () => {
     const bases: Bases = [null, null, 'third'];
-    const safeRun = resolveAdvancedPlay('groundout', { batterId: 'batter', bases, outs: 0 }, { ground: 'advance' });
-    expect(safeRun).toMatchObject({ outsRecorded: 1, scoredPlayerIds: ['third'], bases: [null, null, null] });
+    const safeRun = resolveAdvancedPlay(
+      'groundout',
+      { batterId: 'batter', bases, outs: 0 },
+      { ground: 'advance' },
+    );
+    expect(safeRun).toMatchObject({
+      outsRecorded: 1,
+      scoredPlayerIds: ['third'],
+      bases: [null, null, null],
+    });
 
     const [batter, first, second, third] = exhibitionFixture.away.lineup;
-    const doublePlay = resolveAdvancedPlay('groundout',
-      { batterId: batter.id, bases: [first.id, second.id, third.id], outs: 0 }, { ground: 'doublePlay' });
-    const play: PlateAppearanceEvent = { ...doublePlay, batterId: batter.id, batting: 'away', inning: 1,
-      pitches: [], contact: fairGrounder, runners: [], defense: [] };
+    const doublePlay = resolveAdvancedPlay(
+      'groundout',
+      { batterId: batter.id, bases: [first.id, second.id, third.id], outs: 0 },
+      { ground: 'doublePlay' },
+    );
+    const play: PlateAppearanceEvent = {
+      ...doublePlay,
+      batterId: batter.id,
+      batting: 'away',
+      inning: 1,
+      pitches: [],
+      contact: fairGrounder,
+      runners: [],
+      defense: [],
+    };
     const scorecard = createScorecard(exhibitionFixture);
     scorecard.record(play);
     const { away, home } = scorecard.boxScore();
@@ -64,34 +124,60 @@ describe('v2 baserunning and credit', () => {
     const run: PlayAction = { type: 'run', playerId: 'third' };
     const out = { type: 'out', playerId: 'first', base: 3 } as const;
     const after: PlayAction = { type: 'run', playerId: 'second' };
-    expect(orderedPlay('single', loaded, [run, { ...out, kind: 'tag' }, after], 2).scoredPlayerIds).toEqual(['third']);
-    expect(orderedPlay('fieldersChoice', loaded, [run, { ...out, kind: 'force' }, after], 2).scoredPlayerIds).toEqual([]);
+    expect(
+      orderedPlay('single', loaded, [run, { ...out, kind: 'tag' }, after], 2).scoredPlayerIds,
+    ).toEqual(['third']);
+    expect(
+      orderedPlay('fieldersChoice', loaded, [run, { ...out, kind: 'force' }, after], 2)
+        .scoredPlayerIds,
+    ).toEqual([]);
   });
 
   it('uses the cutoff on a hold and preserves the hit when a runner is tagged trying for an extra base', () => {
     const contact: BattedBall = { x: 0.28, y: 0.67, launchAngle: 16, kind: 'lineDrive' };
     const context = { batterId: 'batter', bases: ['first', null, null] as const, outs: 2 };
     const hold = resolveAdvancedPlay('single', context, { fromFirst: 'hold' });
-    expect(hold).toMatchObject({ bases: ['batter', 'first', null], outsRecorded: 0, heldRunnerIds: ['first'] });
+    expect(hold).toMatchObject({
+      bases: ['batter', 'first', null],
+      outsRecorded: 0,
+      heldRunnerIds: ['first'],
+    });
     expect(advancedFielding(contact, hold, 'batter')).toMatchObject({
       defense: [{ fielder: 'RF' }, { fielder: '2B', at: { kind: 'point' } }],
-      coverage: [{ fielder: '3B', at: { kind: 'base', base: 3 } }, { fielder: 'P', at: { kind: 'point' } }],
+      coverage: [
+        { fielder: '3B', at: { kind: 'base', base: 3 } },
+        { fielder: 'P', at: { kind: 'point' } },
+      ],
     });
 
     const assist = resolveAdvancedPlay('single', context, { fromFirst: 'out' });
-    expect(assist).toMatchObject({ outcome: 'single', outsRecorded: 1,
-      actions: [{ type: 'out', playerId: 'first', base: 3, kind: 'tag' }] });
+    expect(assist).toMatchObject({
+      outcome: 'single',
+      outsRecorded: 1,
+      actions: [{ type: 'out', playerId: 'first', base: 3, kind: 'tag' }],
+    });
     expect(advancedFielding(contact, assist, 'batter').defense.at(-1)).toMatchObject({
-      fielder: '3B', retires: 'first', at: { kind: 'base', base: 3 },
+      fielder: '3B',
+      retires: 'first',
+      at: { kind: 'base', base: 3 },
     });
   });
 
   it('ends a walk-off at the winning run before a later tag and recredits the hit', () => {
     const batter = exhibitionFixture.home.lineup[0].id;
     const state = { ...openingState, inning: 9, batting: 'home' as const, outs: 2, bases: loaded };
-    const play = resolveAdvancedPlay('double', { batterId: batter, bases: loaded, outs: 2 }, { fromFirst: 'out' });
+    const play = resolveAdvancedPlay(
+      'double',
+      { batterId: batter, bases: loaded, outs: 2 },
+      { fromFirst: 'out' },
+    );
     const { credited, state: final } = applyPlay(state, play, exhibitionFixture);
-    expect(credited).toMatchObject({ outcome: 'single', scoredPlayerIds: ['third'], retirements: [], outsRecorded: 0 });
+    expect(credited).toMatchObject({
+      outcome: 'single',
+      scoredPlayerIds: ['third'],
+      retirements: [],
+      outsRecorded: 0,
+    });
     expect(final).toMatchObject({ final: true, outs: 2, runs: { home: 1, away: 0 } });
   });
 
@@ -102,7 +188,9 @@ describe('v2 baserunning and credit', () => {
       for (const { event, position, boxScore } of frames) {
         const play = event.play;
         if (!play?.actions) continue;
-        expect(play.actions.filter(({ type }) => type === 'run').map(({ playerId }) => playerId)).toEqual(play.scoredPlayerIds);
+        expect(
+          play.actions.filter(({ type }) => type === 'run').map(({ playerId }) => playerId),
+        ).toEqual(play.scoredPlayerIds);
         expect(play.actions.filter(({ type }) => type === 'out')).toHaveLength(play.outsRecorded);
         expect(boxScore[play.batting].runs).toBe(position.runs[play.batting]);
       }

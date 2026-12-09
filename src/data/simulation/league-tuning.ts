@@ -8,7 +8,13 @@ import { standardV7 } from '#data/simulation/profiles/standard-v7';
 import { standardV8 } from '#data/simulation/profiles/standard-v8';
 
 export const leagueTuningProfiles = {
-  'standard-v1': standardV1, 'standard-v2': standardV2, 'standard-v3': standardV3, 'standard-v4': standardV4,
-  'standard-v5': standardV5, 'standard-v6': standardV6, 'standard-v7': standardV7, 'standard-v8': standardV8,
+  'standard-v1': standardV1,
+  'standard-v2': standardV2,
+  'standard-v3': standardV3,
+  'standard-v4': standardV4,
+  'standard-v5': standardV5,
+  'standard-v6': standardV6,
+  'standard-v7': standardV7,
+  'standard-v8': standardV8,
 } as const;
 export type LeagueTuningId = keyof typeof leagueTuningProfiles;

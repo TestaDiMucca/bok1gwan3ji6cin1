@@ -1,8 +1,21 @@
 import type { BoxSeasonTotals } from '#models/league/league-stats';
 import type { PitchingDecisions } from './game-result.ts';
 import type { ClubUniform, PlayerAppearance, PlayerArtwork } from './artwork.ts';
-import type { GameBoxScore, GameLineScore, GamePitchEvent, GamePosition, GameResult, PitchEvent } from './game-result.ts';
-import type { BatterProfile, FieldingProfile, PitcherProfile, PitchRepertoire, PlayerTraits } from './player-profile.ts';
+import type {
+  GameBoxScore,
+  GameLineScore,
+  GamePitchEvent,
+  GamePosition,
+  GameResult,
+  PitchEvent,
+} from './game-result.ts';
+import type {
+  BatterProfile,
+  FieldingProfile,
+  PitcherProfile,
+  PitchRepertoire,
+  PlayerTraits,
+} from './player-profile.ts';
 
 export type Position = 'C' | '1B' | '2B' | '3B' | 'SS' | 'LF' | 'CF' | 'RF' | 'DH';
 export type FieldingPosition = Exclude<Position, 'DH'> | 'P';
@@ -33,15 +46,19 @@ export interface LineupPlayer extends Player {
 }
 
 export interface OpeningLineupChange {
-  readonly reason: 'injury' | 'availability' | 'rest' | 'dhRest' | 'matchup' | 'performance' | 'battingOrder';
+  readonly reason:
+    'injury' | 'availability' | 'rest' | 'dhRest' | 'matchup' | 'performance' | 'battingOrder';
   readonly player: Pick<Player, 'id' | 'name'>;
   readonly replaces?: Pick<Player, 'id' | 'name'>;
   readonly position: Position | 'P';
   readonly battingSlot?: number;
 }
 
-export type GamePitcher = Player & Pick<LineupPlayer, 'bats' | 'battingProfile' | 'trainedPitcher' | 'pitcherBattingFamiliarity'>
-  & { readonly throws: ThrowingHand; readonly pitchingProfile?: PitcherProfile };
+export type GamePitcher = Player &
+  Pick<LineupPlayer, 'bats' | 'battingProfile' | 'trainedPitcher' | 'pitcherBattingFamiliarity'> & {
+    readonly throws: ThrowingHand;
+    readonly pitchingProfile?: PitcherProfile;
+  };
 
 export type AvailablePitcher = GamePitcher & {
   readonly repertoire: PitchRepertoire;
@@ -63,7 +80,10 @@ export interface ExhibitionTeam extends ClubUniform {
   readonly lineup: readonly LineupPlayer[];
   readonly openingChanges?: readonly OpeningLineupChange[];
   readonly startingPitcher: GamePitcher;
-  readonly available?: { readonly bench: readonly LineupPlayer[]; readonly relief: readonly AvailablePitcher[] };
+  readonly available?: {
+    readonly bench: readonly LineupPlayer[];
+    readonly relief: readonly AvailablePitcher[];
+  };
 }
 
 export interface ExhibitionFixture {
@@ -83,28 +103,29 @@ export interface ExhibitionFixture {
   readonly home: ExhibitionTeam;
 }
 
-export type ExhibitionSnapshot = ExhibitionFixture & (
-  | { readonly status: 'waiting' }
-  | {
-    readonly status: 'playing';
-    readonly position: GamePosition;
-    readonly lineScore: GameLineScore;
-    readonly boxScore: GameBoxScore;
-    readonly latest: GamePitchEvent | null;
-    readonly lastBallInPlay: GamePitchEvent | null;
-    readonly recentPlays: readonly GamePitchEvent[];
-    readonly atBat: AtBatView;
-  }
-  | {
-    readonly status: 'final';
-    readonly result: GameResult;
-    readonly position: GamePosition;
-    readonly latest: GamePitchEvent | null;
-    readonly lastBallInPlay: GamePitchEvent | null;
-    readonly atBat: AtBatView;
-  }
-  | { readonly status: 'failed' }
-);
+export type ExhibitionSnapshot = ExhibitionFixture &
+  (
+    | { readonly status: 'waiting' }
+    | {
+        readonly status: 'playing';
+        readonly position: GamePosition;
+        readonly lineScore: GameLineScore;
+        readonly boxScore: GameBoxScore;
+        readonly latest: GamePitchEvent | null;
+        readonly lastBallInPlay: GamePitchEvent | null;
+        readonly recentPlays: readonly GamePitchEvent[];
+        readonly atBat: AtBatView;
+      }
+    | {
+        readonly status: 'final';
+        readonly result: GameResult;
+        readonly position: GamePosition;
+        readonly latest: GamePitchEvent | null;
+        readonly lastBallInPlay: GamePitchEvent | null;
+        readonly atBat: AtBatView;
+      }
+    | { readonly status: 'failed' }
+  );
 
 export interface AtBatView {
   readonly batterId: string;

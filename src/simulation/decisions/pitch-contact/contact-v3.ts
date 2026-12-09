@@ -3,7 +3,12 @@ import type { ExhibitionTeam, LineupPlayer } from '#models/exhibition';
 import type { BattedBall, PlayAction, PlayOutcome } from '#models/game-result';
 import type { SimulationTuning } from '#simulation/models/tuning';
 import type { V3Tuning } from '#simulation/models/v3-tuning';
-import { orderedPlay, resolveAdvancedPlay, type AdvancedPlayContext, type AdvancementPlan } from '#simulation/rules/advanced-plays';
+import {
+  orderedPlay,
+  resolveAdvancedPlay,
+  type AdvancedPlayContext,
+  type AdvancementPlan,
+} from '#simulation/rules/advanced-plays';
 import type { ResolvedPlay } from '#simulation/rules/play-resolution';
 import { chooseAdvancement, extraBase } from '#simulation/decisions/advancement';
 import { resolveContact } from './contact-geometry.ts';
@@ -28,23 +33,40 @@ interface ContactInputs {
   readonly effects: FairBallBias;
 }
 
-type V3ContactTuning = SimulationTuning & { readonly v3: V3Tuning; readonly advanced: NonNullable<SimulationTuning['advanced']> };
+type V3ContactTuning = SimulationTuning & {
+  readonly v3: V3Tuning;
+  readonly advanced: NonNullable<SimulationTuning['advanced']>;
+};
 
 export function decideContact(
-  inputs: ContactInputs, bunt: boolean, tuning: V3ContactTuning, geometry: Random, fielding: Random,
+  inputs: ContactInputs,
+  bunt: boolean,
+  tuning: V3ContactTuning,
+  geometry: Random,
+  fielding: Random,
 ): ContactDecision {
   if (bunt) return buntContact(inputs, tuning.v3, geometry, fielding);
   const quality = selectFairBall(tuning.fairBall, geometry, inputs.effects);
   const { context, defense, batter } = inputs;
-  const range = resolveRangeFielding(quality, { defense, batter, firstOccupied: context.bases[0] !== null },
-    tuning.contact, tuning.v3.range, geometry, fielding);
+  const range = resolveRangeFielding(
+    quality,
+    { defense, batter, firstOccupied: context.bases[0] !== null },
+    tuning.contact,
+    tuning.v3.range,
+    geometry,
+    fielding,
+  );
   const { outcome, contact } = range ?? resolveContact(quality, tuning.contact, geometry);
   const tagUp = chooseTagUp(inputs, outcome, contact, tuning.v3, fielding);
   const advancement = chooseV3Advancement(inputs, outcome, contact, tuning, fielding);
   return { outcome, contact, advancement, tagUp };
 }
 
-export function resolveV3Play(decision: ContactDecision, context: AdvancedPlayContext, clean = false): ResolvedPlay {
+export function resolveV3Play(
+  decision: ContactDecision,
+  context: AdvancedPlayContext,
+  clean = false,
+): ResolvedPlay {
   const ordinaryOut = decision.contact?.fielding?.ordinaryOut;
   if (clean && decision.outcome === 'reachedOnError' && ordinaryOut) {
     return resolveAdvancedPlay(ordinaryOut, context, { ground: 'batterAtFirst' });
@@ -60,7 +82,11 @@ export function resolveV3Play(decision: ContactDecision, context: AdvancedPlayCo
 }
 
 function chooseV3Advancement(
-  { context, offense, defense }: ContactInputs, outcome: PlayOutcome, contact: BattedBall, tuning: V3ContactTuning, random: Random,
+  { context, offense, defense }: ContactInputs,
+  outcome: PlayOutcome,
+  contact: BattedBall,
+  tuning: V3ContactTuning,
+  random: Random,
 ): AdvancementPlan {
   if ((outcome !== 'single' && outcome !== 'double') || Math.hypot(contact.x, contact.y) < 0.45) {
     return chooseAdvancement(outcome, context, contact, tuning.advanced, random);
@@ -70,59 +96,121 @@ function chooseV3Advancement(
 
 function chooseOutfieldAdvancement(
   { context, offense, defense }: Omit<ContactInputs, 'batter' | 'effects'>,
-  outcome: 'single' | 'double', contact: BattedBall, tuning: V3ContactTuning, random: Random,
+  outcome: 'single' | 'double',
+  contact: BattedBall,
+  tuning: V3ContactTuning,
+  random: Random,
 ): AdvancementPlan {
   const { advanced, v3 } = tuning;
   const fielder = contact.fielding?.fielder ?? retrieveHit(contact);
-  const arm = boundedRating(defense.lineup.find(({ position }) => position === fielder)?.fieldingProfile?.arm);
+  const arm = boundedRating(
+    defense.lineup.find(({ position }) => position === fielder)?.fieldingProfile?.arm,
+  );
   const boost = context.outs === 2 ? advanced.extraBaseTwoOutBoost : 0;
-  const recovery = contact.fielding?.possessionMs === undefined ? 0
-    : boundedRating((contact.fielding.possessionMs - contact.fielding.ballArrivalMs) / 750);
+  const recovery =
+    contact.fielding?.possessionMs === undefined
+      ? 0
+      : boundedRating((contact.fielding.possessionMs - contact.fielding.ballArrivalMs) / 750);
 
   function attempt(runnerId: string, neutral: number) {
     const runner = offense.lineup.find(({ id }) => id === runnerId);
     const speed = boundedRating(runner?.traits?.speed);
     const risk = boundedRating(runner?.traits?.riskAppetite);
     const go = shiftProbability(neutral + boost, 0.013 * risk + 0.007 * speed, v3.maxCommonDelta);
-    const out = shiftRareOdds(advanced.outfieldAssist, 0.5 * arm - 0.4 * speed - 0.3 * recovery, v3.maxRareOdds);
+    const out = shiftRareOdds(
+      advanced.outfieldAssist,
+      0.5 * arm - 0.4 * speed - 0.3 * recovery,
+      v3.maxRareOdds,
+    );
     return extraBase(go, out, random);
   }
 
   const [first, second] = context.bases;
   return {
-    fromFirst: first ? attempt(first, outcome === 'single' ? advanced.firstToThirdOnSingle : advanced.scoreFromFirstOnDouble) : undefined,
-    fromSecond: second && outcome === 'single' ? attempt(second, advanced.scoreFromSecondOnSingle) : undefined,
+    fromFirst: first
+      ? attempt(
+          first,
+          outcome === 'single' ? advanced.firstToThirdOnSingle : advanced.scoreFromFirstOnDouble,
+        )
+      : undefined,
+    fromSecond:
+      second && outcome === 'single'
+        ? attempt(second, advanced.scoreFromSecondOnSingle)
+        : undefined,
   };
 }
 
 function chooseTagUp(
-  { context, offense, defense }: ContactInputs, outcome: PlayOutcome, contact: BattedBall, tuning: V3Tuning, random: Random,
+  { context, offense, defense }: ContactInputs,
+  outcome: PlayOutcome,
+  contact: BattedBall,
+  tuning: V3Tuning,
+  random: Random,
 ): ContactDecision['tagUp'] {
   const runnerId = context.bases[2];
   const depth = Math.hypot(contact.x, contact.y);
-  if ((outcome !== 'flyout' && outcome !== 'lineout') || !runnerId || context.outs >= 2 || depth < 0.52) return undefined;
+  if (
+    (outcome !== 'flyout' && outcome !== 'lineout') ||
+    !runnerId ||
+    context.outs >= 2 ||
+    depth < 0.52
+  )
+    return undefined;
   const runner = offense.lineup.find(({ id }) => id === runnerId);
   const speed = boundedRating(runner?.traits?.speed);
   const risk = boundedRating(runner?.traits?.riskAppetite);
-  const arm = boundedRating(defense.lineup.find(({ position }) => position === contact.fielder)?.fieldingProfile?.arm);
-  const go = shiftProbability(Math.min(0.96, tuning.sacrificeAttempt + (depth - 0.7)), 0.014 * risk + 0.008 * speed, tuning.maxCommonDelta);
+  const arm = boundedRating(
+    defense.lineup.find(({ position }) => position === contact.fielder)?.fieldingProfile?.arm,
+  );
+  const go = shiftProbability(
+    Math.min(0.96, tuning.sacrificeAttempt + (depth - 0.7)),
+    0.014 * risk + 0.008 * speed,
+    tuning.maxCommonDelta,
+  );
   if (random() >= go) return undefined;
-  const out = shiftRareOdds(Math.max(0.018, 0.05 - (depth - 0.7) * 0.14), 0.65 * arm - 0.5 * speed, tuning.maxRareOdds);
+  const out = shiftRareOdds(
+    Math.max(0.018, 0.05 - (depth - 0.7) * 0.14),
+    0.65 * arm - 0.5 * speed,
+    tuning.maxRareOdds,
+  );
   return random() < out ? 'out' : 'safe';
 }
 
-function resolveTagUp(tagUp: 'safe' | 'out', outcome: PlayOutcome, { batterId, bases, outs }: AdvancedPlayContext): ResolvedPlay {
-  const actions: PlayAction[] = [{ playerId: batterId, type: 'out', base: 1, kind: 'batterBeforeFirst' }];
+function resolveTagUp(
+  tagUp: 'safe' | 'out',
+  outcome: PlayOutcome,
+  { batterId, bases, outs }: AdvancedPlayContext,
+): ResolvedPlay {
+  const actions: PlayAction[] = [
+    { playerId: batterId, type: 'out', base: 1, kind: 'batterBeforeFirst' },
+  ];
   const runner = bases[2]!;
-  actions.push(tagUp === 'safe' ? { playerId: runner, type: 'run' } : { playerId: runner, type: 'out', base: 4, kind: 'tag' });
-  const play = orderedPlay(tagUp === 'safe' ? 'sacrificeFly' : outcome, [bases[0], bases[1], null], actions, outs);
+  actions.push(
+    tagUp === 'safe'
+      ? { playerId: runner, type: 'run' }
+      : { playerId: runner, type: 'out', base: 4, kind: 'tag' },
+  );
+  const play = orderedPlay(
+    tagUp === 'safe' ? 'sacrificeFly' : outcome,
+    [bases[0], bases[1], null],
+    actions,
+    outs,
+  );
   // The catch is already represented at contact. Only a tag at the plate needs a second defensive touch.
-  return { ...play, retirements: play.retirements?.filter(({ playerId }) => playerId !== batterId) };
+  return {
+    ...play,
+    retirements: play.retirements?.filter(({ playerId }) => playerId !== batterId),
+  };
 }
 
-function buntContact({ batter }: ContactInputs, tuning: V3Tuning, geometry: Random, fielding: Random): ContactDecision {
+function buntContact(
+  { batter }: ContactInputs,
+  tuning: V3Tuning,
+  geometry: Random,
+  fielding: Random,
+): ContactDecision {
   const x = (geometry() - 0.5) * 0.27;
-  const y = Math.max(Math.abs(x), 0.10 + geometry() * 0.18);
+  const y = Math.max(Math.abs(x), 0.1 + geometry() * 0.18);
   const fielder = x > 0.075 ? '1B' : x < -0.075 ? '3B' : 'P';
   const ball = { x, y, launchAngle: -8, kind: 'groundBall' } as const;
   const speed = boundedRating(batter.traits?.speed);
@@ -130,7 +218,15 @@ function buntContact({ batter }: ContactInputs, tuning: V3Tuning, geometry: Rand
     return { outcome: 'single', contact: ball };
   }
   return {
-    outcome: 'groundout', contact: { ...ball, fielder }, advancement: { ground: 'batterAtFirst' },
-    sacrificeBunt: fielding() < shiftProbability(0.79, 0.019 * boundedRating(batter.battingProfile?.contact), tuning.maxCommonDelta),
+    outcome: 'groundout',
+    contact: { ...ball, fielder },
+    advancement: { ground: 'batterAtFirst' },
+    sacrificeBunt:
+      fielding() <
+      shiftProbability(
+        0.79,
+        0.019 * boundedRating(batter.battingProfile?.contact),
+        tuning.maxCommonDelta,
+      ),
   };
 }

@@ -17,11 +17,24 @@ export function LeagueHome({ league }: { league: LeagueOverview }) {
     <div className="league-sections">
       <section className="league-season league-panel" aria-labelledby="league-season-title">
         <div>
-          <p className="league-overline">{copy.modes[season.mode ?? 'constant']}{season.preset === 'short' ? ` · ${copy.shortSeason}` : ''}</p>
-          <h2 id="league-season-title" title={season.abbreviation}>{seasonTitle}</h2>
-          {season.openingDate && <p className="league-slate-count"><time dateTime={season.openingDate}>{copy.openingDate(season.openingDate)}</time></p>}
+          <p className="league-overline">
+            {copy.modes[season.mode ?? 'constant']}
+            {season.preset === 'short' ? ` · ${copy.shortSeason}` : ''}
+          </p>
+          <h2 id="league-season-title" title={season.abbreviation}>
+            {seasonTitle}
+          </h2>
+          {season.openingDate && (
+            <p className="league-slate-count">
+              <time dateTime={season.openingDate}>{copy.openingDate(season.openingDate)}</time>
+            </p>
+          )}
         </div>
-        {season.progress ? <LeagueStatus state={season.progress.state} /> : <p className="league-status">{copy.schedulePending}</p>}
+        {season.progress ? (
+          <LeagueStatus state={season.progress.state} />
+        ) : (
+          <p className="league-status">{copy.schedulePending}</p>
+        )}
       </section>
 
       {season.phase === 'postseason' && (
@@ -38,9 +51,24 @@ export function LeagueHome({ league }: { league: LeagueOverview }) {
           <div className="league-panel-heading">
             <div>
               <h2 id="league-upcoming-title">{copy.upcomingSlate(season.mode)}</h2>
-              <p className="league-slate-count">{copy.slateOf(season.mode, upcoming.number, upcoming.totalSlates)}{upcoming.status && upcoming.status !== 'live' && <> · <LeagueStatus state={upcoming.status} /></>}</p>
+              <p className="league-slate-count">
+                {copy.slateOf(season.mode, upcoming.number, upcoming.totalSlates)}
+                {upcoming.status && upcoming.status !== 'live' && (
+                  <>
+                    {' '}
+                    · <LeagueStatus state={upcoming.status} />
+                  </>
+                )}
+              </p>
             </div>
-            <Link to={leaguePath(leagueId, `/schedule?slate=${upcoming.number}#slate-${upcoming.number}`)}>{copy.viewSchedule}</Link>
+            <Link
+              to={leaguePath(
+                leagueId,
+                `/schedule?slate=${upcoming.number}#slate-${upcoming.number}`,
+              )}
+            >
+              {copy.viewSchedule}
+            </Link>
           </div>
           <SlateGames games={upcoming.games} />
         </section>
@@ -49,11 +77,15 @@ export function LeagueHome({ league }: { league: LeagueOverview }) {
       <LeagueRulesPanel rules={season.rules} />
 
       <section aria-labelledby="league-divisions-title">
-        <h2 className="league-section-title" id="league-divisions-title">{copy.divisions}</h2>
+        <h2 className="league-section-title" id="league-divisions-title">
+          {copy.divisions}
+        </h2>
         <ul className="league-division-grid league-list">
           {divisions.map((division) => (
             <li key={division.id} className="league-panel league-division-link">
-              <Link to={leaguePath(leagueId, `/teams#${encodeURIComponent(division.id)}`)}>{division.name}</Link>
+              <Link to={leaguePath(leagueId, `/teams#${encodeURIComponent(division.id)}`)}>
+                {division.name}
+              </Link>
               <span>{copy.teamCount(division.teams.length)}</span>
             </li>
           ))}
@@ -70,10 +102,14 @@ function LeagueRulesPanel({ rules }: { rules: LeagueOverview['season']['rules'] 
       <ul>
         <li>{rulesCopy.regulationInnings(rules.regulationInnings)}</li>
         <li>{rules.designatedHitter ? rulesCopy.designatedHitter : rulesCopy.pitchersBat}</li>
-        <li>{copy.extraInningsRules(
-          rules.regularSeasonAutomaticRunner ? rulesCopy.automaticRunner : rulesCopy.standardExtras,
-          rules.postseasonAutomaticRunner ? rulesCopy.automaticRunner : rulesCopy.standardExtras,
-        )}</li>
+        <li>
+          {copy.extraInningsRules(
+            rules.regularSeasonAutomaticRunner
+              ? rulesCopy.automaticRunner
+              : rulesCopy.standardExtras,
+            rules.postseasonAutomaticRunner ? rulesCopy.automaticRunner : rulesCopy.standardExtras,
+          )}
+        </li>
         <li>{copy.emergencyPitchingRule(rules.emergencyPitchingMargin ?? 8)}</li>
       </ul>
     </section>
