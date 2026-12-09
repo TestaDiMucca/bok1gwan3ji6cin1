@@ -1,3 +1,4 @@
+import { accountDatabase, mayEditWorld } from '#server/worlds/account-ownership';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import type { EditorSession } from '#models/management';
@@ -27,6 +28,8 @@ export function requireSession(
 ): EditorSession {
   const session = currentSession(db, sessionToken(req.headers.cookie));
   if (!session) throw new ManagementError(401, 'Sign in to continue.');
+  if (!changingPassword && !mayEditWorld(db, session.account.id, session.account.role))
+    throw new ManagementError(403, 'You do not have editor access to this world.');
   if (admin && session.account.role !== 'admin')
     throw new ManagementError(403, 'Admin access is required.');
   if (session.account.mustChange && !changingPassword)
@@ -67,13 +70,26 @@ function sendSession(db: DatabaseSync, reply: FastifyReply, req: FastifyRequest,
     .send(currentSession(db, token));
 }
 
+const authentication = new WeakMap<
+  DatabaseSync,
+  { attempted: Map<string, { count: number; expires: number }>; hashing: number }
+>();
+function authenticationState(db: DatabaseSync) {
+  const owner = accountDatabase(db);
+  let state = authentication.get(owner);
+  if (!state) {
+    state = { attempted: new Map(), hashing: 0 };
+    authentication.set(owner, state);
+  }
+  return state;
+}
+
 export function registerEditorAuth(
   app: FastifyInstance,
   db: DatabaseSync,
   directBootstrap: boolean,
 ) {
-  const attempted = new Map<string, { count: number; expires: number }>();
-  let hashing = 0;
+  const state = authenticationState(db);
   app.get(
     '/api/manage/session',
     (req) => currentSession(db, sessionToken(req.headers.cookie)) ?? null,
@@ -84,15 +100,15 @@ export function registerEditorAuth(
     const password = credentials.password;
     if (!sameOrigin(req)) throw new ManagementError(403, 'Sign in from this site.');
     if (typeof password !== 'string' || password.length > 128) invalid('Enter your password.');
-    if (hashing >= 2) throw new ManagementError(429, 'Try signing in again shortly.');
-    throttle(attempted, req.ip);
-    hashing++;
+    if (state.hashing >= 2) throw new ManagementError(429, 'Try signing in again shortly.');
+    throttle(state.attempted, req.ip);
+    state.hashing++;
     try {
       const account = await authenticate(db, req, directBootstrap, name, password);
       activity(db, name, 'Sign in', name);
       return sendSession(db, reply, req, createSession(db, account));
     } finally {
-      hashing--;
+      state.hashing--;
     }
   });
   app.post('/api/manage/sign-out', (req, reply) => {
@@ -134,7 +150,7 @@ async function authenticate(
   const initial = name === 'admin' && password === 'beisbol';
   if (initial && (!direct || !loopback(req)))
     throw new ManagementError(403, 'Set up the first admin directly on the host.');
-  if (initial && !account && !db.prepare('SELECT 1 FROM accounts LIMIT 1').get()) {
+  if (initial && !account && !accountDatabase(db).prepare('SELECT 1 FROM accounts LIMIT 1').get()) {
     return bootstrapAccount(db, await hashPassword(password));
   }
   const matched = await matchesPassword(password, account?.passwordHash);

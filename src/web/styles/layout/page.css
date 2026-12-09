@@ -1,0 +1,25 @@
+.layout-page {
+  width: min(72rem, calc(100% - 2rem));
+  margin-inline: auto;
+  padding-block: clamp(var(--space-lg), 3vw, var(--space-xl));
+}
+
+.layout-page-wide {
+  width: min(84rem, calc(100% - 2rem));
+}
+.layout-header {
+  margin-bottom: var(--space-lg);
+}
+.layout-header-detail {
+  margin-bottom: var(--space-md);
+}
+.layout-header h1 {
+  overflow-wrap: anywhere;
+}
+.layout-header :is(h1, h2) + p {
+  margin-top: var(--space-sm);
+  color: var(--muted-foreground);
+}
+.layout-header-detail h2 {
+  font: 700 var(--font-size-section-title)/1.15 var(--font-display);
+}

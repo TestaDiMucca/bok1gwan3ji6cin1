@@ -1,3 +1,4 @@
+import { worldApiPath } from '#api/world-scope';
 import { neutralPortrait, type PortraitColors } from '#data/portraits/catalog';
 import type { Player } from '#models/exhibition';
 import type { ClubUniform, PlayerAppearance } from '#models/artwork';
@@ -15,6 +16,7 @@ export interface ArtworkIdentity extends ClubUniform {
   readonly portraitCaps?: boolean;
   readonly logoId?: string | null;
   readonly accent?: string;
+  readonly color?: string;
 }
 
 export function artworkUrl(
@@ -26,7 +28,7 @@ export function artworkUrl(
   if (secondaryColor) query.set('secondary', secondaryColor.slice(1));
   if (portraitCaps === false) query.set('cap', 'off');
   else if (capStyle === '2') query.set('cap', 'contrast');
-  return `/api/artwork/${encodeURIComponent(id)}${query.size ? `?${query}` : ''}`;
+  return worldApiPath(`/api/artwork/${encodeURIComponent(id)}${query.size ? `?${query}` : ''}`);
 }
 
 export function playerProportions(height = 183, weight = 86) {
@@ -48,7 +50,7 @@ export function PortraitAppearance({
   identity?: ArtworkIdentity;
   label?: string;
 }) {
-  const { artwork, height, weight } = player;
+  const { artwork, height, weight, ageLines } = player;
   if (artwork?.customId)
     return (
       <img
@@ -73,6 +75,7 @@ export function PortraitAppearance({
     <Suspense fallback={placeholder}>
       <PlayerPortrait
         recipe={recipe}
+        ageLines={ageLines}
         colors={colors}
         proportions={playerProportions(height, weight)}
         label={label}
@@ -105,12 +108,17 @@ export function IdentityMark({
 }) {
   const primaryColor =
     identity.primaryColor ??
-    (kind === 'league' ? (identity.accent === 'coast' ? '#285d83' : '#295444') : undefined);
+    (kind === 'league'
+      ? (identity.color ?? (identity.accent === 'coast' ? '#285d83' : '#295444'))
+      : undefined);
   if (identity.logoId)
     return (
       <img
         className="portrait-sample-mark"
-        src={artworkUrl(identity.logoId, { primaryColor, secondaryColor: identity.secondaryColor })}
+        src={artworkUrl(
+          identity.logoId,
+          kind === 'league' ? {} : { primaryColor, secondaryColor: identity.secondaryColor },
+        )}
         alt=""
         width="28"
         height="28"

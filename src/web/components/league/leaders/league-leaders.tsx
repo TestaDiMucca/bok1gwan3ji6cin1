@@ -114,6 +114,7 @@ export function LeagueLeaders({
             players={players}
             clubGames={clubGames}
             teamRows={teamRows}
+            discipline={discipline}
             showPosition={!teamRows && discipline === 'batting'}
           />
         ))}
@@ -128,12 +129,14 @@ function LeaderTable({
   clubGames,
   showPosition,
   teamRows,
+  discipline,
 }: {
   category: Category;
   players: readonly PlayerSeasonStats[];
   clubGames: ReadonlyMap<string, number>;
   showPosition: boolean;
   teamRows: boolean;
+  discipline: 'batting' | 'pitching';
 }) {
   const leagueId = useLeagueId();
   const { stat, read, format = String, ascending = false, qualified } = category;
@@ -150,17 +153,19 @@ function LeaderTable({
     : qualified && !teamRows
       ? copy.noQualifiedPlayers
       : copy.noStats;
+  const volume = volumeColumn(discipline, stat);
+  const columns = [
+    ...(showPosition ? ['position' as const] : []),
+    ...(volume ? [volume] : []),
+    stat,
+  ];
   return (
     <section className={eraUnavailable ? 'league-panel unavailable-stat' : 'league-panel'}>
       <h3>{label}</h3>
       {rows.length === 0 ? (
         <p>{empty}</p>
       ) : (
-        <StatTable
-          label={label}
-          name={teamRows ? copy.team : copy.player}
-          columns={showPosition ? ['position', stat] : [stat]}
-        >
+        <StatTable label={label} name={teamRows ? copy.team : copy.player} columns={columns}>
           {rows.map(({ player, value }) => (
             <tr key={player.id}>
               <th scope="row">
@@ -176,12 +181,13 @@ function LeaderTable({
                 )}
               </th>
               {showPosition && <td>{player.position ?? '–'}</td>}
+              {volume && <td>{leaderVolume(player, volume)}</td>}
               <td>{format(value)}</td>
             </tr>
           ))}
           {tie && (
             <tr className="leader-tie">
-              <th scope="row" colSpan={showPosition ? 2 : 1}>
+              <th scope="row" colSpan={1 + Number(showPosition) + Number(Boolean(volume))}>
                 {copy.tiedPlayers(tie.hidden)}
               </th>
               <td>{format(tie.cutoff)}</td>
@@ -191,4 +197,23 @@ function LeaderTable({
       )}
     </section>
   );
+}
+
+function volumeColumn(
+  discipline: 'batting' | 'pitching',
+  stat: Stat,
+): 'atBats' | 'inningsPitched' | undefined {
+  return discipline === 'batting'
+    ? 'atBats'
+    : stat === 'inningsPitched'
+      ? undefined
+      : 'inningsPitched';
+}
+
+function leaderVolume(player: PlayerSeasonStats, volume: 'atBats' | 'inningsPitched') {
+  return volume === 'atBats'
+    ? (player.batting?.atBats ?? '–')
+    : player.pitching
+      ? formatInnings(player.pitching.outs)
+      : '–';
 }

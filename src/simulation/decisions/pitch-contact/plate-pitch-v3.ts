@@ -1,10 +1,12 @@
+import type { GameModifierEffects } from '#models/game-modifiers';
+import { buntResponse } from '#simulation/decisions/pitch-contact/batting/contact-probability';
 import type { Random } from '#helpers/random';
 import type { LineupPlayer, ThrowingHand } from '#models/exhibition';
 import type { Count, Pitch, PitchOutcome } from '#models/game-result';
 import type { PitcherProfile } from '#models/player-profile';
 import type { BatterTuning } from '#simulation/models/tuning';
 import type { V3Tuning } from '#simulation/models/v3-tuning';
-import { respondToPitch } from './batting.ts';
+import { respondToPitch } from '#simulation/decisions/pitch-contact/batting/batting';
 import { boundedRating, shiftProbability, shiftRareOdds } from './ratings.ts';
 
 export function battingHand(batter: LineupPlayer, throws: ThrowingHand): ThrowingHand {
@@ -44,6 +46,7 @@ export function respondV3(
   tuning: BatterTuning,
   v3: V3Tuning,
   random: Random,
+  effects?: GameModifierEffects,
 ): PitchOutcome {
   if (Math.abs(pitch.x) >= v3.bodyEdge && Math.abs(pitch.y) < v3.bodyHeight) return 'hitByPitch';
   if (bunt) {
@@ -53,13 +56,19 @@ export function respondV3(
       boundedRating(batter.battingProfile?.contact) * 0.02,
       v3.maxCommonDelta,
     );
-    if (random() < chance) return 'inPlay';
-    return random() < 0.7 ? 'foul' : 'swingingStrike';
+    return buntResponse(chance, random, effects);
   }
   const chaseSwingRate = shiftProbability(
     tuning.chaseSwingRate,
     -boundedRating(batter.traits?.reads) * v3.chaseReads,
     v3.maxCommonDelta,
   );
-  return respondToPitch(pitch, count, { ...tuning, chaseSwingRate }, random, contactAdjustment);
+  return respondToPitch(
+    pitch,
+    count,
+    { ...tuning, chaseSwingRate },
+    random,
+    contactAdjustment,
+    effects,
+  );
 }

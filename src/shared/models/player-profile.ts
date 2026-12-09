@@ -1,4 +1,4 @@
-/** Each rating is relative to the league baseline, from -1 to +1. Omitted ratings are neutral. */
+/** Each rating is relative to the world baseline, from -1 to +1. Omitted ratings are neutral. */
 export interface PlayerTraits {
   readonly strength?: number;
   readonly speed?: number;
@@ -16,6 +16,7 @@ export interface FieldingProfile {
 }
 
 export interface BatterProfile {
+  readonly zoneCoverage?: number;
   readonly contact?: number;
   readonly power?: number;
   readonly boxSetup?: number;
@@ -35,6 +36,7 @@ import type { PitchKind } from './game-result.ts';
 export interface PitchOffering {
   readonly kind: PitchKind;
   readonly velocity: number;
+  readonly usage?: number;
 }
 
 export type PitchRepertoire = readonly [PitchOffering, ...PitchOffering[]];

@@ -2,15 +2,15 @@ import { fieldPlayLabel } from '#copy/en/baseball/baseball';
 import { exhibitionCopy as copy } from '#copy/en/exhibition';
 import { gamePlayers } from '#helpers/game-players';
 import type { ExhibitionFixture } from '#models/exhibition';
-import type { GamePitchEvent } from '#models/game-result';
+import type { GameEvent } from '#models/game-result';
 
 export function fieldNotice(
-  events: readonly GamePitchEvent[],
+  events: readonly GameEvent[],
   fixture: Pick<ExhibitionFixture, 'away' | 'home'>,
 ) {
   const event = events.findLast(
-    ({ play, runnerPlay, substitutions, injuries }) =>
-      play || runnerPlay || substitutions?.length || injuries?.length,
+    ({ play, runnerPlay, incident, substitutions, injuries }) =>
+      play || runnerPlay || incident || substitutions?.length || injuries?.length,
   );
   if (!event) return undefined;
   const { sequence, substitutions = [], injuries = [] } = event;

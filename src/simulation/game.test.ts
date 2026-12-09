@@ -4,7 +4,7 @@ import { exhibitionTuning } from '#data/simulation/exhibition-tuning';
 import { leagueTuningProfiles } from '#data/simulation/league-tuning';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import type { BatterProfile, PitcherProfile } from '#models/player-profile';
-import { respondToPitch } from '#simulation/decisions/pitch-contact/batting';
+import { respondToPitch } from '#simulation/decisions/pitch-contact/batting/batting';
 import {
   classifyContact,
   resolveContact,
@@ -54,6 +54,32 @@ it('coordinates double-play coverage in engine six without changing the pitches 
       { fielder: 'RF', at: { kind: 'point' } },
     ],
   });
+});
+
+it('records a tuned triple play through game flow, fielding, scoring, and replay', () => {
+  const fixture = { ...exhibitionFixture, seed: 2 };
+  const legacy = leagueTuningProfiles['standard-v5'];
+  const tuning = { ...legacy, advanced: { ...legacy.advanced!, triplePlay: 1 } };
+  const frames = [...playGame(fixture, exhibitionPitching, tuning, 7)];
+  const index = frames.findIndex(({ event }) => event.play?.outcome === 'triplePlay');
+  expect(index).toBeGreaterThan(0);
+  const { event, boxScore } = frames[index];
+  const defense = event.batting === 'home' ? 'away' : 'home';
+  expect(event.play).toMatchObject({ outsRecorded: 3, scoredPlayerIds: [] });
+  expect(event.play?.defense.filter(({ retires }) => retires)).toHaveLength(3);
+  expect(boxScore[defense].pitching.outs - frames[index - 1].boxScore[defense].pitching.outs).toBe(
+    3,
+  );
+  expect(
+    boxScore[defense].fielding!.reduce((sum, line) => sum + line.putouts, 0) -
+      frames[index - 1].boxScore[defense].fielding!.reduce((sum, line) => sum + line.putouts, 0),
+  ).toBe(3);
+  expect([...playGame(fixture, exhibitionPitching, tuning, 7)]).toEqual(frames);
+  expect(
+    [...playGame(fixture, exhibitionPitching, legacy, 7)].some(
+      ({ event }) => event.play?.outcome === 'triplePlay',
+    ),
+  ).toBe(false);
 });
 
 it('keeps designated-hitter games identical between engine versions three and four', () => {

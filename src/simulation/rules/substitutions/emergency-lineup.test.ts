@@ -34,6 +34,79 @@ const thin = {
 } satisfies ExhibitionFixture;
 
 describe('emergency pitchers and alignments', () => {
+  it('moves a trained active two-way fielder to the mound in a close early game after a legal hook', () => {
+    const team = exhibitionFixture.home;
+    const fielder = team.lineup.find(({ position }) => position === '2B')!;
+    const skill = {
+      role: 'pitcher' as const,
+      pitchingProfile: { command: 0.6 },
+      repertoire: [{ kind: 'fastball' as const, velocity: 94 }] as const,
+    };
+    const card = team.lineup.map((player) =>
+      player.id === fielder.id
+        ? { ...player, twoWay: skill }
+        : player.position === 'DH'
+          ? { ...player, trainedPositions: ['2B' as const] }
+          : player,
+    );
+    const fixture = {
+      ...exhibitionFixture,
+      home: { ...team, lineup: card, available: { bench: [], relief: [] } },
+    };
+    const tuning = {
+      ...standardV5.staff,
+      manager: { ...standardV5.staff.manager, hookThreshold: 0, preservation: 0 },
+    };
+    const clubs = createActiveClubs(fixture, tuning, createScorecard(fixture, 3), true);
+    const state = { ...openingState, inning: 2 };
+    for (let i = 0; i < 2; i++) clubs.settle('home', 0, true, false);
+    expect(clubs.prepare(state, true).changes).toEqual([]);
+    clubs.settle('home', 0, true, false);
+    const changed = clubs.prepare(state, true);
+    expect(changed.forfeit).toBeUndefined();
+    expect(changed.changes).toContainEqual(
+      expect.objectContaining({ incomingId: fielder.id, position: 'P', reason: 'workload' }),
+    );
+    const next = clubs.fixture().home;
+    expect(next.startingPitcher).toMatchObject({
+      id: fielder.id,
+      pitchingProfile: skill.pitchingProfile,
+      repertoire: skill.repertoire,
+    });
+    expect(next.lineup.some(({ position }) => position === 'DH')).toBe(false);
+    expect(new Set(Object.values(activeFielders(next))).size).toBe(9);
+    expect(new Set(next.lineup.map(({ id }) => id)).size).toBe(9);
+  });
+
+  it('declines a trained fielder mound move when the vacated position has no trained coverage', () => {
+    const team = exhibitionFixture.home;
+    const card = team.lineup.map((player) => ({
+      ...player,
+      secondaryPositions: [],
+      trainedPositions:
+        player.position === 'DH' || player.position === 'P' ? [] : [player.position],
+      ...(player.position === '2B' && {
+        twoWay: {
+          role: 'pitcher' as const,
+          pitchingProfile: { command: 0.6 },
+          repertoire: [{ kind: 'fastball' as const, velocity: 94 }] as const,
+        },
+      }),
+    }));
+    const fixture = {
+      ...exhibitionFixture,
+      home: { ...team, lineup: card, available: { bench: [], relief: [] } },
+    };
+    const tuning = {
+      ...standardV5.staff,
+      manager: { ...standardV5.staff.manager, hookThreshold: 0, preservation: 0 },
+    };
+    const clubs = createActiveClubs(fixture, tuning, createScorecard(fixture, 3), true);
+    for (let i = 0; i < 3; i++) clubs.settle('home', 0, true, false);
+    expect(clubs.prepare({ ...openingState, inning: 2 }, true).changes).toEqual([]);
+    expect(clubs.fixture().home.startingPitcher.id).toBe(team.startingPitcher.id);
+  });
+
   it('allows extras, either sign of the frozen blowout margin, and genuine injuries independently', () => {
     for (const lead of [-8, 8]) expect(canUseEmergencyPitcher(4, 9, lead, false)).toBe(true);
     for (const lead of [-7, 7]) expect(canUseEmergencyPitcher(4, 9, lead, false)).toBe(false);
@@ -202,5 +275,36 @@ describe('emergency pitchers and alignments', () => {
       catcher.fieldingProfile?.exchange ?? 0,
     );
     expect(emergencyCatcher.battingProfile).toEqual(catcher.battingProfile);
+  });
+
+  it('moderates secondary-role penalties only for a frozen two-way pitcher', () => {
+    const batter = {
+      ...exhibitionFixture.home.lineup[0],
+      position: 'CF' as const,
+      trainedPitcher: true,
+      unfamiliarPosition: true,
+    };
+    const twoWay = {
+      ...batter,
+      twoWay: {
+        role: 'batter' as const,
+        position: 'CF' as const,
+        bats: 'right' as const,
+        battingProfile: { contact: 0 },
+        penaltyScale: 0.5,
+      },
+    };
+    const ordinary = pitcherBattingProfile(standardV5.pitcherBatting, batter, true, standardV5)!;
+    const improved = pitcherBattingProfile(standardV5.pitcherBatting, twoWay, true, standardV5)!;
+    expect(improved.batting.zoneContactRate).toBeGreaterThan(ordinary.batting.zoneContactRate);
+    expect(improved.batting.zoneContactRate).toBeLessThan(standardV5.batter.zoneContactRate);
+    const withFielder = (player: typeof batter) => ({
+      ...exhibitionFixture.home,
+      lineup: [player, ...exhibitionFixture.home.lineup.slice(1)],
+    });
+    const full = emergencyDefense(withFielder(batter)).lineup[0];
+    const partial = emergencyDefense(withFielder(twoWay)).lineup[0];
+    expect(partial.fieldingProfile!.handling).toBeGreaterThan(full.fieldingProfile!.handling!);
+    expect(partial.fieldingProfile!.handling).toBeLessThan(batter.fieldingProfile?.handling ?? 0);
   });
 });

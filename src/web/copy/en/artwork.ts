@@ -8,7 +8,7 @@ export const artworkCopy = {
   choose: 'Choose an uploaded SVG',
   remove: 'Use default artwork',
   removePortrait: 'Use layered portrait',
-  caps: 'Show caps on player portraits',
+  caps: 'Portraits use caps',
   reroll: (part: string) => `Reroll ${part.toLowerCase()}`,
   tooLarge: 'Choose an SVG file that is 1 MB or smaller.',
   readError: 'The file could not be read.',

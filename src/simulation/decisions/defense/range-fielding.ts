@@ -1,3 +1,4 @@
+import { quirkStrength } from '#simulation/differentiation/quirks';
 import { baseCoordinates, startingFieldCoordinates } from '#helpers/field-layout';
 import type { Random } from '#helpers/random';
 import type { ExhibitionTeam, FieldingPosition, LineupPlayer, Player } from '#models/exhibition';
@@ -8,6 +9,7 @@ import type {
   FieldingTiming,
   FieldPoint,
 } from '#models/game-result';
+import type { ContactPhysicsTuning } from '#simulation/models/contact-physics';
 import type { RangeFieldingTuning } from '#simulation/models/fielding-tuning';
 import type { ContactTuning } from '#simulation/models/tuning';
 import {
@@ -136,6 +138,8 @@ function airRace(
   team: ExhibitionTeam,
   tuning: RangeFieldingTuning,
   random: Random,
+  uncaught: 'single' | 'double' | 'triple' = 'single',
+  errorIncrease = 0,
 ) {
   const fielder = nearestPosition(contact, grassPositions);
   const player = playerAt(team, fielder);
@@ -149,7 +153,7 @@ function airRace(
     ordinaryMargin,
     player?.fieldingProfile?.handling,
     air.raceSpreadMs,
-    air.misplay,
+    Math.min(0.999, air.misplay * (1 + errorIncrease * quirkStrength(player ?? {}, 'shakyHands'))),
     Infinity,
     tuning,
   );
@@ -178,7 +182,7 @@ function airRace(
     ...(muff ? { misplay: 'muff' } : {}),
     ...(ordinaryOut ? { ordinaryOut } : {}),
   };
-  return timedContact(contact, timing, out ? caughtKind : 'single');
+  return timedContact(contact, timing, out ? caughtKind : uncaught);
 }
 
 function interception(end: FieldPoint, rollTime: number, arrive: (point: FieldPoint) => number) {
@@ -217,6 +221,7 @@ function groundRoute(
   return {
     ...pickup,
     reaction: current.reaction,
+    carrier,
     possession,
     release,
     first: release + carryOrThrow,
@@ -229,6 +234,9 @@ function groundRace(
   context: RangeFieldingContext,
   tuning: RangeFieldingTuning,
   random: Random,
+  errorIncrease = 0,
+  throwRandom?: Random,
+  throwErrorChance = 0,
 ) {
   const fielder = nearestPosition(contact, dirtPositions);
   const player = playerAt(context.defense, fielder);
@@ -245,9 +253,22 @@ function groundRace(
     neutralSetup,
     player?.fieldingProfile?.handling,
     tuning,
+    1 + errorIncrease * quirkStrength(player ?? {}, 'shakyHands'),
   );
   const neutral = groundOdds(ordinary, tuning.ground.runnerMs, neutralSetup, 0, tuning);
-  const { out, muff } = playRace(actual, neutral, tuning, random);
+  const result = playRace(actual, neutral, tuning, random);
+  const badThrow = throwingError(
+    result,
+    ordinaryMargin,
+    tuning,
+    player,
+    errorIncrease,
+    throwRandom,
+    throwErrorChance,
+    current.carrier,
+  );
+  const out = result.out && !badThrow;
+  const muff = result.muff;
   const delay = muff ? tuning.recoveryMs : 0;
   const first = current.first + delay;
   const timing: FieldingTiming = {
@@ -261,12 +282,44 @@ function groundRace(
     runnerArrivalMs: out
       ? Math.max(predictedRunner, first + 1)
       : Math.min(predictedRunner, first - 1),
-    ...(muff ? { misplay: 'muff' } : {}),
-    ...(!out && muff && ordinaryMargin >= tuning.ordinaryMarginMs
-      ? { ordinaryOut: 'groundout' }
-      : {}),
+    ...groundMisplay(badThrow, muff, out, ordinaryMargin, tuning),
   };
   return timedContact({ ...contact, ...current.point }, timing, out ? 'groundout' : 'single');
+}
+
+function groundMisplay(
+  badThrow: boolean,
+  muff: boolean,
+  out: boolean,
+  margin: number,
+  tuning: RangeFieldingTuning,
+): Partial<FieldingTiming> {
+  if (badThrow) return { misplay: 'throw', ordinaryOut: 'groundout' };
+  if (!muff) return {};
+  return {
+    misplay: 'muff',
+    ...(!out && margin >= tuning.ordinaryMarginMs ? { ordinaryOut: 'groundout' as const } : {}),
+  };
+}
+
+function throwingError(
+  result: { out: boolean; muff: boolean },
+  ordinaryMargin: number,
+  tuning: RangeFieldingTuning,
+  player: Player | undefined,
+  errorIncrease: number,
+  random?: Random,
+  throwErrorChance = 0,
+  carrier = false,
+) {
+  return Boolean(
+    !carrier &&
+    result.out &&
+    !result.muff &&
+    ordinaryMargin >= tuning.ordinaryMarginMs &&
+    random &&
+    random() < throwErrorChance * (1 + errorIncrease * quirkStrength(player ?? {}, 'airMailer')),
+  );
 }
 
 function groundOdds(
@@ -275,6 +328,7 @@ function groundOdds(
   neutralSetup: number,
   handling: number | undefined,
   tuning: RangeFieldingTuning,
+  errorFactor = 1,
 ) {
   const race = { margin: runner - route.first, setup: route.ball - route.fielder };
   return raceOdds(
@@ -282,7 +336,7 @@ function groundOdds(
     neutralSetup,
     handling,
     tuning.ground.raceSpreadMs,
-    tuning.ground.misplay,
+    Math.min(0.999, tuning.ground.misplay * errorFactor),
     tuning.recoveryMs,
     tuning,
   );
@@ -291,16 +345,29 @@ function groundOdds(
 function timedContact(
   contact: BattedBall,
   fielding: FieldingTiming,
-  result: 'single' | 'groundout' | 'flyout' | 'lineout',
+  result: 'single' | 'double' | 'triple' | 'groundout' | 'flyout' | 'lineout',
 ): { outcome: RangeOutcome; contact: BattedBall } {
   return {
     outcome: fielding.ordinaryOut ? 'reachedOnError' : result,
     contact: {
       ...contact,
-      ...(result !== 'single' ? { fielder: fielding.fielder } : {}),
+      ...(!['single', 'double', 'triple'].includes(result) ? { fielder: fielding.fielder } : {}),
       fielding,
     },
   };
+}
+
+function extraBaseQuality(quality: ContactOutcome): 'single' | 'double' | 'triple' {
+  return quality === 'double' || quality === 'triple' ? quality : 'single';
+}
+
+function supportsRange(quality: ContactOutcome, recheck?: boolean) {
+  return (
+    quality === 'groundout' ||
+    quality === 'flyout' ||
+    quality === 'single' ||
+    Boolean(recheck && extraBaseQuality(quality) !== 'single')
+  );
 }
 
 export function resolveRangeFielding(
@@ -310,9 +377,26 @@ export function resolveRangeFielding(
   tuning: RangeFieldingTuning,
   geometryRandom: Random,
   fieldingRandom: Random,
+  physics?: {
+    readonly tuning: ContactPhysicsTuning;
+    readonly exitSpeed: number;
+    readonly recheckExtraBase: boolean;
+    readonly errorIncrease?: number;
+    readonly throwRandom?: Random;
+    readonly throwErrorChance?: number;
+  },
 ): { outcome: RangeOutcome; contact: BattedBall } | undefined {
-  if (quality !== 'groundout' && quality !== 'flyout' && quality !== 'single') return undefined;
-  const sampled = sampleContact(quality, contactTuning, geometryRandom);
+  if (!supportsRange(quality, physics?.recheckExtraBase)) return undefined;
+  const sampled = sampleContact(
+    quality,
+    contactTuning,
+    geometryRandom,
+    physics && {
+      speed: physics.exitSpeed,
+      reference: physics.tuning.referenceExitSpeed,
+      distancePerMph: physics.tuning.distancePerMph,
+    },
+  );
   const { contact, range } = sampled;
   if (contact.kind === 'groundBall' && quality === 'groundout' && !context.firstOccupied) {
     const { ground } = tuning;
@@ -320,7 +404,27 @@ export function resolveRangeFielding(
       ground.rollBaseMs +
       range * ground.rollPerDistanceMs +
       (2 * geometryRandom() - 1) * ground.rollJitterMs;
-    return groundRace(contact, rollTime, context, tuning, fieldingRandom);
+    const speedFactor = physics
+      ? Math.max(
+          0.75,
+          Math.min(
+            1.25,
+            1 -
+              (physics.exitSpeed - physics.tuning.referenceExitSpeed) *
+                physics.tuning.groundTimePerMph,
+          ),
+        )
+      : 1;
+    return groundRace(
+      contact,
+      rollTime * speedFactor,
+      context,
+      tuning,
+      fieldingRandom,
+      physics?.errorIncrease,
+      physics?.throwRandom,
+      physics?.throwErrorChance,
+    );
   }
   if (
     (contact.kind === 'lineDrive' || contact.kind === 'flyBall') &&
@@ -331,7 +435,15 @@ export function resolveRangeFielding(
       air.hangBaseMs +
       contact.launchAngle * air.hangPerDegreeMs +
       (2 * geometryRandom() - 1) * air.hangJitterMs;
-    return airRace(contact, opportunity, context.defense, tuning, fieldingRandom);
+    return airRace(
+      contact,
+      opportunity,
+      context.defense,
+      tuning,
+      fieldingRandom,
+      extraBaseQuality(quality),
+      physics?.errorIncrease,
+    );
   }
   return resolveSampledContact(quality, sampled);
 }

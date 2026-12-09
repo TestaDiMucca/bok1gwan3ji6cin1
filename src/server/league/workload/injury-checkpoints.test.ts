@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { currentSeasonEngine } from '#data/simulation/season-engine';
-import type { GamePitchEvent } from '#models/game-result';
+import type { GameEvent } from '#models/game-result';
 import { createPlayback, type FrozenGame } from '#server/games/playback';
 import { openLeagueDatabase } from '#server/storage/database';
 import { createWriteQueue } from '#server/storage/write-queue';
@@ -61,7 +61,7 @@ it('takes compatible tuning on the next freeze and retains the previous inputs a
     const playerId = away.lineup[1].id;
     try {
       await writer.write([startGameWrite(id, frozen, playback.snapshot())]);
-      const events: GamePitchEvent[] = [];
+      const events: GameEvent[] = [];
       for (let pitch = 0; pitch < 8; pitch++) events.push(playback.advance()!);
       expect(events.at(-1)?.injuries).toEqual([expect.objectContaining({ playerId, gamesOut: 2 })]);
       await writer.write(checkpointWrites(id, 0, events, playback.snapshot(), 1));
@@ -107,7 +107,7 @@ it('takes compatible tuning on the next freeze and retains the previous inputs a
     expect(
       database
         .prepare(
-          'SELECT count(*) AS injuries FROM club_injuries WHERE originating_game_id=? AND player_id=?',
+          'SELECT count(*) AS injuries FROM player_injuries WHERE originating_game_id=? AND player_id=?',
         )
         .get(id, playerId)?.injuries,
     ).toBe(1);

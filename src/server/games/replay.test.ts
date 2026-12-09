@@ -38,3 +38,118 @@ describe('legacy live checkpoint replay', () => {
     },
   );
 });
+
+it('recovers a frozen game across an enabled triple play and later tag-up', async () => {
+  const { standardV9 } = await import('#data/simulation/profiles/slice1/standard-v9');
+  const tuning = {
+    ...standardV9,
+    advanced: { ...standardV9.advanced, triplePlay: 1 },
+    v3: {
+      ...standardV9.v3,
+      additionalTagUps: { ...standardV9.v3.additionalTagUps, minimumDepth: 0.35, attempt: 1 },
+    },
+  };
+  const inputs = {
+    fixture: { ...exhibitionFixture, seed: 2 },
+    pitchers: exhibitionPitching,
+    tuning,
+    engine: 7 as const,
+  };
+  const original = createPlayback(inputs);
+  let count = 0;
+  let sawTriple = false;
+  let sawTag = false;
+  while (original.snapshot().status !== 'final' && !(sawTriple && sawTag)) {
+    const event = original.advance();
+    count++;
+    sawTriple ||= event?.play?.outcome === 'triplePlay';
+    sawTag ||= Boolean(
+      (event?.play?.outcome === 'flyout' || event?.play?.outcome === 'lineout') &&
+      event.play.runners.some(
+        ({ from, to }) => (from === 1 && to === 2) || (from === 2 && to === 3),
+      ),
+    );
+  }
+  expect(sawTriple && sawTag).toBe(true);
+  const saved = JSON.stringify(original.snapshot());
+  const replay = createPlayback(inputs);
+  for (let i = 0; i < count; i++) replay.advance();
+  expect(matchesLiveCheckpoint(replay.snapshot(), saved)).toBe(true);
+  if (original.snapshot().status !== 'final') expect(replay.advance()).toEqual(original.advance());
+});
+
+it('recovers engine 8 snapshots at pre-pitch and pitch incident boundaries', async () => {
+  const { standardV10 } = await import('#data/simulation/profiles/slice1/standard-v10');
+  const inputs = {
+    fixture: { ...exhibitionFixture, rules: { ...exhibitionFixture.rules, disengagementLimit: 2 } },
+    pitchers: exhibitionPitching,
+    engine: 8 as const,
+    tuning: {
+      ...standardV10,
+      v3: {
+        ...standardV10.v3,
+        incidents: { ...standardV10.v3.incidents, pickoffAttempt: 0.2, wildPitch: 0.1 },
+      },
+    },
+  };
+  const original = createPlayback(inputs);
+  const seen = new Set<string>();
+  for (
+    let cursor = 1;
+    cursor < 5000 && seen.size < 2 && original.snapshot().status !== 'final';
+    cursor++
+  ) {
+    const event = original.advance();
+    const kind = event?.incident ? (event.pitch ? 'pitch' : 'pre') : '';
+    if (!kind || seen.has(kind)) continue;
+    const replay = createPlayback(inputs);
+    for (let i = 0; i < cursor; i++) replay.advance();
+    expect(matchesLiveCheckpoint(replay.snapshot(), JSON.stringify(original.snapshot()))).toBe(
+      true,
+    );
+    expect(replay.advance()).toEqual(original.advance());
+    seen.add(kind);
+    cursor++;
+  }
+  expect(seen).toEqual(new Set(['pitch', 'pre']));
+});
+
+it('replays a stolen base on a loose pitch without duplicate credits', async () => {
+  const { standardV10 } = await import('#data/simulation/profiles/slice1/standard-v10');
+  const inputs = {
+    fixture: { ...exhibitionFixture, seed: 2009 },
+    pitchers: exhibitionPitching,
+    engine: 8 as const,
+    tuning: {
+      ...standardV10,
+      v3: {
+        ...standardV10.v3,
+        stealSecond: { ...standardV10.v3.stealSecond, attempt: 1 },
+        stealThird: { ...standardV10.v3.stealThird, attempt: 1 },
+        incidents: {
+          ...standardV10.v3.incidents,
+          pickoffAttempt: 0,
+          balk: 0,
+          wildPitch: 1,
+          passedBall: 0,
+          maxProbability: 1,
+          looseAdvance: 0,
+          looseExtraBase: 0,
+          looseThrownOut: 0,
+          uncaughtThirdSafe: 0,
+        },
+      },
+    },
+  };
+  const live = createPlayback(inputs);
+  for (let cursor = 1; cursor < 3000 && live.snapshot().status !== 'final'; cursor++) {
+    const event = live.advance();
+    if (!event?.runnerPlay || !event.incident) continue;
+    const replay = createPlayback(inputs);
+    for (let index = 0; index < cursor; index++) replay.advance();
+    expect(replay.snapshot()).toEqual(live.snapshot());
+    expect(replay.advance()).toEqual(live.advance());
+    return;
+  }
+  throw new Error('Expected a simultaneous steal and loose pitch.');
+});

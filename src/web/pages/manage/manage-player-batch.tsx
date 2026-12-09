@@ -1,20 +1,15 @@
+import { EditorSection } from '#components/management/editors/editor-section';
+import { useFormChanges } from '#hooks/use-form-changes';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import {
-  EditPrompt,
-  FormPanel,
-  ManagementPage,
-  ReadStatus,
-  SaveStatus,
-} from '#components/management/forms';
+import { FormPanel, ManagementPage, ReadStatus, SaveStatus } from '#components/management/forms';
 import { PlayerCoreFields } from '#components/management/player/player-core-fields';
-import { SelectField } from '#components/ui/controls';
 import { managementCopy as copy } from '#copy/en/management';
 import {
   generateSecondaryPositions,
   supportsGeneratedPosition,
 } from '#data/generation/secondary-positions';
-import { useManagementRead, useManagementWrite, useUnsavedEdits } from '#hooks/use-management';
+import { useManagementRead, useManagementWrite } from '#hooks/use-management';
 import type { Position } from '#models/exhibition';
 import type { PlayerDraft, PlayerDraftPreview, PlayerDraftResult } from '#models/management';
 
@@ -40,12 +35,11 @@ export function ManagePlayerBatchPage() {
 
 function BatchForm({ draft }: { draft: PlayerDraftPreview }) {
   const form = useManagementWrite();
-  const changes = useUnsavedEdits();
+  const changes = useFormChanges();
   const [saved, setSaved] = useState<PlayerDraftResult>();
   async function submit(fields: FormData) {
     const players = draft.players.map((player) => reviewedPlayer(fields, player));
     const updated = await form.write<PlayerDraftResult>(path, 'POST', {
-      leagueId: fields.get('leagueId'),
       players,
     });
     if (!updated.ok) return;
@@ -55,50 +49,43 @@ function BatchForm({ draft }: { draft: PlayerDraftPreview }) {
   if (saved)
     return (
       <section className="league-panel management-panel">
-        <p role="status">{copy.playerBatchSaved(saved.count, saved.league.name)}</p>
-        <Link to={`/manage/players?reserve=${encodeURIComponent(saved.league.id)}`}>
-          {copy.viewUnsignedReserve}
-        </Link>
+        <p role="status">{copy.playerBatchSaved(saved.count)}</p>
+        <Link to="/manage/players?unsigned=1">{copy.viewUnsignedReserve}</Link>
       </section>
     );
   return (
     <>
-      <EditPrompt blocker={changes.blocker} />
-      <FormPanel
-        note={copy.batchDraftHelp}
-        action={copy.savePlayerBatch}
-        pending={form.pending}
-        status={<SaveStatus {...form} />}
-        change={() => changes.mark('batch', true)}
-        submit={(fields) => void submit(fields)}
+      <EditorSection
+        title={copy.reviewPlayerBatch}
+        action={copy.reviewPlayerBatch}
+        onClose={() => changes.mark('batch', false)}
+        summary={
+          <p>
+            {copy.players}: {draft.players.length}
+          </p>
+        }
       >
-        <SelectField
-          label={copy.playerReserveLeague}
-          name="leagueId"
-          defaultValue={draft.leagues.length === 1 ? draft.leagues[0].id : ''}
-          required
+        <FormPanel
+          note={copy.batchDraftHelp}
+          action={copy.savePlayerBatch}
+          pending={form.pending}
+          status={<SaveStatus {...form} />}
+          change={() => changes.mark('batch', true)}
+          submit={(fields) => void submit(fields)}
         >
-          <option value="" disabled>
-            {copy.choosePlayerReserve}
-          </option>
-          {draft.leagues.map(({ id, name }) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
+          {draft.players.map((player, index) => (
+            <fieldset key={player.id} className="management-fields">
+              <legend>
+                {copy.batchDraftRow(
+                  index + 1,
+                  player.role === 'pitcher' ? copy.pitcher : copy.positionPlayer,
+                )}
+              </legend>
+              <PlayerCoreFields player={player} prefix={`${player.id}.`} />
+            </fieldset>
           ))}
-        </SelectField>
-        {draft.players.map((player, index) => (
-          <fieldset key={player.id} className="management-fields">
-            <legend>
-              {copy.batchDraftRow(
-                index + 1,
-                player.role === 'pitcher' ? copy.pitcher : copy.positionPlayer,
-              )}
-            </legend>
-            <PlayerCoreFields player={player} prefix={`${player.id}.`} />
-          </fieldset>
-        ))}
-      </FormPanel>
+        </FormPanel>
+      </EditorSection>
     </>
   );
 }

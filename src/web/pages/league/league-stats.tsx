@@ -1,38 +1,66 @@
+import { BreadcrumbPageHeader } from '#components/layout/page';
 import { PortraitAppearance } from '#components/portraits/appearance';
 import { useEffect, useState } from 'react';
 import { leaguePath, seasonSuffix, teamPath } from '#api/league-path';
 import { StandingsTables } from '#components/league/player/league-stats';
 import { PlayerCareer } from '#components/league/player/player-career';
-import { PlayerBio, ScoutingReport } from '#components/league/player/player-profile';
+import { PlayerBio, PlayerQuirks, ScoutingReport } from '#components/league/player/player-profile';
 import { FilterBar, SegmentedFilter } from '#components/ui/controls';
 import { SeasonSelection } from '#components/league/season-selection';
 import { teamLeaderTotals } from '#helpers/statistics/team-leader-totals';
 import { TeamSeasonStats } from '#components/league/player/team-season-stats';
-import { TabBlock } from '#components/tab-block';
+import { TabBlock } from '#components/layout/tab-block';
 import { LeagueLeaders } from '#components/league/leaders/league-leaders';
 import { ReadError } from '#components/league/read-error';
-import { Breadcrumb } from '#components/navigation/breadcrumb';
 import { leagueCopy as copy } from '#copy/en/league';
 import { useLeaders, usePlayerCareer, useStandings, useTeamForm } from '#hooks/use-league';
 import { useLeagueId } from '#hooks/use-league-scope';
-import type { LeagueDivision } from '#models/league/league';
+import type { LeagueDivision, LeagueOverview } from '#models/league/league';
 
 export function StandingsContent({ switchingSeason }: { switchingSeason: boolean }) {
   const { result, retry } = useStandings();
-  return (
+  const [view, selectView] = useState<'division' | 'wildCard'>('division');
+  const form = useTeamForm(true);
+  const formByTeam = new Map(
+    (form.result.status === 'ready' ? (form.result.value ?? []) : []).map((line) => [
+      line.teamId,
+      line,
+    ]),
+  );
+  const retryRead =
+    result.status === 'error' ? retry : form.result.status === 'error' ? form.retry : undefined;
+  const divisions = result.status === 'ready' ? (result.value ?? []) : [];
+  const canShowRace =
+    divisions.length === 3 &&
+    divisions.every(({ clubs }) => clubs.every(({ playoffRace }) => playoffRace));
+  const content = (wildCard: boolean) => (
     <>
-      <header className="league-heading league-detail-heading">
-        <h2>{copy.standings}</h2>
-        <p>{copy.regularSeason}</p>
-      </header>
+      {retryRead && <ReadError message={copy.statsError} retry={retryRead} />}
+      {!retryRead && (result.status === 'loading' || form.result.status === 'loading') && (
+        <p role="status">{copy.loadingStats}</p>
+      )}
+      {!switchingSeason && result.status === 'ready' && form.result.status === 'ready' && (
+        <StandingsTables divisions={divisions} formByTeam={formByTeam} wildCard={wildCard} />
+      )}
+    </>
+  );
+  return canShowRace ? (
+    <TabBlock
+      label={copy.standingsView}
+      selected={view}
+      onSelect={selectView}
+      controls={<SeasonSelection />}
+      tabs={[
+        { id: 'division', label: copy.divisionStandings, content: content(false) },
+        { id: 'wildCard', label: copy.wildCardStandings, content: content(true) },
+      ]}
+    />
+  ) : (
+    <>
       <FilterBar>
         <SeasonSelection />
       </FilterBar>
-      {result.status === 'error' && <ReadError message={copy.statsError} retry={retry} />}
-      {result.status === 'loading' && <p role="status">{copy.loadingStats}</p>}
-      {!switchingSeason && result.status === 'ready' && (
-        <StandingsTables divisions={result.value ?? []} />
-      )}
+      {content(false)}
     </>
   );
 }
@@ -90,10 +118,6 @@ export function LeadersContent({
   }
   return (
     <>
-      <header className="league-heading league-detail-heading">
-        <h2>{copy.leaders}</h2>
-        <p>{copy.regularSeason}</p>
-      </header>
       <TabBlock
         label={copy.leaderDiscipline}
         selected={discipline}
@@ -121,7 +145,13 @@ export function LeadersContent({
   );
 }
 
-export function PlayerContent({ playerId }: { playerId: string }) {
+export function PlayerContent({
+  playerId,
+  league,
+}: {
+  playerId: string;
+  league: Pick<LeagueOverview, 'id' | 'name'>;
+}) {
   const leagueId = useLeagueId();
   const { result, retry } = usePlayerCareer(playerId);
   const player = result.status === 'ready' ? result.value : null;
@@ -135,25 +165,30 @@ export function PlayerContent({ playerId }: { playerId: string }) {
 
   return (
     <>
-      <header className="league-heading league-detail-heading">
-        <Breadcrumb
-          links={[
-            {
-              href: leaguePath(leagueId, `/teams${seasonSuffix(player.team.seasonNumber)}`),
-              label: copy.teams,
-            },
-            {
-              href: teamPath(
-                player.team,
-                leagueId,
-                player.team.leagueId !== (leagueId ?? 'continental'),
-              ),
-              label: player.team.name,
-            },
-          ]}
-          current={player.name}
-        />
-        <h2>{player.name}</h2>
+      <BreadcrumbPageHeader
+        links={[
+          { href: '/leagues', label: copy.directory },
+          { href: leaguePath(league.id), label: league.name },
+          {
+            href: leaguePath(leagueId, `/teams${seasonSuffix(player.team.seasonNumber)}`),
+            label: copy.teams,
+          },
+          {
+            href: teamPath(
+              player.team,
+              leagueId,
+              player.team.leagueId !== (leagueId ?? 'continental'),
+            ),
+            label: player.team.name,
+          },
+        ]}
+        current={player.name}
+        detail
+      >
+        <h2 className="player-name-heading">
+          {player.name}
+          {player.onInjuredList && <span className="player-injury-chip">{copy.injuredList}</span>}
+        </h2>
         <div className="portrait-identity player-profile-portrait">
           <PortraitAppearance
             player={{ artwork: player.portrait, ...player.biography }}
@@ -161,10 +196,15 @@ export function PlayerContent({ playerId }: { playerId: string }) {
           />
           <PlayerBio player={player} />
         </div>
-      </header>
+      </BreadcrumbPageHeader>
       <div className="league-sections">
         <PlayerCareer key={player.id} player={player} />
-        <ScoutingReport traits={player.traits} />
+        <ScoutingReport
+          traits={player.traits}
+          grade={player.scoutingGrade}
+          report={player.scouting}
+        />
+        <PlayerQuirks quirks={player.quirks} />
       </div>
     </>
   );

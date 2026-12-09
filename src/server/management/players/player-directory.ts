@@ -1,7 +1,15 @@
+import type { LeagueClass } from '#models/league/classification';
+import { initializeReadiness } from '#server/players/readiness/repository';
+import { fillHometown, hometownPool } from '#server/cities/player-hometown';
+import { fillInterests } from '#server/players/interests';
+import { playerQuirkTuning, type PlayerQuirkTuning } from '#data/differentiation/quirk-tuning';
+import { fillGeneratedQuirks } from './quirks/backfill.ts';
 import { defaultMeasurements, fillPortraitDefaults } from '#server/management/portraits';
-import { randomInt, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { generateDraftPlayer } from '#server/seeding/players/roster';
+import {
+  generatePlayerDraft,
+  writeRerolledPlayer,
+} from '#server/management/players/generation/player-draft';
 import { inTransaction } from '#server/storage/database';
 import type {
   ManagedPlayer,
@@ -11,38 +19,32 @@ import type {
 } from '#models/management';
 import { conflict, invalid, missing, object } from '#server/management/errors';
 import { validatePlayerProfile } from './rosters.ts';
-import { previewNames, readWorld } from '#server/management/world/world';
+import { readWorld } from '#server/management/world/world';
 
-const directory = `
-  SELECT p.id,p.role,p.player,p.retired,t.id AS clubId,t.name AS clubName,d.league_id AS leagueId,NULL AS reserveName
-  FROM roster_players p JOIN teams t ON t.id=p.team_id JOIN divisions d ON d.id=t.division_id
-  UNION ALL SELECT p.id,p.role,p.player,0,NULL,NULL,p.league_id,l.name FROM unsigned_players p LEFT JOIN leagues l ON l.id=p.league_id
-`;
+const directory = `SELECT p.id,p.role,p.player,p.retired,t.id AS clubId,t.name AS clubName,d.league_id AS leagueId
+  FROM players p LEFT JOIN player_memberships m ON m.player_id=p.id AND m.ended_at IS NULL
+  LEFT JOIN teams t ON t.id=m.team_id LEFT JOIN divisions d ON d.id=t.division_id`;
 
 export function listPlayers(
   db: DatabaseSync,
   query: string,
   offset: number,
   positions: readonly string[] = [],
-  reserve?: string,
+  unsignedOnly = false,
 ) {
   const results = db
     .prepare(
-      `
-    SELECT id,player ->> '$.name' AS name,coalesce(player ->> '$.position','P') AS position,retired,clubId,clubName,leagueId,reserveName
+      `SELECT id,player ->> '$.name' AS name,coalesce(player ->> '$.position','P') AS position,retired,clubId,clubName,leagueId
     FROM (${directory}) WHERE (instr(lower(player ->> '$.name'),lower(?))>0 OR ?='')
-      AND (?='[]' OR coalesce(player ->> '$.position','P') IN (SELECT value FROM json_each(?)))
-      AND (? IS NULL OR (clubId IS NULL AND leagueId=?))
-    ORDER BY name COLLATE NOCASE,id LIMIT 51 OFFSET ?
-  `,
+    AND (?='[]' OR coalesce(player ->> '$.position','P') IN (SELECT value FROM json_each(?)))
+    AND (?=0 OR (clubId IS NULL AND retired=0)) ORDER BY name COLLATE NOCASE,id LIMIT 51 OFFSET ?`,
     )
     .all(
       query,
       query,
       JSON.stringify(positions),
       JSON.stringify(positions),
-      reserve ?? null,
-      reserve ?? null,
+      Number(unsignedOnly),
       offset,
     );
   const entries: PlayerDirectoryEntry[] = results.slice(0, 50).map((row) => ({
@@ -53,7 +55,6 @@ export function listPlayers(
     club: row.clubId
       ? { id: String(row.clubId), name: String(row.clubName), leagueId: String(row.leagueId) }
       : null,
-    ...reserveLeague(row.leagueId, row.reserveName),
   }));
   return { entries, hasNext: results.length > entries.length };
 }
@@ -61,7 +62,8 @@ export function listPlayers(
 export function unsignedPlayer(db: DatabaseSync, id: string): ManagedPlayer {
   const row = db
     .prepare(
-      'SELECT p.*, l.name AS reserveName FROM unsigned_players p LEFT JOIN leagues l ON l.id=p.league_id WHERE p.id=?',
+      `SELECT p.* FROM players p WHERE p.id=? AND NOT EXISTS
+    (SELECT 1 FROM player_memberships m WHERE m.player_id=p.id AND m.ended_at IS NULL)`,
     )
     .get(id);
   if (!row) missing('Unsigned player not found.');
@@ -70,31 +72,27 @@ export function unsignedPlayer(db: DatabaseSync, id: string): ManagedPlayer {
     role: row.role as ManagedPlayer['role'],
     slot: 0,
     revision: Number(row.revision),
-    retired: false,
+    retired: Boolean(row.retired),
     profile: JSON.parse(String(row.player)),
-    ...reserveLeague(row.league_id, row.reserveName),
   };
 }
 
-export function draftPlayer(db: DatabaseSync, input: unknown) {
+export function draftPlayer(db: DatabaseSync, input: unknown, competition?: LeagueClass) {
   const body = object(input);
-  const draft = newPlayerDraft(readWorld(db, true), playerRole(body.role));
+  const draft = newPlayerDraft(readWorld(db, true), playerRole(body.role), db);
   const { id, role } = draft;
   const profile = validatePlayerProfile(db, id, role, {
     ...draft.profile,
     firstName: named(body.firstName, draft.profile.firstName),
     lastName: named(body.lastName, draft.profile.lastName),
   });
-  db.prepare('INSERT INTO unsigned_players(id,role,player) VALUES (?,?,?)').run(
+  db.prepare('INSERT INTO players(id,role,player) VALUES (?,?,?)').run(
     id,
     role,
     JSON.stringify(profile),
   );
+  initializeReadiness(db, id, competition);
   return unsignedPlayer(db, id);
-}
-
-function reserveLeague(id: unknown, name: unknown) {
-  return typeof id === 'string' && typeof name === 'string' ? { reserveLeague: { id, name } } : {};
 }
 
 export function playerRole(role: unknown): ManagedPlayer['role'] {
@@ -102,21 +100,12 @@ export function playerRole(role: unknown): ManagedPlayer['role'] {
   return role;
 }
 
-export function newPlayerDraft(world: WorldSettings, role: ManagedPlayer['role']): PlayerDraft {
-  const id = randomUUID();
-  const seed = randomInt(0, 2 ** 32);
-  const generated = generateDraftPlayer({ id, seed, role });
-  const { firstName, lastName } = previewNames(world, seed, 'en-US')[0];
-  const profile = {
-    ...defaultMeasurements(id),
-    ...generated,
-    firstName,
-    lastName,
-    name: `${firstName} ${lastName}`,
-    locale: 'en-US',
-  };
-  fillPortraitDefaults(id, profile);
-  return { id, role, profile };
+export function newPlayerDraft(
+  world: WorldSettings,
+  role: ManagedPlayer['role'],
+  db?: DatabaseSync,
+): PlayerDraft {
+  return generatePlayerDraft(world, role, db);
 }
 
 function named(field: unknown, fallback: unknown) {
@@ -128,6 +117,7 @@ export function saveUnsignedPlayer(db: DatabaseSync, id: string, input: unknown)
   return inTransaction(db, () => {
     const current = unsignedPlayer(db, id);
     if (current.revision !== row.revision) conflict();
+    if (current.retired) conflict('This player has retired.');
     const profile = validatePlayerProfile(
       db,
       id,
@@ -135,10 +125,20 @@ export function saveUnsignedPlayer(db: DatabaseSync, id: string, input: unknown)
       object(row.profile),
       current.profile,
     );
-    db.prepare('UPDATE unsigned_players SET player=?,revision=revision+1 WHERE id=?').run(
+    db.prepare('UPDATE players SET player=?,revision=revision+1 WHERE id=?').run(
       JSON.stringify(profile),
       id,
     );
+    return unsignedPlayer(db, id);
+  });
+}
+
+export function rerollUnsignedPlayer(db: DatabaseSync, id: string, input: unknown) {
+  const row = object(input);
+  return inTransaction(db, () => {
+    const player = unsignedPlayer(db, id);
+    if (player.revision !== row.revision) conflict();
+    writeRerolledPlayer(db, player);
     return unsignedPlayer(db, id);
   });
 }
@@ -170,30 +170,38 @@ function fillBlank(profile: Record<string, unknown>, defaults: Record<string, un
   return updated;
 }
 
-export function backfillPlayerDefaults(db: DatabaseSync): number {
-  return inTransaction(
-    db,
-    () => backfillTable(db, 'roster_players') + backfillTable(db, 'unsigned_players'),
-  );
+export function backfillPlayerDefaults(
+  db: DatabaseSync,
+  tuning: PlayerQuirkTuning = playerQuirkTuning,
+): number {
+  return inTransaction(db, () => backfillProfiles(db, tuning));
 }
 
-function backfillTable(db: DatabaseSync, table: 'roster_players' | 'unsigned_players') {
-  const signed = table === 'roster_players';
+function backfillProfiles(db: DatabaseSync, tuning: PlayerQuirkTuning) {
   const rows = db
     .prepare(
-      `SELECT id,role,player,${signed ? 'team_id' : 'NULL AS team_id'} FROM ${table}
-    ${signed ? 'WHERE retired=0' : ''}`,
+      `SELECT p.id,p.role,p.player,m.team_id FROM players p
+    LEFT JOIN player_memberships m ON m.player_id=p.id AND m.ended_at IS NULL WHERE p.retired=0`,
     )
     .all();
-  const save = db.prepare(`UPDATE ${table} SET player=?,revision=revision+1 WHERE id=?`);
+  const save = db.prepare('UPDATE players SET player=?,revision=revision+1 WHERE id=?');
   const teams = new Set<string>();
   let count = 0;
+  const cities = hometownPool(db);
   for (const row of rows) {
     const profile = object(JSON.parse(String(row.player)));
     const changed = fillBlank(profile, {
       ...biographyDefaults,
       ...defaultMeasurements(String(row.id)),
     });
+    const quirksChanged = fillGeneratedQuirks(
+      profile,
+      String(row.id),
+      playerRole(row.role),
+      tuning,
+    );
+    const hometownChanged = fillHometown(profile, String(row.id), cities);
+    const interestsChanged = fillInterests(db, String(row.id), profile);
     const artChanged = fillPortraitDefaults(String(row.id), profile);
     const ratings =
       row.role === 'pitcher' ? neutralRatings : { ...neutralRatings, pitchingProfile: undefined };
@@ -203,7 +211,15 @@ function backfillTable(db: DatabaseSync, table: 'roster_players' | 'unsigned_pla
       profile[key] = existing;
       return fillBlank(existing, values);
     });
-    if (!changed && !artChanged && !updated.some(Boolean)) continue;
+    if (
+      !changed &&
+      !artChanged &&
+      !quirksChanged &&
+      !interestsChanged &&
+      !hometownChanged &&
+      !updated.some(Boolean)
+    )
+      continue;
     save.run(JSON.stringify(profile), row.id);
     if (row.team_id) teams.add(String(row.team_id));
     count++;

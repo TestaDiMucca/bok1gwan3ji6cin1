@@ -142,3 +142,76 @@ describe('timed fielding', () => {
     expect(play?.contact.fielding).toBeUndefined();
   });
 });
+
+it('can turn an ordinary groundout into a recorded throwing error for an air mailer', async () => {
+  const { contactPhysics } = await import('#data/simulation/profiles/slice1/matchup-tuning');
+  const defense = {
+    ...home,
+    startingPitcher: {
+      ...home.startingPitcher,
+      quirks: [{ key: 'airMailer' as const, strength: 1 }],
+    },
+    lineup: home.lineup.map((player) => ({
+      ...player,
+      quirks: [{ key: 'airMailer' as const, strength: 1 }],
+    })),
+  };
+  const run = (throwRoll: number, throwDefense = defense) =>
+    resolveRangeFielding(
+      'groundout',
+      { defense: throwDefense, batter, firstOccupied: false },
+      profiles(),
+      standardRangeFielding,
+      draws(0.5, 0.5, 0.2, 0.5),
+      draws(0, 0.99),
+      {
+        tuning: contactPhysics,
+        exitSpeed: 88,
+        recheckExtraBase: false,
+        errorIncrease: 0.5,
+        throwRandom: () => throwRoll,
+        throwErrorChance: 0.005,
+      },
+    );
+  expect(run(1)?.outcome).toBe('groundout');
+  expect(
+    run(0.006, {
+      ...defense,
+      startingPitcher: { ...defense.startingPitcher, quirks: [] },
+      lineup: defense.lineup.map((player) => ({ ...player, quirks: [] })),
+    })?.outcome,
+  ).toBe('groundout');
+  expect(run(0.006)?.outcome).toBe('reachedOnError');
+  expect(run(0)).toMatchObject({
+    outcome: 'reachedOnError',
+    contact: { fielding: { misplay: 'throw', ordinaryOut: 'groundout' } },
+  });
+});
+
+it('does not charge a throwing error when the first baseman carries the ball', async () => {
+  const { contactPhysics } = await import('#data/simulation/profiles/slice1/matchup-tuning');
+  const tuning = {
+    ...standardRangeFielding,
+    ground: { ...standardRangeFielding.ground, firstBaseCarryDistance: 0.5 },
+  };
+  const play = resolveRangeFielding(
+    'groundout',
+    { defense: home, batter, firstOccupied: false },
+    profiles(0.33),
+    tuning,
+    draws(0.5, 0.5, 0.99, 0.5),
+    draws(0, 0.99),
+    {
+      tuning: contactPhysics,
+      exitSpeed: 88,
+      recheckExtraBase: false,
+      errorIncrease: 0.5,
+      throwErrorChance: 1,
+      throwRandom: () => {
+        throw new Error('No throw was made');
+      },
+    },
+  );
+  expect(play?.contact.fielding?.fielder).toBe('1B');
+  expect(play?.outcome).toBe('groundout');
+});

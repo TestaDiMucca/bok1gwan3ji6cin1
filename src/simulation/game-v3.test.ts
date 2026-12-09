@@ -1,7 +1,285 @@
 import { expect, it } from 'vitest';
 import { standardV3 } from '#data/simulation/profiles/standard-v3';
+import { standardV10 } from '#data/simulation/profiles/slice1/standard-v10';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import { playGame } from './game.ts';
+
+it('records no wild-pitch charge when sampled loose-pitch advances are all declined', () => {
+  const tuning = {
+    ...standardV10,
+    v3: {
+      ...standardV10.v3,
+      incidents: {
+        ...standardV10.v3.incidents,
+        pickoffAttempt: 0,
+        balk: 0,
+        wildPitch: 1,
+        passedBall: 0,
+        maxProbability: 1,
+        looseAdvance: 0,
+        uncaughtThirdSafe: 0,
+      },
+    },
+  };
+  const frames = [...playGame({ ...exhibitionFixture, seed: 2009 }, exhibitionPitching, tuning, 8)];
+  expect(frames.some(({ event }) => event.incident?.kind === 'uncaughtThirdStrike')).toBe(false);
+  const loose = frames.find(({ event }) => event.incident?.kind === 'wildPitch')?.event.incident;
+  expect(loose).toBeDefined();
+  expect(loose?.actions).toEqual([]);
+  expect(loose?.charge).toBeUndefined();
+});
+
+it('generates enforced and waived delayed balks deterministically', () => {
+  const tuning = {
+    ...standardV10,
+    v3: {
+      ...standardV10.v3,
+      incidents: { ...standardV10.v3.incidents, balk: 1, delayedBalkChance: 1, pickoffAttempt: 0 },
+    },
+  };
+  const fixture = { ...exhibitionFixture, seed: 2009 };
+  const frames = [...playGame(fixture, exhibitionPitching, tuning, 8)];
+  expect(frames.some(({ event }) => !event.pitch && event.incident?.kind === 'balk')).toBe(true);
+  expect(
+    frames.some(
+      ({ event }, index) =>
+        index > 0 && Boolean(event.pitch) && frames[index - 1].position.bases.some(Boolean),
+    ),
+  ).toBe(true);
+  const replay = [...playGame(fixture, exhibitionPitching, tuning, 8)];
+  expect(replay).toEqual(frames);
+});
+
+it('ends the half cleanly when a runner is thrown out on ball four', () => {
+  const tuning = {
+    ...standardV10,
+    v3: {
+      ...standardV10.v3,
+      incidents: {
+        ...standardV10.v3.incidents,
+        pickoffAttempt: 0,
+        balk: 0,
+        wildPitch: 1,
+        passedBall: 0,
+        maxProbability: 1,
+        looseAdvance: 1,
+        looseExtraBase: 0,
+        looseThrownOut: 1,
+        uncaughtThirdSafe: 0,
+      },
+    },
+  };
+  const ending = Array.from({ length: 30 }, (_, seed) => seed + 2000)
+    .flatMap((seed) => [...playGame({ ...exhibitionFixture, seed }, exhibitionPitching, tuning, 8)])
+    .find(
+      ({ event, position }) =>
+        event.play?.outcome === 'walk' &&
+        event.incident?.actions.some((action) => action.type === 'out') &&
+        event.batting !== position.batting,
+    );
+  expect(ending).toBeDefined();
+  expect(ending?.position.count).toEqual({ balls: 0, strikes: 0 });
+});
+
+it('credits a pre-pitch steal on a loose pitch without double-counting the misplay', () => {
+  const tuning = {
+    ...standardV10,
+    v3: {
+      ...standardV10.v3,
+      stealSecond: { ...standardV10.v3.stealSecond, attempt: 1 },
+      stealThird: { ...standardV10.v3.stealThird, attempt: 1 },
+      incidents: {
+        ...standardV10.v3.incidents,
+        pickoffAttempt: 0,
+        balk: 0,
+        wildPitch: 1,
+        passedBall: 0,
+        maxProbability: 1,
+        looseAdvance: 0,
+        looseExtraBase: 0,
+        looseThrownOut: 0,
+        uncaughtThirdSafe: 0,
+      },
+    },
+  };
+  const frames = [...playGame({ ...exhibitionFixture, seed: 2009 }, exhibitionPitching, tuning, 8)];
+  const found = frames.find(
+    ({ event }) =>
+      event.runnerPlay?.outcome === 'stolenBase' && event.incident?.kind === 'wildPitch',
+  );
+  expect(found).toBeDefined();
+  expect(found!.event.incident!.charge).toBeUndefined();
+  const runner = found!.event.runnerPlay!.runnerId;
+  expect(
+    found!.boxScore[found!.event.batting].details?.batting[runner].stolenBases,
+  ).toBeGreaterThan(0);
+});
+
+it('ends the half without charging caught stealing when a loose-pitch runner is tagged out', () => {
+  const tuning = {
+    ...standardV10,
+    v3: {
+      ...standardV10.v3,
+      stealSecond: { ...standardV10.v3.stealSecond, attempt: 1 },
+      incidents: {
+        ...standardV10.v3.incidents,
+        pickoffAttempt: 0,
+        balk: 0,
+        wildPitch: 1,
+        passedBall: 0,
+        maxProbability: 1,
+        looseAdvance: 1,
+        looseExtraBase: 0,
+        looseThrownOut: 1,
+        uncaughtThirdSafe: 0,
+      },
+    },
+  };
+  const frames = [...playGame({ ...exhibitionFixture, seed: 2009 }, exhibitionPitching, tuning, 8)];
+  const tagged = frames.find(
+    ({ event, position }) =>
+      event.incident?.kind === 'wildPitch' &&
+      !event.play &&
+      event.incident.actions.some((action) => action.type === 'out') &&
+      event.batting !== position.batting,
+  );
+  expect(tagged).toBeDefined();
+  expect(tagged!.event.runnerPlay).toBeUndefined();
+  expect(tagged!.position.count).toEqual({ balls: 0, strikes: 0 });
+});
+
+it('credits an unforced pre-pitch steal on ball four and a loose pitch', () => {
+  const tuning = {
+    ...standardV10,
+    v3: {
+      ...standardV10.v3,
+      stealSecond: { ...standardV10.v3.stealSecond, attempt: 1 },
+      stealThird: { ...standardV10.v3.stealThird, attempt: 1 },
+      incidents: {
+        ...standardV10.v3.incidents,
+        pickoffAttempt: 0,
+        balk: 0,
+        wildPitch: 1,
+        passedBall: 0,
+        maxProbability: 1,
+        looseAdvance: 0,
+        looseExtraBase: 0,
+        looseThrownOut: 0,
+        uncaughtThirdSafe: 0,
+      },
+    },
+  };
+  const found = Array.from({ length: 40 }, (_, seed) => seed + 2000)
+    .flatMap((seed) => [...playGame({ ...exhibitionFixture, seed }, exhibitionPitching, tuning, 8)])
+    .find(
+      ({ event }) =>
+        event.play?.outcome === 'walk' &&
+        event.runnerPlay?.outcome === 'stolenBase' &&
+        event.incident?.kind === 'wildPitch',
+    );
+  expect(found).toBeDefined();
+  expect(found!.event.incident!.charge).toBeUndefined();
+});
+
+it('does not credit forced advances as a double steal on ball four', () => {
+  const tuning = {
+    ...standardV10,
+    v3: {
+      ...standardV10.v3,
+      stealThird: { ...standardV10.v3.stealThird, attempt: 1 },
+      incidents: {
+        ...standardV10.v3.incidents,
+        pickoffAttempt: 0,
+        balk: 0,
+        wildPitch: 1,
+        passedBall: 0,
+        maxProbability: 1,
+        looseAdvance: 0,
+        looseExtraBase: 0,
+        looseThrownOut: 0,
+        doubleStealAttempt: 1,
+      },
+    },
+  };
+  const games = Array.from({ length: 40 }, (_, seed) => [
+    ...playGame({ ...exhibitionFixture, seed: seed + 2000 }, exhibitionPitching, tuning, 8),
+  ]);
+  const found = games.flatMap((frames) =>
+    frames.flatMap((frame, index) => {
+      const bases = frames[index - 1]?.position.bases;
+      return frame.event.play?.outcome === 'walk' && bases?.[0] && bases[1] && !bases[2]
+        ? [frame]
+        : [];
+    }),
+  );
+  expect(found.length).toBeGreaterThan(0);
+  for (const frame of found) {
+    expect(frame.event.runnerPlay).toBeUndefined();
+    expect(frame.event.runnerPlays).toBeUndefined();
+  }
+});
+
+it('credits coordinated double steals on a loose pitch once for each runner', () => {
+  const tuning = {
+    ...standardV10,
+    v3: {
+      ...standardV10.v3,
+      stealThird: { ...standardV10.v3.stealThird, attempt: 1 },
+      incidents: {
+        ...standardV10.v3.incidents,
+        pickoffAttempt: 0,
+        balk: 0,
+        wildPitch: 1,
+        passedBall: 0,
+        maxProbability: 1,
+        looseAdvance: 0,
+        looseExtraBase: 0,
+        looseThrownOut: 0,
+        doubleStealAttempt: 1,
+      },
+    },
+  };
+  const found = Array.from({ length: 40 }, (_, seed) => seed + 2000)
+    .flatMap((seed) => [...playGame({ ...exhibitionFixture, seed }, exhibitionPitching, tuning, 8)])
+    .find(({ event }) => event.runnerPlays?.length);
+  expect(found).toBeDefined();
+  const event = found!.event;
+  expect(event.runnerPlay?.from).toBe(2);
+  expect(event.runnerPlays?.[0].from).toBe(1);
+  expect(event.incident?.charge).toBeUndefined();
+  for (const runner of [event.runnerPlay!, ...event.runnerPlays!])
+    expect(
+      found!.boxScore[event.batting].details?.batting[runner.runnerId].stolenBases,
+    ).toBeGreaterThan(0);
+});
+
+it('records both runners on a coordinated double steal on an ordinary pitch', () => {
+  const tuning = {
+    ...standardV10,
+    v3: {
+      ...standardV10.v3,
+      stealThird: { ...standardV10.v3.stealThird, attempt: 1, safe: 1 },
+      incidents: {
+        ...standardV10.v3.incidents,
+        pickoffAttempt: 0,
+        balk: 0,
+        wildPitch: 0,
+        passedBall: 0,
+        doubleStealAttempt: 1,
+      },
+    },
+  };
+  const found = Array.from({ length: 40 }, (_, seed) => seed + 2000)
+    .flatMap((seed) => [...playGame({ ...exhibitionFixture, seed }, exhibitionPitching, tuning, 8)])
+    .find(({ event }) => event.runnerPlays?.length && !event.incident);
+  expect(found).toBeDefined();
+  expect(found!.event.runnerPlay).toMatchObject({ from: 2, to: 3, outcome: 'stolenBase' });
+  expect(found!.event.runnerPlays?.[0]).toMatchObject({ from: 1, to: 2, outcome: 'stolenBase' });
+  for (const runner of [found!.event.runnerPlay!, ...found!.event.runnerPlays!])
+    expect(
+      found!.boxScore[found!.event.batting].details?.batting[runner.runnerId].stolenBases,
+    ).toBeGreaterThan(0);
+});
 
 it('scores a steal on the pitch without completing the plate appearance on a third-out tag', () => {
   const frames = [
@@ -39,7 +317,7 @@ it('awards a taken body pitch without charging an at-bat, a walk, or a strike', 
   const frames = [
     ...playGame({ ...exhibitionFixture, seed: 2009 }, exhibitionPitching, standardV3, 3),
   ];
-  const index = frames.findIndex(({ event }) => event.pitch.outcome === 'hitByPitch');
+  const index = frames.findIndex(({ event }) => event.pitch?.outcome === 'hitByPitch');
   expect(index).toBeGreaterThan(0);
   const { event, boxScore } = frames[index];
   const before = frames[index - 1].boxScore;

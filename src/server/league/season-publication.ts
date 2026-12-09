@@ -1,3 +1,5 @@
+import { hostTimeZone } from '#server/worlds/host-time-zone';
+import { freezeSeasonManagers } from '#server/league/managers/assignments';
 import { freezeSeasonBranding } from '#server/league/history/season-branding';
 import type { DatabaseSync } from 'node:sqlite';
 import type { LeagueDivision } from '#models/league/league';
@@ -7,28 +9,9 @@ import { generateInterleagueSchedule } from '#simulation/league/interleague-sche
 import { generateRegularSchedule } from '#simulation/league/regular-schedule';
 import type { StoredSeason } from './repository.ts';
 
-export function worldCalendarOptions(
-  database: DatabaseSync,
-  options: LeagueSeedOptions,
-): LeagueSeedOptions {
-  if (options.mode !== 'monthly') return options;
-  const worldZone = database
-    .prepare(
-      `SELECT calendar_time_zone AS zone FROM seasons
-    WHERE scheduling_mode = 'monthly' ORDER BY rowid LIMIT 1`,
-    )
-    .get()?.zone;
-  const supplied = options.calendarTimeZone;
-  const zone = supplied
-    ? new Intl.DateTimeFormat('en', { timeZone: supplied }).resolvedOptions().timeZone
-    : undefined;
-  if (typeof worldZone === 'string' && zone && zone !== worldZone) {
-    throw new Error(`Monthly seasons in this world use ${worldZone}.`);
-  }
-  return {
-    ...options,
-    calendarTimeZone: zone ?? (typeof worldZone === 'string' ? worldZone : 'UTC'),
-  };
+export function worldCalendarOptions(options: LeagueSeedOptions): LeagueSeedOptions {
+  // Explicit options inject a clock zone for deterministic fixtures. Production uses the host.
+  return { ...options, calendarTimeZone: options.calendarTimeZone ?? hostTimeZone() };
 }
 
 export function validateCalendarOptions({
@@ -85,6 +68,7 @@ export function publishRegularSchedule(
     );
   }
   freezeSeasonBranding(database, season.id);
+  freezeSeasonManagers(database, season.id);
   database.prepare('UPDATE seasons SET schedule_published = 1 WHERE id = ?').run(season.id);
 }
 
@@ -146,6 +130,8 @@ export function publishInterleague(
   );
   freezeSeasonBranding(database, first.id);
   freezeSeasonBranding(database, second.id);
+  freezeSeasonManagers(database, first.id);
+  freezeSeasonManagers(database, second.id);
   link.run(second.id, first.id);
   link.run(first.id, second.id);
 }

@@ -119,8 +119,11 @@ const referenced = `
   UNION SELECT logo_id FROM teams WHERE logo_id IS NOT NULL
   UNION SELECT logo_id FROM season_league_branding WHERE logo_id IS NOT NULL
   UNION SELECT logo_id FROM season_club_branding WHERE logo_id IS NOT NULL
-  UNION SELECT player ->> '$.portrait.customId' FROM roster_players WHERE json_type(player,'$.portrait.customId')='text'
-  UNION SELECT player ->> '$.portrait.customId' FROM unsigned_players WHERE json_type(player,'$.portrait.customId')='text'
+  UNION SELECT player ->> '$.portrait.customId' FROM players WHERE json_type(player,'$.portrait.customId')='text'
+  UNION SELECT node.atom FROM league_creation_drafts draft,json_tree(draft.configuration) node
+    WHERE draft.completed_league_id IS NULL AND node.key IN ('logoId','customId') AND node.type='text'
+  UNION SELECT node.atom FROM scrub_current_game game,json_tree(game.frozen) node
+    WHERE node.key IN ('logoId','customId') AND node.type='text'
 `;
 
 export function cleanupArtwork(db: DatabaseSync, now = Date.now()) {

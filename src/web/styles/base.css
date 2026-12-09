@@ -16,18 +16,10 @@ main {
   padding: var(--space-xl) 0;
 }
 
-.exhibition-page {
-  width: min(84rem, calc(100% - 2rem));
-}
-
 h1,
 h2,
 p {
   margin: 0;
-}
-
-.page-header {
-  margin-bottom: var(--space-md);
 }
 
 .exhibition-entries {

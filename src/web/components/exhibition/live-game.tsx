@@ -1,5 +1,8 @@
+import type { PlayerAppearance } from '#models/artwork';
+import { PlayerPreview } from '#components/players/player-preview';
+import { gamePlayerCard } from '#components/players/game-player-card';
 import { PortraitAppearance } from '#components/portraits/appearance';
-import { baseballCopy, playLabel, runnerPlayLabel } from '#copy/en/baseball/baseball';
+import { baseballCopy, incidentLabel, playLabel, runnerPlayLabel } from '#copy/en/baseball/baseball';
 import { exhibitionCopy as copy } from '#copy/en/exhibition';
 import { gamePitcher, gamePlayers } from '#helpers/game-players';
 import type { ExhibitionSnapshot, ExhibitionTeam } from '#models/exhibition';
@@ -10,14 +13,16 @@ import { SubstitutionLog } from '#components/exhibition/play-log/substitution-lo
 
 interface LiveGameProps {
   exhibition: Extract<ExhibitionSnapshot, { status: 'playing' }>;
+  worldPlayers?: boolean;
 }
 
-export function LiveGame({ exhibition }: LiveGameProps) {
+export function LiveGame({ exhibition, worldPlayers }: LiveGameProps) {
   const { away, home, position, latest } = exhibition;
   const { batting, batterId } = position;
   const batter = gamePlayers(exhibition[batting]).find(({ id }) => id === batterId);
-  const pitcher = gamePitcher(batting === 'away' ? home : away, position.fielders?.P);
-  const latestPitch = latest ? baseballCopy.pitchDescription(latest.pitch) : copy.firstPitchComing;
+  const defense = batting === 'away' ? home : away;
+  const pitcher = gamePitcher(defense, position.fielders?.P);
+  const latestPitch = latest?.pitch ? baseballCopy.pitchDescription(latest.pitch) : copy.firstPitchComing;
 
   return (
     <div className="live-board">
@@ -25,25 +30,21 @@ export function LiveGame({ exhibition }: LiveGameProps) {
       <dl className="live-matchup">
         <div>
           <dt>{copy.atBat}</dt>
-          <dd className="portrait-identity" title={batter?.name}>
-            {batter && (
-              <PortraitAppearance
-                player={exhibition.playerAppearance?.[batter.id] ?? batter}
-                identity={exhibition[batting]}
-              />
-            )}
-            <span>{batter?.name ?? copy.missing}</span>
-          </dd>
+          <MatchupPlayer
+            worldPlayers={worldPlayers}
+            player={batter}
+            team={exhibition[batting]}
+            appearance={exhibition.playerAppearance?.[batterId]}
+          />
         </div>
         <div>
           <dt>{copy.pitching}</dt>
-          <dd className="portrait-identity" title={pitcher.name}>
-            <PortraitAppearance
-              player={exhibition.playerAppearance?.[pitcher.id] ?? pitcher}
-              identity={batting === 'away' ? home : away}
-            />
-            <span>{pitcher.name}</span>
-          </dd>
+          <MatchupPlayer
+            worldPlayers={worldPlayers}
+            player={pitcher}
+            team={defense}
+            appearance={exhibition.playerAppearance?.[pitcher.id]}
+          />
         </div>
         <div className="latest-pitch">
           <dt>{copy.latestPitch}</dt>
@@ -53,6 +54,32 @@ export function LiveGame({ exhibition }: LiveGameProps) {
         </div>
       </dl>
     </div>
+  );
+}
+
+function MatchupPlayer({
+  player,
+  team,
+  appearance,
+  worldPlayers,
+}: {
+  player?: Parameters<typeof gamePlayerCard>[0];
+  team: ExhibitionTeam;
+  appearance?: PlayerAppearance;
+  worldPlayers?: boolean;
+}) {
+  if (!player) return <dd>{copy.missing}</dd>;
+  const card = gamePlayerCard(player, team, appearance);
+  return (
+    <dd className="portrait-identity">
+      <PortraitAppearance player={card} identity={team} />
+      <PlayerPreview
+        player={card}
+        href={
+          worldPlayers || team.leagueId ? `/players/${encodeURIComponent(player.id)}` : undefined
+        }
+      />
+    </dd>
   );
 }
 
@@ -77,6 +104,8 @@ export function RecentPlays({ exhibition }: Pick<LiveGameProps, 'exhibition'>) {
               batterId,
               play,
               runnerPlay,
+              runnerPlays,
+              incident,
               substitutions,
               fielders,
               injuries,
@@ -84,6 +113,7 @@ export function RecentPlays({ exhibition }: Pick<LiveGameProps, 'exhibition'>) {
               <li key={sequence}>
                 <InningTag batting={batting} inning={inning} />{' '}
                 {substitutions && <SubstitutionLog changes={substitutions} names={players} />}
+                {incident && <>{incidentLabel(incident)}{' '}</>}
                 {(runnerPlay || play) && (
                   <>
                     {players.get(runnerPlay?.runnerId ?? batterId)} ·{' '}
@@ -96,6 +126,9 @@ export function RecentPlays({ exhibition }: Pick<LiveGameProps, 'exhibition'>) {
                           players,
                           fielders,
                         )}
+                    {runnerPlays?.map((extra) => (
+                      <span key={extra.runnerId}> · {players.get(extra.runnerId) ?? extra.runnerId} · {runnerPlayLabel(extra)}</span>
+                    ))}
                   </>
                 )}
                 {injuries?.map(({ playerId, gamesOut }) => (

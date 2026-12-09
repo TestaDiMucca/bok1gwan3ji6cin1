@@ -45,7 +45,10 @@ interface EmergencyPlan {
   readonly cost: number;
 }
 
-export function emergencyLineup(context: EmergencyContext): EmergencyPlan | undefined {
+export function emergencyLineup(
+  context: EmergencyContext,
+  trainedOnly = false,
+): EmergencyPlan | undefined {
   const { lineup, pitcher, pitcherSlot, bench, pitched, injured } = context;
   const dhSlot = lineup.findIndex(({ position }) => position === 'DH');
   const candidates = [
@@ -62,13 +65,13 @@ export function emergencyLineup(context: EmergencyContext): EmergencyPlan | unde
   ) {
     const batting = lineup.map((batter, index) => replacements.get(index) ?? batter);
     if (slot >= 0) batting[slot] = { ...player, position: 'P', trainedPitcher: false };
-    const choice = assignDefense(batting, slot >= 0 ? slot : dhSlot);
+    const choice = assignDefense(batting, slot >= 0 ? slot : dhSlot, trainedOnly);
     if (!choice || new Set(batting.map(({ id }) => id)).size !== 9) return;
     if (!best || choice.cost < best.cost) best = { ...choice, pitcher: player, pitcherSlot: slot };
   }
 
   function considerCandidate({ player, slot }: { player: LineupPlayer; slot: number }) {
-    if (player.trainedPitcher || player.position === 'P' || pitched.has(player.id)) return;
+    if (!eligibleCandidate(player, pitched, trainedOnly)) return;
     if (slot < 0) {
       consider(player, pitcherSlot, new Map());
       return;
@@ -98,6 +101,19 @@ export function emergencyLineup(context: EmergencyContext): EmergencyPlan | unde
   return best;
 }
 
+function eligibleCandidate(
+  player: LineupPlayer,
+  pitched: ReadonlySet<string>,
+  trainedOnly: boolean,
+) {
+  return (
+    (!trainedOnly || player.twoWay?.role === 'pitcher') &&
+    !player.trainedPitcher &&
+    player.position !== 'P' &&
+    !pitched.has(player.id)
+  );
+}
+
 function assignmentCost(player: LineupPlayer, position: Position) {
   const trained = player.trainedPositions;
   if (
@@ -111,7 +127,7 @@ function assignmentCost(player: LineupPlayer, position: Position) {
   return player.position === position ? 16 : 20;
 }
 
-export function assignDefense(lineup: LineupPlayer[], excluded: number) {
+export function assignDefense(lineup: LineupPlayer[], excluded: number, legalOnly = false) {
   if (lineup.length !== 9 || excluded < 0) return undefined;
   const slots = lineup.flatMap((_, slot) => (slot === excluded ? [] : [slot]));
   const memo = new Map<number, { cost: number; positions: readonly Position[] }>();
@@ -127,13 +143,16 @@ export function assignDefense(lineup: LineupPlayer[], excluded: number) {
     for (const [bit, position] of alignment.entries()) {
       if ((occupied & (1 << bit)) !== 0) continue;
       const next = place(index + 1, occupied | (1 << bit));
-      const cost = assignmentCost(player, position) + next.cost;
+      const ownCost = assignmentCost(player, position);
+      if (legalOnly && ownCost >= 16) continue;
+      const cost = ownCost + next.cost;
       if (cost < best.cost) best = { cost, positions: [position, ...next.positions] };
     }
     memo.set(occupied, best);
     return best;
   }
   const best = place(0, 0);
+  if (!Number.isFinite(best.cost)) return undefined;
   for (const [index, slot] of slots.entries()) {
     const player = lineup[slot];
     const position = best.positions[index];

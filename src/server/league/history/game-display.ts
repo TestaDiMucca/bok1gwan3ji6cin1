@@ -1,3 +1,4 @@
+import { spectatorFixture } from '#server/games/spectator-fixture';
 import type { DatabaseSync } from 'node:sqlite';
 import { readSeasonClubBranding } from './season-branding.ts';
 import { gamePitcher, gamePlayers } from '#helpers/game-players';
@@ -20,7 +21,7 @@ export function displayLeagueGame(
   function show(team: ExhibitionTeam, seasonId: unknown) {
     return { ...team, ...readSeasonClubBranding(database, String(seasonId), team.id) };
   }
-  const game = displaySnapshotNames(snapshot);
+  const game = displaySnapshotNames(spectatorFixture(snapshot) as ExhibitionSnapshot);
   const away = show(game.away, seasons?.away);
   const home = show(game.home, seasons?.home);
   if (game.status === 'waiting' || game.status === 'failed') return { ...game, away, home };
@@ -41,7 +42,7 @@ function readAppearance(database: DatabaseSync, ids: readonly (string | null)[])
   const playerAppearance: Record<string, PlayerAppearance> = {};
   const profile =
     database.prepare(`SELECT id,player -> '$.portrait' AS art, player ->> '$.height' AS height,
-    player ->> '$.weight' AS weight FROM roster_players WHERE id IN (${ids.map(() => '?').join(',')})`);
+    player ->> '$.weight' AS weight FROM club_roster WHERE id IN (${ids.map(() => '?').join(',')})`);
   for (const row of profile.all(...ids)) {
     playerAppearance[String(row.id)] = {
       artwork: row.art ? (JSON.parse(String(row.art)) as PlayerArtwork) : undefined,

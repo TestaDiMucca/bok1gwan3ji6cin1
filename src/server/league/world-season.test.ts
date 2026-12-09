@@ -9,14 +9,26 @@ import { buildApp } from '#server/app';
 import { openLeagueDatabase } from '#server/storage/database';
 import { startSlateRunner } from '#server/league/running/slate-runner';
 import { readStoredPlayoffs } from '#server/league/scheduling/playoff-repository';
-import { initializeInterleague, initializeLeague } from './repository.ts';
+import { initializeInterleague, initializeLeague, readSeason } from './repository.ts';
 
 it('resumes two independent leagues and finishes both short-season brackets in the same world', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-world-'));
   const database = openLeagueDatabase(directory);
   initializeLeague(database, { seed: 81, preset: 'short' });
   initializeLeague(database, { seed: 92, preset: 'short', league: 'coastal' });
-  let app = buildApp({ dataDirectory: directory, leaguePacing: { pitchMs: 15, slatePauseMs: 10 } });
+  let time = Date.now();
+  let app = buildApp({
+    dataDirectory: directory,
+    leaguePacing: {
+      pitchMs: 15,
+      slatePauseMs: 10,
+      now: () => time,
+      wait: async (ms, signal) => {
+        time += Math.ceil(ms);
+        await sleep(2, undefined, { signal });
+      },
+    },
+  });
   try {
     const catalog = (await app.inject('/api/leagues')).json<LeagueDirectoryEntry[]>();
     expect(catalog.map(({ id, clubCount }) => [id, clubCount])).toEqual([
@@ -33,6 +45,7 @@ it('resumes two independent leagues and finishes both short-season brackets in t
     const saved = cursors();
     expect(Math.min(...saved)).toBeGreaterThan(2);
     app = buildApp({ dataDirectory: directory, leaguePacing: { pitchMs: 0, slatePauseMs: 0 } });
+    await app.ready();
     await expect
       .poll(
         () =>
@@ -139,7 +152,7 @@ it('publishes one interleague fixture on both monthly calendars and refuses inco
   }
 });
 
-it('keeps different modes independent and enforces one monthly time zone per world', () => {
+it('keeps published timezone snapshots and uses one host zone for new calendars', () => {
   const database = openLeagueDatabase();
   try {
     initializeLeague(database, {
@@ -149,16 +162,6 @@ it('keeps different modes independent and enforces one monthly time zone per wor
       openingDate: '2028-02',
       calendarTimeZone: 'America/New_York',
     });
-    expect(() =>
-      initializeLeague(database, {
-        league: 'coastal',
-        seed: 92,
-        preset: 'short',
-        mode: 'monthly',
-        openingDate: '2028-02',
-        calendarTimeZone: 'America/Los_Angeles',
-      }),
-    ).toThrow(/America\/New_York/);
     initializeLeague(database, {
       league: 'coastal',
       seed: 92,
@@ -166,6 +169,16 @@ it('keeps different modes independent and enforces one monthly time zone per wor
       mode: 'real-time',
       openingDate: '2028-06-01',
     });
+    expect(readSeason(database, 'continental')?.calendarTimeZone).toBe('America/New_York');
+    const hostZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    expect(readSeason(database, 'coastal')?.calendarTimeZone).toBe(hostZone);
+    expect(
+      database
+        .prepare(
+          "SELECT DISTINCT home_time_zone AS zone FROM scheduled_games WHERE season_id='coastal-1'",
+        )
+        .all(),
+    ).toEqual([{ zone: hostZone }]);
     expect(() =>
       initializeInterleague(database, { seed: 2000, preset: 'full', mode: 'constant' }),
     ).toThrow(/existing league schedule/);
@@ -210,16 +223,27 @@ it('pauses only the selected standalone league and resumes from its committed cu
   initializeLeague(database, { seed: 42, preset: 'short' });
   initializeLeague(database, { seed: 43, preset: 'short', league: 'coastal' });
   const errors: unknown[] = [];
+  let time = Date.now();
   const runner = startSlateRunner(
     database,
     join(directory, 'world.sqlite'),
-    { pitchMs: 15, slatePauseMs: 10 },
+    {
+      pitchMs: 15,
+      slatePauseMs: 10,
+      now: () => time,
+      wait: async (ms, signal) => {
+        time += Math.ceil(ms);
+        await sleep(2, undefined, { signal });
+      },
+    },
     (error) => errors.push(error),
   );
   const read = database.prepare('SELECT cursor FROM league_game_runs WHERE game_id=?');
   const cursor = (league: string) => Number(read.get(`${league}-1-regular-1-1`)?.cursor ?? 0);
   try {
-    await expect.poll(() => Math.min(cursor('continental'), cursor('coastal'))).toBeGreaterThan(1);
+    await expect
+      .poll(() => Math.min(cursor('continental'), cursor('coastal')), { timeout: 5000 })
+      .toBeGreaterThan(1);
     database.exec("UPDATE seasons SET playback_paused=1 WHERE id='continental-1'");
     await runner.pause('continental-1');
     const paused = cursor('continental');

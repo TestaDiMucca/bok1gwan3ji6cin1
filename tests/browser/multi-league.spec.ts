@@ -100,7 +100,7 @@ test('directory switches context and keeps cross-league links and team-local tim
   ).toHaveAttribute('href', '/leagues/coastal/schedule');
   await page
     .getByRole('navigation', { name: 'Breadcrumb' })
-    .getByRole('link', { name: 'League', exact: true })
+    .getByRole('link', { name: coastal.name, exact: true })
     .click();
   const switcher = page.getByRole('button', { name: 'Switch league' });
   const heading = page.locator('.league-context-heading');

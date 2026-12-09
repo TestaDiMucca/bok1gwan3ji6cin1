@@ -1,5 +1,5 @@
 import { neutralUniform } from '#data/portraits/catalog';
-import { readSeason, initializeLeague } from '#server/league/repository';
+import { readSeason } from '#server/league/repository';
 import { readSeasonClubBranding } from '#server/league/history/season-branding';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
@@ -7,6 +7,27 @@ import { seedLegacyLeague } from './legacy-league-fixture.ts';
 import { readSlate } from '#server/league/scheduling/schedule-repository';
 import { applyMigrations, openLeagueDatabase } from './database.ts';
 import { migrations } from './migrations.ts';
+import { seasonBrandingSchema } from './schema/season-branding-schema.ts';
+
+it.each([['stage', 'stage_until'], ['stage_until']])(
+  'repairs missing lifecycle columns %j in an already migrated dev world',
+  (...missing) => {
+    using database = legacyWorld();
+    for (const column of missing)
+      database.exec(`ALTER TABLE league_game_runs DROP COLUMN ${column}`);
+    database.exec(
+      `PRAGMA user_version=${migrations.findIndex((step) => typeof step === 'function' && step.name === 'repairLifecycleColumns')}`,
+    );
+    applyMigrations(database);
+    applyMigrations(database);
+    const columns = database
+      .prepare('PRAGMA table_info(league_game_runs)')
+      .all()
+      .map(({ name }) => name);
+    expect(columns).toEqual(expect.arrayContaining(['stage', 'stage_until']));
+    expect(database.prepare('PRAGMA user_version').get()?.user_version).toBe(migrations.length);
+  },
+);
 
 it('rolls back a failed migration and can retry from the same schema version', () => {
   const database = openLeagueDatabase();
@@ -83,7 +104,8 @@ it('preserves the recorded engine and pins legacy scoring when expanding the sea
       database.prepare('SELECT count(*) AS games FROM season_schedule').get()?.games,
     ).toBeGreaterThan(0);
     expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-    expect(() => database.exec('UPDATE seasons SET engine = 8')).toThrow();
+    expect(() => database.exec('UPDATE seasons SET engine = 9')).toThrow();
+    expect(() => database.exec('UPDATE seasons SET engine = 8, scorer_version = 4')).not.toThrow();
     expect(() => database.exec('UPDATE seasons SET engine = 6, scorer_version = 3')).not.toThrow();
   } finally {
     database.close();
@@ -110,16 +132,26 @@ it('adds upload metadata to worlds initialized before the artwork catalog includ
 });
 
 it('gives seasons published before branding snapshots neutral artwork without changing their draft palette', () => {
-  using database = openLeagueDatabase();
-  initializeLeague(database, { seed: 81, preset: 'short' });
+  using database = legacyWorld(true);
   database.exec(`
+    ALTER TABLE playback_settings DROP COLUMN warmup_ms;
+    ALTER TABLE playback_settings DROP COLUMN wrapup_ms;
+    ALTER TABLE league_game_runs DROP COLUMN stage;
+    ALTER TABLE league_game_runs DROP COLUMN stage_until;
+    DROP TABLE season_managers;
+    DROP TABLE club_managers;
+    ALTER TABLE league_game_results DROP COLUMN manager_moves;
     DROP TABLE season_club_branding;
     DROP TABLE season_league_branding;
     UPDATE teams SET primary_color='#235678' WHERE id='north-1';
     DROP TABLE league_playback_settings;
     ALTER TABLE teams DROP COLUMN cap_style;
     ALTER TABLE teams DROP COLUMN jersey_style;
-    PRAGMA user_version=${migrations.length - 3};
+    ALTER TABLE leagues DROP COLUMN color;
+    DROP TABLE scouting_evaluations;
+    DROP TABLE notable_plays;
+    DROP TABLE notable_game_tracking;
+    PRAGMA user_version=${migrations.indexOf(seasonBrandingSchema)};
   `);
   applyMigrations(database);
   expect(readSeason(database)?.logoId).toBeNull();
@@ -132,3 +164,30 @@ it('gives seasons published before branding snapshots neutral artwork without ch
     database.prepare("SELECT primary_color AS color FROM teams WHERE id='north-1'").get()?.color,
   ).toBe('#235678');
 });
+
+it('repairs manager credits missing from an already upgraded dev world', () => {
+  using database = legacyWorld();
+  database.exec('ALTER TABLE league_game_results DROP COLUMN manager_moves');
+  database.exec(
+    `PRAGMA user_version=${migrations.findIndex((step) => typeof step === 'function' && step.name === 'repairManagerCredits')}`,
+  );
+  applyMigrations(database);
+  applyMigrations(database);
+  expect(
+    database
+      .prepare('PRAGMA table_info(league_game_results)')
+      .all()
+      .map(({ name }) => name),
+  ).toContain('manager_moves');
+});
+
+function legacyWorld(seed = false) {
+  const db = new DatabaseSync(':memory:');
+  applyMigrations(db, migrations.slice(0, 4));
+  if (seed) seedLegacyLeague(db, 2000);
+  const worldMigration = migrations.findIndex(
+    (step) => typeof step === 'function' && step.name === 'migrateWorldPlayers',
+  );
+  applyMigrations(db, migrations.slice(0, worldMigration));
+  return db;
+}

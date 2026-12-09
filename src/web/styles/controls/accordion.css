@@ -1,0 +1,33 @@
+.ui-accordion {
+  display: grid;
+  gap: var(--space-sm);
+}
+.ui-accordion-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.ui-accordion-item h3 {
+  margin: 0;
+  font-size: var(--font-size-subheading);
+}
+.ui-accordion .ui-accordion-item h3 button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  width: 100%;
+  padding: var(--space-md);
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  text-align: start;
+}
+.ui-accordion-content > div {
+  padding: var(--space-md);
+}
+.ui-accordion-content[data-state='closed'] {
+  display: none;
+}
+.ui-accordion .ui-accordion-item h3 button[data-state='open'] svg {
+  transform: rotate(180deg);
+}

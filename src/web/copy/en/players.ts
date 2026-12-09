@@ -1,0 +1,16 @@
+export const playerCopy = {
+  surnameLetter: 'Surname initial',
+  all: 'All',
+  other: 'Other surnames',
+  loading: 'Loading players…',
+  failed: 'Players could not be loaded.',
+  empty: 'No players with this surname initial.',
+  unsigned: 'Unsigned',
+  retired: 'Retired',
+  positions: 'Positions',
+  missing: 'Player not found',
+  noGames: 'No recorded career appearances yet.',
+  previous: 'Previous players',
+  next: 'More players',
+  preview: (name: string, team: string, positions: string) => `${name} · ${team} · ${positions}`,
+};

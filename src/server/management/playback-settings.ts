@@ -40,7 +40,7 @@ export function readPlaybackSettings(db: DatabaseSync, defaults: PlaybackPacing)
     (db
       .prepare(
         `SELECT max(1000, league_pitch_ms) AS leaguePitchMs, max(1000, round_pause_ms) AS roundPauseMs,
-    max(1000, exhibition_pitch_ms) AS exhibitionPitchMs, revision FROM playback_settings WHERE id=1`,
+    max(1000, exhibition_pitch_ms) AS exhibitionPitchMs, warmup_ms AS warmupMs, wrapup_ms AS wrapupMs, revision FROM playback_settings WHERE id=1`,
       )
       .get() as PlaybackSettings | undefined) ?? { ...defaults, revision: 0 }
   );
@@ -57,6 +57,8 @@ export function parsePlaybackSettings(input: unknown): PlaybackSettings {
       'exhibitionPitchMs',
       'Exhibition pitch delay',
     ),
+    warmupMs: duration(body.warmupMs ?? 10000, 'warmupMs', 'Warmup'),
+    wrapupMs: duration(body.wrapupMs ?? 2000, 'wrapupMs', 'Wrap-up'),
   };
 }
 
@@ -112,16 +114,18 @@ export function savePlaybackSettings(
   db: DatabaseSync,
   settings: PlaybackSettings,
 ): PlaybackSettings {
-  const { leaguePitchMs, roundPauseMs, exhibitionPitchMs, revision } = settings;
-  const values = [leaguePitchMs, roundPauseMs, exhibitionPitchMs] as const;
+  const { leaguePitchMs, roundPauseMs, exhibitionPitchMs, warmupMs, wrapupMs, revision } = settings;
+  const values = [leaguePitchMs, roundPauseMs, exhibitionPitchMs, warmupMs, wrapupMs] as const;
   const update =
     revision === 0
       ? db
-          .prepare('INSERT INTO playback_settings VALUES (1,?,?,?,1) ON CONFLICT(id) DO NOTHING')
+          .prepare(
+            'INSERT INTO playback_settings(id,league_pitch_ms,round_pause_ms,exhibition_pitch_ms,warmup_ms,wrapup_ms,revision) VALUES (1,?,?,?,?,?,1) ON CONFLICT(id) DO NOTHING',
+          )
           .run(...values)
       : db
           .prepare(
-            `UPDATE playback_settings SET league_pitch_ms=?, round_pause_ms=?, exhibition_pitch_ms=?, revision=revision+1
+            `UPDATE playback_settings SET league_pitch_ms=?, round_pause_ms=?, exhibition_pitch_ms=?, warmup_ms=?, wrapup_ms=?, revision=revision+1
       WHERE id=1 AND revision=?`,
           )
           .run(...values, revision);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PitchKind } from '#models/game-result';
 import { pitchTrace, taperedPitchPath } from './pitch-trace.ts';
 
-const kinds: readonly PitchKind[] = ['fastball', 'slider', 'curveball', 'changeup'];
+const kinds: readonly PitchKind[] = ['fastball', 'slider', 'curveball', 'changeup', 'knuckleball'];
 
 describe('strike-zone pitch traces', () => {
   it.each(kinds)('keeps %s paths monotone, mirrored, and on the recorded endpoint', (kind) => {

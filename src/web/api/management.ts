@@ -1,3 +1,4 @@
+import { worldFetch } from './world-scope.ts';
 import type { EditorSession } from '#models/management';
 
 export async function managementRequest<T>(
@@ -5,7 +6,7 @@ export async function managementRequest<T>(
   options?: { method?: string; body?: unknown; csrf?: string; signal?: AbortSignal },
 ): Promise<T> {
   const { body, csrf, method, signal } = options ?? {};
-  const response = await fetch(path, {
+  const response = await worldFetch(path, {
     method,
     signal,
     credentials: 'same-origin',

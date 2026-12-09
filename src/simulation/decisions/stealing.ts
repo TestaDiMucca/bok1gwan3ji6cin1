@@ -9,6 +9,7 @@ import {
   shiftProbability,
   shiftRareOdds,
 } from '#simulation/decisions/pitch-contact/ratings';
+import { managerStealAdjustment } from '#simulation/decisions/managers/personalities/policy';
 
 interface StealIntent {
   readonly runnerId: string;
@@ -32,7 +33,9 @@ export function chooseSteal(
   if (!runner) return undefined;
   const ratingDelta = stealDelta(runner, defense);
   const ratingIntent = boundedRating(
-    0.72 * boundedRating(runner.traits?.riskAppetite) + 5.6 * ratingDelta,
+    0.72 * boundedRating(runner.traits?.riskAppetite) +
+      5.6 * ratingDelta +
+      managerStealAdjustment(offense.managerQuirks, offense.managerPersonalityPolicy),
   );
   const rates = from === 1 ? tuning.stealSecond : tuning.stealThird;
   const scoreGap =

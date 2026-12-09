@@ -1,0 +1,114 @@
+.ui-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--overlay-backdrop);
+}
+.ui-dialog {
+  position: fixed;
+  inset: 5dvh max(var(--space-lg), calc((100vw - 60rem) / 2));
+  z-index: 101;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--card);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-dialog);
+  box-shadow: 0 1rem 3rem var(--overlay-shadow);
+}
+.ui-dialog-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+  border-bottom: 1px solid var(--border);
+}
+.ui-dialog-heading h2 {
+  margin: 0;
+  flex: 1;
+  font-size: var(--font-size-heading);
+}
+.editor-screens {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.editor-screen {
+  height: 100%;
+  overflow: auto;
+  padding: var(--space-lg);
+  box-sizing: border-box;
+}
+.editor-screen[hidden] {
+  display: none;
+}
+.editor-screen > .management-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  height: 100%;
+}
+.editor-screen > .management-panel > h2 {
+  display: none;
+}
+.editor-screen > .management-panel > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.editor-screen > .management-panel > form > .management-fields {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-xs);
+  align-content: start;
+}
+.editor-screen .management-actions {
+  flex-shrink: 0;
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--border);
+  background: var(--card);
+}
+.editor-summary-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: var(--space-md);
+}
+.editor-summary-heading h2 {
+  margin: 0;
+}
+.editor-summary-heading button {
+  display: inline-flex;
+  gap: var(--space-xs);
+  align-items: center;
+}
+.editor-summary dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md) var(--space-xl);
+}
+.editor-summary dd {
+  margin: 0;
+}
+.editor-summary dt {
+  font-size: var(--font-size-sm);
+  color: var(--muted-foreground);
+}
+@media (max-width: 40rem) {
+  .ui-dialog {
+    inset: var(--space-xs);
+  }
+  .editor-screen {
+    padding: var(--space-sm);
+  }
+  .ui-dialog-heading {
+    padding: var(--space-sm);
+  }
+}

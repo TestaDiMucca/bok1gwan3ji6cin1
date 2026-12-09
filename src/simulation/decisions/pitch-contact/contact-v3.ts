@@ -1,3 +1,11 @@
+import { quirkStrength } from '#simulation/differentiation/quirks';
+import { modeledExitSpeed } from '#simulation/decisions/pitch-contact/physics/exit-speed';
+import {
+  canResolveOtherTagUp,
+  chooseOtherTagUp,
+  resolveOtherTagUp,
+  type TagUpAttempt,
+} from '#simulation/decisions/runners/tag-up';
 import type { Random } from '#helpers/random';
 import type { ExhibitionTeam, LineupPlayer } from '#models/exhibition';
 import type { BattedBall, PlayAction, PlayOutcome } from '#models/game-result';
@@ -16,12 +24,14 @@ import { selectFairBall, type FairBallBias } from './fair-ball.ts';
 import { retrieveHit } from '#simulation/decisions/defense/fielding';
 import { resolveRangeFielding } from '#simulation/decisions/defense/range-fielding';
 import { boundedRating, shiftProbability, shiftRareOdds } from './ratings.ts';
+import { infieldFly } from '#simulation/decisions/air-balls/infield-fly';
 
 interface ContactDecision {
   readonly outcome: PlayOutcome;
   readonly contact?: BattedBall;
   readonly advancement?: AdvancementPlan;
   readonly tagUp?: 'safe' | 'out';
+  readonly tagUpOther?: TagUpAttempt;
   readonly sacrificeBunt?: boolean;
 }
 
@@ -44,10 +54,26 @@ export function decideContact(
   tuning: V3ContactTuning,
   geometry: Random,
   fielding: Random,
+  tagUpRandom?: Random,
+  infieldFlyRandom?: Random,
+  exitRandom?: Random,
+  extraRaceRandom?: Random,
+  errorQuirks = false,
+  throwRandom?: Random,
 ): ContactDecision {
   if (bunt) return buntContact(inputs, tuning.v3, geometry, fielding);
   const quality = selectFairBall(tuning.fairBall, geometry, inputs.effects);
   const { context, defense, batter } = inputs;
+  const physics = samplePhysics(
+    batter,
+    defense.startingPitcher,
+    quality,
+    tuning.v3,
+    exitRandom,
+    extraRaceRandom,
+    errorQuirks,
+    throwRandom,
+  );
   const range = resolveRangeFielding(
     quality,
     { defense, batter, firstOccupied: context.bases[0] !== null },
@@ -55,11 +81,56 @@ export function decideContact(
     tuning.v3.range,
     geometry,
     fielding,
+    physics,
   );
-  const { outcome, contact } = range ?? resolveContact(quality, tuning.contact, geometry);
+  const { outcome, contact } =
+    range ??
+    resolveContact(
+      quality,
+      tuning.contact,
+      geometry,
+      physics && {
+        speed: physics.exitSpeed,
+        reference: physics.tuning.referenceExitSpeed,
+        distancePerMph: physics.tuning.distancePerMph,
+      },
+    );
+  const infield = infieldFly(outcome, contact, context, tuning.v3.infieldFly, infieldFlyRandom);
+  if (infield) return { outcome: 'infieldFly', contact: infield };
   const tagUp = chooseTagUp(inputs, outcome, contact, tuning.v3, fielding);
   const advancement = chooseV3Advancement(inputs, outcome, contact, tuning, fielding);
-  return { outcome, contact, advancement, tagUp };
+  const tagUpOther =
+    !tagUp && tuning.v3.additionalTagUps && tagUpRandom
+      ? chooseOtherTagUp({ ...inputs, outcome, contact }, tuning.v3.additionalTagUps, tagUpRandom)
+      : undefined;
+  return { outcome, contact, advancement, tagUp, tagUpOther };
+}
+
+function samplePhysics(
+  batter: LineupPlayer,
+  pitcher: ExhibitionTeam['startingPitcher'],
+  quality: ReturnType<typeof selectFairBall>,
+  v3: V3Tuning,
+  exitRandom?: Random,
+  extraRaceRandom?: Random,
+  errorQuirks = false,
+  throwRandom?: Random,
+) {
+  const tuning = v3.contactPhysics;
+  if (!tuning || !exitRandom) return undefined;
+  const raw = modeledExitSpeed(batter.battingProfile, tuning, exitRandom);
+  const finesse = errorQuirks
+    ? quirkStrength(pitcher, 'finesse') * (v3.extendedQuirks?.finesseExitSpeed ?? 0)
+    : 0;
+  const speed = Math.max(tuning.minimumExitSpeed, raw - finesse);
+  return {
+    tuning,
+    errorIncrease: errorQuirks ? v3.extendedQuirks?.errorIncrease : undefined,
+    throwErrorChance: errorQuirks ? v3.extendedQuirks?.throwErrorChance : undefined,
+    throwRandom,
+    exitSpeed: quality === 'homeRun' ? Math.max(tuning.minimumHomeRunExitSpeed, speed) : speed,
+    recheckExtraBase: Boolean(extraRaceRandom && extraRaceRandom() < tuning.extraBaseRaceChance),
+  };
 }
 
 export function resolveV3Play(
@@ -71,14 +142,46 @@ export function resolveV3Play(
   if (clean && decision.outcome === 'reachedOnError' && ordinaryOut) {
     return resolveAdvancedPlay(ordinaryOut, context, { ground: 'batterAtFirst' });
   }
-  if (decision.sacrificeBunt && context.outs < 2 && (context.bases[0] || context.bases[1])) {
+  if (needsOrdinaryPopout(decision, context, clean)) {
+    return resolveAdvancedPlay('popout', context, { ground: 'batterAtFirst' });
+  }
+  if (decision.sacrificeBunt && eligibleSacrifice(context)) {
     const play = resolveAdvancedPlay('groundout', context, { ground: 'advance' });
     return { ...play, outcome: 'sacrificeBunt' };
   }
+  if (decision.tagUpOther)
+    return resolveOptionalTagUp(decision.tagUpOther, decision.outcome, context, clean);
   if (decision.tagUp && context.bases[2] && context.outs < 2) {
     return resolveTagUp(decision.tagUp, decision.outcome, context);
   }
   return resolveAdvancedPlay(decision.outcome, context, decision.advancement ?? {});
+}
+
+function needsOrdinaryPopout(
+  decision: ContactDecision,
+  context: AdvancedPlayContext,
+  clean: boolean,
+): boolean {
+  return (
+    clean &&
+    decision.outcome === 'infieldFly' &&
+    (context.outs >= 2 || !context.bases[0] || !context.bases[1])
+  );
+}
+
+function eligibleSacrifice({ bases, outs }: AdvancedPlayContext) {
+  return outs < 2 && Boolean(bases[0] || bases[1]);
+}
+
+function resolveOptionalTagUp(
+  attempt: TagUpAttempt,
+  outcome: PlayOutcome,
+  context: AdvancedPlayContext,
+  clean: boolean,
+) {
+  if (clean && !canResolveOtherTagUp(attempt, outcome, context))
+    return resolveAdvancedPlay(outcome, context, {});
+  return resolveOtherTagUp(attempt, outcome, context);
 }
 
 function chooseV3Advancement(

@@ -1,17 +1,20 @@
 import type { FieldingPosition, Position } from './exhibition.ts';
 
 export type BattingSide = 'away' | 'home';
-export type PitchKind = 'fastball' | 'slider' | 'curveball' | 'changeup';
+export type PitchKind = 'fastball' | 'slider' | 'curveball' | 'changeup' | 'knuckleball';
 export type PitchOutcome =
   'ball' | 'calledStrike' | 'swingingStrike' | 'foul' | 'inPlay' | 'hitByPitch';
 export type Hit = 'single' | 'double' | 'triple' | 'homeRun';
 export type ContactOutcome = Hit | 'groundout' | 'flyout';
-export type FairBall = ContactOutcome | 'lineout' | 'popout' | 'fieldersChoice' | 'doublePlay';
+export type FairBall =
+  ContactOutcome | 'lineout' | 'popout' | 'fieldersChoice' | 'doublePlay' | 'triplePlay';
 export type PlayOutcome =
   | FairBall
   | 'walk'
   | 'strikeout'
   | 'hitByPitch'
+  | 'foulOut'
+  | 'infieldFly'
   | 'sacrificeFly'
   | 'sacrificeBunt'
   | 'reachedOnError';
@@ -84,6 +87,10 @@ export interface PlateAppearanceEvent {
   readonly actions?: readonly PlayAction[];
   readonly coverage?: readonly DefensiveAssignment[];
   readonly heldRunnerIds?: readonly string[];
+  readonly uncaughtThirdStrike?: {
+    readonly batterReached: boolean;
+    readonly charge?: 'wildPitch' | 'passedBall';
+  };
 }
 
 export interface RunnerPlayEvent {
@@ -97,6 +104,38 @@ export interface RunnerPlayEvent {
   readonly defense: readonly DefensiveTouch[];
   readonly afterPlateAppearances: number;
   readonly sequence?: number;
+}
+
+/** Ordered, recorded incident details; pitch and plate-appearance events remain separate. */
+export interface IncidentDetail {
+  readonly sequence?: number;
+  readonly afterPlateAppearances?: number;
+  readonly kind:
+    'pickoff' | 'pickoffError' | 'balk' | 'wildPitch' | 'passedBall' | 'uncaughtThirdStrike';
+  readonly inning: number;
+  readonly batting: BattingSide;
+  readonly pitcherId: string;
+  readonly catcherId?: string;
+  readonly batterId?: string;
+  readonly batterReached?: boolean;
+  readonly charge?: 'wildPitch' | 'passedBall' | 'balk' | 'throwingError';
+  readonly throwingError?: boolean;
+  readonly errorAfterActions?: number;
+  readonly actions: readonly (
+    | {
+        readonly type: 'advance';
+        readonly runnerId: string;
+        readonly from: 0 | 1 | 2 | 3;
+        readonly to: 1 | 2 | 3 | 4;
+      }
+    | {
+        readonly type: 'out';
+        readonly runnerId: string;
+        readonly from: 0 | 1 | 2 | 3;
+        readonly at: 1 | 2 | 3 | 4;
+      }
+  )[];
+  readonly defense: readonly DefensiveTouch[];
 }
 
 export interface GamePosition {
@@ -154,6 +193,27 @@ export interface GameInjury {
   readonly gamesOut: number;
 }
 
+/** A defensive action that occurs without delivering or counting a pitch. */
+export interface GamePrePitchEvent {
+  readonly type: 'prePitch';
+  readonly sequence: number;
+  readonly inning: number;
+  readonly batting: BattingSide;
+  readonly batterId: string;
+  readonly pitcherId: string;
+  readonly fielders: ActiveFielders;
+  readonly incident: IncidentDetail;
+  readonly pitch?: never;
+  readonly play?: never;
+  readonly runnerPlay?: never;
+  readonly runnerPlays?: never;
+  readonly contact?: never;
+  readonly substitutions?: readonly GameSubstitution[];
+  readonly injuries?: readonly GameInjury[];
+}
+
+export type GameEvent = GamePitchEvent | GamePrePitchEvent;
+
 export interface GamePitchEvent {
   readonly sequence: number;
   readonly inning: number;
@@ -166,6 +226,9 @@ export interface GamePitchEvent {
   readonly injuries?: readonly GameInjury[];
   readonly play?: PlateAppearanceEvent;
   readonly runnerPlay?: RunnerPlayEvent;
+  /** Additional runner plays from the same pitch, ordered after runnerPlay. */
+  readonly runnerPlays?: readonly RunnerPlayEvent[];
+  readonly incident?: IncidentDetail;
   readonly contact?: BattedBall;
 }
 
@@ -175,9 +238,19 @@ export interface FieldPoint {
 }
 
 export interface BattedBall extends FieldPoint {
+  readonly exitSpeed?: number;
+  /** Timings of a force at second and optional relay, relative to contact. */
+  readonly forceRace?: {
+    readonly secondMs: number;
+    readonly runnerSecondMs: number;
+    readonly relayReleaseMs?: number;
+    readonly firstMs?: number;
+    readonly batterFirstMs?: number;
+  };
   readonly launchAngle: number;
   readonly kind: ContactKind;
   readonly fielder?: FieldingPosition;
+  readonly infieldFlyDropped?: boolean;
   readonly fielding?: FieldingTiming;
 }
 
@@ -191,7 +264,7 @@ export interface FieldingTiming {
   readonly releaseMs?: number;
   readonly throwArrivalMs?: number;
   readonly runnerArrivalMs?: number;
-  readonly misplay?: 'muff';
+  readonly misplay?: 'muff' | 'throw';
   readonly ordinaryOut?: 'groundout' | 'flyout' | 'lineout';
 }
 
@@ -248,6 +321,9 @@ export interface PitcherBoxDetails {
   readonly airOuts: number;
   readonly earnedRuns?: number;
   readonly hitBatters?: number;
+  readonly wildPitches?: number;
+  readonly balks?: number;
+  readonly pickoffs?: number;
 }
 
 export interface TeamBoxScore extends TeamLineScore {
@@ -259,7 +335,7 @@ export interface TeamBoxScore extends TeamLineScore {
   readonly pitchingAppearances?: readonly PitchingAppearance[];
   readonly battingOrder?: readonly BattingAppearance[];
   readonly details?: {
-    readonly scoringVersion?: 2 | 3;
+    readonly scoringVersion?: 2 | 3 | 4;
     readonly batting: Readonly<Record<string, BatterBoxDetails>>;
     readonly pitching: Readonly<Partial<PitcherBoxDetails>>;
     readonly risp?: { readonly hits: number; readonly atBats: number };
@@ -291,10 +367,30 @@ export interface PitchingDecisions {
   readonly holdPitcherIds: readonly string[];
 }
 
+export type NotablePlayKind =
+  'doublePlay' | 'triplePlay' | 'cycle' | 'shutout' | 'noHitter' | 'perfectGame';
+
+export interface NotablePlay {
+  readonly kind: NotablePlayKind;
+  readonly side: BattingSide;
+  readonly teamId: string;
+  readonly sequence: number;
+  readonly inning: number;
+  readonly playerId?: string;
+  readonly pitcherIds?: readonly string[];
+}
+
+export interface NotableGameTracking {
+  readonly status: 'complete' | 'forfeit';
+  readonly fieldersComplete: boolean;
+  readonly plays: readonly NotablePlay[];
+}
+
 export interface GameResult extends GameBoxScore {
   readonly forfeit?: GameForfeit;
   readonly plays: readonly PlateAppearanceEvent[];
   readonly runnerPlays?: readonly RunnerPlayEvent[];
+  readonly incidents?: readonly IncidentDetail[];
   readonly substitutions?: readonly SubstitutionEvent[];
   readonly injuries?: readonly GameInjury[];
 }
@@ -316,4 +412,5 @@ export interface FieldingLine {
   readonly assists: number;
   readonly errors: number;
   readonly doublePlays: number;
+  readonly passedBalls?: number;
 }

@@ -1,13 +1,17 @@
 import { useState } from 'react';
-import { FormPanel, SaveStatus } from '#components/management/forms';
+import { FormPanel, ReadStatus, SaveStatus } from '#components/management/forms';
 import { PlaybackDelayField } from '#components/management/playback-delay-field';
 import { SelectField } from '#components/ui/controls';
 import { adminCopy as copy } from '#copy/en/admin';
-import { useManagementWrite } from '#hooks/use-management';
+import { useEditorNavigation } from '#components/management/editors/editor-dialog';
+import { EditorSection } from '#components/management/editors/editor-section';
+import { useEditorSession } from '#components/management/session';
+import { useManagementRead, useManagementWrite } from '#hooks/use-management';
 import {
   leaguePlaybackFields,
   type LeaguePlaybackEntry,
   type LeaguePlaybackPacing,
+  type WorldAdministration,
 } from '#models/admin';
 
 export function LeaguePlaybackSettings({
@@ -17,7 +21,9 @@ export function LeaguePlaybackSettings({
   dirty,
   refresh,
   refreshing,
+  leagueId,
 }: {
+  leagueId?: string;
   leagues: readonly LeaguePlaybackEntry[];
   global: LeaguePlaybackPacing;
   changed: (dirty: boolean) => void;
@@ -26,10 +32,13 @@ export function LeaguePlaybackSettings({
   refreshing: boolean;
 }) {
   const form = useManagementWrite();
+  const editor = useEditorNavigation();
   const [selected, select] = useState('');
   const [lastSave, setLastSave] = useState<string>();
   const [reset, setReset] = useState(0);
-  const league = leagues.find(({ id }) => selected === id) ?? leagues[0];
+  const league = leagueId
+    ? leagues.find(({ id }) => id === leagueId)
+    : (leagues.find(({ id }) => selected === id) ?? leagues[0]);
   if (!league)
     return (
       <section className="league-panel management-panel">
@@ -55,11 +64,13 @@ export function LeaguePlaybackSettings({
     if (result.ok) {
       changed(false);
       refresh();
+      editor?.saved();
     }
   }
 
   function discard() {
     changed(false);
+    editor?.mark(false);
     setLastSave(undefined);
     setReset((next) => next + 1);
   }
@@ -67,28 +78,29 @@ export function LeaguePlaybackSettings({
   return (
     <FormPanel
       title={copy.leaguePlayback}
-      note={copy.leaguePlaybackHelp}
       submit={(fields) => void save(fields)}
       change={() => changed(true)}
       status={lastSave === id && <SaveStatus {...form} />}
       pending={form.pending || refreshing}
     >
-      <SelectField
-        label={copy.playbackLeague}
-        value={id}
-        disabled={dirty}
-        onChange={(event) => {
-          event.stopPropagation();
-          setLastSave(undefined);
-          select(event.target.value);
-        }}
-      >
-        {leagues.map((entry) => (
-          <option key={entry.id} value={entry.id}>
-            {entry.name}
-          </option>
-        ))}
-      </SelectField>
+      {!leagueId && (
+        <SelectField
+          label={copy.playbackLeague}
+          value={id}
+          disabled={dirty}
+          onChange={(event) => {
+            event.stopPropagation();
+            setLastSave(undefined);
+            select(event.target.value);
+          }}
+        >
+          {leagues.map((entry) => (
+            <option key={entry.id} value={entry.id}>
+              {entry.name}
+            </option>
+          ))}
+        </SelectField>
+      )}
       {leaguePlaybackFields.map((field) => (
         <PlaybackDelayField
           key={`${id}:${field}:${revision}:${reset}`}
@@ -103,5 +115,36 @@ export function LeaguePlaybackSettings({
         </button>
       )}
     </FormPanel>
+  );
+}
+
+export function LeaguePlaybackEditor({ leagueId }: { leagueId: string }) {
+  const { session } = useEditorSession();
+  if (session?.account.role !== 'admin') return null;
+  return (
+    <EditorSection title={copy.leaguePlayback}>
+      <LeaguePlaybackRead leagueId={leagueId} />
+    </EditorSection>
+  );
+}
+
+function LeaguePlaybackRead({ leagueId }: { leagueId: string }) {
+  const read = useManagementRead<WorldAdministration>('/api/manage/admin', true);
+  const [dirty, changed] = useState(false);
+  return (
+    <>
+      {(!read.data || read.error) && <ReadStatus error={read.error} retry={read.refresh} />}
+      {read.data && (
+        <LeaguePlaybackSettings
+          leagueId={leagueId}
+          leagues={read.data.leagues}
+          global={read.data.settings}
+          changed={changed}
+          dirty={dirty}
+          refresh={read.refresh}
+          refreshing={read.refreshing || Boolean(read.error)}
+        />
+      )}
+    </>
   );
 }

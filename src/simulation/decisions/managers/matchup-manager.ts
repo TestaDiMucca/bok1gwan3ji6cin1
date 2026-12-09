@@ -54,6 +54,7 @@ export function chooseMatchupRelief(
   },
   tuning: StaffTuning,
   policy: SubstitutionPolicy,
+  research: (arm: AvailablePitcher) => number = () => 0,
 ) {
   const { state, innings, lead, hitters } = game;
   const bulk = state.inning <= innings - 4 || Math.abs(lead) >= 5;
@@ -70,6 +71,7 @@ export function chooseMatchupRelief(
     return (
       fit * policy.lengthFit +
       platoon * policy.reliefPlatoon +
+      research(arm) +
       0.22 * boundedRating(arm.pitchingProfile?.command) +
       0.13 * boundedRating(arm.pitchingProfile?.whiff) -
       (tuning.manager.preservation * (arm.recentPitches ?? 0)) / 15 -

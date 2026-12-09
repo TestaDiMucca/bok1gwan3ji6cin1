@@ -1,0 +1,18 @@
+export const editorCopy = {
+  edit: 'Edit',
+  editSection: (title: string) => `Edit ${title}`,
+  back: 'Back',
+  close: 'Close editor',
+  done: 'Done',
+  createPlayer: 'Create player',
+  selectPlayer: 'Select unsigned player',
+  addPlayer: 'Add player',
+  setupClosed: 'Player additions are locked after the first game starts.',
+  playerDetails: 'Player details',
+  identity: 'Identity',
+  artwork: 'Artwork',
+  ratings: 'Skills and traits',
+  options: 'Options',
+  division: 'Division',
+  calendarRules: 'Calendar and rules',
+};

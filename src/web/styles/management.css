@@ -11,11 +11,17 @@
 .management-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
-  align-items: start;
+  align-items: end;
   gap: var(--space-sm) var(--space-md);
   padding: 0;
   border: 0;
   min-inline-size: 0;
+}
+.management-fields.manager-quirks {
+  align-items: end;
+}
+.management-fields > .management-align-end {
+  align-self: end;
 }
 .management-fields > :is(label, .management-dropdown-field) {
   display: grid;
@@ -67,6 +73,25 @@
   max-height: 32rem;
   background: var(--diagram-background);
   border-radius: var(--radius-sm);
+}
+.world-map-frame {
+  position: relative;
+}
+.world-map-popover {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  width: min(16rem, calc(100% - var(--space-md)));
+  gap: var(--space-xs);
+  padding: var(--space-sm);
+  transform: translateY(0.5rem);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 20%);
+}
+.world-map-popover button {
+  text-align: start;
 }
 .world-map-land {
   fill: var(--field-grass);
@@ -148,7 +173,7 @@
   font-weight: 600;
   font-size: var(--font-size-sm);
 }
-.management-page :is(button, .management-button) {
+:is(.management-page, .management-editor) :is(button, .management-button) {
   box-sizing: border-box;
   min-block-size: var(--control-height);
   border: 1px solid var(--border-strong);
@@ -159,19 +184,19 @@
   font: inherit;
   cursor: pointer;
 }
-.management-page .management-primary {
+:is(.management-page, .management-editor) .management-primary {
   background: var(--primary);
   color: var(--primary-foreground);
   border-color: var(--primary);
 }
-.management-page .management-primary:hover:not(:disabled) {
+:is(.management-page, .management-editor) .management-primary:hover:not(:disabled) {
   background: var(--primary-hover);
 }
-.management-page button:disabled {
+:is(.management-page, .management-editor) button:disabled {
   cursor: default;
   opacity: 0.6;
 }
-.management-page :is(input, select, textarea, button):focus-visible {
+:is(.management-page, .management-editor) :is(input, select, textarea, button):focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
@@ -183,7 +208,7 @@
 .management-list > li {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: end;
   gap: var(--space-xs) var(--space-md);
   padding: var(--space-sm) 0;
   border-block-start: 1px solid var(--border-subtle);
@@ -194,7 +219,7 @@
 .management-roster-list > li {
   display: grid;
   grid-template-columns: minmax(10rem, 2fr) minmax(7rem, 1fr);
-  align-items: center;
+  align-items: end;
 }
 .management-roster-list select {
   margin-block-start: var(--space-xs);
@@ -216,8 +241,8 @@
 .world-map[data-placement='true'] {
   cursor: crosshair;
 }
-.world-map[data-placement='true'] g {
-  pointer-events: none;
+.world-map g {
+  cursor: pointer;
 }
 .world-cities {
   display: grid;
@@ -257,4 +282,40 @@
 .management-paired-fields select {
   inline-size: 100%;
   min-inline-size: 0;
+}
+
+.editor-row-actions {
+  display: inline-flex;
+  align-items: end;
+  gap: var(--space-xs);
+  margin-inline-start: auto;
+}
+.editor-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-sm);
+}
+.editor-row > .editor-row-actions {
+  margin-inline-start: var(--space-sm);
+}
+.management-list > li > .editor-row-actions {
+  margin-inline-start: auto;
+}
+.management-editor .management-list > li {
+  align-items: end;
+}
+.management-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: var(--space-sm);
+}
+
+.management-list > li > .editor-drill-in:first-of-type {
+  margin-inline-start: auto;
+}
+
+.editor-row > .editor-drill-in:first-of-type {
+  margin-inline-start: auto;
 }

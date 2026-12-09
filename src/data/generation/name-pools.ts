@@ -38,16 +38,16 @@ export const clubNicknames = [
 ];
 
 export const coastalLocations: readonly LocationName[] = [
-  { name: 'Aster Harbor', abbreviation: 'AST', timeZone: 'America/Los_Angeles' },
-  { name: 'Brinewatch', abbreviation: 'BRN', timeZone: 'America/New_York' },
-  { name: 'Cape Lantern', abbreviation: 'LAN', timeZone: 'America/New_York' },
-  { name: 'Dunwick Bay', abbreviation: 'DUN', timeZone: 'America/Los_Angeles' },
-  { name: 'Ebbwater', abbreviation: 'EBB', timeZone: 'America/Halifax' },
-  { name: 'Gannet Point', abbreviation: 'GAN', timeZone: 'America/Halifax' },
-  { name: 'Long Shoal', abbreviation: 'LSH', timeZone: 'America/Chicago' },
-  { name: 'Moss Quay', abbreviation: 'MOS', timeZone: 'America/Los_Angeles' },
-  { name: 'Pilothaven', abbreviation: 'PIL', timeZone: 'America/Los_Angeles' },
-  { name: 'Saltmarsh', abbreviation: 'SAL', timeZone: 'America/New_York' },
-  { name: 'Seacliff', abbreviation: 'SEC', timeZone: 'America/Los_Angeles' },
-  { name: 'Tern Coast', abbreviation: 'TRN', timeZone: 'America/Chicago' },
+  { name: 'Aster Harbor', abbreviation: 'AST' },
+  { name: 'Brinewatch', abbreviation: 'BRN' },
+  { name: 'Cape Lantern', abbreviation: 'LAN' },
+  { name: 'Dunwick Bay', abbreviation: 'DUN' },
+  { name: 'Ebbwater', abbreviation: 'EBB' },
+  { name: 'Gannet Point', abbreviation: 'GAN' },
+  { name: 'Long Shoal', abbreviation: 'LSH' },
+  { name: 'Moss Quay', abbreviation: 'MOS' },
+  { name: 'Pilothaven', abbreviation: 'PIL' },
+  { name: 'Saltmarsh', abbreviation: 'SAL' },
+  { name: 'Seacliff', abbreviation: 'SEC' },
+  { name: 'Tern Coast', abbreviation: 'TRN' },
 ];

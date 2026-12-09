@@ -42,6 +42,17 @@
   outline: 2px solid currentColor;
   outline-offset: 0.2rem;
 }
+.site-menu-trigger {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: 700 1.25rem var(--font-sans);
+}
+.site-menu-trigger:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 0.2rem;
+}
 
 .site-skip-link {
   position: fixed;

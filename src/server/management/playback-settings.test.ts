@@ -1,0 +1,43 @@
+import { DatabaseSync } from 'node:sqlite';
+import { expect, it } from 'vitest';
+import { applyMigrations } from '#server/storage/database';
+import { migrations } from '#server/storage/migrations';
+import {
+  parsePlaybackSettings,
+  readPlaybackSettings,
+  savePlaybackSettings,
+} from './playback-settings.ts';
+
+it('upgrades old warmup limits, preserves settings and accepts the admin five-to-sixty-second range', () => {
+  using db = new DatabaseSync(':memory:');
+  applyMigrations(
+    db,
+    migrations.slice(
+      0,
+      migrations.findIndex(
+        (step) => typeof step === 'function' && step.name === 'fieldPresentationSchema',
+      ),
+    ),
+  );
+  db.prepare(
+    'INSERT INTO playback_settings(id,league_pitch_ms,round_pause_ms,exhibition_pitch_ms,revision,warmup_ms,wrapup_ms) VALUES(1,1500,30000,1500,1,2000,2000)',
+  ).run();
+  applyMigrations(db);
+  const defaults = {
+    leaguePitchMs: 1500,
+    roundPauseMs: 30000,
+    exhibitionPitchMs: 1500,
+    warmupMs: 10000,
+    wrapupMs: 2000,
+  };
+  const upgraded = readPlaybackSettings(db, defaults);
+  expect(upgraded.warmupMs).toBe(10000);
+  const long = savePlaybackSettings(db, parsePlaybackSettings({ ...upgraded, warmupMs: 60000 }));
+  expect(readPlaybackSettings(db, defaults).warmupMs).toBe(60000);
+  expect(() => parsePlaybackSettings({ ...long, warmupMs: 4999 })).toThrow('between 5 and 60');
+  expect(() => parsePlaybackSettings({ ...long, warmupMs: 60001 })).toThrow('between 5 and 60');
+  expect(
+    savePlaybackSettings(db, parsePlaybackSettings({ ...long, warmupMs: 5000 })).warmupMs,
+  ).toBe(5000);
+  expect(readPlaybackSettings(db, defaults).leaguePitchMs).toBe(1500);
+});

@@ -1,3 +1,4 @@
+import { PageLayout, PageHeader } from '#components/layout/page';
 import { Link } from 'react-router';
 import { readScenarios } from '#api/exhibition';
 import { ReadError } from '#components/league/read-error';
@@ -9,14 +10,14 @@ import '#styles/league.css';
 export function ExhibitionScenariosPage() {
   const { result, retry } = usePollingRead(readScenarios, 5000);
   return (
-    <main className="league-page" id="main-content" tabIndex={-1}>
-      <header className="league-heading">
+    <PageLayout className="league-page">
+      <PageHeader>
         <Breadcrumb
           links={[{ href: '/exhibition', label: copy.title }]}
           current={copy.playScenarios}
         />
         <h1>{copy.playScenarios}</h1>
-      </header>
+      </PageHeader>
       {result.status === 'loading' && <p role="status">{copy.loadingScenarios}</p>}
       {result.status === 'error' && <ReadError message={copy.scenariosError} retry={retry} />}
       {result.status === 'ready' && (
@@ -28,6 +29,6 @@ export function ExhibitionScenariosPage() {
           ))}
         </ul>
       )}
-    </main>
+    </PageLayout>
   );
 }

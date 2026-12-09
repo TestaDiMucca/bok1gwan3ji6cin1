@@ -1,7 +1,8 @@
 import type {
   BattingSide,
   Count,
-  GamePitchEvent,
+  GameEvent,
+  IncidentDetail,
   PitchEvent,
   PitchKind,
   PitchOutcome,
@@ -22,6 +23,7 @@ export const baseballCopy = {
     runner ? `${base} base · ${runner}` : `${base} base`,
   retiredRunner: (name: string) => `${name} · out`,
   backingUp: 'Backing up the play',
+  droppedInfieldFly: 'Infield fly · dropped',
   fieldedOut: (outcome: string, fielders: string) => `${outcome} to ${fielders}`,
   fieldingError: (fielder: string) => `Reached on an error by ${fielder}`,
   forceOut: (outcome: string, fielders: string, runner?: string) =>
@@ -46,8 +48,11 @@ export const playLabels: Record<PlayOutcome, string> = {
   lineout: 'Lineout',
   flyout: 'Flyout',
   popout: 'Popout',
+  foulOut: 'Foul ball caught',
+  infieldFly: 'Infield fly',
   fieldersChoice: 'Fielder’s choice',
   doublePlay: 'Double play',
+  triplePlay: 'Triple play',
   single: 'Single',
   double: 'Double',
   triple: 'Triple',
@@ -64,7 +69,8 @@ export function advanceLabel(base: keyof typeof baseNames) {
   return base === 4 ? 'Runner scores' : `Runner advances to ${baseNames[base]}`;
 }
 
-export function playLabel({ outcome, actions, defense }: PlateAppearanceEvent): string {
+export function playLabel({ outcome, actions, defense, contact }: PlateAppearanceEvent): string {
+  if (outcome === 'infieldFly' && contact?.infieldFlyDropped) return baseballCopy.droppedInfieldFly;
   if (outcome !== 'fieldersChoice') return playLabels[outcome];
   const force = actions?.find((action) => action.type === 'out' && action.kind === 'force');
   const target = defense.find(({ retires }) => retires)?.at;
@@ -80,6 +86,7 @@ export function runnerPlayLabel({ outcome, to, thrown }: RunnerPlayEvent): strin
 }
 
 export const pitchLabels: Record<PitchKind, string> = {
+  knuckleball: 'Knuckleball',
   fastball: 'Fastball',
   slider: 'Slider',
   curveball: 'Curveball',
@@ -95,11 +102,18 @@ export const pitchOutcomeLabels: Record<PitchOutcome, string> = {
   hitByPitch: 'Hit by pitch',
 };
 
-export function fieldPlayLabel(event: GamePitchEvent): string | undefined {
+export function fieldPlayLabel(event: GameEvent): string | undefined {
+  if (event.incident) return incidentLabel(event.incident);
   if (event.runnerPlay) return runnerPlayLabel(event.runnerPlay);
   const { play } = event;
   if (!play) return undefined;
   const runs = play.scoredPlayerIds.length;
   if (play.outcome === 'homeRun' && runs > 1) return baseballCopy.multiRunHomer(runs);
   return playLabel(play);
+}
+
+export function incidentLabel(incident: IncidentDetail): string {
+  if (incident.kind === 'pickoff') return incident.actions.some((action) => action.type === 'out') ? 'Runner picked off' : 'Pickoff attempt';
+  if (incident.kind === 'uncaughtThirdStrike') return incident.batterReached ? 'Uncaught third strike · batter reaches' : 'Uncaught third strike';
+  return ({ pickoffError: 'Pickoff throwing error', balk: 'Balk', wildPitch: 'Wild pitch', passedBall: 'Passed ball' } as const)[incident.kind];
 }

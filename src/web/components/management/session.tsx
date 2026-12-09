@@ -39,6 +39,12 @@ export function RequireEditor({ admin = false }: { admin?: boolean }) {
   if (session === undefined) return <p role="status">{copy.loading}</p>;
   if (!session || session.account.mustChange)
     return <Navigate to="/sign-in" replace state={{ back: location.pathname }} />;
+  if (session.canEditWorld === false)
+    return (
+      <main id="main-content">
+        <p role="alert">{copy.worldAccessRequired}</p>
+      </main>
+    );
   if (admin && session.account.role !== 'admin')
     return (
       <main id="main-content">

@@ -1,153 +1,67 @@
+import { LeaguePlaybackEditor } from '#components/management/league-playback-settings';
+import { ScrubEntry } from '#components/league/scrub-entry';
+import { LeagueCreationLaunch } from '#components/management/creation/launch';
+import { EditorSection } from '#components/management/editors/editor-section';
+import { useEditorNavigation } from '#components/management/editors/editor-dialog';
+import { IdentityMark } from '#components/portraits/appearance';
+import { useFormChanges } from '#hooks/use-form-changes';
+import { ClassificationField, MottoField } from '#components/management/classification-fields';
+import { ClassBadge } from '#components/league/class-badge';
 import { LogoField } from '#components/management/artwork/logo-field';
 import { artworkCopy } from '#copy/en/artwork';
-import { useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ClubFields } from '#components/management/club-fields';
-import {
-  EditPrompt,
-  FormPanel,
-  ManagementPage,
-  ReadStatus,
-  SaveStatus,
-} from '#components/management/forms';
+import { FormPanel, ManagementPage, ReadStatus, SaveStatus } from '#components/management/forms';
 import { SeasonDraftForm } from '#components/management/season-draft';
 import { SelectField } from '#components/ui/controls';
 import { managementCopy as copy } from '#copy/en/management';
-import { useManagementRead, useManagementWrite, useUnsavedEdits } from '#hooks/use-management';
-import type { ManagedLeague, ManagedTeam, SeasonDraft, WorldCity } from '#models/management';
-import { generationLocales } from '#models/generation-locales';
+import { useManagementRead, useManagementWrite } from '#hooks/use-management';
+import type {
+  CompatibleLeagueDraft,
+  ManagedLeague,
+  ManagedTeam,
+  SeasonDraft,
+  WorldCity,
+} from '#models/management';
 
 const listPath = '/api/manage/leagues';
 
-const cityDefaults = { empty: '0', continental: '10', coastal: '12' };
-type LeagueTemplate = keyof typeof cityDefaults;
-
 export function ManageLeaguesPage() {
   const read = useManagementRead<ManagedLeague[]>(listPath, true);
-  const changes = useUnsavedEdits();
+  const changes = useFormChanges();
   const [created, setCreated] = useState<ManagedLeague>();
+  const [query] = useSearchParams();
+  const compatibleId = query.get('compatible');
+  function onCreated(league: ManagedLeague) {
+    changes.mark('new', false);
+    setCreated(league);
+    read.refresh();
+  }
   return (
     <ManagementPage title={copy.leagues}>
-      <EditPrompt blocker={changes.blocker} />
       <section className="league-panel management-panel">
         <h2>{copy.existingLeagues}</h2>
         {read.data && (
           <ul className="management-list">
-            {read.data.map(({ name, id, archived, season }) => (
+            {read.data.map(({ name, id, archived, season, classification, motto }) => (
               <li key={id}>
-                <Link to={`/manage/leagues/${id}`}>{name}</Link>
+                <Link to={`/manage/leagues/${id}`}>{name}</Link>{' '}
+                <ClassBadge classification={classification} />
+                {motto && <p>{motto}</p>}
                 <span className="management-subtext">
                   {archived ? copy.archived : season ? `${copy.season} ${season}` : copy.draft}
                 </span>
               </li>
             ))}
+            <ScrubEntry management />
           </ul>
         )}
         {(!read.data || read.error) && <ReadStatus error={read.error} retry={read.refresh} />}
-        {read.data?.length === 0 && <p className="management-subtext">{copy.noLeagues}</p>}
       </section>
       {created && <p role="status">{copy.leagueCreated(created.name)}</p>}
-      <LeagueCreationForm
-        key={created?.id}
-        changed={(dirty) => changes.mark('new', dirty)}
-        onCreated={(league) => {
-          changes.mark('new', false);
-          setCreated(league);
-          read.refresh();
-        }}
-      />
+      <LeagueCreationLaunch onCreated={onCreated} partnerId={compatibleId} />
     </ManagementPage>
-  );
-}
-
-function LeagueCreationForm({
-  changed,
-  onCreated,
-}: {
-  changed: (dirty: boolean) => void;
-  onCreated: (league: ManagedLeague) => void;
-}) {
-  const form = useManagementWrite();
-  const submitting = useRef(false);
-  const [template, setTemplate] = useState<LeagueTemplate>('empty');
-  const [cityCounts, setCityCounts] = useState(cityDefaults);
-  async function submit(values: FormData) {
-    if (submitting.current) return;
-    submitting.current = true;
-    try {
-      const { division1, division2, seed, ...fields } = Object.fromEntries(values);
-      const body = { ...fields, divisionNames: [division1, division2], ...(seed && { seed }) };
-      const result = await form.write<ManagedLeague>(listPath, 'POST', body);
-      if (result.ok) onCreated(result.result);
-    } finally {
-      submitting.current = false;
-    }
-  }
-  return (
-    <FormPanel
-      title={copy.createLeague}
-      action={copy.createLeague}
-      submit={(fields) => void submit(fields)}
-      change={() => changed(true)}
-      pending={form.pending}
-      status={<SaveStatus {...form} />}
-    >
-      <label>
-        {copy.name}
-        <input name="name" maxLength={120} />
-      </label>
-      <SelectField
-        label={copy.template}
-        name="template"
-        value={template}
-        onChange={(event) => setTemplate(event.target.value as LeagueTemplate)}
-      >
-        <option value="empty">{copy.empty}</option>
-        <option value="continental">{copy.continental}</option>
-        <option value="coastal">{copy.coastal}</option>
-      </SelectField>
-      <label>
-        {copy.seed}
-        <input type="number" name="seed" min="0" max="4294967295" />
-      </label>
-      <SelectField label={copy.locale} name="locale" defaultValue="en-US">
-        {generationLocales.map((locale) => (
-          <option key={locale} value={locale}>
-            {copy.generationLocales[locale]}
-          </option>
-        ))}
-      </SelectField>
-      <fieldset className="management-fields">
-        <legend>{copy.divisions}</legend>
-        <label>
-          {copy.divisionOne}
-          <input name="division1" defaultValue="North" maxLength={120} required />
-        </label>
-        <label>
-          {copy.divisionTwo}
-          <input name="division2" defaultValue="South" maxLength={120} required />
-        </label>
-      </fieldset>
-      <fieldset className="management-fields">
-        <legend>{copy.worldCities}</legend>
-        <label>
-          {copy.cityCount}
-          <input
-            type="number"
-            name="cityCount"
-            min="0"
-            max="100"
-            value={cityCounts[template]}
-            onChange={(event) => {
-              const value = event.target.value;
-              setCityCounts((counts) => ({ ...counts, [template]: value }));
-            }}
-            required
-          />
-        </label>
-        <p className="management-subtext">{copy.cityCountHelp}</p>
-      </fieldset>
-    </FormPanel>
   );
 }
 
@@ -156,6 +70,7 @@ type LeagueEditorData = {
   draft: { revision: number; draft: SeasonDraft };
   clubs: ManagedTeam[];
   cities: WorldCity[];
+  compatible: CompatibleLeagueDraft | null;
 };
 
 export function ManageLeaguePage() {
@@ -164,28 +79,31 @@ export function ManageLeaguePage() {
 }
 
 function LeagueEditor({ id }: { id: string }) {
+  const navigate = useNavigate();
   const read = useManagementRead<LeagueEditorData>(`${listPath}/${id}`, true);
-  const changes = useUnsavedEdits();
+  const changes = useFormChanges();
   const { data } = read;
   const locked = read.refreshing || Boolean(read.error);
   const [published, setPublished] = useState<number>();
-  const [addingClub, setAddingClub] = useState(false);
-
-  function closeClubForm() {
-    setAddingClub(false);
-    changes.mark('club', false);
-  }
 
   return (
     <ManagementPage
       title={data?.league.name ?? copy.leagues}
       trail={[{ href: '/manage/leagues', label: copy.leagues }]}
     >
-      <EditPrompt blocker={changes.blocker} />
       {published && <p role="status">{copy.published(published)}</p>}
       {(!data || read.error) && <ReadStatus error={read.error} retry={read.refresh} />}
       {data && (
         <>
+          <p>
+            <button
+              type="button"
+              disabled={locked || changes.blocked || !data.compatible}
+              onClick={() => void navigate(`/manage/leagues?compatible=${encodeURIComponent(id)}`)}
+            >
+              {copy.newCompatibleLeague}
+            </button>
+          </p>
           {data.league.playback && (
             <LeaguePlayback
               key={`playback:${data.league.playback.seasonId}`}
@@ -193,36 +111,45 @@ function LeagueEditor({ id }: { id: string }) {
               refresh={read.refresh}
             />
           )}
-          <LeagueIdentity
-            key={`identity:${data.league.revision}`}
-            league={data.league}
-            refresh={read.refresh}
-            locked={locked}
-            archiveDisabled={changes.blocked}
-            changed={(dirty) => changes.mark('league', dirty)}
-          />
-          {addingClub && (
-            <NewClubForm
-              data={data}
+          <EditorSection
+            title={copy.leagueSettings}
+            disabled={locked}
+            onClose={() => changes.mark('league', false)}
+            summary={
+              <>
+                <p className="portrait-identity">
+                  <IdentityMark kind="league" identity={data.league} />
+                  {data.league.name} <ClassBadge classification={data.league.classification} />
+                </p>
+                {data.league.motto && <p>{data.league.motto}</p>}
+              </>
+            }
+          >
+            <LeagueIdentity
+              league={data.league}
+              refresh={read.refresh}
               locked={locked}
-              changed={(dirty) => changes.mark('club', dirty)}
-              onCancel={() => {
-                if (!changes.dirty.club || window.confirm(copy.unsaved)) closeClubForm();
-              }}
-              onCreated={() => {
-                closeClubForm();
-                read.refresh();
-              }}
+              archiveDisabled={changes.blocked}
+              changed={(dirty) => changes.mark('league', dirty)}
             />
-          )}
+          </EditorSection>
+          {!data.league.archived && <LeaguePlaybackEditor leagueId={id} />}
           <SeasonDraftForm
             key={`draft:${data.draft.revision}`}
             data={data}
             refresh={read.refresh}
-            locked={locked || addingClub}
+            locked={locked}
             publishingBlocked={Boolean(changes.dirty.league)}
             onPublished={setPublished}
-            addClub={addingClub ? undefined : () => setAddingClub(true)}
+            createClub={
+              <NewClubForm
+                data={data}
+                locked={locked}
+                changed={(dirty) => changes.mark('club', dirty)}
+                onCancel={() => {}}
+                onCreated={read.refresh}
+              />
+            }
             changed={(dirty) => changes.mark('draft', dirty)}
           />
         </>
@@ -269,9 +196,11 @@ function LeagueIdentity({
   archiveDisabled: boolean;
 }) {
   const form = useManagementWrite();
+  const editor = useEditorNavigation();
   const navigate = useNavigate();
   const [logoId, setLogoId] = useState(league.logoId);
   const [accent, setAccent] = useState(league.accent);
+  const [color, setColor] = useState(league.color);
   const [uploading, setUploading] = useState(false);
   async function submit(data: FormData) {
     const result = await form.write(`${listPath}/${league.id}`, 'PUT', {
@@ -283,6 +212,7 @@ function LeagueIdentity({
     if (result.ok) {
       changed(false);
       refresh();
+      editor?.saved();
     }
   }
   async function remove() {
@@ -305,6 +235,19 @@ function LeagueIdentity({
         {copy.name}
         <input name="name" defaultValue={league.name} required />
       </label>
+      <ClassBadge classification={league.classification} />
+      {league.motto && <p>{league.motto}</p>}
+      <ClassificationField value={league.classification} locked={league.classLocked} />
+      <MottoField value={league.motto} />
+      <label>
+        {copy.leagueColor}
+        <input
+          type="color"
+          name="color"
+          value={color}
+          onChange={(event) => setColor(event.target.value)}
+        />
+      </label>
       <label>
         {copy.accent}
         <select
@@ -324,11 +267,12 @@ function LeagueIdentity({
       </label>
       <LogoField
         kind="league"
-        identity={{ logoId, accent }}
+        identity={{ logoId, accent, color }}
         busy={setUploading}
         change={(artwork) => {
           setLogoId(artwork?.id ?? null);
           changed(true);
+          editor?.mark(true);
         }}
       />
       {league.canPublish && (
@@ -354,13 +298,17 @@ function NewClubForm({
   locked: boolean;
 }) {
   const form = useManagementWrite();
+  const editor = useEditorNavigation();
   const { league, draft, cities } = data;
   async function submit(values: FormData) {
     const result = await form.write(`${listPath}/${league.id}/teams`, 'POST', {
       ...Object.fromEntries(values),
       revision: draft.revision,
     });
-    if (result.ok) onCreated();
+    if (result.ok) {
+      onCreated();
+      editor?.finish();
+    }
   }
   return (
     <FormPanel
@@ -373,6 +321,7 @@ function NewClubForm({
     >
       <ClubFields
         cities={cities}
+        classification={league.classification}
         focusName
         division={
           <SelectField label={copy.division} name="divisionId">
@@ -384,7 +333,13 @@ function NewClubForm({
           </SelectField>
         }
       />
-      <button type="button" onClick={onCancel}>
+      <button
+        type="button"
+        onClick={() => {
+          onCancel();
+          editor?.back();
+        }}
+      >
         {copy.cancelNewClub}
       </button>
     </FormPanel>

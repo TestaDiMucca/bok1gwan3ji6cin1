@@ -1,6 +1,7 @@
 import { managementCopy as copy } from '#copy/en/management';
 import { directoryPositions, type PlayerDraft } from '#models/management';
 import { SelectField } from '#components/ui/controls';
+import type { TwoWaySkill } from '#models/exhibition';
 
 export const batterPositions: readonly string[] = directoryPositions.filter(
   (position) => position !== 'P',
@@ -16,6 +17,7 @@ export function PlayerCoreFields({
   onPositionChange?: (position: string) => void;
 }) {
   const text = (key: string) => String(player.profile[key] ?? '');
+  const twoWay = player.profile.twoWay as TwoWaySkill | undefined;
   return (
     <>
       <label>
@@ -61,6 +63,26 @@ export function PlayerCoreFields({
           ))}
         </SelectField>
       )}
+      {twoWay && <p>{copy.twoWayRole(twoWay.role === 'pitcher' ? 'P' : twoWay.position)}</p>}
+    </>
+  );
+}
+
+export function PlayerCreationFields() {
+  return (
+    <>
+      <SelectField label={copy.role} name="role">
+        <option value="batter">{copy.positionPlayer}</option>
+        <option value="pitcher">{copy.pitcher}</option>
+      </SelectField>
+      <label>
+        {copy.firstName}
+        <input name="firstName" maxLength={120} />
+      </label>
+      <label>
+        {copy.lastName}
+        <input name="lastName" maxLength={120} />
+      </label>
     </>
   );
 }

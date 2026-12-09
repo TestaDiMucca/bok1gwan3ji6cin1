@@ -1,16 +1,33 @@
+import { MottoField } from './classification-fields.tsx';
+import { cityCanHost, type LeagueClass } from '#models/league/classification';
 import { useState, type ReactNode } from 'react';
 import { generateClubColors } from '#data/generation/club-colors';
 import { managementCopy as copy } from '#copy/en/management';
 import type { ManagedTeam, WorldCity } from '#models/management';
 
-export function CityOptions({ cities }: { cities: readonly WorldCity[] }) {
+export function CityOptions({
+  cities,
+  classification,
+  currentCity,
+}: {
+  cities: readonly WorldCity[];
+  classification?: LeagueClass;
+  currentCity?: string;
+}) {
   return (
     <>
-      {cities.map(({ id, name, timeZone }) => (
-        <option key={id} value={id}>
-          {name} · {timeZone}
-        </option>
-      ))}
+      {cities
+        .filter(
+          (city) =>
+            city.id === currentCity ||
+            !classification ||
+            cityCanHost(classification, city.hostTier),
+        )
+        .map(({ id, name }) => (
+          <option key={id} value={id}>
+            {name}
+          </option>
+        ))}
     </>
   );
 }
@@ -24,7 +41,9 @@ export function ClubFields({
   changeColors,
   division,
   focusName,
+  classification = club?.classification,
 }: {
+  classification?: LeagueClass;
   club?: ManagedTeam;
   cities: readonly WorldCity[];
   city?: string;
@@ -46,7 +65,11 @@ export function ClubFields({
         <option value="" disabled>
           {copy.city}
         </option>
-        <CityOptions cities={cities} />
+        <CityOptions
+          cities={cities}
+          classification={classification}
+          currentCity={city ?? club?.cityId}
+        />
       </select>
     </label>
   );
@@ -78,6 +101,7 @@ export function ClubFields({
         {copy.park}
         <input name="park" defaultValue={club?.park} required />
       </label>
+      <MottoField value={club?.motto} />
       <ClubColorFields colors={colors} defaults={club ?? defaults} changeColors={changeColors} />
     </>
   );

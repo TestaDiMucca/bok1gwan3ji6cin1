@@ -1,3 +1,4 @@
+import { differentiationV1 } from '#data/simulation/profiles/differentiation-v1';
 import { standardV1 } from '#data/simulation/profiles/standard-v1';
 import { standardV2 } from '#data/simulation/profiles/standard-v2';
 import { standardV3 } from '#data/simulation/profiles/standard-v3';
@@ -5,9 +6,12 @@ import { standardV4 } from '#data/simulation/profiles/standard-v4';
 import { standardV5 } from '#data/simulation/profiles/standard-v5';
 import { standardV6 } from '#data/simulation/profiles/standard-v6';
 import { standardV7 } from '#data/simulation/profiles/standard-v7';
+import { standardV10 } from '#data/simulation/profiles/slice1/standard-v10';
+import { standardV9 } from '#data/simulation/profiles/slice1/standard-v9';
 import { standardV8 } from '#data/simulation/profiles/standard-v8';
 
 export const leagueTuningProfiles = {
+  'differentiation-v1': differentiationV1,
   'standard-v1': standardV1,
   'standard-v2': standardV2,
   'standard-v3': standardV3,
@@ -16,5 +20,7 @@ export const leagueTuningProfiles = {
   'standard-v6': standardV6,
   'standard-v7': standardV7,
   'standard-v8': standardV8,
+  'standard-v9': standardV9,
+  'standard-v10': standardV10,
 } as const;
 export type LeagueTuningId = keyof typeof leagueTuningProfiles;

@@ -1,3 +1,6 @@
+import type { LeagueClass } from './classification.ts';
+export type { LeagueClass } from './classification.ts';
+import type { ManagerIdentity } from './manager.ts';
 import type { SeasonRecord } from './league-stats.ts';
 import type { ClubUniform } from '#models/artwork';
 import type { BattingSide, TeamLineScore } from '#models/game-result';
@@ -14,6 +17,8 @@ export type GamePhase = 'regular' | 'postseason';
 export type ClubStyle = 'balanced' | 'contact' | 'power' | 'groundBall' | 'strikeout';
 
 export interface LeagueTeamSummary extends ClubUniform {
+  readonly classification?: LeagueClass;
+  readonly motto?: string;
   readonly seasonNumber?: number;
   readonly logoId?: string | null;
   readonly portraitCaps?: boolean;
@@ -22,6 +27,7 @@ export interface LeagueTeamSummary extends ClubUniform {
   readonly id: string;
   readonly name: string;
   readonly location: string;
+  readonly cityId?: string;
   readonly abbreviation: string;
   readonly leagueId?: string;
   readonly timeZone?: string;
@@ -35,6 +41,8 @@ export interface LeagueDivision {
 }
 
 export interface LeagueRules {
+  readonly playoffSeeding?: 'wins';
+  readonly disengagementLimit?: 2;
   readonly emergencyPitchingMargin?: number;
   readonly regulationInnings: number;
   readonly designatedHitter: boolean;
@@ -49,6 +57,9 @@ export interface SeasonLabel {
 }
 
 export interface LeagueOverview {
+  readonly classification?: LeagueClass;
+  readonly motto?: string;
+  readonly color?: string;
   readonly logoId?: string | null;
   readonly id: string;
   readonly name: string;
@@ -74,6 +85,9 @@ export interface LeagueOverview {
 }
 
 export interface LeagueDirectoryEntry {
+  readonly classification?: LeagueClass;
+  readonly motto?: string;
+  readonly color?: string;
   readonly logoId?: string | null;
   readonly id: string;
   readonly name: string;
@@ -112,6 +126,7 @@ export interface LeaguePitcher extends NamedPlayer {
 }
 
 export interface LeagueTeamDetail {
+  readonly manager?: ManagerIdentity;
   readonly team: LeagueTeamSummary;
   readonly divisionName: string;
   readonly park: string;
@@ -126,6 +141,8 @@ export interface LeagueTeamDetail {
 }
 
 export interface ClubInjury extends NamedPlayer {
+  readonly position?: Position | 'P';
+  readonly secondaryPositions?: readonly Position[];
   readonly gamesRemaining: number;
 }
 
@@ -177,7 +194,17 @@ export interface LeagueSeasonFormat {
   readonly interleagueEligible: boolean;
 }
 
+export interface LeagueLiveScorebug {
+  readonly bases: readonly [boolean, boolean, boolean];
+  readonly outs: number;
+  readonly pitcher?: string;
+  readonly pitcherEra?: number | null;
+  readonly batter?: string;
+  readonly batterAverage?: number | null;
+}
+
 export interface LeagueGameScore {
+  readonly liveScorebug?: LeagueLiveScorebug;
   readonly forfeitingSide?: BattingSide;
   readonly state: 'live' | 'final';
   readonly inning: number;

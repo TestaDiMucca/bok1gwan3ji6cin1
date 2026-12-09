@@ -2,7 +2,7 @@ import type { SimulationTuning } from '#simulation/models/tuning';
 
 export const standardV1: SimulationTuning = {
   pitching: {
-    mix: { fastball: 0.55, slider: 0.26, curveball: 0.24, changeup: 0.2 },
+    mix: { knuckleball: 0.8, fastball: 0.55, slider: 0.26, curveball: 0.24, changeup: 0.2 },
     zoneRate: 0.48,
     threeBallZoneBoost: 0.17,
     chaseWidth: 0.9,
@@ -14,7 +14,13 @@ export const standardV1: SimulationTuning = {
     twoStrikeSwingBoost: 0.11,
     zoneContactRate: 0.86,
     chaseContactRate: 0.54,
-    contactByPitch: { fastball: 0, slider: -0.07, curveball: -0.05, changeup: -0.04 },
+    contactByPitch: {
+      knuckleball: -0.055,
+      fastball: 0,
+      slider: -0.07,
+      curveball: -0.05,
+      changeup: -0.04,
+    },
     foulRate: 0.38,
   },
   fairBall: [

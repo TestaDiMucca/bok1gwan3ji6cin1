@@ -39,6 +39,11 @@ const paletteRanges: Partial<Record<string, [number, number, number, number]>> =
   ko: [0, 5, 4, 7],
   vi: [2, 6, 5, 7],
   zh: [1, 6, 4, 7],
+  fi: [0, 4, 0, 5],
+  'yue-HK': [1, 6, 4, 7],
+  'yue-MO': [1, 6, 4, 7],
+  'es-VE': [2, 7, 3, 7],
+  'es-CO': [2, 7, 3, 7],
 };
 
 export function portraitLocale(id: string, existing: unknown) {

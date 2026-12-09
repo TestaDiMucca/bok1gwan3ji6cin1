@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import { createScorecard } from '#simulation/scoring/score-game';
 import type { ExhibitionTeam } from '#models/exhibition';
-import { availableSubstitutes } from './reserve-tables.tsx';
+import { availableSubstitutes } from './reserve-availability.ts';
 
 it('removes reserves who have entered either batting or pitching, including cross-role appearances', () => {
   const team: ExhibitionTeam = {

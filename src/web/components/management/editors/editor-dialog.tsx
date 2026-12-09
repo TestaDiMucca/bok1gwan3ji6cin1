@@ -1,0 +1,195 @@
+import { Pencil } from 'lucide-react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { useBeforeUnload, useBlocker } from 'react-router';
+import { Modal } from '#components/ui/dialog';
+import { managementCopy } from '#copy/en/management';
+import { editorCopy as copy } from '#copy/en/editors';
+
+interface Screen {
+  id: string;
+  title: string;
+}
+interface EditorNavigation {
+  active: string;
+  host: HTMLDivElement | null;
+  open: (screen: Screen) => void;
+  back: () => void;
+  mark: (dirty: boolean) => void;
+  markRoot: () => void;
+  saved: () => void;
+  finish: () => void;
+  busy: (value: boolean) => void;
+  dirty: boolean;
+  hasOtherEdits: (id: string) => boolean;
+}
+const Navigation = createContext<EditorNavigation | null>(null);
+export function useEditorNavigation() {
+  return useContext(Navigation);
+}
+
+export function EditorDialog({
+  title,
+  restoreFocus,
+  close,
+  children,
+}: {
+  title: string;
+  restoreFocus: React.RefObject<HTMLButtonElement | null>;
+  close: () => void;
+  children: ReactNode;
+}) {
+  const [stack, setStack] = useState<Screen[]>([{ id: 'root', title }]);
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  const [dirty, setDirty] = useState<Record<string, boolean>>({});
+  const [busy, setBusy] = useState(false);
+  const active = stack[stack.length - 1];
+  const blocked = Object.values(dirty).some(Boolean);
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      blocked &&
+      (currentLocation.pathname !== nextLocation.pathname ||
+        currentLocation.search !== nextLocation.search),
+  );
+  useBeforeUnload((event) => {
+    if (blocked) event.preventDefault();
+  });
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return;
+    if (window.confirm(managementCopy.unsaved)) blocker.proceed();
+    else blocker.reset();
+  }, [blocker]);
+  function requestClose() {
+    if (!busy && (!blocked || window.confirm(managementCopy.unsaved))) close();
+  }
+  function back() {
+    setStack((previous) => previous.slice(0, -1));
+  }
+  const navigation: EditorNavigation = {
+    active: active.id,
+    host,
+    dirty: blocked,
+    hasOtherEdits: (id) => Object.entries(dirty).some(([screen, value]) => screen !== id && value),
+    open: (screen) => setStack((previous) => [...previous, screen]),
+    back,
+    mark: (value) => setDirty((previous) => ({ ...previous, [active.id]: value })),
+    markRoot: () => setDirty((previous) => ({ ...previous, root: true })),
+    busy: setBusy,
+    saved: () => {
+      setDirty((previous) => ({ ...previous, [active.id]: false }));
+      if (stack.length > 1) back();
+      else if (
+        !Object.entries(dirty).some(([id, value]) => id !== active.id && value) ||
+        window.confirm(managementCopy.unsaved)
+      )
+        close();
+    },
+    finish: close,
+  };
+  return (
+    <Modal
+      className="management-editor"
+      title={active.title}
+      restoreFocus={restoreFocus}
+      onClose={requestClose}
+      busy={busy}
+      back={stack.length > 1 ? back : undefined}
+    >
+      <Navigation.Provider value={navigation}>
+        <div
+          className="editor-screens"
+          ref={setHost}
+          onChangeCapture={(event) => {
+            const owner = (event.target as HTMLElement).closest('form');
+            const screen = owner?.closest<HTMLElement>('[data-editor-screen]');
+            const id = screen?.dataset.editorScreen ?? 'root';
+            setDirty((previous) => ({ ...previous, [id]: true }));
+          }}
+        >
+          <div className="editor-screen" data-editor-screen="root" hidden={active.id !== 'root'}>
+            {children}
+          </div>
+        </div>
+      </Navigation.Provider>
+    </Modal>
+  );
+}
+
+/** Portals keep child fields outside a parent's form while preserving React state and parent DOM. */
+export function EditorDrillIn({
+  id,
+  title,
+  children,
+  label = copy.edit,
+  disabled = false,
+  requiresClean = false,
+}: {
+  id: string;
+  title: string;
+  children: ReactNode;
+  label?: string;
+  disabled?: boolean;
+  requiresClean?: boolean;
+}) {
+  const editor = useEditorNavigation();
+  const [visited, setVisited] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const active = editor?.active === id;
+  const wasActive = useRef(false);
+  useEffect(() => {
+    if (!active && wasActive.current) trigger.current?.focus();
+    wasActive.current = active;
+  }, [active]);
+  return (
+    <>
+      <button
+        className="management-icon-button editor-drill-in"
+        title={label === copy.edit ? copy.editSection(title) : label}
+        ref={trigger}
+        type="button"
+        disabled={disabled || !editor || (requiresClean && editor.hasOtherEdits(id))}
+        aria-label={label === copy.edit ? copy.editSection(title) : label}
+        onClick={() => {
+          setVisited(true);
+          editor?.open({ id, title });
+        }}
+      >
+        <Pencil size={16} aria-hidden="true" />
+        {label !== copy.edit && label}
+      </button>
+      {visited && <EditorScreen id={id}>{children}</EditorScreen>}
+    </>
+  );
+}
+
+export function useEditorBusy(busy: boolean) {
+  const editor = useEditorNavigation();
+  const setBusy = editor?.busy;
+  useEffect(() => {
+    setBusy?.(busy);
+    return () => setBusy?.(false);
+  }, [busy, setBusy]);
+}
+
+/** A child page shares the dialog and keeps its DOM mounted when the parent is restored. */
+export function EditorScreen({ id, children }: { id: string; children: ReactNode }) {
+  const editor = useEditorNavigation();
+  const ref = useRef<HTMLDivElement>(null);
+  const active = editor?.active === id;
+  useEffect(() => {
+    if (active)
+      ref.current
+        ?.querySelector<HTMLElement>(
+          'input:not(:disabled),select:not(:disabled),button:not(:disabled)',
+        )
+        ?.focus();
+  }, [active]);
+  return editor?.host
+    ? createPortal(
+        <div ref={ref} className="editor-screen" data-editor-screen={id} hidden={!active}>
+          {children}
+        </div>,
+        editor.host,
+      )
+    : null;
+}

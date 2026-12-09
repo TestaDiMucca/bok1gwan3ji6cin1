@@ -1,6 +1,20 @@
 import { clubNicknames } from './name-pools.ts';
 
 export const localizedClubNames: Record<string, readonly string[]> = {
+  fi: ['Ketut', 'Ilvekset', 'Karhut', 'Haukat', 'Sudet', 'Kotkat', 'Hirvet', 'Pöllöt'],
+  'yue-HK': clubNicknames,
+  'yue-MO': clubNicknames,
+  'es-VE': [
+    'Águilas',
+    'Cardenales',
+    'Leones',
+    'Tiburones',
+    'Navegantes',
+    'Tigres',
+    'Bravos',
+    'Halcones',
+  ],
+  'es-CO': ['Caimanes', 'Tigres', 'Leones', 'Toros', 'Cóndores', 'Águilas', 'Halcones', 'Jaguares'],
   'en-US': clubNicknames,
   'en-IN': clubNicknames,
   'en-NG': clubNicknames,

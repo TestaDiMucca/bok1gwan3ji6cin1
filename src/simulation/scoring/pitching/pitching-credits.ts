@@ -18,7 +18,14 @@ export function recordPitchCredits(
   details.strikes += Number(outcome !== 'ball' && outcome !== 'hitByPitch');
 }
 
-const airOutcomes = new Set(['flyout', 'lineout', 'popout', 'sacrificeFly']);
+const airOutcomes = new Set([
+  'flyout',
+  'lineout',
+  'popout',
+  'foulOut',
+  'infieldFly',
+  'sacrificeFly',
+]);
 
 export function recordPitchingCredits(
   pitching: ReturnType<typeof emptyPitching>,
@@ -35,6 +42,7 @@ export function recordPitchingCredits(
   if (
     outcome === 'groundout' ||
     outcome === 'doublePlay' ||
+    outcome === 'triplePlay' ||
     outcome === 'sacrificeBunt' ||
     (outcome === 'fieldersChoice' && contact?.kind === 'groundBall')
   ) {

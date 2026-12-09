@@ -1,9 +1,10 @@
-import { baseballCopy, playLabel, runnerPlayLabel } from '#copy/en/baseball/baseball';
+import { baseballCopy, incidentLabel, playLabel, runnerPlayLabel } from '#copy/en/baseball/baseball';
 import { exhibitionCopy as copy } from '#copy/en/exhibition';
 import { gamePlayers } from '#helpers/game-players';
 import type { ExhibitionSnapshot } from '#models/exhibition';
 import type {
   GameInjury,
+  IncidentDetail,
   GameResult,
   PlateAppearanceEvent,
   RunnerPlayEvent,
@@ -46,6 +47,12 @@ export function PlayLog({ exhibition: { away, home, result } }: PlayLogProps) {
                   <InningTag batting={play.batting} inning={play.inning} />{' '}
                   {copy.gameInjury(names.get(play.playerId) ?? play.playerId, play.gamesOut)}
                 </li>
+              ) : 'kind' in play ? (
+                <li key={index}>
+                  <InningTag batting={play.batting} inning={play.inning} />{' '}
+                  {incidentLabel(play)}
+                  {play.actions.length > 0 && ` · ${play.actions.map((action) => names.get(action.runnerId) ?? action.runnerId).join(', ')}`}
+                </li>
               ) : 'runnerId' in play ? (
                 <li key={index}>
                   <InningTag batting={play.batting} inning={play.inning} />{' '}
@@ -81,17 +88,17 @@ export function PlayLog({ exhibition: { away, home, result } }: PlayLogProps) {
   );
 }
 
-type LogEntry = PlateAppearanceEvent | RunnerPlayEvent | SubstitutionEvent | GameInjury;
+type LogEntry = PlateAppearanceEvent | RunnerPlayEvent | SubstitutionEvent | GameInjury | IncidentDetail;
 
-function orderedLog({ plays, runnerPlays = [], substitutions = [], injuries = [] }: GameResult) {
+function orderedLog({ plays, runnerPlays = [], incidents = [], substitutions = [], injuries = [] }: GameResult) {
   const entries: LogEntry[] = [];
-  const between = [...substitutions, ...runnerPlays, ...injuries].sort(
+  const between = [...substitutions, ...runnerPlays, ...injuries, ...incidents].sort(
     (a, b) =>
-      a.afterPlateAppearances - b.afterPlateAppearances || (a.sequence ?? 0) - (b.sequence ?? 0),
+      (a.afterPlateAppearances ?? plays.length) - (b.afterPlateAppearances ?? plays.length) || (a.sequence ?? 0) - (b.sequence ?? 0),
   );
   let cursor = 0;
   for (let index = 0; index <= plays.length; index++) {
-    while (between[cursor]?.afterPlateAppearances === index) entries.push(between[cursor++]);
+    while (between[cursor] && (between[cursor].afterPlateAppearances ?? plays.length) === index) entries.push(between[cursor++]);
     if (index < plays.length) entries.push(plays[index]);
   }
   return entries;

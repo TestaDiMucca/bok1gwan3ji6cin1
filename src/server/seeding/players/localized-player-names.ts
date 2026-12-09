@@ -1,3 +1,4 @@
+import { specializedNames } from '#data/generation/specialized-names';
 import {
   base,
   de,
@@ -33,7 +34,12 @@ const locales = [
   { pools: romanizedNames.chinese, familyFirst: true },
 ];
 
-export function rosterPlayerName(random: Random, pools?: PersonalNamePools, localeKey?: string) {
+export function rosterPlayerName(
+  random: Random,
+  pools?: PersonalNamePools,
+  localeKey?: string,
+  expanded = false,
+) {
   if (pools) return generatePlayerName(pools, random);
   const fallback = pick(locales, random);
   const index = generationLocales.findIndex((key) => key === localeKey);
@@ -41,6 +47,17 @@ export function rosterPlayerName(random: Random, pools?: PersonalNamePools, loca
   const chosenLocale = generationLocales[locales.indexOf(source)];
   // Consume the same two calls as the old first-name and surname draws.
   const seed = Math.floor(random() * 2 ** 32);
+  const specialization =
+    localeKey && (expanded || index >= locales.length) ? specializedNames[localeKey] : undefined;
+  if (specialization) {
+    const { firstName, lastName } = generatePlayerName(specialization, seededRandom(seed));
+    return {
+      firstName,
+      lastName,
+      locale: localeKey,
+      name: (specialization.familyFirst ? [lastName, firstName] : [firstName, lastName]).join(' '),
+    };
+  }
   if (source.pools) {
     const { firstName, lastName } = generatePlayerName(source.pools, seededRandom(seed));
     return { firstName, lastName, locale: chosenLocale, name: `${lastName} ${firstName}` };

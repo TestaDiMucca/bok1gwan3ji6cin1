@@ -1,3 +1,4 @@
+import { chooseGameModifier } from '#simulation/differentiation/game-modifiers';
 import { leagueTuningProfiles, type LeagueTuningId } from '#data/simulation/league-tuning';
 import type { ExhibitionFixture, ExhibitionTeam, LineupPlayer } from '#models/exhibition';
 import type { LeaguePitcher, LeagueRules, LeagueTeamDetail } from '#models/league/league';
@@ -5,7 +6,10 @@ import type { GameForfeit } from '#models/game-result';
 import type { PitchingMatchup } from '#simulation/decisions/pitch-contact/pitching';
 import type { SimulationEngine } from '#simulation/game';
 import type { LineupPolicy, LineupWorkload } from '#simulation/models/lineup-policy';
-import { withTrainedPositions } from '#simulation/rules/substitutions/position-eligibility';
+import {
+  activateSuperUtility,
+  withTrainedPositions,
+} from '#simulation/rules/substitutions/position-eligibility';
 import { openWithLineup, StartingCardUnavailable, startingCard } from './starting-card.ts';
 import { emergencyStartingCard } from './emergency-card.ts';
 import type { RotationWorkload } from '#server/league/workload/rotation-workload';
@@ -30,6 +34,7 @@ interface LeagueGame {
   readonly tuningProfile: LeagueTuningId;
   readonly engine?: SimulationEngine;
   readonly lineupPolicy?: LineupPolicy;
+  readonly utilityEnabled?: boolean;
 }
 
 export function leagueGameInputs({
@@ -41,9 +46,17 @@ export function leagueGameInputs({
   tuningProfile,
   engine = 3,
   lineupPolicy,
+  utilityEnabled = false,
 }: LeagueGame) {
   const { designatedHitter: dh } = rules;
-  const { awayCard, homeCard } = gameCards(away, home, engine, dh, phase, lineupPolicy);
+  const { awayCard, homeCard } = gameCards(
+    utilityClub(away, utilityEnabled),
+    utilityClub(home, utilityEnabled),
+    engine,
+    dh,
+    phase,
+    lineupPolicy,
+  );
   if (!awayCard.legal && !homeCard.legal)
     throw new Error(
       'Both clubs are short of a legal starting nine. Commissioner review is required.',
@@ -59,26 +72,54 @@ export function leagueGameInputs({
         };
   const fixture: ExhibitionFixture = {
     seed,
+    competitionPhase: phase,
     park: home.roster.park,
     away: awayCard.club,
     home: homeCard.club,
-    rules: {
-      regulationInnings: rules.regulationInnings,
-      designatedHitter: rules.designatedHitter,
-      automaticRunner:
-        phase === 'regular' ? rules.regularSeasonAutomaticRunner : rules.postseasonAutomaticRunner,
-      ...(engine >= 7 && { emergencyPitchingMargin: rules.emergencyPitchingMargin ?? 8 }),
-    },
+    rules: gameRules(rules, phase, engine),
   };
+  const gameModifier =
+    engine >= 7 && !pregameForfeit
+      ? chooseGameModifier(fixture, leagueTuningProfiles[tuningProfile].gameModifiers)
+      : undefined;
   const pitchers: PitchingMatchup = {
     away: repertoire(awayCard.club),
     home: repertoire(homeCard.club),
   };
   return {
-    fixture,
+    fixture: gameModifier ? { ...fixture, gameModifier } : fixture,
     pitchers,
     tuning: leagueTuningProfiles[tuningProfile],
     ...(pregameForfeit && { pregameForfeit }),
+  };
+}
+
+function gameRules(
+  rules: LeagueGame['rules'],
+  phase: LeagueGame['phase'],
+  engine: SimulationEngine,
+) {
+  return {
+    regulationInnings: rules.regulationInnings,
+    designatedHitter: rules.designatedHitter,
+    automaticRunner:
+      phase === 'regular' ? rules.regularSeasonAutomaticRunner : rules.postseasonAutomaticRunner,
+    ...(engine >= 7 && { emergencyPitchingMargin: rules.emergencyPitchingMargin ?? 8 }),
+    ...(engine >= 8 && { disengagementLimit: rules.disengagementLimit ?? 2 }),
+  };
+}
+
+function utilityClub(club: ClubGame, enabled: boolean): ClubGame {
+  if (!enabled) return club;
+  return {
+    ...club,
+    roster: {
+      ...club.roster,
+      lineup: club.roster.lineup.map((player) => activateSuperUtility(player, enabled)),
+      ...(club.roster.bench && {
+        bench: club.roster.bench.map((player) => activateSuperUtility(player, enabled)),
+      }),
+    },
   };
 }
 
@@ -132,12 +173,13 @@ function applyOpeningPolicy(
   policy: LineupPolicy,
 ) {
   const slot = (club.gameNumber - 1) % Math.max(1, club.roster.rotation.length);
-  return openWithLineup(team, completeRoster(club.roster), slot, {
-    phase,
-    policy,
-    opposingHand: opponent.startingPitcher.throws,
-    workload: club.lineupWorkload,
-  });
+  return openWithLineup(
+    team,
+    completeRoster(club.roster),
+    slot,
+    { phase, policy, opposingHand: opponent.startingPitcher.throws, workload: club.lineupWorkload },
+    club.recentPitches,
+  );
 }
 
 function nextCard(

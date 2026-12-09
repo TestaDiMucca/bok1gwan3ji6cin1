@@ -1,11 +1,17 @@
+import { spectatorFixture } from './spectator-fixture.ts';
 import type { ExhibitionFixture, ExhibitionSnapshot } from '#models/exhibition';
 import type { GameForfeit } from '#models/game-result';
 import type { PitchingMatchup } from '#simulation/decisions/pitch-contact/pitching';
 import { defaultScorer, openingPosition, playGame, type SimulationEngine } from '#simulation/game';
 import type { SimulationTuning } from '#simulation/models/tuning';
 import { createScorecard, type ScorerVersion } from '#simulation/scoring/score-game';
+import { createNotablePlayTracker } from '#simulation/scoring/notable/notable-plays';
 
 export interface FrozenGame {
+  readonly readiness?: import('#server/players/readiness/repository').FrozenReadiness;
+  readonly analysis?: Readonly<
+    Record<'away' | 'home', import('#server/league/analysis/pregame').ClubAnalysis>
+  >;
   readonly fixture: ExhibitionFixture;
   readonly pitchers: PitchingMatchup;
   readonly tuning: SimulationTuning;
@@ -25,11 +31,13 @@ export function createPlayback({
   scorerVersion = defaultScorer(engine),
   pregameForfeit,
 }: FrozenGame) {
+  const visible = spectatorFixture(fixture);
   const generator = playGame(fixture, pitchers, tuning, engine, scorerVersion);
   const scores = createScorecard(fixture, scorerVersion);
+  const notable = createNotablePlayTracker(fixture);
   const batterId = fixture.away.lineup[0]?.id ?? '';
   const initial = {
-    ...fixture,
+    ...visible,
     latest: null,
     lastBallInPlay: null,
     atBat: { batterId, pitches: [] },
@@ -50,7 +58,7 @@ export function createPlayback({
         result: { ...scores.boxScore(), forfeit: pregameForfeit, plays: [] },
       }
     : {
-        ...fixture,
+        ...visible,
         status: 'playing',
         position: openingPosition(fixture, engine),
         lineScore: scores.lineScore(),
@@ -67,7 +75,7 @@ export function createPlayback({
     if (frame.done) {
       if (!frame.value) throw new Error('The game ended without a result.');
       snapshot = {
-        ...fixture,
+        ...visible,
         status: 'final',
         position: frame.value.position,
         result: frame.value.result,
@@ -78,19 +86,10 @@ export function createPlayback({
       return undefined;
     }
     const { event, position, lineScore, boxScore, result } = frame.value;
-    const previous = snapshot.atBat;
-    const atBat =
-      event.runnerPlay && event.batting !== position.batting
-        ? { batterId: position.batterId, pitches: [] }
-        : {
-            batterId: event.batterId,
-            pitches:
-              previous.batterId === event.batterId
-                ? [...previous.pitches, event.pitch]
-                : [event.pitch],
-          };
-    const lastBallInPlay = event.contact ? event : snapshot.lastBallInPlay;
-    const common = { ...fixture, position, latest: event, lastBallInPlay, atBat };
+    notable.record(event, snapshot.position);
+    const atBat = nextAtBat(snapshot.atBat, event, position);
+    const lastBallInPlay = event.pitch && event.contact ? event : snapshot.lastBallInPlay;
+    const common = { ...visible, position, latest: event, lastBallInPlay, atBat };
     snapshot = result
       ? { ...common, status: 'final', result }
       : {
@@ -98,13 +97,38 @@ export function createPlayback({
           status: 'playing',
           lineScore,
           boxScore,
-          recentPlays:
-            event.play || event.runnerPlay || event.substitutions?.length || event.injuries?.length
-              ? [...snapshot.recentPlays.slice(-4), event]
-              : snapshot.recentPlays,
+          recentPlays: isNoticeEvent(event)
+            ? [...snapshot.recentPlays.slice(-4), event]
+            : snapshot.recentPlays,
         };
     return event;
   }
 
-  return { advance, snapshot: () => snapshot };
+  function notablePlays() {
+    return snapshot.status === 'final'
+      ? notable.finish(snapshot.result, snapshot.position)
+      : undefined;
+  }
+
+  return { advance, snapshot: () => snapshot, notablePlays };
+}
+
+function nextAtBat(
+  previous: import('#models/exhibition').AtBatView,
+  event: import('#models/game-result').GameEvent,
+  position: import('#models/game-result').GamePosition,
+) {
+  if ((event.runnerPlay || event.incident) && event.batting !== position.batting)
+    return { batterId: position.batterId, pitches: [] };
+  const pitches = previous.batterId === event.batterId ? previous.pitches : [];
+  return { batterId: event.batterId, pitches: event.pitch ? [...pitches, event.pitch] : pitches };
+}
+function isNoticeEvent(event: import('#models/game-result').GameEvent) {
+  return Boolean(
+    event.play ||
+    event.runnerPlay ||
+    event.incident ||
+    event.substitutions?.length ||
+    event.injuries?.length,
+  );
 }

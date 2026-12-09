@@ -50,7 +50,8 @@ export function plateAppearanceCredits(
 }
 
 function runsBattedIn(play: PlateAppearanceEvent, context?: PlateAppearanceScoringContext): number {
-  if (play.outcome === 'doublePlay') return 0;
+  if (play.uncaughtThirdStrike) return 0;
+  if (play.outcome === 'doublePlay' || play.outcome === 'triplePlay') return 0;
   if (!context || play.outcome !== 'reachedOnError') return play.scoredPlayerIds.length;
 
   const runner = context.basesBefore[2];

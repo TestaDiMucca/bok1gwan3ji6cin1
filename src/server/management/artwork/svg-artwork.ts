@@ -50,6 +50,7 @@ export interface SvgOptions {
   readonly secondary?: string;
   readonly hideCap?: boolean;
   readonly contrastBill?: boolean;
+  readonly ignoreUnknownStyles?: boolean;
 }
 
 export class ArtworkFormatError extends Error {}
@@ -117,7 +118,7 @@ function cleanStyle(key: string, value: string) {
   return badSvg();
 }
 
-function cleanShape(input: Record<string, string>) {
+function cleanShape(input: Record<string, string>, ignoreUnknownStyles = false) {
   const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(input)) {
     if (/^on/i.test(key) || /(?:^|:)href$/i.test(key) || /url\s*\(/i.test(value)) badSvg();
@@ -126,6 +127,7 @@ function cleanShape(input: Record<string, string>) {
   }
   for (const rule of (input.style ?? '').split(';').filter((value) => value.trim())) {
     const [key, value] = rule.split(':').map((part) => part.trim());
+    if (!styles.has(key) && ignoreUnknownStyles) continue;
     if (!styles.has(key) || !value) badSvg();
     result[key] = cleanStyle(key, value);
   }
@@ -159,7 +161,7 @@ function paintShape(
   options: SvgOptions,
   colors: Map<string, number>,
 ) {
-  const shape = cleanShape(input);
+  const shape = cleanShape(input, options.ignoreUnknownStyles);
   for (const paint of ['fill', 'stroke']) {
     const original = shape[paint];
     if (original?.startsWith('#'))
@@ -214,7 +216,7 @@ export function parseArtwork(source: string, kind: ArtworkKind, options: SvgOpti
     if (!parent) {
       if (name !== 'svg' || input.xmlns !== svgNamespace) badSvg();
       pieces.push(
-        `<svg xmlns="${svgNamespace}" viewBox="${viewBox(input.viewBox, kind)}"${attributes(cleanShape(input))}>`,
+        `<svg xmlns="${svgNamespace}" viewBox="${viewBox(input.viewBox, kind)}"${attributes(cleanShape(input, options.ignoreUnknownStyles))}>`,
       );
     } else if (!layer.ignored) {
       if (!supported.has(name)) badSvg();

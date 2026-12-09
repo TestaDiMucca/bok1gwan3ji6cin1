@@ -4,7 +4,7 @@ import { leaguePath } from '#api/league-path';
 import { LeagueSchedule } from '#components/league/league-schedule';
 import { SeasonSelection } from '#components/league/season-selection';
 import { ReadError } from '#components/league/read-error';
-import { TabBlock } from '#components/tab-block';
+import { TabBlock } from '#components/layout/tab-block';
 import { leagueCopy as copy } from '#copy/en/league';
 import { useLeagueSchedule } from '#hooks/use-league';
 import { useLeagueId } from '#hooks/use-league-scope';
@@ -45,15 +45,12 @@ export function LeagueScheduleView({
     .find(({ id }) => id === route.team);
   return (
     <>
-      <header className="league-heading league-detail-heading">
-        <h2>{copy.schedule}</h2>
-        {selected && (
-          <p>
-            {selected.name} ·{' '}
-            <Link to={leaguePath(leagueId, `/schedule?${allTeams}`)}>{copy.allTeams}</Link>
-          </p>
-        )}
-      </header>
+      {selected && (
+        <p className="league-schedule-team-filter">
+          {selected.name} ·{' '}
+          <Link to={leaguePath(leagueId, `/schedule?${allTeams}`)}>{copy.allTeams}</Link>
+        </p>
+      )}
       {league.season.schedulePublished ? (
         <ScheduleTabs
           route={{ ...route, team: selected?.id ?? null }}

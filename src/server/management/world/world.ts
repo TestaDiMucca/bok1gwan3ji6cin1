@@ -1,33 +1,35 @@
+import { readWorldMap } from '#server/worlds/world-map';
+import { readCity, readCities, refreshMixedCities } from '#server/cities/repository';
+import { saveEnrichedCity, initializeCity } from '#server/cities/editor';
+import { readInterests } from '#server/players/interests';
+export { readCity } from '#server/cities/repository';
+import { hostTimeZone } from '#server/worlds/host-time-zone';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { pick, randomFor } from '#helpers/generation/selection';
-import { onLand, pointOnLand } from '#helpers/world-map';
-import type { NamePool, PoolKind, WorldCity, WorldSettings } from '#models/management';
+import { pointOnLand } from '#helpers/world-map';
+import type { NamePool, PoolKind, WorldSettings } from '#models/management';
 import { locationNames } from '#data/generation/name-pools';
 import { rosterPlayerName } from '#server/seeding/players/localized-player-names';
 import { inTransaction } from '#server/storage/database';
-import {
-  conflict,
-  invalid,
-  missing,
-  object,
-  validateText,
-  validateZone,
-} from '#server/management/errors';
+import { conflict, invalid, missing, object, validateText } from '#server/management/errors';
 
 const poolKinds = ['city', 'league', 'first', 'last'] as const;
-const citySelect = 'SELECT id,name,time_zone AS timeZone,x,y,revision FROM world_cities';
 
 export function readWorld(db: DatabaseSync, includePools = false) {
   const world = db
-    .prepare('SELECT name,time_zone AS timeZone,pools,revision FROM world_settings')
+    .prepare('SELECT name,pools,revision,abroad_share,origin_backfill FROM world_settings')
     .get()!;
   return {
     name: String(world.name),
-    timeZone: String(world.timeZone),
+    map: readWorldMap(db),
+    timeZone: hostTimeZone(),
+    abroadShare: Number(world.abroad_share),
+    originBackfill: JSON.parse(String(world.origin_backfill)),
     revision: Number(world.revision),
     pools: (includePools ? JSON.parse(String(world.pools)) : []) as NamePool[],
-    cities: db.prepare(`${citySelect} ORDER BY name,id`).all() as unknown as WorldCity[],
+    cities: readCities(db),
+    interests: readInterests(db),
     clubs: db
       .prepare(
         `SELECT t.id,t.name,t.city_id AS cityId,d.league_id AS leagueId,
@@ -72,53 +74,31 @@ export function namePools(input: unknown): NamePool[] {
 
 export function saveWorld(db: DatabaseSync, value: unknown) {
   const row = object(value);
-  const pools = namePools(row.pools);
+  const pools = row.pools === undefined ? readWorld(db, true).pools : namePools(row.pools);
+  const abroadShare = row.abroadShare ?? readWorld(db).abroadShare;
+  if (
+    typeof abroadShare !== 'number' ||
+    !Number.isFinite(abroadShare) ||
+    abroadShare < 0 ||
+    abroadShare > 1
+  )
+    invalid('Choose an abroad share between 0 and 1.');
   const changed = db
     .prepare(
-      'UPDATE world_settings SET name=?,time_zone=?,pools=?,revision=revision+1 WHERE id=1 AND revision=?',
+      'UPDATE world_settings SET name=?,pools=?,abroad_share=?,revision=revision+1 WHERE id=1 AND revision=?',
     )
     .run(
       validateText(row.name, 'world name'),
-      validateZone(row.timeZone),
       JSON.stringify(pools),
+      abroadShare,
       Number(row.revision),
     );
   if (!changed.changes) conflict();
   return readWorld(db, true);
 }
 
-export function readCity(db: DatabaseSync, id: string) {
-  return db.prepare(`${citySelect} WHERE id=?`).get(id) as WorldCity | undefined;
-}
-
 export function saveCity(db: DatabaseSync, id: string | undefined, value: unknown) {
-  const row = object(value);
-  if (typeof row.x !== 'number' || typeof row.y !== 'number' || !onLand(row.x, row.y))
-    invalid('Choose a location on land.');
-  const args = [
-    validateText(row.name, 'city name'),
-    validateZone(row.timeZone),
-    row.x,
-    row.y,
-  ] as const;
-  if (!id) {
-    const created = randomUUID();
-    db.prepare('INSERT INTO world_cities(id,name,time_zone,x,y) VALUES (?,?,?,?,?)').run(
-      created,
-      ...args,
-    );
-    return readCity(db, created);
-  }
-  return inTransaction(db, () => {
-    const changed = db
-      .prepare(
-        'UPDATE world_cities SET name=?,time_zone=?,x=?,y=?,revision=revision+1 WHERE id=? AND revision=?',
-      )
-      .run(...args, id, Number(row.revision));
-    if (!changed.changes) conflict();
-    db.prepare('UPDATE teams SET location=?,revision=revision+1 WHERE city_id=?').run(args[0], id);
-    return readCity(db, id);
-  });
+  return saveEnrichedCity(db, id, value);
 }
 
 export function deleteCity(db: DatabaseSync, id: string, revision: number) {
@@ -130,32 +110,27 @@ export function deleteCity(db: DatabaseSync, id: string, revision: number) {
           `SELECT 1 FROM teams WHERE city_id=? UNION ALL
       SELECT 1 FROM league_drafts d,json_each(d.configuration,'$.divisions') j,json_each(j.value,'$.teams') t
       WHERE json_extract(t.value,'$.cityId')=? UNION ALL
-      SELECT 1 FROM roster_players WHERE json_extract(player,'$.hometown')=? UNION ALL
-      SELECT 1 FROM unsigned_players WHERE json_extract(player,'$.hometown')=? LIMIT 1`,
+      SELECT 1 FROM players WHERE coalesce(json_extract(player,'$.hometown'),json_extract(player,'$.birthplace.cityId'))=? LIMIT 1`,
         )
-        .get(id, id, id, id)
+        .get(id, id, id)
     )
       conflict('Move clubs, players, and season drafts to another city first.');
     if (!db.prepare('DELETE FROM world_cities WHERE id=? AND revision=?').run(id, revision).changes)
       conflict();
+    refreshMixedCities(db);
   });
 }
 
-export function ensureCity(db: DatabaseSync, name: string, timeZone: string): string {
+export function ensureCity(db: DatabaseSync, name: string): string {
   const existing = db
-    .prepare('SELECT id FROM world_cities WHERE name=? AND time_zone=? ORDER BY id LIMIT 1')
-    .get(name, timeZone);
+    .prepare('SELECT id FROM world_cities WHERE name=? ORDER BY id LIMIT 1')
+    .get(name);
   if (existing) return String(existing.id);
   const id = randomUUID();
-  const random = randomFor(91241, `${name}/${timeZone}`);
-  const { x, y } = pointOnLand(random);
-  db.prepare('INSERT INTO world_cities(id,name,time_zone,x,y) VALUES (?,?,?,?,?)').run(
-    id,
-    name,
-    timeZone,
-    x,
-    y,
-  );
+  const random = randomFor(91241, name);
+  const { x, y } = pointOnLand(random, readWorldMap(db)?.land);
+  db.prepare('INSERT INTO world_cities(id,name,x,y) VALUES (?,?,?,?)').run(id, name, x, y);
+  initializeCity(db, id, x, y);
   return id;
 }
 
@@ -168,7 +143,7 @@ export function previewNames(settings: Pick<WorldSettings, 'pools'>, seed: numbe
     return pool && random() < pool.weight ? pick(pool.names, random) : undefined;
   };
   return Array.from({ length: 5 }, () => {
-    const native = rosterPlayerName(random, undefined, locale);
+    const native = rosterPlayerName(random, undefined, locale, true);
     const firstName = use('first') ?? native.firstName;
     const lastName = use('last') ?? native.lastName;
     return {

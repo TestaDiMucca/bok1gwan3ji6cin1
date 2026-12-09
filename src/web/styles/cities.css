@@ -1,0 +1,196 @@
+.city-hero {
+  --city-landscape-back: #90c5db;
+  --city-landscape-mid: #459ec5;
+  --city-landscape-front: #1377a6;
+  --city-landscape-furrow: #4098b5;
+  --city-landscape-water: #73b9d3;
+  --city-landscape-wave: #c1e3ed;
+  margin-block-start: var(--space-lg);
+  position: relative;
+  min-height: 22rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-block-end: var(--space-xl);
+  background: var(--accent);
+}
+.city-skyline {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.city-title-card {
+  position: relative;
+  width: fit-content;
+  max-width: min(34rem, calc(100% - 2rem));
+  margin: 7rem var(--space-lg) var(--space-lg);
+  padding: var(--space-xl);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 0.3rem 1rem var(--overlay-shadow);
+}
+.city-title-card h1 {
+  margin-block: var(--space-sm);
+}
+.city-title-card p {
+  color: var(--muted-foreground);
+}
+.city-stat-line {
+  display: flex;
+  gap: var(--space-xl);
+  flex-wrap: wrap;
+  margin-block-end: 0;
+}
+.city-stat-line dt {
+  font-size: var(--font-size-xs);
+  color: var(--muted-foreground);
+}
+.city-stat-line dd {
+  margin: var(--space-xs) 0 0;
+  font-weight: 700;
+}
+.city-cultural-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-lg);
+  margin-block-end: var(--space-lg);
+}
+.city-scene-badges,
+.city-team-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  list-style: none;
+  padding: 0;
+}
+.city-scene-badges li {
+  padding: 0.25rem 0.7rem;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent);
+  font-size: var(--font-size-sm);
+}
+.city-team-list .player-team-identity {
+  font-size: var(--font-size-sm);
+}
+.city-count {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+}
+.city-locale-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--space-sm) var(--space-lg);
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-sm);
+}
+.city-locale-summary li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+.city-locale-summary span,
+.city-player-affinity {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-xs);
+}
+.city-player-affinity {
+  margin: var(--space-xs) var(--space-md);
+}
+.city-locale-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: var(--space-sm);
+}
+.world-city-list {
+  padding: 0;
+  list-style: none;
+  margin-block: var(--space-md) 0;
+}
+.world-city-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(5rem, 1fr) minmax(7rem, 1fr) 4rem;
+  gap: var(--space-sm);
+  align-items: center;
+  padding-block: var(--space-sm);
+  border-top: 1px solid var(--border-subtle);
+  font-size: var(--font-size-sm);
+}
+.world-city-list li > :not(:first-child) {
+  color: var(--muted-foreground);
+}
+.world-map-marker:focus-visible {
+  outline: none;
+}
+.world-map-marker:focus-visible .world-map-city {
+  stroke: var(--primary);
+  stroke-width: 3;
+}
+.world-map-hit {
+  fill: transparent;
+}
+.world-map-marker[data-small='true'] .world-map-label {
+  display: none;
+  opacity: 0;
+  pointer-events: none;
+}
+.world-map-marker[data-small='true']:hover .world-map-label,
+.world-map-marker[data-small='true']:focus .world-map-label {
+  display: block;
+  opacity: 1;
+}
+.world-map-label {
+  paint-order: stroke;
+  stroke: var(--field-tooltip-outline);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  pointer-events: auto;
+}
+@media (max-width: 40rem) {
+  .city-cultural-panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .city-title-card {
+    margin-block-start: 6rem;
+    padding: var(--space-lg);
+  }
+  .city-title-card h1 {
+    font-size: 2rem;
+  }
+  .world-city-list li {
+    grid-template-columns: minmax(0, 1fr) 5rem;
+  }
+  .world-city-list li > :nth-child(3),
+  .world-city-list li > :nth-child(4) {
+    font-size: var(--font-size-xs);
+  }
+}
+
+.city-hometown-list .player-card-link {
+  height: auto;
+}
+
+.city-residents {
+  display: grid;
+  gap: var(--space-lg);
+}
+
+.city-skyline-preview {
+  min-height: 16rem;
+  margin-block: 0 var(--space-lg);
+}
+.city-skyline-editor {
+  min-width: 0;
+}
+
+.city-skyline-editor select:disabled,
+.city-locale-fields input:disabled {
+  opacity: 0.55;
+  color: var(--muted-foreground);
+  background: var(--muted);
+  cursor: not-allowed;
+}

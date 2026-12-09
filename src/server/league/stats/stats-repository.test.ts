@@ -4,6 +4,25 @@ import { openLeagueDatabase } from '#server/storage/database';
 import { initializeLeague } from '#server/league/repository';
 import { divisionStandings, readPlayerStats } from './stats-repository.ts';
 
+it('sums incident pitching stats only when every game has coverage', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 123, preset: 'short' });
+  const team = String(db.prepare('SELECT home_team_id FROM scheduled_games LIMIT 1').get()?.home_team_id);
+  const ids = db.prepare('SELECT id FROM scheduled_games WHERE home_team_id=? ORDER BY slate LIMIT 2').all(team).map(({ id }) => String(id));
+  const player = String(db.prepare("SELECT id FROM club_roster WHERE team_id=? AND role='pitcher' ORDER BY slot LIMIT 1").get(team)?.id);
+  const pitch = { playerId: player, started: true, outs: 3, hits: 0, runs: 0, walks: 0, strikeouts: 1, pitches: 12, details: { earnedRuns: 0, hitBatters: 0, wildPitches: 2, balks: 1, pickoffs: 1 } };
+  const run = db.prepare("INSERT INTO league_game_runs(game_id,inputs,snapshot,cursor,status,inning,batting,away_runs,home_runs,away_hits,home_hits,away_errors,home_errors) VALUES (?,?,'{}',0,'final',9,'home',0,0,0,0,0,0)");
+  const result = db.prepare("INSERT INTO league_game_results(game_id,completed_at,box_score,home_runs_by_batter,detail_retained) VALUES (?,0,?,'{}',0)");
+  const write = (index: number, version: number) => {
+    run.run(ids[index], JSON.stringify({ engine: 7 }));
+    result.run(ids[index], JSON.stringify({ home: { batting: [], pitchingAppearances: [pitch], details: { scoringVersion: version } } }));
+  };
+  write(0, 4);
+  expect(readPlayerStats(db, 'continental-1', player)[0].pitching).toMatchObject({ wildPitches: 2, balks: 1, pickoffs: 1 });
+  write(1, 3);
+  expect(readPlayerStats(db, 'continental-1', player)[0].pitching).toMatchObject({ wildPitches: null, balks: null, pickoffs: null });
+});
+
 it('orders clubs by games behind when they have played different numbers of games', () => {
   const early = [
     { teamId: 'a', wins: 1, losses: 0 },
@@ -44,7 +63,7 @@ it('aggregates retained box credits and keeps rates unknown when historical inpu
       .all(team)
       .map(({ id }) => String(id));
     const player = database.prepare(
-      'SELECT id FROM roster_players WHERE team_id = ? AND role = ? ORDER BY slot LIMIT 1',
+      'SELECT id FROM club_roster WHERE team_id = ? AND role = ? ORDER BY slot LIMIT 1',
     );
     const batter = String(player.get(team, 'batter')?.id);
     const pitcher = String(player.get(team, 'pitcher')?.id);
@@ -142,7 +161,7 @@ it('aggregates retained box credits and keeps rates unknown when historical inpu
       outs: 24,
     });
     database
-      .prepare("UPDATE roster_players SET player = json_remove(player, '$.traits') WHERE id = ?")
+      .prepare("UPDATE players SET player = json_remove(player, '$.traits') WHERE id = ?")
       .run(batter);
     expect(readPlayerStats(database, seasonId, batter)[0]).not.toHaveProperty('traits');
   } finally {

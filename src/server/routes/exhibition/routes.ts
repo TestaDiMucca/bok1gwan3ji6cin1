@@ -3,13 +3,19 @@ import { exhibitionScenarios } from '#fixtures/exhibition-scenarios';
 import { createExhibitionSession } from '#server/exhibition/session';
 import { registerTournament } from './tournament.ts';
 
-export function registerExhibition(app: FastifyInstance, pitchMs: () => number) {
-  registerTournament(app, pitchMs);
+export function registerExhibition(
+  app: FastifyInstance,
+  pitchMs: () => number,
+  fieldDelayMs: () => number = () => 2_000,
+  paused: () => boolean = () => false,
+) {
+  registerTournament(app, pitchMs, fieldDelayMs, paused);
   const onError = (error: unknown) => app.log.error(error);
-  const session = createExhibitionSession(pitchMs, onError);
+  const session = createExhibitionSession(pitchMs, onError, undefined, paused);
   const scenarios = new Map<string, ReturnType<typeof createExhibitionSession>>(
     exhibitionScenarios.map(
-      (scenario) => [scenario.id, createExhibitionSession(pitchMs, onError, scenario)] as const,
+      (scenario) =>
+        [scenario.id, createExhibitionSession(pitchMs, onError, scenario, paused)] as const,
     ),
   );
   app.addHook('onClose', (_instance, done) => {
@@ -26,12 +32,16 @@ export function registerExhibition(app: FastifyInstance, pitchMs: () => number) 
       },
     },
     (request, reply) => {
-      return reply.header('Cache-Control', 'no-store').send(session.read(request.query.after));
+      return reply
+        .header('Cache-Control', 'no-store')
+        .send({ ...session.read(request.query.after), fieldInactiveDelayMs: fieldDelayMs() });
     },
   );
 
   app.post('/api/exhibition/start', (_request, reply) => {
-    return reply.header('Cache-Control', 'no-store').send(session.start());
+    return reply
+      .header('Cache-Control', 'no-store')
+      .send({ ...session.start(), fieldInactiveDelayMs: fieldDelayMs() });
   });
 
   app.get('/api/exhibition/scenarios', (_request, reply) => {
@@ -50,7 +60,9 @@ export function registerExhibition(app: FastifyInstance, pitchMs: () => number) 
     ({ params, query }, reply) => {
       const scenario = scenarios.get(params.id);
       return scenario
-        ? reply.header('Cache-Control', 'no-store').send(scenario.read(query.after))
+        ? reply
+            .header('Cache-Control', 'no-store')
+            .send({ ...scenario.read(query.after), fieldInactiveDelayMs: fieldDelayMs() })
         : reply.code(404).send({ error: 'scenario-not-found' });
     },
   );
@@ -60,7 +72,9 @@ export function registerExhibition(app: FastifyInstance, pitchMs: () => number) 
     ({ params }, reply) => {
       const scenario = scenarios.get(params.id);
       return scenario
-        ? reply.header('Cache-Control', 'no-store').send(scenario.start())
+        ? reply
+            .header('Cache-Control', 'no-store')
+            .send({ ...scenario.start(), fieldInactiveDelayMs: fieldDelayMs() })
         : reply.code(404).send({ error: 'scenario-not-found' });
     },
   );

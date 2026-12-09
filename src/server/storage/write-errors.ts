@@ -5,6 +5,7 @@ interface WriteError {
   readonly message: string;
   readonly stack?: string;
   readonly code?: string;
+  readonly statusCode?: number;
   readonly errcode?: number;
   readonly errstr?: string;
 }
@@ -26,6 +27,7 @@ export function serializeWriteError(value: unknown): WriteError {
     message,
     stack: typeof fields.stack === 'string' ? fields.stack : undefined,
     code: typeof fields.code === 'string' ? fields.code : undefined,
+    statusCode: typeof fields.statusCode === 'number' ? fields.statusCode : undefined,
     errcode: typeof fields.errcode === 'number' ? fields.errcode : undefined,
     errstr: typeof fields.errstr === 'string' ? fields.errstr : undefined,
   };

@@ -1,0 +1,140 @@
+import Fastify, { type FastifyServerOptions } from 'fastify';
+import type { LeaguePacing } from '#server/league/running/slate-runner';
+import { createHostPlayback } from '#server/league/running/host-playback';
+import { recordPlaybackPause } from '#server/league/running/world-pause-timing';
+import { registerWorld } from './register-world.ts';
+import type { openInstallation, WorldStorage } from './installation.ts';
+import { catalogWorlds } from './catalog.ts';
+import { removeWorldFiles } from './deletion.ts';
+import { conflict } from '#server/management/errors';
+
+type Installation = ReturnType<typeof openInstallation>;
+export interface RuntimeOptions {
+  logger?: FastifyServerOptions['logger'];
+  pacing?: LeaguePacing;
+  exhibitionPitchMs: number;
+  bootstrap: boolean;
+}
+export function worldRuntimeManager(installation: Installation, options: RuntimeOptions) {
+  const runtimes = new Map<
+    string,
+    {
+      context: WorldStorage;
+      app: ReturnType<typeof Fastify>;
+      host: ReturnType<typeof createHostPlayback>;
+    }
+  >();
+  const pending = new Set<string>();
+  const now = options.pacing?.now ?? Date.now;
+  function phase(id: string, status: string, pausedAt?: number) {
+    installation.catalog
+      .prepare(
+        'INSERT INTO world_lifecycle(world_id,phase,paused_at) VALUES(?,?,?) ON CONFLICT(world_id) DO UPDATE SET phase=excluded.phase,paused_at=coalesce(excluded.paused_at,world_lifecycle.paused_at)',
+      )
+      .run(id, status, pausedAt ?? null);
+    installation.catalog
+      .prepare('UPDATE worlds SET status=? WHERE id=?')
+      .run(status === 'running' ? 'running' : status === 'deleting' ? 'deleting' : 'paused', id);
+  }
+  async function open(context: WorldStorage) {
+    const child = Fastify({ logger: options.logger ?? false });
+    const host = createHostPlayback(
+      context.database,
+      context.directory,
+      options.pacing,
+      options.exhibitionPitchMs,
+      (error) => child.log.error(error),
+      context.world.status !== 'running',
+    );
+    child.addHook('onClose', async () => {
+      await host.close();
+    });
+    try {
+      registerWorld(child, context, host, options.bootstrap, options.pacing);
+      await child.ready();
+      const runtime = { context, app: child, host };
+      runtimes.set(context.world.id, runtime);
+      const saved = installation.catalog
+        .prepare('SELECT phase,paused_at FROM world_lifecycle WHERE world_id=?')
+        .get(context.world.id);
+      if (saved?.phase === 'pausing') {
+        const at = recordPlaybackPause(context.database, Number(saved.paused_at ?? now()));
+        phase(context.world.id, 'paused', at);
+      }
+      if (saved?.phase === 'resuming') {
+        await host.resumeWorld(Number(saved.paused_at));
+        phase(context.world.id, 'running');
+      }
+      return runtime;
+    } catch (error) {
+      await child.close();
+      throw error;
+    }
+  }
+  async function exclusive<T>(id: string, work: () => Promise<T>) {
+    if (pending.has(id)) conflict('A world operation is already in progress.');
+    pending.add(id);
+    try {
+      return await work();
+    } finally {
+      pending.delete(id);
+    }
+  }
+  async function pause(id: string) {
+    return exclusive(id, async () => {
+      const runtime = runtimes.get(id);
+      if (!runtime) conflict('World is not available.');
+      if (runtime.host.busy()) conflict('Wait for world maintenance to finish.');
+      phase(id, 'pausing', now());
+      const at = await runtime.host.pauseWorld();
+      phase(id, 'paused', at);
+    });
+  }
+  async function resume(id: string) {
+    return exclusive(id, async () => {
+      const runtime = runtimes.get(id);
+      if (!runtime) conflict('World is not available.');
+      const saved = installation.catalog
+        .prepare('SELECT paused_at FROM world_lifecycle WHERE world_id=?')
+        .get(id);
+      if (!runtime.host.paused()) return;
+      const at = Number(saved?.paused_at ?? now());
+      phase(id, 'resuming', at);
+      await runtime.host.resumeWorld(at);
+      phase(id, 'running');
+    });
+  }
+  async function remove(id: string) {
+    return exclusive(id, async () => {
+      const world = catalogWorlds(installation.catalog).find((value) => value.id === id);
+      if (!world) conflict('World is not available.');
+      const runtime = runtimes.get(id);
+      if (runtime?.host.busy()) conflict('Wait for world maintenance to finish.');
+      phase(id, 'deleting');
+      runtimes.delete(id);
+      await runtime?.app.close();
+      installation.release(id);
+      await removeWorldFiles(installation.directory, world);
+      installation.catalog.prepare('DELETE FROM world_editors WHERE world_id=?').run(id);
+    });
+  }
+  return {
+    get: (id: string) => runtimes.get(id),
+    open,
+    pause,
+    resume,
+    remove,
+    async ready() {
+      for (const world of catalogWorlds(installation.catalog))
+        if (world.status === 'deleting') await remove(world.id);
+      for (const context of [...installation.worlds]) await open(context);
+    },
+    async close() {
+      const results = await Promise.allSettled(
+        [...runtimes.values()].map((runtime) => runtime.app.close()),
+      );
+      const failed = results.find((result) => result.status === 'rejected');
+      if (failed?.status === 'rejected') throw failed.reason;
+    },
+  };
+}

@@ -9,6 +9,7 @@ import {
   draftPlayer,
   listPlayers,
   saveUnsignedPlayer,
+  rerollUnsignedPlayer,
   unsignedPlayer,
 } from '#server/management/players/player-directory';
 import { readWorld } from '#server/management/world/world';
@@ -22,7 +23,12 @@ export function registerPlayerDirectory(app: FastifyInstance, db: DatabaseSync) 
   const path = '/api/manage/players';
   const leaders = createLeaderboardReader(db);
   app.get<{
-    Querystring: { search?: string; page?: string; position?: string | string[]; reserve?: string };
+    Querystring: {
+      search?: string;
+      page?: string;
+      position?: string | string[];
+      unsigned?: string;
+    };
   }>(path, (req) => {
     requireSession(db, req);
     const search = String(req.query.search ?? '')
@@ -31,16 +37,12 @@ export function registerPlayerDirectory(app: FastifyInstance, db: DatabaseSync) 
     const page = Number(req.query.page);
     const requested = [req.query.position ?? []].flat();
     const positions = directoryPositions.filter((position) => requested.includes(position));
-    const reserve =
-      typeof req.query.reserve === 'string'
-        ? req.query.reserve.trim().slice(0, 120) || undefined
-        : undefined;
     const result = listPlayers(
       db,
       search,
       Number.isSafeInteger(page) && page > 1 ? Math.min(page - 1, 2000) * 50 : 0,
       positions,
-      reserve,
+      req.query.unsigned === '1',
     );
     const stats = new Map<string, PlayerSeasonStats>();
     const leagues = new Set(result.entries.flatMap(({ club }) => (club ? [club.leagueId] : [])));
@@ -76,12 +78,13 @@ export function registerPlayerDirectory(app: FastifyInstance, db: DatabaseSync) 
   app.get<{ Params: PlayerParams }>(`${path}/:id`, (req) => {
     requireSession(db, req);
     const player = unsignedPlayer(db, req.params.id);
-    const caps =
-      player.reserveLeague &&
-      db
-        .prepare('SELECT portrait_caps AS caps FROM leagues WHERE id=?')
-        .get(player.reserveLeague.id)?.caps;
-    return { player, cities: readWorld(db).cities, portraitCaps: caps !== 0 };
+    return { player, cities: readWorld(db).cities };
+  });
+  app.post<{ Params: PlayerParams }>(`${path}/:id/reroll`, (req) => {
+    const { account } = requireSession(db, req);
+    const player = rerollUnsignedPlayer(db, req.params.id, req.body);
+    activity(db, account.username, 'Re-rolled player', player.id);
+    return player;
   });
   app.put<{ Params: PlayerParams }>(`${path}/:id`, (req) => {
     const { account } = requireSession(db, req);

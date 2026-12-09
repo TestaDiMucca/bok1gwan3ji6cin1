@@ -13,8 +13,10 @@ export function selectPitch(
 ): Pitch {
   const [first, ...other] = repertoire;
   const choices: Weights<PitchOffering> = [
-    [first, tuning.mix[first.kind]],
-    ...other.map((offering) => [offering, tuning.mix[offering.kind]] as const),
+    [first, first.usage ?? tuning.mix[first.kind] ?? 0.8],
+    ...other.map(
+      (offering) => [offering, offering.usage ?? tuning.mix[offering.kind] ?? 0.8] as const,
+    ),
   ];
   const offering = weightedChoice(choices, random());
   const velocity = Math.round(offering.velocity + (random() * 2 - 1) * tuning.velocitySpread);

@@ -11,6 +11,8 @@ import {
   type LeagueSlate,
 } from '#models/league/league';
 import { displayPlayerName } from '#server/players/display-name';
+import { createBoxSeasonReader } from '#server/league/stats/box-season-totals';
+import { liveScorebug } from './live-scorebug.ts';
 import { readClock } from '#server/league/clock-repository';
 
 interface GameRow {
@@ -41,6 +43,7 @@ interface GameRow {
   homeLinkSeason: number | null;
   awayLinkSeason: number | null;
   state: 'live' | 'final' | null;
+  snapshot: string | null;
   forfeitingSide: 'away' | 'home' | null;
   winningName: string | null;
   losingName: string | null;
@@ -60,6 +63,7 @@ interface GameRow {
 const gamesQuery = `
   SELECT g.id, g.slate, g.phase, g.scheduled_at AS scheduledAt, g.home_time_zone AS homeTimeZone,
          g.away_season_id AS awaySeasonId, hd.league_id AS homeLeagueId, ad.league_id AS awayLeagueId, g.playoff_series AS seriesId, g.playoff_game AS gameNumber, r.status AS state, r.inning, r.batting,
+         CASE WHEN r.status = 'live' THEN r.snapshot END AS snapshot,
          f.forfeiting_side AS forfeitingSide,w.player ->> '$.name' AS winningName,
          l.player ->> '$.name' AS losingName,sv.player ->> '$.name' AS saveName,
          CASE f.forfeiting_side WHEN 'away' THEN 0 WHEN 'home' THEN 9 ELSE r.away_runs END AS awayRuns, r.away_hits AS awayHits, r.away_errors AS awayErrors,
@@ -80,14 +84,26 @@ const gamesQuery = `
   LEFT JOIN season_club_branding ab ON ab.season_id=aws.id AND ab.team_id=a.id
   LEFT JOIN league_game_runs AS r ON r.game_id = g.id
   LEFT JOIN league_game_results AS f ON f.game_id = g.id
-  LEFT JOIN roster_players w ON w.id=f.pitching_decisions ->> '$.winningPitcherId'
-  LEFT JOIN roster_players l ON l.id=f.pitching_decisions ->> '$.losingPitcherId'
-  LEFT JOIN roster_players sv ON sv.id=f.pitching_decisions ->> '$.savePitcherId'
+  LEFT JOIN club_roster w ON w.id=f.pitching_decisions ->> '$.winningPitcherId'
+  LEFT JOIN club_roster l ON l.id=f.pitching_decisions ->> '$.losingPitcherId'
+  LEFT JOIN club_roster sv ON sv.id=f.pitching_decisions ->> '$.savePitcherId'
 `;
+
+const scorebugSeasonReaders = new WeakMap<DatabaseSync, ReturnType<typeof createBoxSeasonReader>>();
+
+function scorebugSeasonReader(database: DatabaseSync) {
+  let reader = scorebugSeasonReaders.get(database);
+  if (!reader) {
+    reader = createBoxSeasonReader(database);
+    scorebugSeasonReaders.set(database, reader);
+  }
+  return reader;
+}
 
 function gameFromRow(
   row: GameRow,
   records: ReadonlyMap<string, SeasonRecord>,
+  database: DatabaseSync,
 ): LeagueScheduledGame {
   return {
     id: row.id,
@@ -102,6 +118,11 @@ function gameFromRow(
           state: row.state,
           inning: row.inning,
           batting: row.batting,
+          ...(row.state === 'live' && {
+            liveScorebug: liveScorebug(row.snapshot, (game) =>
+              game.boxScore ? scorebugSeasonReader(database)(row.id, game).seasonBox : undefined,
+            ),
+          }),
           ...(row.forfeitingSide && { forfeitingSide: row.forfeitingSide }),
           away: {
             runs: row.awayRuns,
@@ -185,7 +206,11 @@ export function readPlayoffGames(database: DatabaseSync, seasonId: string): Play
   return rows.map((row) => {
     if (row.seriesId === null || row.gameNumber === null)
       throw new Error(`Invalid playoff schedule row ${row.id}.`);
-    return { ...gameFromRow(row, records), seriesId: row.seriesId, gameNumber: row.gameNumber };
+    return {
+      ...gameFromRow(row, records, database),
+      seriesId: row.seriesId,
+      gameNumber: row.gameNumber,
+    };
   });
 }
 
@@ -222,7 +247,7 @@ export function readSlate(
     {
       number,
       totalSlates,
-      games: (rows as unknown as GameRow[]).map((row) => gameFromRow(row, records)),
+      games: (rows as unknown as GameRow[]).map((row) => gameFromRow(row, records, database)),
     },
     readClock(database, seasonId),
     now,
@@ -321,7 +346,7 @@ function readSlateRange(
     .all(seasonId, first, last) as unknown as GameRow[];
   const clock = readClock(database, seasonId);
   const records = calendarRecords(database, seasonId);
-  for (const row of rows) slates[row.slate - first].games.push(gameFromRow(row, records));
+  for (const row of rows) slates[row.slate - first].games.push(gameFromRow(row, records, database));
   return slates.map((slate) => {
     const full = slateStatus(slate, clock, now);
     return teamId === undefined
@@ -349,7 +374,7 @@ export function readTeamGames(
     )
     .all(seasonId, teamId, teamId) as unknown as GameRow[];
   const records = calendarRecords(database, seasonId);
-  return rows.map((row) => gameFromRow(row, records));
+  return rows.map((row) => gameFromRow(row, records, database));
 }
 
 function calendarRecords(database: DatabaseSync, seasonId: string): Map<string, SeasonRecord> {

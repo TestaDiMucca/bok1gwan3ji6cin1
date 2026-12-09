@@ -23,7 +23,7 @@ it('persists a pregame forfeit once and credits only the decision and injury clo
     const losingClub = String(game.away);
     const winner = String(game.home);
     const players = db
-      .prepare('SELECT id FROM roster_players WHERE team_id=? ORDER BY id')
+      .prepare('SELECT id FROM club_roster WHERE team_id=? ORDER BY id')
       .all(losingClub);
     for (const { id } of players.slice(0, 18)) placeOnInjuredList(db, String(id), 1);
     const play = () =>

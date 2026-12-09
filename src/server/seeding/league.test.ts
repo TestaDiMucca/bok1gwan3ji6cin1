@@ -63,12 +63,20 @@ describe('league seeding', () => {
       expect(lineup.find(({ position }) => position === 'C')?.fieldingProfile?.exchange).toBeTypeOf(
         'number',
       );
-      for (const { repertoire } of rotation) {
-        expect(repertoire[0].kind).toBe('fastball');
-        expect(new Set(repertoire.map(({ kind }) => kind)).size).toBe(3);
-        expect(repertoire.slice(1).every(({ velocity }) => velocity < repertoire[0].velocity)).toBe(
-          true,
-        );
+      for (const { repertoire, quirks } of [...rotation, ...bullpen]) {
+        expect(new Set(repertoire.map(({ kind }) => kind)).size).toBe(repertoire.length);
+        if (quirks?.some(({ key }) => key === 'kbSpecialist')) {
+          expect(repertoire[0].kind).toBe('knuckleball');
+          expect(repertoire[1].kind).toBe('fastball');
+          expect(repertoire.length).toBeGreaterThanOrEqual(2);
+          expect(repertoire.length).toBeLessThanOrEqual(3);
+        } else {
+          expect(repertoire[0].kind).toBe('fastball');
+          expect(repertoire).toHaveLength(3);
+          expect(
+            repertoire.slice(1).every(({ velocity }) => velocity < repertoire[0].velocity),
+          ).toBe(true);
+        }
       }
     }
   });

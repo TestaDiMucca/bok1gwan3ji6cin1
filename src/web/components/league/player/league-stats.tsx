@@ -2,7 +2,7 @@ import { Link, useSearchParams } from 'react-router';
 import { leaguePath, playoffSchedulePath, teamPath } from '#api/league-path';
 import { leagueCopy as copy } from '#copy/en/league';
 import { playoffCopy } from '#copy/en/playoffs';
-import type { ClubStanding, DivisionStandings } from '#models/league/league-stats';
+import type { ClubStanding, DivisionStandings, TeamSeasonForm } from '#models/league/league-stats';
 import type { ReactNode } from 'react';
 import { useLeagueId } from '#hooks/use-league-scope';
 
@@ -54,22 +54,63 @@ export function RunDifferentialCell({ value }: { value?: number }) {
   );
 }
 
-export function StandingsTables({ divisions }: { divisions: readonly DivisionStandings[] }) {
+export function StandingsTables({
+  divisions,
+  formByTeam,
+  wildCard = false,
+}: {
+  divisions: readonly DivisionStandings[];
+  formByTeam: ReadonlyMap<string, TeamSeasonForm>;
+  wildCard?: boolean;
+}) {
   const leagueId = useLeagueId();
   const playoffsSet = divisions.some(({ clubs }) =>
     clubs.some(({ playoffSeed }) => playoffSeed !== undefined),
   );
-  const columns: Column[] = ['wins', 'losses', 'percentage', 'gamesBack', 'runDifferential'];
+  const columns: Column[] = [
+    'wins',
+    'losses',
+    'percentage',
+    'gamesBack',
+    'lastTen',
+    'streak',
+    'runDifferential',
+  ];
   if (playoffsSet) columns.push('playoffSeed');
+
+  const ordered = divisions
+    .flatMap(({ clubs }) => clubs)
+    .sort((a, b) => (a.playoffRace?.seed ?? 0) - (b.playoffRace?.seed ?? 0));
+  const contenders = ordered.filter(({ playoffRace }) => playoffRace?.berth === 'wildCard');
+  const cutoff = contenders[0];
+  const sections = wildCard
+    ? [
+        {
+          id: 'division-leaders',
+          name: copy.divisionLeaders,
+          clubs: ordered
+            .filter(({ playoffRace }) => playoffRace?.berth === 'division')
+            .map((club) => ({ ...club, gamesBack: 0 })),
+        },
+        {
+          id: 'wild-card',
+          name: copy.wildCardRace,
+          clubs: contenders.map((club) => ({
+            ...club,
+            gamesBack: cutoff ? (cutoff.wins - club.wins + club.losses - cutoff.losses) / 2 : 0,
+          })),
+        },
+      ]
+    : divisions;
 
   return (
     <div className="league-sections">
-      {divisions.map(({ id, name, clubs }) => (
+      {sections.map(({ id, name, clubs }) => (
         <section className="league-panel" key={id}>
           <h3>{name}</h3>
           <StatTable label={name} name={copy.team} columns={columns}>
-            {clubs.map(
-              ({
+            {clubs.map((standing) => {
+              const {
                 team,
                 wins,
                 losses,
@@ -78,8 +119,19 @@ export function StandingsTables({ divisions }: { divisions: readonly DivisionSta
                 runsFor,
                 runsAgainst,
                 playoffSeed,
-              }) => (
-                <tr key={team.id}>
+              } = standing;
+              const form = formByTeam.get(team.id);
+              return (
+                <tr
+                  key={team.id}
+                  className={
+                    wildCard &&
+                    id === 'wild-card' &&
+                    standing.playoffRace?.seed === divisions.length + 1
+                      ? 'wild-card-cutoff'
+                      : undefined
+                  }
+                >
                   <th scope="row">
                     <Link to={teamPath(team, leagueId)}>{team.name}</Link>
                   </th>
@@ -87,6 +139,8 @@ export function StandingsTables({ divisions }: { divisions: readonly DivisionSta
                   <td>{losses}</td>
                   <td>{percentage === null ? '–' : rate(percentage)}</td>
                   <td>{gamesBack === 0 ? '–' : gamesBack}</td>
+                  <td>{form ? copy.recordLabel(form.lastTen.wins, form.lastTen.losses) : '–'}</td>
+                  <td>{form ? copy.streakLabel(form.streak.winning, form.streak.games) : '–'}</td>
                   <RunDifferentialCell value={runsFor - runsAgainst} />
                   {playoffsSet && (
                     <td>
@@ -94,8 +148,8 @@ export function StandingsTables({ divisions }: { divisions: readonly DivisionSta
                     </td>
                   )}
                 </tr>
-              ),
-            )}
+              );
+            })}
           </StatTable>
         </section>
       ))}

@@ -1,0 +1,107 @@
+.player-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: var(--space-lg);
+  list-style: none;
+  padding: 0;
+}
+.player-card-link {
+  display: block;
+  height: 100%;
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  text-decoration: none;
+}
+.player-card-link:hover {
+  border-color: var(--primary);
+  background: var(--accent);
+}
+.player-summary-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  min-width: 0;
+  text-align: start;
+  font-weight: normal;
+}
+.player-card-portrait {
+  position: relative;
+  width: 4.5rem;
+  flex-shrink: 0;
+}
+.player-card-portrait > .player-portrait {
+  width: 4.5rem;
+  height: auto;
+  flex-shrink: 0;
+}
+.player-summary-details {
+  display: grid;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+.player-summary-name {
+  font-size: var(--font-size-subheading);
+  overflow-wrap: anywhere;
+}
+.player-summary-positions {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-end: 0;
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 0.15rem;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.player-position-capsule {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-radius: 999px;
+  padding: 0.05rem 0.35rem;
+  font-size: calc(var(--font-size-xs) * 0.8);
+  font-weight: 700;
+  line-height: 1.25;
+}
+.player-team-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--font-size-xs);
+}
+.player-league-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.player-league-icon .portrait-sample-mark {
+  width: 1.5em;
+  height: 1.5em;
+}
+.player-team-name {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  padding: 0.15em 0.4em;
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+.player-preview-tooltip {
+  max-width: min(23rem, calc(100vw - 1.5rem));
+  background: var(--card);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  padding: 0;
+  box-shadow: 0 0.3rem 1rem var(--overlay-shadow);
+}
+.player-preview-name {
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+
+.player-preview-name:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+  border-radius: var(--radius-sm);
+}

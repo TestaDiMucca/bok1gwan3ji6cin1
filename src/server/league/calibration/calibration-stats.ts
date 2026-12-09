@@ -1,9 +1,15 @@
+import { createCalibrationDistributions } from './calibration-distributions.ts';
+import {
+  calibrationEventCounts,
+  recordCalibrationEvent,
+  type CalibrationEventCounts,
+} from './calibration-events.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ExhibitionTeam } from '#models/exhibition';
 import type {
   BattingSide,
   GameBoxScore,
-  GamePitchEvent,
+  GameEvent,
   PlayOutcome,
   TeamBoxScore,
 } from '#models/game-result';
@@ -18,6 +24,8 @@ function totals() {
   return {
     runs: 0,
     hits: 0,
+    doubles: 0,
+    triples: 0,
     atBats: 0,
     homeRuns: 0,
     strikeouts: 0,
@@ -57,6 +65,7 @@ type Club = {
 };
 type ResultRow = {
   inputs: string;
+  managerMoves: string | null;
   box: string;
   homers: string;
   counts_stats: number;
@@ -65,10 +74,12 @@ type ResultRow = {
 
 export function summarizeCalibration(db: DatabaseSync) {
   const stats = totals();
+  const eventCounts = calibrationEventCounts();
+  const populations = createCalibrationDistributions();
   const clubs = new Map<string, Club>();
   const rows = db
     .prepare(
-      `SELECT run.inputs, r.box_score AS box, r.home_runs_by_batter AS homers, r.counts_stats, r.forfeiting_side
+      `SELECT run.inputs, r.box_score AS box, r.home_runs_by_batter AS homers, r.counts_stats, r.forfeiting_side, r.manager_moves AS managerMoves
     FROM league_game_results r JOIN league_game_runs run ON run.game_id=r.game_id
     JOIN scheduled_games g ON g.id=r.game_id WHERE g.phase='regular' ORDER BY g.slate,g.slot,g.id`,
     )
@@ -100,18 +111,49 @@ export function summarizeCalibration(db: DatabaseSync) {
       (sum, value) => sum + value,
       0,
     );
-    recordMoves(stats, frozen);
+    populations.record(
+      frozen,
+      box,
+      JSON.parse(row.homers) as Record<string, number>,
+      row.managerMoves
+        ? JSON.parse(row.managerMoves)
+        : {
+            away: { openingChanges: 0, tacticalMoves: 0, substitutions: 0, mandatoryChanges: 0 },
+            home: { openingChanges: 0, tacticalMoves: 0, substitutions: 0, mandatoryChanges: 0 },
+          },
+    );
+    recordMoves(stats, frozen, eventCounts);
   }
   const clubGames = 2 * countedGames;
   return {
     games,
+    groundBallRate: average(eventCounts.groundBalls, eventCounts.fairContacts),
+    rispAverage: average(eventCounts.rispHits, eventCounts.rispAtBats),
+    steals: {
+      opportunities: eventCounts.takenPitchStealOpportunities,
+      attempts: eventCounts.stealAttempts,
+      attemptsPerOpportunity: average(
+        eventCounts.stealAttempts,
+        eventCounts.takenPitchStealOpportunities,
+      ),
+      successRate: average(eventCounts.stolenBases, eventCounts.stealAttempts),
+    },
+    knuckleballRate: average(eventCounts.knuckleballs, eventCounts.pitches),
+    differentiationMetrics: populations.report(db),
     forfeits: stats.forfeits,
     injuries: stats.injuries,
+    inGameInjuries: stats.injuries,
     runsPerClubGame: average(stats.runs, clubGames),
     avg: average(stats.hits, stats.atBats),
     strikeoutRate: average(stats.strikeouts, stats.pa),
     walkRate: average(stats.walks, stats.pa),
     homeRunRate: average(stats.homeRuns, stats.pa),
+    hitMix: {
+      singles: average(stats.hits - stats.doubles - stats.triples - stats.homeRuns, stats.hits),
+      doubles: average(stats.doubles, stats.hits),
+      triples: average(stats.triples, stats.hits),
+      homeRuns: average(stats.homeRuns, stats.hits),
+    },
     newStartersPerClubGame: average(stats.newBatters, stats.lineupComparisons),
     sameNineOrderChanges: stats.sameNineOrderChanges,
     primaryCatcherStartShare: topShare(clubs, 'catcher'),
@@ -171,6 +213,7 @@ function recordBox(stats: Totals, club: Club, team: ExhibitionTeam, box: TeamBox
     stats.pa += pa;
     stats.atBats += batter.atBats;
     stats.hits += batter.hits;
+    recordHitMix(stats, box, batter.playerId);
     stats.strikeouts += batter.strikeouts;
     stats.walks += batter.walks;
     if (!opening.has(batter.playerId) && !pitchers.has(batter.playerId)) stats.benchPa += pa;
@@ -191,7 +234,13 @@ function recordBox(stats: Totals, club: Club, team: ExhibitionTeam, box: TeamBox
   club.relief = relief;
 }
 
-function recordMoves(stats: Totals, frozen: FrozenGame) {
+function recordHitMix(stats: Totals, box: TeamBoxScore, playerId: string) {
+  const details = box.details?.batting[playerId];
+  stats.doubles += details?.doubles ?? 0;
+  stats.triples += details?.triples ?? 0;
+}
+
+function recordMoves(stats: Totals, frozen: FrozenGame, counts: CalibrationEventCounts) {
   // Replay the saved inputs because the host prunes detailed events during the season.
   const replay = createPlayback(frozen);
   const starters = {
@@ -203,6 +252,7 @@ function recordMoves(stats: Totals, frozen: FrozenGame) {
     const before = replay.snapshot().position;
     const event = replay.advance();
     if (!event) continue;
+    if (event.pitch) recordCalibrationEvent(counts, before, event, frozen.fixture[event.batting]);
     stats.injuries += event.injuries?.length ?? 0;
     const late =
       event.inning >= frozen.fixture.rules.regulationInnings - 3 &&
@@ -218,7 +268,7 @@ function recordMoves(stats: Totals, frozen: FrozenGame) {
 
 function recordSubstitutions(
   stats: Totals,
-  changes: GamePitchEvent['substitutions'],
+  changes: GameEvent['substitutions'],
   active: Record<BattingSide, string>,
   starters: Record<BattingSide, string>,
   late: boolean,

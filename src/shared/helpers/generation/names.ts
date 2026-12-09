@@ -9,7 +9,6 @@ export interface PersonalNamePools {
 export interface LocationName {
   readonly name: string;
   readonly abbreviation: string;
-  readonly timeZone?: string;
 }
 
 export function generatePlayerName(pools: PersonalNamePools, random: Random) {

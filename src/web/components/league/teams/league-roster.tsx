@@ -7,6 +7,7 @@ import type {
   LeagueTeamSummary,
 } from '#models/league/league';
 import { PlayerLink } from '#components/league/player/league-stats';
+import { displayPositions } from '#components/players/position-display';
 
 export function LeagueRoster({ detail }: { detail: LeagueTeamDetail }) {
   return (
@@ -37,6 +38,7 @@ export function LeagueRoster({ detail }: { detail: LeagueTeamDetail }) {
             <thead>
               <tr>
                 <th scope="col">{copy.player}</th>
+                <th scope="col">{copy.position}</th>
                 <th scope="col">{copy.gamesRemaining}</th>
               </tr>
             </thead>
@@ -46,6 +48,12 @@ export function LeagueRoster({ detail }: { detail: LeagueTeamDetail }) {
                   <th scope="row">
                     <PlayerLink player={player} />
                   </th>
+                  <td>
+                    {displayPositions([
+                      player.position ?? 'P',
+                      ...(player.secondaryPositions ?? []),
+                    ]).join(' / ')}
+                  </td>
                   <td>{player.gamesRemaining}</td>
                 </tr>
               ))}
@@ -90,7 +98,11 @@ function PositionPlayers({
                   <PlayerLink player={player} />
                 </span>
               </th>
-              <td>{[player.position, ...(player.secondaryPositions ?? [])].join(' / ')}</td>
+              <td>
+                {displayPositions([player.position, ...(player.secondaryPositions ?? [])]).join(
+                  ' / ',
+                )}
+              </td>
               <td>
                 <abbr title={copy.handedness[player.bats]}>{copy.handCode[player.bats]}</abbr> /{' '}
                 <abbr title={copy.handedness[player.throws]}>{copy.handCode[player.throws]}</abbr>

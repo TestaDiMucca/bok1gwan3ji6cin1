@@ -1,17 +1,20 @@
+import { EditorSection } from '#components/management/editors/editor-section';
+import { EditorDrillIn, useEditorNavigation } from '#components/management/editors/editor-dialog';
+import { useFormChanges } from '#hooks/use-form-changes';
+import { PlayerEditorScreen } from '#components/management/player/player-editor';
+import { TeamPlayerSetup } from '#components/management/player/team-player-setup';
+import { editorCopy } from '#copy/en/editors';
+import { IdentityMark } from '#components/portraits/appearance';
+import { AccordionGroup, AccordionSection } from '#components/ui/accordion';
+import { ClassBadge } from '#components/league/class-badge';
 import { LogoField, suggestedClubColors } from '#components/management/artwork/logo-field';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ClubFields } from '#components/management/club-fields';
 import { UniformFields } from '#components/management/artwork/uniform-fields';
-import {
-  EditPrompt,
-  FormPanel,
-  ManagementPage,
-  ReadStatus,
-  SaveStatus,
-} from '#components/management/forms';
+import { FormPanel, ManagementPage, ReadStatus, SaveStatus } from '#components/management/forms';
 import { managementCopy as copy } from '#copy/en/management';
-import { useManagementRead, useManagementWrite, useUnsavedEdits } from '#hooks/use-management';
+import { useManagementRead, useManagementWrite } from '#hooks/use-management';
 import { PlayerStatSummary } from '#components/management/player/player-stat-summary';
 import type { PlayerSeasonStats } from '#models/league/league-stats';
 import type { ManagedPlayer, ManagedTeam, WorldCity } from '#models/management';
@@ -21,6 +24,7 @@ type TeamEditorData = {
   players: ManagedPlayer[];
   stats: PlayerSeasonStats[];
   draftRevision: number;
+  draftManager?: string;
   draftCity?: string;
   draftDivision?: string;
   draftDivisions: { id: string; name: string }[];
@@ -30,7 +34,7 @@ type TeamEditorData = {
 export function ManageTeamPage() {
   const { id } = useParams();
   const read = useManagementRead<TeamEditorData>(`/api/manage/teams/${id}`);
-  const changes = useUnsavedEdits();
+  const changes = useFormChanges();
   const data = read.data;
   const trail = [
     { href: '/manage/leagues', label: copy.leagues },
@@ -40,21 +44,84 @@ export function ManageTeamPage() {
   ];
   return (
     <ManagementPage title={data?.team.name ?? copy.clubs} trail={trail}>
-      <EditPrompt blocker={changes.blocker} />
       {data ? (
         <>
-          <TeamIdentity
-            key={`club-${data.team.id}-${data.team.revision}`}
-            data={data}
-            refresh={read.refresh}
-            changed={(dirty) => changes.mark('club', dirty)}
-          />
-          <RosterForm
-            key={`roster-${data.team.id}-${data.team.revision}`}
-            data={data}
-            refresh={read.refresh}
-            changed={(dirty) => changes.mark('roster', dirty)}
-          />
+          <EditorSection
+            title={copy.clubSettings}
+            disabled={read.refreshing || Boolean(read.error)}
+            onClose={() => changes.mark('club', false)}
+            summary={
+              <>
+                <p className="portrait-identity">
+                  <IdentityMark kind="club" identity={data.team} />
+                  {data.team.name} <ClassBadge classification={data.team.classification} />
+                </p>
+                {data.team.motto && <p>{data.team.motto}</p>}
+                <dl>
+                  <div>
+                    <dt>{copy.park}</dt>
+                    <dd>{data.team.park}</dd>
+                  </div>
+                  <div>
+                    <dt>{copy.city}</dt>
+                    <dd>
+                      {
+                        data.cities.find((city) => city.id === (data.draftCity ?? data.team.cityId))
+                          ?.name
+                      }
+                    </dd>
+                  </div>
+                </dl>
+              </>
+            }
+          >
+            <TeamIdentity
+              data={data}
+              refresh={read.refresh}
+              changed={(dirty) => changes.mark('club', dirty)}
+            />
+          </EditorSection>
+          <EditorSection
+            title={copy.roster}
+            disabled={read.refreshing || Boolean(read.error)}
+            onClose={() => {
+              changes.mark('roster', false);
+              read.refresh();
+            }}
+            summary={
+              <dl>
+                <div>
+                  <dt>{copy.battingOrder}</dt>
+                  <dd>
+                    {data.players
+                      .filter(
+                        (player) => !player.retired && player.role === 'batter' && player.slot <= 9,
+                      )
+                      .map((player) => String(player.profile.name))
+                      .join(', ')}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{copy.rotation}</dt>
+                  <dd>
+                    {data.players
+                      .filter(
+                        (player) =>
+                          !player.retired && player.role === 'pitcher' && player.slot <= 5,
+                      )
+                      .map((player) => String(player.profile.name))
+                      .join(', ')}
+                  </dd>
+                </div>
+              </dl>
+            }
+          >
+            <RosterForm
+              data={data}
+              refresh={read.refresh}
+              changed={(dirty) => changes.mark('roster', dirty)}
+            />
+          </EditorSection>
           <section className="league-panel management-panel">
             <h2>{copy.players}</h2>
             <ul className="management-list">
@@ -92,8 +159,10 @@ function TeamIdentity({
   refresh: () => void;
 }) {
   const form = useManagementWrite();
+  const editor = useEditorNavigation();
   const navigate = useNavigate();
-  const { team, draftRevision, draftCity, draftDivision, draftDivisions, cities } = data;
+  const { team, draftRevision, draftCity, draftDivision, draftDivisions, draftManager, cities } =
+    data;
   const [logoId, setLogoId] = useState(team.logoId);
   const [uploading, setUploading] = useState(false);
   const [colors, setColors] = useState({
@@ -110,6 +179,7 @@ function TeamIdentity({
     if (result.ok) {
       changed(false);
       refresh();
+      editor?.saved();
     }
   }
   async function archive() {
@@ -128,6 +198,8 @@ function TeamIdentity({
       pending={form.pending || uploading}
       status={<SaveStatus {...form} />}
     >
+      <ClassBadge classification={team.classification} />
+      {team.motto && <p>{team.motto}</p>}
       <ClubFields
         club={team}
         cities={cities}
@@ -149,17 +221,35 @@ function TeamIdentity({
           )
         }
       />
-      <UniformFields uniform={team} colors={colors} />
-      <LogoField
-        kind="club"
-        identity={{ logoId, ...colors }}
-        busy={setUploading}
-        change={(artwork) => {
-          setLogoId(artwork?.id ?? null);
-          if (artwork) setColors(suggestedClubColors(artwork.colors));
-          changed(true);
-        }}
-      />
+      {!!team.managerOptions?.length && (
+        <label>
+          {copy.manager}
+          <select name="managerId" defaultValue={draftManager ?? ''}>
+            <option value="">{copy.incumbentManager}</option>
+            {team.managerOptions.map((manager) => (
+              <option key={manager.id} value={manager.id}>
+                {manager.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <AccordionGroup>
+        <AccordionSection title={editorCopy.artwork}>
+          <UniformFields uniform={team} colors={colors} />
+          <LogoField
+            kind="club"
+            identity={{ logoId, ...colors }}
+            busy={setUploading}
+            change={(artwork) => {
+              setLogoId(artwork?.id ?? null);
+              if (artwork) setColors(suggestedClubColors(artwork.colors));
+              changed(true);
+              editor?.mark(true);
+            }}
+          />
+        </AccordionSection>
+      </AccordionGroup>
       <button type="button" onClick={() => void archive()}>
         {copy.archiveClub}
       </button>
@@ -177,19 +267,24 @@ function RosterForm({
   refresh: () => void;
 }) {
   const form = useManagementWrite();
+  const editor = useEditorNavigation();
+  const [revision, setRevision] = useState(data.team.revision);
+  // Advance for our confirmed child write only. Unrelated edits must still conflict.
+  const playerSaved = () => setRevision((current) => current + 1);
   const batters = data.players.filter(({ role, retired }) => role === 'batter' && !retired);
   const pitchers = data.players.filter(({ role, retired }) => role === 'pitcher' && !retired);
   async function submit(fields: FormData) {
     const slots = (prefix: string, length: number) =>
       Array.from({ length }, (_, index) => fields.get(`${prefix}${index}`));
     const result = await form.write(`/api/manage/teams/${data.team.id}/roster`, 'PUT', {
-      revision: data.team.revision,
+      revision,
       lineup: slots('b', 9),
       rotation: slots('p', 5),
     });
     if (result.ok) {
       changed(false);
       refresh();
+      editor?.saved();
     }
   }
   return (
@@ -201,31 +296,67 @@ function RosterForm({
       pending={form.pending}
       status={<SaveStatus {...form} />}
     >
-      <RosterSlots
-        title={copy.battingOrder}
-        prefix="b"
-        players={batters}
-        stats={data.stats}
-        length={9}
-      />
-      <RosterSlots
-        title={copy.rotation}
-        prefix="p"
-        players={pitchers}
-        stats={data.stats}
-        length={5}
-      />
+      {data.team.setupOpen ? (
+        <div className="management-wide management-inline">
+          <EditorDrillIn
+            id="create-player"
+            title={editorCopy.createPlayer}
+            label={editorCopy.createPlayer}
+            requiresClean
+          >
+            <TeamPlayerSetup team={data.team} mode="create" refresh={refresh} />
+          </EditorDrillIn>
+          <EditorDrillIn
+            id="select-player"
+            title={editorCopy.selectPlayer}
+            label={editorCopy.selectPlayer}
+            requiresClean
+          >
+            <TeamPlayerSetup team={data.team} mode="select" refresh={refresh} />
+          </EditorDrillIn>
+        </div>
+      ) : (
+        <p>{editorCopy.setupClosed}</p>
+      )}
+      <AccordionGroup defaultOpen={[copy.battingOrder]}>
+        <AccordionSection title={copy.battingOrder}>
+          <RosterSlots
+            teamId={data.team.id}
+            playerSaved={playerSaved}
+            title={copy.battingOrder}
+            prefix="b"
+            players={batters}
+            stats={data.stats}
+            length={9}
+          />
+        </AccordionSection>
+        <AccordionSection title={copy.rotation}>
+          <RosterSlots
+            teamId={data.team.id}
+            playerSaved={playerSaved}
+            title={copy.rotation}
+            prefix="p"
+            players={pitchers}
+            stats={data.stats}
+            length={5}
+          />
+        </AccordionSection>
+      </AccordionGroup>
     </FormPanel>
   );
 }
 
 function RosterSlots({
+  teamId,
+  playerSaved,
   title,
   prefix,
   players,
   stats,
   length,
 }: {
+  teamId: string;
+  playerSaved: () => void;
   title: string;
   prefix: string;
   players: ManagedPlayer[];
@@ -260,6 +391,15 @@ function RosterSlots({
                 ))}
               </select>
             </label>
+            <EditorDrillIn
+              id={`player-${id}`}
+              title={String(players.find((player) => player.id === id)?.profile.name)}
+            >
+              <PlayerEditorScreen
+                path={`/api/manage/teams/${teamId}/players/${id}`}
+                onSaved={playerSaved}
+              />
+            </EditorDrillIn>
             <PlayerStatSummary
               role={players.find((player) => player.id === id)?.role}
               season={stats.find((stat) => stat.id === id)}

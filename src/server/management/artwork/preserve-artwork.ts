@@ -18,8 +18,17 @@ export function captureBranding(
   const uniformStyles = columns.some(({ name }) => name === 'cap_style')
     ? ',cap_style,jersey_style'
     : '';
+  const leagueColumns = db.prepare(`PRAGMA ${schema}.table_info(leagues)`).all();
+  const leagueColor = leagueColumns.some(({ name }) => name === 'color') ? ',color' : '';
+  const playerTable = db
+    .prepare(`SELECT 1 FROM ${schema}.sqlite_schema WHERE type='table' AND name='players'`)
+    .get()
+    ? 'players'
+    : 'roster_players';
   return {
-    leagues: db.prepare(`SELECT id,logo_id,portrait_caps,accent FROM ${schema}.leagues`).all(),
+    leagues: db
+      .prepare(`SELECT id,logo_id,portrait_caps,accent${leagueColor} FROM ${schema}.leagues`)
+      .all(),
     clubs: db
       .prepare(
         `SELECT id,logo_id,primary_color,secondary_color${uniformStyles} FROM ${schema}.teams`,
@@ -27,16 +36,24 @@ export function captureBranding(
       .all(),
     players: db
       .prepare(
-        `SELECT id,player -> '$.portrait' AS portrait FROM ${schema}.roster_players WHERE json_type(player,'$.portrait')='object'`,
+        `SELECT id,player -> '$.portrait' AS portrait FROM ${schema}.${playerTable} WHERE json_type(player,'$.portrait')='object'`,
       )
       .all(),
   };
 }
 
 export function restoreBranding(db: DatabaseSync, previous: WorldBranding) {
-  const league = db.prepare('UPDATE leagues SET logo_id=?,portrait_caps=?,accent=? WHERE id=?');
+  const league = db.prepare(
+    'UPDATE leagues SET logo_id=?,portrait_caps=?,accent=?,color=? WHERE id=?',
+  );
   for (const row of previous.leagues)
-    league.run(row.logo_id, row.portrait_caps, row.accent, row.id);
+    league.run(
+      row.logo_id,
+      row.portrait_caps,
+      row.accent,
+      row.color ?? (row.accent === 'coast' ? '#285d83' : '#295444'),
+      row.id,
+    );
   const team = db.prepare(
     'UPDATE teams SET logo_id=?,primary_color=?,secondary_color=?,cap_style=?,jersey_style=? WHERE id=?',
   );
@@ -50,7 +67,7 @@ export function restoreBranding(db: DatabaseSync, previous: WorldBranding) {
       row.id,
     );
   const player = db.prepare(
-    "UPDATE roster_players SET player=json_set(player,'$.portrait',json(?)) WHERE id=?",
+    "UPDATE players SET player=json_set(player,'$.portrait',json(?)) WHERE id=?",
   );
   for (const row of previous.players) player.run(row.portrait, row.id);
 }

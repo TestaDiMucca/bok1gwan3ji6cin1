@@ -5,6 +5,7 @@ import type {
   DefensiveTouch,
   FieldingTiming,
   FieldPoint,
+  GameEvent,
   GamePitchEvent,
   RunnerMove,
 } from '#models/game-result';
@@ -37,43 +38,30 @@ export interface RunnerTrack {
   readonly track: MotionTrack & { readonly steps: MotionStep[] };
 }
 
-export function playTimeline(event: GamePitchEvent) {
-  const plate = { x: homePlate.x + event.pitch.x * 3, y: homePlate.y - event.pitch.y * 1.5 };
+export function playTimeline(event: GamePitchEvent): ReturnType<typeof timeline>;
+export function playTimeline(event: GameEvent): ReturnType<typeof timeline>;
+export function playTimeline(event: GameEvent) {
+  return timeline(event);
+}
+function timeline(event: GameEvent) {
+  const plate = {
+    x: homePlate.x + (event.pitch?.x ?? 0) * 3,
+    y: homePlate.y - (event.pitch?.y ?? 0) * 1.5,
+  };
   const pitchControl = { x: (mound.x + plate.x) / 2, y: (mound.y + plate.y) / 2 - 3 };
-  const steps: MotionStep[] = [{ at: pitchTime, point: plate, control: pitchControl }];
+  const steps: MotionStep[] = event.pitch
+    ? [{ at: pitchTime, point: plate, control: pitchControl }]
+    : [];
   const arrivals: TouchArrival[] = [];
-  let contactTrail: ContactTrail | undefined;
-
-  if (event.contact) {
-    const defense = event.play?.defense ?? [];
-    const flight = contactFlight(event.contact, plate, defense[0]);
-    contactTrail = {
-      path: flight.path,
-      start: pitchTime,
-      duration: (flight.pickup.at - pitchTime) / contactSpeed,
-    };
-    steps.push(...flight.steps);
-    appendDefense(
-      defense,
-      flight.pickup,
-      steps,
-      arrivals,
-      pitchTime,
-      event.contact.fielding,
-      flight.steps.length > 1,
-    );
-  } else if (event.pitch.outcome !== 'foul' && event.pitch.outcome !== 'hitByPitch') {
-    const reception = { at: catcherTime, point: fielders.C };
-    steps.push(reception);
-    if (event.runnerPlay)
-      appendDefense(event.runnerPlay.defense, reception, steps, arrivals, catcherTime);
-  }
+  const contactTrail = event.contact
+    ? appendContact(event, event.contact, plate, steps, arrivals)
+    : appendPitchOrIncident(event, steps, arrivals);
 
   const tracks = fielderTracks(arrivals);
   const coverage = event.contact
     ? appendCoverage(event.play?.coverage ?? [], arrivals, tracks)
     : undefined;
-  const runners = runnerTracks(playedRunners(event), arrivals, runnerStart(event), event.contact);
+  const runners = eventRunnerTracks(event, arrivals);
   if (event.contact) {
     rescaleAfterContact(steps);
     for (const track of tracks.values()) rescaleAfterContact(track.steps);
@@ -90,24 +78,113 @@ export function playTimeline(event: GamePitchEvent) {
   };
 }
 
-function playedRunners(event: GamePitchEvent): readonly RunnerMove[] {
-  const steal = event.runnerPlay;
-  return steal
-    ? [
-        {
-          playerId: steal.runnerId,
-          from: steal.from,
-          to: steal.to,
-          result: steal.outcome === 'caughtStealing' ? 'out' : 'safe',
-        },
-      ]
-    : (event.play?.runners ?? []);
+function appendContact(
+  event: GameEvent,
+  contact: BattedBall,
+  plate: FieldPoint,
+  steps: MotionStep[],
+  arrivals: TouchArrival[],
+): ContactTrail {
+  const defense = event.play?.defense ?? [];
+  const flight = contactFlight(contact, plate, defense[0]);
+  steps.push(...flight.steps);
+  appendDefense(
+    defense,
+    flight.pickup,
+    steps,
+    arrivals,
+    pitchTime,
+    contact.fielding,
+    flight.steps.length > 1,
+    contact.forceRace,
+  );
+  return {
+    path: flight.path,
+    start: pitchTime,
+    duration: (flight.pickup.at - pitchTime) / contactSpeed,
+  };
 }
 
-function runnerStart(event: GamePitchEvent) {
+function appendPitchOrIncident(
+  event: GameEvent,
+  steps: MotionStep[],
+  arrivals: TouchArrival[],
+): undefined {
+  if (!event.pitch) {
+    if (event.incident?.defense.length)
+      appendDefense(event.incident.defense, { at: 0, point: mound }, steps, arrivals, 0);
+    return undefined;
+  }
+  if (event.pitch.outcome === 'foul' || event.pitch.outcome === 'hitByPitch') return undefined;
+  const reception = { at: catcherTime, point: fielders.C };
+  steps.push(reception);
+  const defense = event.incident?.defense.length
+    ? event.incident.defense
+    : event.runnerPlay?.defense;
+  if (defense) appendDefense(defense, reception, steps, arrivals, catcherTime);
+  return undefined;
+}
+
+function eventRunnerTracks(event: GameEvent, arrivals: readonly TouchArrival[]) {
+  const caught =
+    event.play?.outcome === 'flyout' ||
+    event.play?.outcome === 'lineout' ||
+    event.play?.outcome === 'sacrificeFly';
+  return runnerTracks(
+    playedRunners(event),
+    arrivals,
+    runnerStart(event),
+    event.contact,
+    caught,
+    event.play?.heldRunnerIds,
+  );
+}
+
+function playedRunners(event: GameEvent): readonly RunnerMove[] {
+  const prior = event.runnerPlay
+    ? [event.runnerPlay, ...(event.runnerPlays ?? [])].map((play) => ({
+        playerId: play.runnerId,
+        from: play.from,
+        to: play.to,
+        result: play.outcome === 'caughtStealing' ? ('out' as const) : ('safe' as const),
+      }))
+    : [...(event.play?.runners ?? [])];
+  if (event.incident)
+    return mergeIncidentMoves(
+      prior,
+      event.incident.actions.map((action) => ({
+        playerId: action.runnerId,
+        from: action.from,
+        to: action.type === 'out' ? action.at : action.to,
+        result:
+          action.type === 'out'
+            ? ('out' as const)
+            : action.to === 4
+              ? ('run' as const)
+              : ('safe' as const),
+      })),
+    );
+  return prior;
+}
+
+function mergeIncidentMoves(
+  prior: readonly RunnerMove[],
+  incidents: readonly RunnerMove[],
+): RunnerMove[] {
+  const result = [...prior];
+  for (const move of incidents) {
+    const index = result.findIndex((existing) => existing.playerId === move.playerId);
+    if (index < 0) result.push(move);
+    else if (result[index].to === move.from) result[index] = { ...move, from: result[index].from };
+  }
+  return result;
+}
+
+function runnerStart(event: GameEvent) {
+  if (!event.pitch) return 0;
   return event.runnerPlay ||
-    event.pitch.outcome === 'inPlay' ||
-    event.pitch.outcome === 'hitByPitch'
+    event.pitch?.outcome === 'inPlay' ||
+    event.pitch?.outcome === 'hitByPitch'
     ? pitchTime
     : catcherTime;
 }
@@ -155,6 +232,7 @@ function appendDefense(
   start: number,
   timing?: FieldingTiming,
   rolled = false,
+  forceRace?: BattedBall['forceRace'],
 ) {
   if (!first) return;
   let lastPoint = hit.point;
@@ -175,7 +253,7 @@ function appendDefense(
 
   for (const [index, touch] of later.entries()) {
     const point = touchPoint(touch, hit.point);
-    const { departure, arrival } = throwTimes(lastTime, index === 0 ? timing : undefined);
+    const { departure, arrival } = defenseThrowTimes(lastTime, index, timing, forceRace);
     steps.push({ at: departure, point: lastPoint });
     const control =
       touch.fielder === holder
@@ -198,6 +276,17 @@ function appendDefense(
     lastTime = arrival;
     lastPoint = point;
   }
+}
+
+function defenseThrowTimes(
+  possession: number,
+  index: number,
+  timing?: FieldingTiming,
+  race?: BattedBall['forceRace'],
+) {
+  if (index === 1 && race?.relayReleaseMs !== undefined && race.firstMs !== undefined)
+    return { departure: timedFielding(race.relayReleaseMs), arrival: timedFielding(race.firstMs) };
+  return throwTimes(possession, index === 0 ? timing : undefined);
 }
 
 function firstDeparture(
@@ -296,22 +385,20 @@ function runnerTracks(
   arrivals: readonly TouchArrival[],
   defaultStart: number,
   contact?: BattedBall,
+  caught = false,
+  heldRunnerIds: readonly string[] = [],
 ): RunnerTrack[] {
   const tagStart =
     contact?.fielder && contact.kind !== 'groundBall'
       ? (arrivals[0]?.arrival ?? defaultStart)
       : defaultStart;
   return moves.map((move) => {
-    const startTime = move.from === 3 && move.to === 4 ? tagStart : defaultStart;
+    const startTime = caught && move.from > 0 ? tagStart : defaultStart;
+    if (move.from === move.to && move.result === 'out')
+      return pickoffTrack(move, arrivals, startTime);
     const bases = fieldBases.slice(move.from, move.to + 1);
     const retirement = arrivals.find(({ touch }) => touch.retires === move.playerId);
-    const batterAtFirst =
-      move.from === 0 && move.to === 1 ? contact?.fielding?.runnerArrivalMs : undefined;
-    const duration = retirement
-      ? retirement.arrival - startTime
-      : batterAtFirst === undefined
-        ? (bases.length - 1) * 335
-        : timedFielding(batterAtFirst) - startTime;
+    const duration = runnerDuration(move, retirement, startTime, bases.length, contact);
     const steps = [{ at: startTime, point: bases[0] }];
 
     for (const [index, base] of bases.slice(1).entries()) {
@@ -325,6 +412,67 @@ function runnerTracks(
         : base;
       steps.push({ at: startTime + (duration * (index + 1)) / (bases.length - 1), point });
     }
+    if (heldRunnerIds.includes(move.playerId) && move.result === 'safe' && move.to < 4) {
+      addRetreat(steps, fieldBases[move.to], fieldBases[move.to + 1], arrivals.at(-1)?.arrival);
+    }
     return { move, track: { start: bases[0], steps } };
   });
+}
+
+function pickoffTrack(
+  move: RunnerMove,
+  arrivals: readonly TouchArrival[],
+  start: number,
+): RunnerTrack {
+  const base = fieldBases[move.from];
+  const next = fieldBases[Math.min(4, move.from + 1)];
+  const lead = { x: base.x + (next.x - base.x) * 0.12, y: base.y + (next.y - base.y) * 0.12 };
+  const arrival =
+    arrivals.find(({ touch }) => touch.retires === move.playerId)?.arrival ?? start + 335;
+  return {
+    move,
+    track: {
+      start: base,
+      steps: [
+        { at: start, point: base },
+        { at: start + (arrival - start) * 0.3, point: lead },
+        { at: arrival, point: base },
+      ],
+    },
+  };
+}
+
+function runnerDuration(
+  move: RunnerMove,
+  retirement: TouchArrival | undefined,
+  startTime: number,
+  baseCount: number,
+  contact?: BattedBall,
+) {
+  if (retirement) return retirement.arrival - startTime;
+  const batterAtFirst =
+    move.from === 0 && move.to === 1
+      ? (contact?.forceRace?.batterFirstMs ?? contact?.fielding?.runnerArrivalMs)
+      : move.from === 1 && move.to === 2
+        ? contact?.forceRace?.runnerSecondMs
+        : undefined;
+  return batterAtFirst === undefined
+    ? (baseCount - 1) * 335
+    : timedFielding(batterAtFirst) - startTime;
+}
+
+function addRetreat(
+  steps: MotionStep[],
+  base: FieldPoint,
+  next: FieldPoint,
+  throwArrival?: number,
+) {
+  const arrived = steps.at(-1)?.at;
+  if (arrived === undefined || throwArrival === undefined || throwArrival <= arrived + 100) return;
+  const turn = Math.max(arrived + 80, throwArrival - 90);
+  steps.push({
+    at: turn,
+    point: { x: base.x + (next.x - base.x) * 0.25, y: base.y + (next.y - base.y) * 0.25 },
+  });
+  steps.push({ at: throwArrival + 110, point: base });
 }

@@ -1,6 +1,7 @@
 import { siteTitle } from '#models/site-title';
 
 export const exhibitionCopy = {
+  nowBatting: (name: string) => `Now batting: ${name}`,
   forfeitResult: (winner: string, loser: string) =>
     `${winner} wins 9–0 by forfeit. ${loser} could not field a legal lineup.`,
   forfeitPregame: 'Forfeit before first pitch',
@@ -37,7 +38,13 @@ export const exhibitionCopy = {
     'outfield-assist': 'Outfield assist',
     'emergency-lineup': 'Emergency lineup in extra innings',
   },
-  status: { playing: 'Live', final: 'Final', failed: 'Game stopped' },
+  status: {
+    warming: 'Warming up',
+    wrapping: 'Wrapping up',
+    playing: 'Live',
+    final: 'Final',
+    failed: 'Game stopped',
+  },
   stopped: 'The exhibition stopped unexpectedly. Restart the server to reset it.',
   connectionLost: 'Connection lost',
   reconnecting: 'Reconnecting automatically…',
@@ -99,6 +106,11 @@ export const exhibitionCopy = {
 } as const;
 
 export const scoreCopy = {
+  manager: (team: string) => `Manager · ${team}`,
+  loadingManager: 'Loading manager…',
+  managerError: 'The manager could not be loaded.',
+  noManager: 'No manager assigned.',
+
   boxScore: 'Box score',
   teamBoxScores: 'Team box scores',
   batting: (team: string) => `Batting · ${team}`,
@@ -155,5 +167,9 @@ export const scoreCopy = {
     earnedRuns: 'ER',
     homeRuns: 'HR',
     era: 'ERA',
+    wildPitches: 'WP',
+    balks: 'BK',
+    pickoffs: 'PK',
+    passedBalls: 'PB',
   },
 } as const;

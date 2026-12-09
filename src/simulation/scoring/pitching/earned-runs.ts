@@ -1,9 +1,11 @@
 import type {
   BattingSide,
   GamePosition,
+  IncidentDetail,
   PlateAppearanceEvent,
   RunnerPlayEvent,
 } from '#models/game-result';
+import { reconstructIncident, type CleanIncidentResult } from './incidents/incident-earned-runs.ts';
 import type {
   PlateAppearanceScoringContext,
   ScoringResolution,
@@ -72,6 +74,29 @@ export function createEarnedRunTracker() {
     return true;
   }
 
+  function recordIncident(
+    incident: IncidentDetail,
+    actualRuns: readonly string[],
+    cleanRuns?: (before: Bases, resolution: CleanIncidentResult) => readonly string[],
+  ): number {
+    const inning = inningAt(incident);
+    const earned = matchingRuns(inning, actualRuns, inning.actualRuns, inning.cleanRuns);
+    if (inning.outs >= 3) return earned;
+    const before = inning.bases;
+    const clean = reconstructIncident(before, inning.outs, incident);
+    inning.bases = clean.bases;
+    inning.outs += clean.outsRecorded;
+    return (
+      earned +
+      matchingRuns(
+        inning,
+        cleanRuns ? cleanRuns(before, clean) : clean.scoredPlayerIds,
+        inning.cleanRuns,
+        inning.actualRuns,
+      )
+    );
+  }
+
   function replaceRunner(side: BattingSide, outgoing: string, incoming: string) {
     if (current?.batting !== side) return;
     const [first, second, third] = current.bases;
@@ -82,7 +107,7 @@ export function createEarnedRunTracker() {
     current.trips.delete(outgoing);
   }
 
-  return { beginHalf, record, recordRunner, replaceRunner };
+  return { beginHalf, record, recordRunner, recordIncident, replaceRunner };
 }
 
 function errorlessPlay(
@@ -94,7 +119,7 @@ function errorlessPlay(
   const differs =
     inning.outs !== context.outsBefore ||
     inning.bases.some((runner, index) => runner !== context.basesBefore[index]);
-  if (differs || play.outcome === 'reachedOnError')
+  if (differs || play.outcome === 'reachedOnError' || play.uncaughtThirdStrike?.charge === 'passedBall')
     return context.reconstruct(inning.bases, inning.outs);
   return {
     bases: context.basesAfter,

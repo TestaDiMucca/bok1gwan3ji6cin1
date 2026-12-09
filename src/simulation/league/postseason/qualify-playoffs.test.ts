@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { LeagueDivision } from '#models/league/league';
-import { qualifyPlayoffs, type RegularSeasonDecision } from './qualify-playoffs.ts';
+import {
+  qualifyPlayoffs,
+  rankPlayoffRace,
+  type RegularSeasonDecision,
+} from './qualify-playoffs.ts';
 
 function divisions(...members: string[][]): LeagueDivision[] {
   return members.map((clubs, index) => ({
@@ -153,4 +157,45 @@ describe('playoff qualification', () => {
       new Set(['a', 'b']),
     );
   });
+});
+
+it('seeds division leaders and wildcards by wins when the season selects wins-first', () => {
+  const groups = divisions(['a', 'b'], ['c', 'd'], ['e', 'f']);
+  const results = games(
+    ['a', 'c'],
+    ['a', 'd'],
+    ['b', 'c'],
+    ['b', 'd'],
+    ['b', 'e'],
+    ['c', 'b'],
+    ['d', 'b'],
+    ['c', 'f'],
+    ['e', 'f'],
+  );
+  const wins = qualifyPlayoffs(groups, results, 2000, 'wins');
+  expect(wins.map(({ team }) => team.id)).toEqual(['b', 'c', 'e', 'a']);
+  expect(wins.map(({ berth }) => berth)).toEqual(['division', 'division', 'division', 'wildCard']);
+  const old = qualifyPlayoffs(groups, results, 2000);
+  expect(old[0].team.id).toBe('a');
+});
+
+it('awards every division winner in a four-division league without wildcards', () => {
+  const groups = divisions(['a'], ['b'], ['c'], ['d']);
+  const result = qualifyPlayoffs(groups, games(['a', 'b'], ['a', 'c'], ['b', 'd']), 11, 'wins');
+  expect(result).toHaveLength(4);
+  expect(result.every(({ berth }) => berth === 'division')).toBe(true);
+  expect(result.slice(0, 2).map(({ team }) => team.id)).toEqual(['a', 'b']);
+});
+
+it('ranks the full provisional wild card race with the same tiebreaks as qualification', () => {
+  const groups = divisions(['a', 'b', 'g'], ['c', 'd'], ['e', 'f']);
+  const results = games(['a', 'b'], ['b', 'g'], ['b', 'c'], ['c', 'd'], ['e', 'f']);
+  const race = rankPlayoffRace(groups, results, 2000, 'wins');
+  expect(race).toHaveLength(7);
+  expect(race.filter(({ berth }) => berth === 'division')).toHaveLength(3);
+  expect(race.filter(({ berth }) => berth === 'wildCard')).toHaveLength(4);
+  expect(race.slice(0, 4)).toEqual(qualifyPlayoffs(groups, results, 2000, 'wins'));
+  expect(rankPlayoffRace(groups, [], 2000, 'wins')).toEqual(
+    rankPlayoffRace(groups, [], 2000, 'wins'),
+  );
 });

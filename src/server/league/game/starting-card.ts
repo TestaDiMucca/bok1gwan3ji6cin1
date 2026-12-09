@@ -12,6 +12,7 @@ import {
 } from '#simulation/decisions/managers/pregame-lineup';
 import { canCover } from '#simulation/rules/substitutions/position-eligibility';
 import { canStart, type RotationWorkload } from '#server/league/workload/rotation-workload';
+import { twoWayReserves } from './two-way.ts';
 
 type Roster = Pick<
   LeagueTeamDetail,
@@ -24,16 +25,23 @@ export function openWithLineup(
   roster: Roster,
   slot: number,
   context: PregameContext,
+  recent: ReadonlyMap<string, number> = new Map(),
 ): ExhibitionTeam {
   const injured = new Set(roster.injuredList?.map(({ id }) => id));
   const changes = requiredChanges(team, roster, slot, injured);
   const adjustment = choosePregameLineup(team, context);
   if (!adjustment) return { ...team, openingChanges: changes };
+  const used = new Set([...adjustment.lineup.map(({ id }) => id), team.startingPitcher.id]);
+  const reserves = twoWayReserves(
+    adjustment.bench.filter(({ id }) => !used.has(id)),
+    (team.available?.relief ?? []).filter(({ id }) => !used.has(id)),
+    recent,
+  );
   return {
     ...team,
     lineup: adjustment.lineup,
     openingChanges: [...changes, adjustment.change, ...(adjustment.extraChanges ?? [])],
-    available: { bench: adjustment.bench, relief: team.available?.relief ?? [] },
+    available: reserves,
   };
 }
 
@@ -86,14 +94,16 @@ export function startingCard(
   if (!card)
     throw new StartingCardUnavailable(`${roster.team.name} has no eligible starting lineup.`);
   const starters = new Set(card.map(({ id }) => id));
+  const available = twoWayReserves(
+    [...bench, ...roster.lineup.filter(healthy)].filter(({ id }) => !starters.has(id)),
+    relief,
+    recent,
+  );
   return {
     ...roster.team,
     startingPitcher: starter,
     lineup: dh ? card : [...card, { ...starter, position: 'P' }],
-    available: {
-      bench: [...bench, ...roster.lineup.filter(healthy)].filter(({ id }) => !starters.has(id)),
-      relief,
-    },
+    available,
   };
 }
 
@@ -151,7 +161,11 @@ function staffPitcher(
   workloadRole: AvailablePitcher['workloadRole'],
   recent: ReadonlyMap<string, number>,
 ): LeaguePitcher & AvailablePitcher {
-  return { ...player, workloadRole, recentPitches: recent.get(player.id) ?? 0 };
+  const batting =
+    player.twoWay?.role === 'batter'
+      ? { battingProfile: player.twoWay.battingProfile, bats: player.twoWay.bats }
+      : {};
+  return { ...player, ...batting, workloadRole, recentPitches: recent.get(player.id) ?? 0 };
 }
 
 function assignVacancies(

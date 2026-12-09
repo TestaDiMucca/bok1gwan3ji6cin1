@@ -18,3 +18,24 @@ it('generates repeatable name parts in every configured locale', () => {
   expect(playerSurname({ name: 'Lucía del Río', lastName: 'del Río' })).toBe('del Río');
   expect(playerSurname({ name: 'Eli Marín' })).toBe('Marín');
 });
+
+it('exposes explicit settlement specializations without adding draws to the legacy name stream', () => {
+  for (const locale of ['fi', 'yue-HK', 'yue-MO', 'es-VE', 'es-CO', 'de', 'fr']) {
+    let calls = 0;
+    const name = rosterPlayerName(
+      () => {
+        calls++;
+        return 0.1234;
+      },
+      undefined,
+      locale,
+      true,
+    );
+    expect(calls).toBe(2);
+    expect(name).toMatchObject({ locale });
+    expect(name.firstName).not.toBe('');
+    expect(name.lastName).not.toBe('');
+    expect(name.name).toMatch(/^[\p{Script=Latin}\p{Mark} .’'-]+$/u);
+    if (locale.startsWith('yue')) expect(name.name).toBe(`${name.lastName} ${name.firstName}`);
+  }
+});

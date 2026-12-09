@@ -1,7 +1,10 @@
+import { useEditorBusy } from './editors/editor-dialog.tsx';
+import { useEditorSession } from './session.tsx';
+import { BreadcrumbPageHeader, PageLayout } from '#components/layout/page';
 import { useEffect, useRef, type FormEvent, type ReactNode } from 'react';
 import type { Blocker } from 'react-router';
-import { NavLink } from 'react-router';
-import { Breadcrumb, type BreadcrumbLink } from '#components/navigation/breadcrumb';
+import { NavLink, Link, useLocation } from 'react-router';
+import type { BreadcrumbLink } from '#components/navigation/breadcrumb';
 import { managementCopy as copy } from '#copy/en/management';
 import '#styles/management.css';
 
@@ -10,35 +13,50 @@ export function ManagementPage({
   children,
   showLinks = true,
   trail,
+  breadcrumbCurrent,
   narrow,
 }: {
   title: string;
   children: ReactNode;
   showLinks?: boolean;
   trail?: readonly BreadcrumbLink[];
+  breadcrumbCurrent?: string;
   narrow?: boolean;
 }) {
+  const { session } = useEditorSession();
+  const { pathname } = useLocation();
+  const leaguesActive = pathname.startsWith('/manage/leagues') || pathname === '/manage/scrub';
+  const links = trail ?? [];
+  const ancestors =
+    showLinks && title !== copy.manage && !links.some(({ href }) => href === '/manage')
+      ? [{ href: '/manage', label: copy.manage }, ...links]
+      : links;
   return (
-    <main
-      id="main-content"
-      className={narrow ? 'management-page management-narrow' : 'management-page'}
-      tabIndex={-1}
-    >
-      <header className="league-heading management-heading">
-        {trail && <Breadcrumb links={trail} current={title} />}
+    <PageLayout className={narrow ? 'management-page management-narrow' : 'management-page'}>
+      <BreadcrumbPageHeader
+        className="management-heading"
+        links={ancestors}
+        current={breadcrumbCurrent ?? title}
+      >
         <h1>{title}</h1>
-      </header>
+      </BreadcrumbPageHeader>
       {showLinks && (
         <nav className="league-nav" aria-label={copy.manage}>
           <NavLink to="/manage" end>
             {copy.manage}
           </NavLink>
-          <NavLink to="/manage/leagues">{copy.leagues}</NavLink>
+          {session?.account.role === 'admin' && <NavLink to="/manage/world">{copy.world}</NavLink>}
+          <Link to="/manage/leagues" aria-current={leaguesActive ? 'page' : undefined}>
+            {copy.leagues}
+          </Link>
           <NavLink to="/manage/players">{copy.players}</NavLink>
+          {session?.account.role === 'admin' && (
+            <NavLink to="/manage/managers">{copy.managers}</NavLink>
+          )}
         </nav>
       )}
       {children}
-    </main>
+    </PageLayout>
   );
 }
 
@@ -76,6 +94,9 @@ export function FormPanel({
   change,
   pending,
   action = copy.save,
+  secondaryAction,
+  submitDisabled = false,
+  noValidate = false,
   status,
 }: {
   title?: string;
@@ -85,24 +106,37 @@ export function FormPanel({
   change?: () => void;
   pending?: boolean;
   action?: string;
+  secondaryAction?: ReactNode;
+  submitDisabled?: boolean;
+  noValidate?: boolean;
   status?: ReactNode;
 }) {
+  useEditorBusy(Boolean(pending));
   function handle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!pending) submit(new FormData(event.currentTarget));
+    event.stopPropagation();
+    if (!pending && !submitDisabled) submit(new FormData(event.currentTarget));
   }
   return (
     <section className="league-panel management-panel">
       {title && <h2>{title}</h2>}
       {note && <p className="management-subtext">{note}</p>}
-      <form onSubmit={handle} onChange={change}>
+      <form
+        noValidate={noValidate}
+        onSubmit={handle}
+        onChange={(event) => {
+          const owner = (event.target as HTMLElement).closest('form');
+          if (!owner || owner === event.currentTarget) change?.();
+        }}
+      >
         <fieldset disabled={pending} className="management-fields">
           {children}
         </fieldset>
         <div className="management-actions">
-          <button className="management-primary" disabled={pending}>
+          <button className="management-primary" disabled={pending || submitDisabled}>
             {action}
           </button>
+          {secondaryAction}
           {status}
         </div>
       </form>

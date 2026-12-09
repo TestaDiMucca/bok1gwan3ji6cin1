@@ -1,0 +1,71 @@
+export type PlayerQuirkKey =
+  | 'superUtility'
+  | 'lifeOfParty'
+  | 'videoRoomHermit'
+  | 'lockerRoomCoach'
+  | 'postseasonHero'
+  | 'helplessFlailing'
+  | 'airMailer'
+  | 'shakyHands'
+  | 'streaky'
+  | 'leader'
+  | 'hotStarter'
+  | 'lateStarter'
+  | 'clutch'
+  | 'choker'
+  | 'workhorse'
+  | 'arrogant'
+  | 'desperate'
+  | 'flamethrower'
+  | 'patient'
+  | 'jealousy'
+  | 'finesse'
+  | 'defensiveSpecialist'
+  | 'fullTwp'
+  | 'kbSpecialist'
+  | 'loveForTheGame';
+
+export interface PlayerQuirk {
+  readonly key: PlayerQuirkKey;
+  readonly strength: number;
+}
+export type QuirkGeneration =
+  | { readonly source: 'manual' }
+  | {
+      readonly source: 'generated';
+      readonly seed: number;
+      readonly utilityMultiplier?: number;
+      readonly quirks: readonly PlayerQuirk[];
+    };
+export interface TemporaryModifier {
+  readonly kind: 'hot' | 'cold' | 'aggressive' | 'awareness';
+  readonly magnitude: number;
+  readonly remainingInnings: number;
+}
+export interface SubjectForm {
+  readonly modifiers: readonly TemporaryModifier[];
+  readonly cooldown: number;
+  readonly appearances: number;
+}
+export interface DifferentiationSwitches {
+  readonly modifiers: boolean;
+  readonly quirks: boolean;
+}
+
+export interface DifferentiationPolicy {
+  readonly id: string;
+  readonly minimumOpportunities: number;
+  readonly formChance: number;
+  readonly reactiveChance: number;
+  readonly cooldownInnings: number;
+  readonly minimumDuration: number;
+  readonly maximumDuration: number;
+  readonly formStrength: number;
+  readonly maximumDecisionEffect: number;
+  readonly minimumComparisonGroup: number;
+  readonly openingAppearances: number;
+  readonly workloadInjuryChance: number;
+  readonly workloadPitchThreshold: number;
+  readonly workloadStartThreshold: number;
+  readonly injuryGames: readonly [number, number];
+}

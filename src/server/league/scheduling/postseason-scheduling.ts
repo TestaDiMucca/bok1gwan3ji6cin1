@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import type { LeagueRules } from '#models/league/league';
 import type { PlayoffMatchup } from '#models/league/playoffs';
 import type { WriteStatement } from '#server/storage/write-queue';
 import { projectPlayoffs } from '#simulation/league/postseason/playoff-bracket';
@@ -22,6 +23,7 @@ export function nextPostseasonWrites(
       readDivisions(database, season.leagueId, season.id),
       readRegularSeasonDecisions(database, season.id),
       season.seed,
+      (JSON.parse(season.rules) as LeagueRules).playoffSeeding ?? 'percentage',
     );
   const { bracket, nextGames } = projectPlayoffs(
     seeds,

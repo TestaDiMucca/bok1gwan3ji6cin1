@@ -1,3 +1,5 @@
+import type { PlayerOrigin } from '#models/birthplace';
+import { hostTimeZone } from '#server/worlds/host-time-zone';
 import { seasonFormat } from '#simulation/league/season-format';
 import {
   clubStyles,
@@ -19,11 +21,13 @@ import { generateRoster } from '#server/seeding/players/roster';
 
 export interface LeagueSeedOptions {
   readonly seed: number;
+  readonly quirkRatings?: boolean;
   readonly preset: SeasonPreset;
   readonly league?: LeaguePreset;
   readonly mode?: SchedulingMode;
   readonly openingDate?: string;
   readonly calendarTimeZone?: string;
+  readonly originFor?: (id: string) => PlayerOrigin | undefined;
 }
 
 export interface LeagueSeed extends LeagueOverview {
@@ -40,7 +44,9 @@ export function generateLeague({
   league: leagueId = 'continental',
   mode = 'constant',
   openingDate,
-  calendarTimeZone = 'UTC',
+  calendarTimeZone = hostTimeZone(),
+  quirkRatings = true,
+  originFor,
 }: LeagueSeedOptions): LeagueSeed {
   const coastal = leagueId === 'coastal';
   const divisionNames = coastal ? ['Harbor', 'Sound'] : ['North', 'South'];
@@ -67,14 +73,14 @@ export function generateLeague({
         location: location.name,
         abbreviation: location.abbreviation,
         leagueId,
-        timeZone: location.timeZone ?? 'America/New_York',
+        timeZone: calendarTimeZone,
       };
       rosters.push({
         team,
         divisionName: name,
         park: `${location.name} Ballpark`,
         style,
-        ...generateRoster({ teamId: team.id, seed, style }),
+        ...generateRoster({ teamId: team.id, seed, style, quirkRatings, originFor }),
       });
       return team;
     });

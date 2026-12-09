@@ -35,6 +35,7 @@ interface FastForwardOptions {
   readonly leaguePacing?: LeaguePacing['leaguePacing'];
   readonly now?: () => number;
   readonly tuningOverride?: SlateRuntime['tuningOverride'];
+  readonly differentiation?: SlateRuntime['differentiation'];
   readonly acceleratedBatchSize?: number;
 }
 
@@ -43,9 +44,10 @@ export function startSlateRunner(
   filename: string,
   pacing: LeaguePacing,
   onError: (error: unknown) => void,
+  sharedWriter?: ReturnType<typeof createWriteQueue>,
 ) {
   const abort = new AbortController();
-  const writer = createWriteQueue(filename);
+  const writer = sharedWriter ?? createWriteQueue(filename);
   const failedLeagues = new Set<string>();
   const claimed = new Set<string>();
   const tasks = new Map<string, { controller: AbortController; done: Promise<void> }>();
@@ -135,7 +137,7 @@ export function startSlateRunner(
       abort.abort();
       await discovery;
       await Promise.all([...tasks.values()].map(({ done }) => done));
-      await writer.close();
+      if (!sharedWriter) await writer.close();
     },
   };
 }
@@ -164,6 +166,7 @@ export async function fastForwardLeague(
     bootTime: now(),
     pitchMs: 0,
     tuningOverride: options.tuningOverride,
+    differentiation: options.differentiation,
     acceleratedBatchSize: options.acceleratedBatchSize,
     leaguePacing: options.leaguePacing,
     fastForward: { throughTime: limit.kind === 'through-now' ? limit.instant : undefined },

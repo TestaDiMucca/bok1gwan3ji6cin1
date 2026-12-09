@@ -16,13 +16,19 @@ it('adds reserves to a previous save without changing its original roster or sch
     const schedule = database.prepare('SELECT * FROM scheduled_games ORDER BY id').all();
     applyMigrations(database);
     applyMigrations(database);
-    expect(database.prepare('SELECT count(*) AS count FROM roster_players').get()?.count).toBe(250);
+    expect(database.prepare('SELECT count(*) AS count FROM club_roster').get()?.count).toBe(250);
     expect(
       database
         .prepare(
-          "SELECT id,team_id,role,slot,player FROM roster_players WHERE (role = 'batter' AND slot <= 9) OR (role = 'pitcher' AND slot <= 5) ORDER BY id",
+          "SELECT id,team_id,role,slot,player FROM club_roster WHERE (role = 'batter' AND slot <= 9) OR (role = 'pitcher' AND slot <= 5) ORDER BY id",
         )
-        .all(),
+        .all()
+        .map((row) => {
+          const profile = JSON.parse(String(row.player));
+          delete profile.birthplace;
+          delete profile.hometown;
+          return { ...row, player: JSON.stringify(profile) };
+        }),
     ).toEqual(active);
     expect(database.prepare('SELECT * FROM scheduled_games ORDER BY id').all()).toEqual(
       schedule.map((game) => ({
@@ -51,7 +57,7 @@ it('publishes the roster and schedule together and can retry a failed setup', ()
     `);
     expect(() => initializeLeague(database, options)).toThrow('fixture insert failed');
     expect(readLeague(database)).toBeNull();
-    expect(database.prepare('SELECT count(*) AS count FROM roster_players').get()?.count).toBe(0);
+    expect(database.prepare('SELECT count(*) AS count FROM club_roster').get()?.count).toBe(0);
     expect(database.prepare('SELECT count(*) AS count FROM scheduled_games').get()?.count).toBe(0);
 
     database.exec('DROP TRIGGER fail_schedule');

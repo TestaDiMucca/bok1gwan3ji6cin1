@@ -1,4 +1,18 @@
 import {
+  scrubSchema,
+  scrubLineupSchema,
+  scrubPlaybackSchema,
+} from '#server/storage/schema/scrub-schema';
+import { creationSchema } from '#server/storage/schema/creation-schema';
+import { teamReadinessSchema } from '#server/storage/schema/team-readiness-schema';
+import { scoutingSchema } from '#server/storage/schema/scouting-schema';
+import { playerOriginSchema } from '#server/storage/schema/player-origin-schema';
+import { cityPresentationSchema } from '#server/storage/schema/city-presentation-schema';
+import { worldEnrichmentSchema } from '#server/storage/schema/world-enrichment-schema';
+import { migrateWorldManagers } from '#server/storage/schema/world-manager-schema';
+import { migrateWorldPlayers } from '#server/storage/schema/world-player-schema';
+import { fieldPresentationSchema } from '#server/storage/schema/field-presentation-schema';
+import {
   clubUniformSchema,
   seasonBrandingSchema,
 } from '#server/storage/schema/season-branding-schema';
@@ -6,6 +20,7 @@ import { pitchingDecisionsSchema } from '#server/storage/schema/pitching-decisio
 import { addArtworkMetadata, artworkSchema } from '#server/storage/schema/artwork-schema';
 import { relocateWorldCities } from '#server/storage/world/relocate-world-cities';
 import type { DatabaseSync } from 'node:sqlite';
+import { managerSchema, managerEditorSchema } from '#server/storage/schema/manager-schema';
 import { allowEngineFour } from '#server/storage/schema/allow-engine-four';
 import { substitutionSchema } from '#server/storage/schema/substitution-schema';
 import { adminSchema, leaguePlaybackSchema } from '#server/storage/schema/admin-schema';
@@ -219,7 +234,97 @@ export const migrations = [
   seasonBrandingSchema,
   leaguePlaybackSchema,
   clubUniformSchema,
+  `
+    ALTER TABLE leagues ADD COLUMN color TEXT NOT NULL DEFAULT '#295444';
+    UPDATE leagues SET color='#285d83' WHERE accent='coast';
+    ALTER TABLE season_league_branding ADD COLUMN color TEXT NOT NULL DEFAULT '#295444';
+    UPDATE season_league_branding SET color='#285d83' WHERE accent='coast';
+  `,
+  `
+    CREATE TABLE scouting_evaluations (
+      league_id TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+      player_id TEXT NOT NULL,
+      grade TEXT NOT NULL CHECK(grade IN ('A','B','C','D','F')),
+      games INTEGER NOT NULL CHECK(games >= 30),
+      PRIMARY KEY(league_id,player_id)
+    ) STRICT;
+  `,
+  `
+    CREATE TABLE notable_game_tracking (
+      game_id TEXT PRIMARY KEY REFERENCES league_game_results(game_id) ON DELETE CASCADE,
+      status TEXT NOT NULL CHECK(status IN ('complete','forfeit')),
+      fielders_complete INTEGER NOT NULL CHECK(fielders_complete IN (0,1))
+    ) STRICT;
+    CREATE TABLE notable_plays (
+      game_id TEXT NOT NULL REFERENCES notable_game_tracking(game_id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK(kind IN ('doublePlay','triplePlay','cycle','shutout','noHitter','perfectGame')),
+      side TEXT NOT NULL CHECK(side IN ('away','home')),
+      team_id TEXT NOT NULL,
+      sequence INTEGER NOT NULL CHECK(sequence >= 0),
+      inning INTEGER NOT NULL CHECK(inning >= 1),
+      player_id TEXT,
+      pitcher_ids TEXT CHECK(pitcher_ids IS NULL OR json_valid(pitcher_ids)),
+      PRIMARY KEY(game_id,kind,side,sequence)
+    ) STRICT;
+    CREATE INDEX notable_plays_by_team ON notable_plays(team_id,kind);
+    CREATE INDEX notable_plays_by_player ON notable_plays(player_id,kind) WHERE player_id IS NOT NULL;
+  `,
+  managerSchema,
+  `ALTER TABLE playback_settings ADD COLUMN warmup_ms INTEGER NOT NULL DEFAULT 2000 CHECK(warmup_ms BETWEEN 2000 AND 10000);
+   ALTER TABLE playback_settings ADD COLUMN wrapup_ms INTEGER NOT NULL DEFAULT 2000 CHECK(wrapup_ms BETWEEN 2000 AND 10000);
+   ALTER TABLE league_game_runs ADD COLUMN stage TEXT;
+   ALTER TABLE league_game_runs ADD COLUMN stage_until INTEGER;`,
+  repairLifecycleColumns,
+  repairManagerCredits,
+  `CREATE TABLE IF NOT EXISTS game_club_reviews (
+    game_id TEXT NOT NULL REFERENCES league_game_results(game_id) ON DELETE CASCADE,
+    club_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+    season_id TEXT NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+    review TEXT NOT NULL CHECK(json_valid(review)),
+    PRIMARY KEY(game_id,club_id)
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS game_club_reviews_by_club ON game_club_reviews(club_id,season_id);`,
+  managerEditorSchema,
+  fieldPresentationSchema,
+  migrateWorldPlayers,
+  migrateWorldManagers,
+  `ALTER TABLE managers RENAME COLUMN age_lines TO old_age_lines;
+   ALTER TABLE managers ADD COLUMN age_lines INTEGER NOT NULL DEFAULT 1 CHECK(age_lines IN (0,1,2,3,4,5));
+   UPDATE managers SET age_lines=old_age_lines;
+   ALTER TABLE managers DROP COLUMN old_age_lines;`,
+  worldEnrichmentSchema,
+  cityPresentationSchema,
+  `ALTER TABLE world_cities ADD COLUMN skyline TEXT CHECK(skyline IS NULL OR json_valid(skyline));`,
+  playerOriginSchema,
+  scoutingSchema,
+  teamReadinessSchema,
+  `ALTER TABLE world_settings ADD COLUMN map_data TEXT CHECK(map_data IS NULL OR json_valid(map_data));`,
+  creationSchema,
+  scrubSchema,
+  scrubLineupSchema,
+  scrubPlaybackSchema,
+  `ALTER TABLE seasons RENAME COLUMN engine TO old_incident_engine;
+   ALTER TABLE seasons ADD COLUMN engine INTEGER NOT NULL DEFAULT 1 CHECK(engine BETWEEN 1 AND 8);
+   UPDATE seasons SET engine=old_incident_engine;
+   ALTER TABLE seasons DROP COLUMN old_incident_engine;
+   ALTER TABLE seasons RENAME COLUMN scorer_version TO old_incident_scorer;
+   ALTER TABLE seasons ADD COLUMN scorer_version INTEGER NOT NULL DEFAULT 1 CHECK(scorer_version BETWEEN 1 AND 4);
+   UPDATE seasons SET scorer_version=old_incident_scorer;
+   ALTER TABLE seasons DROP COLUMN old_incident_scorer;`,
 ] as const;
+
+function repairLifecycleColumns(database: DatabaseSync): void {
+  // A running dev server could apply the timing migration before the lifecycle fields were added.
+  const columns = new Set(
+    database
+      .prepare('PRAGMA table_info(league_game_runs)')
+      .all()
+      .map(({ name }) => name),
+  );
+  if (!columns.has('stage')) database.exec('ALTER TABLE league_game_runs ADD COLUMN stage TEXT');
+  if (!columns.has('stage_until'))
+    database.exec('ALTER TABLE league_game_runs ADD COLUMN stage_until INTEGER');
+}
 
 function backfillSeasonNames(database: DatabaseSync): void {
   database.exec(
@@ -247,4 +352,13 @@ function addScheduleLineScores(database: DatabaseSync): void {
       away_innings = coalesce(json_extract(snapshot, '$.lineScore.away.innings'), json_extract(snapshot, '$.result.away.innings'), '[]'),
       home_innings = coalesce(json_extract(snapshot, '$.lineScore.home.innings'), json_extract(snapshot, '$.result.home.innings'), '[]');
   `);
+}
+
+function repairManagerCredits(database: DatabaseSync): void {
+  const columns = database.prepare('PRAGMA table_info(league_game_results)').all();
+  if (!columns.some(({ name }) => name === 'manager_moves')) {
+    database.exec(
+      'ALTER TABLE league_game_results ADD COLUMN manager_moves TEXT CHECK(manager_moves IS NULL OR json_valid(manager_moves))',
+    );
+  }
 }

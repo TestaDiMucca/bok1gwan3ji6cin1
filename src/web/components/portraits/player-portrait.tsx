@@ -1,3 +1,5 @@
+import type { AgeOverlayStyle } from '#models/artwork';
+import { AgeOverlay } from './age-overlay.tsx';
 import type { CSSProperties } from 'react';
 import {
   hairColors,
@@ -25,6 +27,7 @@ interface PortraitProps {
   readonly colors?: PortraitColors;
   readonly proportions?: PortraitProportions;
   readonly label?: string;
+  readonly ageLines?: AgeOverlayStyle;
 }
 
 export function PlayerPortrait({
@@ -32,6 +35,7 @@ export function PlayerPortrait({
   colors = neutralUniform,
   proportions,
   label,
+  ageLines,
 }: PortraitProps) {
   const [skin, skinShade] = skinTones[recipe.skinTone];
   const [hair, hairShade] = hairColors[recipe.hairColor];
@@ -63,8 +67,9 @@ export function PlayerPortrait({
     >
       <g transform={transform}>
         {portraitPieces(portraitCatalog, recipe).map((asset) => (
-          <g key={asset} data-asset={asset}>
-            {portraitAsset(asset)}
+          <g key={asset}>
+            <g data-asset={asset}>{portraitAsset(asset)}</g>
+            {asset.startsWith('faces/') && <AgeOverlay style={ageLines} />}
           </g>
         ))}
       </g>

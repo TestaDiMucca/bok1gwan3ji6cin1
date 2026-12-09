@@ -1,0 +1,205 @@
+import { uniqueAbbreviation } from '#server/management/leagues/clubs';
+import { generateDraftPlayer } from '#server/seeding/players/roster';
+import { originGenerator } from '#server/players/origin/origin';
+import type { Position } from '#models/exhibition';
+import { generationLocales } from '#models/generation-locales';
+import type { DatabaseSync } from 'node:sqlite';
+import type {
+  CreationPlayer,
+  CreationTeam,
+  LeagueCreation,
+  CreationOptions,
+} from '#models/league/creation';
+import { generateWorldRoster, worldPlayerProjector } from '#server/seeding/players/world-roster';
+import { eligibleLeagueCities } from '#server/management/leagues/league-cities';
+import { compatibleLeagueDraft } from '#server/management/leagues/compatible';
+import { generateClubColors } from '#data/generation/club-colors';
+import { defaultLeagueRules } from '#data/generation/league-defaults';
+import { localizedClubNames } from '#data/generation/localized-club-names';
+import { randomFor, sampleDistinct } from '#helpers/generation/selection';
+import { previewNames, readWorld } from '#server/management/world/world';
+import { clubManagerOptions } from '#server/league/managers/assignments';
+import { object, invalid, conflict } from '#server/management/errors';
+import { parseClass } from '#server/management/leagues/classification';
+import { validateCreation } from './validation.ts';
+
+export function creationOptions(db: DatabaseSync): CreationOptions {
+  const world = readWorld(db);
+  const available = new Set(clubManagerOptions(db, '').map(({ id }) => id));
+  return {
+    partners: db
+      .prepare('SELECT id,name FROM leagues WHERE archived=0 ORDER BY name')
+      .all()
+      .flatMap((league) => {
+        const partner = compatibleLeagueDraft(db, String(league.id));
+        return partner ? [{ ...partner, id: String(league.id), name: String(league.name) }] : [];
+      }),
+    cities: world.cities,
+    worldRevision: world.revision,
+    managers: db
+      .prepare('SELECT id,name,revision FROM managers ORDER BY name,id')
+      .all()
+      .filter(({ id }) => available.has(String(id))) as unknown as CreationOptions['managers'],
+  };
+}
+
+export function previewTeam(
+  db: DatabaseSync,
+  config: LeagueCreation,
+  team: CreationTeam,
+): CreationTeam {
+  const roster = generateWorldRoster(
+    db,
+    `${team.id}/generation/${team.generation}`,
+    config.seed,
+    team.style,
+    config.locale,
+  );
+  const players: CreationPlayer[] = [];
+  for (const [role, list, offset] of [
+    ['batter', roster.lineup, 0],
+    ['batter', roster.bench, 9],
+    ['pitcher', roster.rotation, 0],
+    ['pitcher', roster.bullpen, 5],
+  ] as const)
+    list.forEach((profile, index) =>
+      players.push({
+        kind: 'generated',
+        key: profile.id,
+        role,
+        slot: offset + index + 1,
+        profile: { ...profile },
+      }),
+    );
+  return { ...team, players };
+}
+
+/** No permanent IDs, player rows, city rows or memberships are allocated here. */
+export function previewCreation(db: DatabaseSync, input: unknown): LeagueCreation {
+  const { row, id, template, seed, locale, classification, world, partner } = previewRequest(
+    db,
+    input,
+  );
+  const cities = eligibleLeagueCities(db, classification);
+  const count = { empty: 0, coastal: 12, continental: 10 }[
+    template as 'empty' | 'coastal' | 'continental'
+  ];
+  const names = sampleDistinct(
+    localizedClubNames[locale] ?? localizedClubNames['en-US'],
+    count,
+    randomFor(seed, 'localized-clubs'),
+  );
+  const divisions = ['North', 'South'].map((name, index) => ({ id: `${id}-d${index + 1}`, name }));
+  const config: LeagueCreation = {
+    version: 1,
+    seed,
+    locale,
+    worldRevision: world.revision,
+    name:
+      typeof row.name === 'string' && row.name.trim()
+        ? row.name
+        : previewNames(world, seed, locale)[0].league,
+    classification,
+    motto: '',
+    color: '#295444',
+    accent: 'forest',
+    logoId: null,
+    portraitCaps: true,
+    divisions,
+    teams: [],
+    season: {
+      seed,
+      preset: partner?.preset ?? 'full',
+      mode: partner?.mode ?? 'constant',
+      openingDate: partner?.openingDate ?? '',
+      partner: row.partnerLeagueId ? String(row.partnerLeagueId) : '',
+      rules: { ...defaultLeagueRules, regularSeasonAutomaticRunner: template !== 'coastal' },
+    },
+    partnerRevision: partner?.revision,
+  };
+  const abbreviations = new Set<string>();
+  const teams = names.map((nickname, index): CreationTeam => {
+    const city = cities[index % Math.max(1, cities.length)];
+    const abbreviation = uniqueAbbreviation(db, `T${index + 1}`, abbreviations);
+    abbreviations.add(abbreviation);
+    const team: CreationTeam = {
+      id: `${id}-t${index + 1}`,
+      divisionId: divisions[index < count / 2 ? 0 : 1].id,
+      name: city ? `${city.name} ${nickname}` : nickname,
+      motto: '',
+      abbreviation,
+      park: city ? `${city.name} Ballpark` : '',
+      cityId: city?.id ?? '',
+      cityRevision: city?.revision,
+      ...generateClubColors(randomFor(seed, `club-colors/${index}`)),
+      style: 'balanced',
+      logoId: null,
+      capStyle: '1',
+      jerseyStyle: '1',
+      generation: 0,
+      players: [],
+    };
+    return previewTeam(db, config, team);
+  });
+  return validateCreation({ ...config, teams });
+}
+
+export function previewPlayer(
+  db: DatabaseSync,
+  config: LeagueCreation,
+  input: unknown,
+): CreationPlayer {
+  const row = object(input);
+  if (
+    (row.role !== 'batter' && row.role !== 'pitcher') ||
+    typeof row.key !== 'string' ||
+    !row.key ||
+    !Number.isSafeInteger(row.slot) ||
+    Number(row.slot) < 1 ||
+    Number(row.slot) > 64
+  )
+    invalid('Choose a player role and slot.');
+  if (
+    row.role === 'batter' &&
+    row.position !== undefined &&
+    !['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'].includes(String(row.position))
+  )
+    invalid('Choose a supported position.');
+  const generated = generateDraftPlayer({
+    id: row.key,
+    seed: config.seed,
+    role: row.role,
+    position: row.role === 'batter' ? ((row.position ?? 'DH') as Position) : undefined,
+    originFor: originGenerator(db, config.seed),
+  });
+  const profile = worldPlayerProjector(db, config.seed, config.locale)(generated);
+  return {
+    key: row.key,
+    kind: 'generated',
+    role: row.role,
+    slot: Number(row.slot),
+    profile: { ...profile },
+  };
+}
+
+function previewRequest(db: DatabaseSync, input: unknown) {
+  const row = object(input);
+  const id = typeof row.id === 'string' ? row.id : 'preview';
+  const template = row.template ?? 'continental';
+  if (!['empty', 'continental', 'coastal'].includes(String(template)))
+    invalid('Choose a supported league template.');
+  const seed = row.seed === undefined ? 2000 : Number(row.seed);
+  if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff)
+    invalid('Enter an unsigned generation seed.');
+  const locale = typeof row.locale === 'string' ? row.locale : 'en-US';
+  if (!generationLocales.some((candidate) => candidate === locale))
+    invalid('Choose a supported generation locale.');
+  const classification = parseClass(row.classification);
+  const world = readWorld(db, true);
+  const partner = row.partnerLeagueId
+    ? compatibleLeagueDraft(db, String(row.partnerLeagueId))
+    : null;
+  if (row.partnerLeagueId && (!partner || row.partnerRevision !== partner.revision))
+    conflict('The partner draft changed. Refresh and try again.');
+  return { row, id, template, seed, locale, classification, world, partner };
+}

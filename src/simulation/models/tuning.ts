@@ -1,3 +1,4 @@
+import type { DifferentiationSwitches } from '#models/differentiation';
 import type { Weights } from '#helpers/random';
 import type { ContactOutcome, PitchKind } from '#models/game-result';
 import type { V3Tuning } from './v3-tuning.ts';
@@ -6,7 +7,9 @@ import type { InjuryTuning } from './injury-tuning.ts';
 import type { LineupPolicy } from './lineup-policy.ts';
 
 export interface PitchingTuning {
-  readonly mix: Readonly<Record<PitchKind, number>>;
+  readonly mix: Readonly<
+    Record<Exclude<PitchKind, 'knuckleball'>, number> & { knuckleball?: number }
+  >;
   readonly zoneRate: number;
   readonly threeBallZoneBoost: number;
   readonly chaseWidth: number;
@@ -19,7 +22,9 @@ export interface BatterTuning {
   readonly twoStrikeSwingBoost: number;
   readonly zoneContactRate: number;
   readonly chaseContactRate: number;
-  readonly contactByPitch: Readonly<Record<PitchKind, number>>;
+  readonly contactByPitch: Readonly<
+    Record<Exclude<PitchKind, 'knuckleball'>, number> & { knuckleball?: number }
+  >;
   readonly foulRate: number;
 }
 
@@ -41,6 +46,8 @@ export interface PitcherBattingTuning {
 }
 
 export interface SimulationTuning {
+  readonly gameModifiers?: import('#models/game-modifiers').GameModifierPolicy;
+  readonly differentiation?: DifferentiationSwitches;
   readonly lineup?: LineupPolicy;
   readonly staff?: StaffTuning;
   readonly injuries?: InjuryTuning;
@@ -56,6 +63,7 @@ export interface SimulationTuning {
 }
 
 export interface AdvancedPlayTuning {
+  readonly triplePlay?: number;
   readonly doublePlay: number;
   readonly forceAtSecond: number;
   readonly forceAtThird: number;
@@ -69,6 +77,7 @@ export interface AdvancedPlayTuning {
 }
 
 export interface ContactTuning {
+  readonly airCarry?: number;
   readonly profiles: Readonly<
     Record<
       ContactOutcome,

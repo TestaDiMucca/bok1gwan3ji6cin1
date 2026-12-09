@@ -11,4 +11,11 @@ export const generationLocales = [
   'ko',
   'vi',
   'zh',
+  'fi',
+  'yue-HK',
+  'yue-MO',
+  'es-VE',
+  'es-CO',
 ] as const;
+
+export type GenerationLocale = (typeof generationLocales)[number];

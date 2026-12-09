@@ -19,6 +19,33 @@ const fairGrounder: BattedBall = {
 };
 
 describe('v2 baserunning and credit', () => {
+  it.each([['first', 'second', null], loaded] as const)(
+    'resolves three ordered forces with no run for %j',
+    (...bases) => {
+      const play = resolveAdvancedPlay(
+        'groundout',
+        { batterId: 'batter', bases, outs: 0 },
+        { ground: 'triplePlay' },
+      );
+      expect(play).toMatchObject({
+        outcome: 'triplePlay',
+        bases: [null, null, bases[2]],
+        outsRecorded: 3,
+        scoredPlayerIds: [],
+        actions: [
+          { type: 'out', playerId: 'second', kind: 'force', base: 3 },
+          { type: 'out', playerId: 'first', kind: 'force', base: 2 },
+          { type: 'out', playerId: 'batter', kind: 'batterBeforeFirst', base: 1 },
+        ],
+      });
+      expect(
+        advancedFielding(fairGrounder, play, 'batter')
+          .defense.map(({ retires }) => retires)
+          .filter(Boolean),
+      ).toEqual(['second', 'first', 'batter']);
+    },
+  );
+
   it('retires forced lead runners at third and home while advancing the following runners', () => {
     const forceThird = resolveAdvancedPlay(
       'groundout',

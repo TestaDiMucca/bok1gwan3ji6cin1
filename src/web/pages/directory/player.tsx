@@ -1,0 +1,70 @@
+import { useCallback, useEffect } from 'react';
+import { useParams } from 'react-router';
+import { readWorldPlayer } from '#api/players';
+import { PageHeader, PageLayout } from '#components/layout/page';
+import { Breadcrumb } from '#components/navigation/breadcrumb';
+import { ReadError } from '#components/league/read-error';
+import { PlayerCareer } from '#components/league/player/player-career';
+import {
+  PlayerBio,
+  PlayerProfileBio,
+  PlayerQuirks,
+  ScoutingReport,
+} from '#components/league/player/player-profile';
+import { PlayerCard } from '#components/players/player-card';
+import { usePollingRead } from '#hooks/use-polling-read';
+import { playerCopy as copy } from '#copy/en/players';
+import { leagueCopy } from '#copy/en/league';
+import type { WorldPlayer } from '#models/player-directory';
+import '#styles/league.css';
+
+export function WorldPlayerPage() {
+  const { id = '' } = useParams();
+  const read = useCallback((signal: AbortSignal) => readWorldPlayer(id, signal), [id]);
+  const { result, retry } = usePollingRead(read, 30000, true);
+  const player = result.status === 'ready' ? result.value : undefined;
+  useEffect(() => {
+    if (player) document.title = leagueCopy.pageTitle(player.name);
+  }, [player]);
+  return (
+    <PageLayout className="league-page">
+      {result.status === 'loading' && <p role="status">{copy.loading}</p>}
+      {result.status === 'error' && <ReadError message={copy.failed} retry={retry} />}
+      {result.status === 'ready' &&
+        (player ? <PlayerContent player={player} /> : <h1>{copy.missing}</h1>)}
+    </PageLayout>
+  );
+}
+function PlayerContent({ player }: { player: WorldPlayer }) {
+  return (
+    <>
+      <PageHeader>
+        <Breadcrumb
+          links={[{ href: '/players', label: leagueCopy.players }]}
+          current={player.name}
+        />
+        <h1>{player.name}</h1>
+        <PlayerCard player={player} />
+        {player.career && player.team ? (
+          <PlayerBio player={player.career} />
+        ) : (
+          <PlayerProfileBio biography={player.biography} positions={player.positions} />
+        )}
+      </PageHeader>
+      <div className="league-sections">
+        {player.career?.seasons.length ? (
+          <PlayerCareer key={player.id} player={player.career} />
+        ) : (
+          <p>{copy.noGames}</p>
+        )}
+        <ScoutingReport
+          hasLeague={Boolean(player.team?.leagueId)}
+          traits={player.traits}
+          grade={player.career?.scoutingGrade}
+          report={player.career?.scouting}
+        />
+        <PlayerQuirks quirks={player.quirks} />
+      </div>
+    </>
+  );
+}

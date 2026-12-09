@@ -1,3 +1,6 @@
+import type { DirectoryLeague } from '#models/league/team-directory';
+import { worldFetch } from './world-scope.ts';
+import type { ManagerProfile } from '#models/league/manager';
 import type {
   LeagueDirectoryEntry,
   LeagueOverview,
@@ -16,7 +19,7 @@ import type { PlayoffBracket } from '#models/league/playoffs';
 import { leagueApiPath } from './league-path.ts';
 
 async function read<T>(path: string, signal: AbortSignal, season?: string): Promise<T | null> {
-  const response = await fetch(
+  const response = await worldFetch(
     season ? `${path}${path.includes('?') ? '&' : '?'}season=${encodeURIComponent(season)}` : path,
     { signal },
   );
@@ -30,6 +33,10 @@ export function readLeagueSeasons(
   signal: AbortSignal,
 ): Promise<SeasonLabel[] | null> {
   return read(leagueApiPath(leagueId, '/seasons?details=1'), signal);
+}
+
+export function readTeamsDirectory(signal: AbortSignal): Promise<DirectoryLeague[] | null> {
+  return read('/api/teams', signal);
 }
 
 export function readLeagueDirectory(signal: AbortSignal): Promise<LeagueDirectoryEntry[] | null> {
@@ -113,4 +120,8 @@ export function readLeagueTeamForm(
   season?: string,
 ): Promise<TeamSeasonForm[] | null> {
   return read(leagueApiPath(leagueId, '/team-form'), signal, season);
+}
+
+export function readManager(id: string, signal: AbortSignal): Promise<ManagerProfile | null> {
+  return read(`/api/managers/${encodeURIComponent(id)}`, signal);
 }

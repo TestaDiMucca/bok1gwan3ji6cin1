@@ -1,3 +1,5 @@
+import type { ScoutingReport } from '#models/scouting';
+import type { PlayerQuirk } from '#models/differentiation';
 import type { PlayerArtwork } from '#models/artwork';
 import type { BattingLine, FieldingLine, PitchingLine } from '#models/game-result';
 import type { GamePhase, LeagueTeamSummary, SeasonLabel } from './league.ts';
@@ -31,6 +33,7 @@ export interface ClubStanding extends SeasonRecord {
   readonly runsFor: number;
   readonly runsAgainst: number;
   readonly playoffSeed?: Pick<PlayoffSeed, 'seed' | 'berth' | 'tiebreak'>;
+  readonly playoffRace?: Pick<PlayoffSeed, 'seed' | 'berth'>;
 }
 
 export interface DivisionStandings {
@@ -57,6 +60,9 @@ export interface SeasonPitching extends PitchingLine {
   readonly appearances?: number;
   readonly earnedRuns: number | null;
   readonly hitBatters: number | null;
+  readonly wildPitches?: number | null;
+  readonly balks?: number | null;
+  readonly pickoffs?: number | null;
 }
 
 export interface PlayerSeasonStats {
@@ -71,7 +77,7 @@ export interface PlayerSeasonStats {
   readonly pitching: SeasonPitching | null;
 }
 
-export type SeasonFielding = Omit<FieldingLine, 'playerId'>;
+export type SeasonFielding = Omit<FieldingLine, 'playerId' | 'passedBalls'> & { readonly passedBalls?: number | null };
 export type FieldingAvailability = 'recorded' | 'partial' | 'unavailable';
 
 export interface CareerBatting extends SeasonBatting {
@@ -86,6 +92,9 @@ export interface CareerPitching extends SeasonPitching {
   readonly strikes: number | null;
   readonly groundOuts: number | null;
   readonly airOuts: number | null;
+  readonly wildPitches?: number | null;
+  readonly balks?: number | null;
+  readonly pickoffs?: number | null;
 }
 
 export interface CareerTotals {
@@ -105,6 +114,11 @@ export interface CareerSeasonStats extends CareerTotals {
 }
 
 export interface PlayerCareerStats extends Omit<PlayerSeasonStats, 'batting' | 'pitching'> {
+  readonly onInjuredList?: boolean;
+  readonly leagueName?: string;
+  readonly quirks?: readonly PlayerQuirk[];
+  readonly scouting?: ScoutingReport;
+  readonly scoutingGrade?: 'A' | 'B' | 'C' | 'D' | 'F';
   readonly portrait?: PlayerArtwork;
   readonly biography: PlayerBiography;
   readonly seasons: readonly CareerSeasonStats[];
@@ -112,12 +126,15 @@ export interface PlayerCareerStats extends Omit<PlayerSeasonStats, 'batting' | '
 }
 
 export interface PlayerBiography {
+  readonly birthplace?: import('../birthplace.ts').Birthplace;
+  readonly twoWayPosition?: Position | 'P';
   readonly nickname?: string;
   readonly hometown?: string;
   readonly age?: number;
   readonly height?: number;
   readonly weight?: number;
-  readonly hobbies?: string;
+  readonly interests?: readonly string[];
+  readonly hometownId?: string;
   readonly bats?: ThrowingHand | 'switch';
   readonly throws?: ThrowingHand;
   readonly secondaryPositions?: readonly Position[];

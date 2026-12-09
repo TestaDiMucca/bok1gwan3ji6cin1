@@ -1,0 +1,48 @@
+import type { ExhibitionTeam } from '#models/exhibition';
+import { ManagerPreview } from '#components/players/manager-preview';
+import { useBoxManager } from '#hooks/use-box-manager';
+import { ReadError } from '#components/league/read-error';
+import { scoreCopy as copy } from '#copy/en/exhibition';
+
+export function ManagerBox({
+  team,
+  context,
+}: {
+  team: ExhibitionTeam;
+  context?: { leagueId?: string };
+}) {
+  const { result, retry } = useBoxManager(
+    team.id,
+    context?.leagueId,
+    team.seasonNumber,
+    Boolean(context),
+  );
+  const assignment = result.status === 'ready' ? result.value : null;
+  return (
+    <div className="team-stats">
+      <div className="table-scroll">
+        <table className="game-box-table manager-box">
+          <caption>{copy.manager(team.abbreviation)}</caption>
+          <tbody>
+            <tr>
+              <th scope="row">
+                {result.status === 'error' ? (
+                  <ReadError message={copy.managerError} retry={retry} />
+                ) : result.status === 'loading' && context ? (
+                  <span role="status">{copy.loadingManager}</span>
+                ) : assignment?.manager ? (
+                  <ManagerPreview
+                    manager={assignment.manager}
+                    team={{ ...team, league: assignment.league }}
+                  />
+                ) : (
+                  <span>{copy.noManager}</span>
+                )}
+              </th>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

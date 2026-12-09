@@ -1,7 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { configuredLeagueDuration } from '#server/league/running/pacing-options';
 import { leagueDataDirectory } from '#server/storage/database';
-import { acquireWorldLease } from '#server/storage/world/world-lease';
 import { buildApp } from './app.ts';
 
 const port = Number(process.env.PORT ?? '3000');
@@ -21,34 +20,26 @@ if (
 ) {
   throw new Error('EXHIBITION_PITCH_MS must be an integer between 1 and 60000.');
 }
-const lease = acquireWorldLease(leagueDataDirectory());
-let app: ReturnType<typeof buildApp>;
 let stopping: Promise<void> | undefined;
-try {
-  app = buildApp({
-    webRoot,
-    dataDirectory: lease.directory,
-    allowAdminBootstrap: !development && /^(127\.0\.0\.1|::1|localhost)$/.test(host),
-    exhibitionPitchMs,
-    leaguePacing: {
-      pitchMs: configuredLeagueDuration('LEAGUE_PITCH_MS'),
-      slatePauseMs: configuredLeagueDuration('LEAGUE_SLATE_PAUSE_MS'),
-    },
-    logger: development
-      ? {
-          level,
-          transport: {
-            target: 'pino-pretty',
-            options: { translateTime: 'SYS:HH:MM:ss', ignore: 'pid,hostname', singleLine: true },
-          },
-        }
-      : { level },
-  });
-} catch (error) {
-  lease.close();
-  throw error;
-}
-
+const app = buildApp({
+  webRoot,
+  dataDirectory: leagueDataDirectory(),
+  allowAdminBootstrap: !development && /^(127\.0\.0\.1|::1|localhost)$/.test(host),
+  exhibitionPitchMs,
+  leaguePacing: {
+    pitchMs: configuredLeagueDuration('LEAGUE_PITCH_MS'),
+    slatePauseMs: configuredLeagueDuration('LEAGUE_SLATE_PAUSE_MS'),
+  },
+  logger: development
+    ? {
+        level,
+        transport: {
+          target: 'pino-pretty',
+          options: { translateTime: 'SYS:HH:MM:ss', ignore: 'pid,hostname', singleLine: true },
+        },
+      }
+    : { level },
+});
 try {
   await app.listen({ host, port });
   process.once('SIGTERM', () => void close());
@@ -60,5 +51,5 @@ try {
 }
 
 function close(): Promise<void> {
-  return (stopping ??= app.close().finally(lease.close));
+  return (stopping ??= app.close());
 }

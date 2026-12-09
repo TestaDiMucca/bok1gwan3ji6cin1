@@ -80,12 +80,16 @@ export function scoringOpportunity(state: GameState, deficit: number) {
 }
 
 export function battingValue(player: LineupPlayer) {
-  if (player.position === 'P') return -0.9;
-  return (
+  if (player.position === 'P' && player.twoWay?.role !== 'batter') return -0.9;
+  const value =
     0.75 * boundedRating(player.battingProfile?.contact) +
     0.2 * boundedRating(player.battingProfile?.power) +
-    0.05 * boundedRating(player.traits?.reads)
-  );
+    0.05 * boundedRating(player.traits?.reads);
+  if (player.position !== 'P' || player.twoWay?.role !== 'batter') return value;
+  const scale = Number.isFinite(player.twoWay.penaltyScale)
+    ? Math.max(0, Math.min(1, player.twoWay.penaltyScale))
+    : 1;
+  return value + (-0.9 - value) * scale;
 }
 
 export const runnerValue = (player: LineupPlayer) => boundedRating(player.traits?.speed);

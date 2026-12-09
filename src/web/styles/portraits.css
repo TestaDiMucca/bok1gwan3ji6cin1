@@ -268,3 +268,9 @@
 .box-player-mark .player-portrait {
   inline-size: 1.4rem;
 }
+
+@media (max-width: 40rem) {
+  .portrait-layer-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,0 +1,30 @@
+import type { ReactNode } from 'react';
+
+type BioField = readonly [string, ReactNode];
+
+export function ProfileBio({
+  label,
+  affiliation,
+  fields,
+}: {
+  label: string;
+  affiliation: readonly BioField[];
+  fields: readonly BioField[];
+}) {
+  return (
+    <dl className="player-bio" aria-label={label}>
+      {[affiliation, fields].map((row, index) => (
+        <div className="player-bio-row" key={index}>
+          {row
+            .filter(([, value]) => value != null && value !== '')
+            .map(([name, value]) => (
+              <div key={name}>
+                <dt>{name}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+        </div>
+      ))}
+    </dl>
+  );
+}

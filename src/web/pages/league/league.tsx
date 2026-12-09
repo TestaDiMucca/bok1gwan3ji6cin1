@@ -1,3 +1,6 @@
+import { ClassBadge } from '#components/league/class-badge';
+import { managerCopy } from '#copy/en/manager';
+import { BreadcrumbPageHeader, PageLayout, PageHeader } from '#components/layout/page';
 import { IdentityMark } from '#components/portraits/appearance';
 import { Link, useLocation } from 'react-router';
 import { useEffect, type CSSProperties } from 'react';
@@ -10,11 +13,10 @@ import { LeagueRoster } from '#components/league/teams/league-roster';
 import { TeamGames } from '#components/league/league-schedule';
 import { LeagueTeams } from '#components/league/teams/league-teams';
 import { ReadError } from '#components/league/read-error';
-import { Breadcrumb } from '#components/navigation/breadcrumb';
 import { leagueCopy as copy } from '#copy/en/league';
 import { useLeague, useLeagueDirectory, useLeagueTeam } from '#hooks/use-league';
 import { useLeagueId } from '#hooks/use-league-scope';
-import type { LeagueOverview, SchedulingMode } from '#models/league/league';
+import type { LeagueOverview, LeagueTeamDetail, SchedulingMode } from '#models/league/league';
 import { LeadersContent, PlayerContent, StandingsContent } from './league-stats.tsx';
 import { LeagueScheduleView, type ScheduleRoute } from './league-schedule.tsx';
 import { EmptyLeagueDirectory } from './league-directory.tsx';
@@ -35,26 +37,26 @@ export function LeaguePage({ route }: { route: LeagueRoute }) {
 
   if (result.status !== 'ready' || (!current && result.value?.id !== (leagueId ?? 'continental'))) {
     return (
-      <main className="league-page" id="main-content" tabIndex={-1}>
-        <header className="league-heading">
+      <PageLayout className="league-page">
+        <PageHeader>
           <h1>{copy.leagueTitle}</h1>
-        </header>
+        </PageHeader>
         {!current || result.status === 'loading' ? (
           <p role="status">{copy.loading}</p>
         ) : (
           <ReadError message={copy.error} retry={retry} />
         )}
-      </main>
+      </PageLayout>
     );
   }
 
   const league = result.value;
   if (league === null) {
     return (
-      <main className="league-page" id="main-content" tabIndex={-1}>
-        <header className="league-heading">
+      <PageLayout className="league-page">
+        <PageHeader>
           <h1>{copy.leagueTitle}</h1>
-        </header>
+        </PageHeader>
         {leagueId ? (
           <section className="league-panel league-empty">
             <h2>{copy.leagueNotFound}</h2>
@@ -63,7 +65,7 @@ export function LeaguePage({ route }: { route: LeagueRoute }) {
         ) : (
           <EmptyLeagueDirectory />
         )}
-      </main>
+      </PageLayout>
     );
   }
 
@@ -86,14 +88,14 @@ function LeagueContent({
   }, [league.name, route.kind, hash]);
 
   return (
-    <main className="league-page" id="main-content" data-accent={league.accent} tabIndex={-1}>
+    <PageLayout className="league-page" accent={league.accent}>
       <LeagueHeading league={league} route={route} />
       <LeagueNavigation
         active={route.kind === 'team' || route.kind === 'player' ? 'teams' : route.kind}
         hasSchedule={league.season.schedulePublished}
       />
       <LeaguePanels league={league} route={route} switchingSeason={switchingSeason} />
-    </main>
+    </PageLayout>
   );
 }
 
@@ -120,90 +122,118 @@ function LeaguePanels({
         </p>
       )}
       {route.kind === 'overview' && <LeagueHome league={league} />}
-      {route.kind === 'teams' && (
-        <>
-          <header className="league-heading league-detail-heading">
-            <h2>{copy.teams}</h2>
-          </header>
-          <LeagueTeams divisions={league.divisions} />
-        </>
-      )}
+      {route.kind === 'teams' && <LeagueTeams divisions={league.divisions} />}
       {route.kind === 'team' && <TeamContent teamId={route.teamId} mode={league.season.mode} />}
-      {route.kind === 'player' && <PlayerContent playerId={route.playerId} />}
+      {route.kind === 'player' && <PlayerContent playerId={route.playerId} league={league} />}
     </>
   );
 }
 
 function LeagueHeading({ league, route }: { league: LeagueOverview; route: LeagueRoute }) {
-  const panel =
-    route.kind === 'overview'
-      ? ''
-      : route.kind === 'team' || route.kind === 'player'
-        ? '/teams'
-        : `/${route.kind}`;
+  const panel = leaguePanelPath(route);
   const { result } = useLeagueDirectory();
-  return (
-    <header className="league-heading league-context-heading">
-      <h1 className="portrait-identity">
-        <IdentityMark kind="league" identity={league} />
-        {league.name}
-      </h1>
+  const team =
+    route.kind === 'team'
+      ? league.divisions.flatMap(({ teams }) => teams).find(({ id }) => id === route.teamId)
+      : undefined;
+  const ancestors = [{ href: '/leagues', label: copy.directory }];
+  const breadcrumb =
+    route.kind === 'player'
+      ? undefined
+      : route.kind === 'overview'
+        ? { links: ancestors, current: league.name }
+        : {
+            links: [
+              ...ancestors,
+              {
+                href: leaguePath(league.id, seasonSuffix(league.season.number)),
+                label: league.name,
+              },
+              ...(route.kind === 'team'
+                ? [
+                    {
+                      href: leaguePath(league.id, `/teams${seasonSuffix(team?.seasonNumber)}`),
+                      label: copy.teams,
+                    },
+                  ]
+                : []),
+            ],
+            current: route.kind === 'team' ? (team?.name ?? copy.loadingTeam) : copy[route.kind],
+          };
+  const contents = (
+    <div className="league-context-heading-content">
+      <div>
+        <h1 className="portrait-identity">
+          <IdentityMark kind="league" identity={league} />
+          {league.name}
+          <ClassBadge classification={league.classification} />
+        </h1>
+        {league.motto && <p>{league.motto}</p>}
+      </div>
       {result.status === 'ready' && result.value && (
         <LeagueSwitcher leagues={result.value} activeId={league.id} panel={panel} />
       )}
-    </header>
+    </div>
+  );
+  return breadcrumb ? (
+    <BreadcrumbPageHeader
+      className="league-context-heading"
+      links={breadcrumb.links}
+      current={breadcrumb.current}
+    >
+      {contents}
+    </BreadcrumbPageHeader>
+  ) : (
+    <PageHeader className="league-context-heading">{contents}</PageHeader>
   );
 }
 
 function TeamContent({ teamId, mode }: { teamId: string; mode: SchedulingMode }) {
   const leagueId = useLeagueId();
   const { result, retry } = useLeagueTeam(teamId);
-  const name = result.status === 'ready' ? result.value?.team.name : undefined;
+  const detail = result.status === 'ready' ? result.value : undefined;
+  const name = detail?.team.name;
+  const breadcrumbCurrent =
+    result.status === 'error'
+      ? copy.teamError
+      : result.status === 'ready'
+        ? (name ?? copy.teamNotFound)
+        : copy.loadingTeam;
 
   useEffect(() => {
     if (name) document.title = copy.pageTitle(name);
   }, [name]);
 
-  if (result.status === 'loading') return <p role="status">{copy.loadingTeam}</p>;
-  if (result.status === 'error') return <ReadError message={copy.teamError} retry={retry} />;
-  if (result.value === null) {
+  const header = <TeamPageHeader detail={detail ?? undefined} current={breadcrumbCurrent} />;
+  if (result.status === 'loading')
     return (
-      <div className="league-panel league-empty">
-        <h2>{copy.teamNotFound}</h2>
-        <p>{copy.teamNotFoundHelp}</p>
-      </div>
+      <>
+        {header}
+        <p role="status">{copy.loadingTeam}</p>
+      </>
+    );
+  if (result.status === 'error')
+    return (
+      <>
+        {header}
+        <ReadError message={copy.teamError} retry={retry} />
+      </>
+    );
+  if (!detail) {
+    return (
+      <>
+        {header}
+        <div className="league-panel league-empty">
+          <h2>{copy.teamNotFound}</h2>
+          <p>{copy.teamNotFoundHelp}</p>
+        </div>
+      </>
     );
   }
 
-  const detail = result.value;
   return (
     <>
-      <header className="league-heading league-detail-heading">
-        <Breadcrumb
-          links={[
-            {
-              href: leaguePath(leagueId, `/teams${seasonSuffix(detail.team.seasonNumber)}`),
-              label: copy.teams,
-            },
-          ]}
-          current={detail.team.name}
-        />
-        <h2
-          className="management-club-name portrait-identity"
-          style={
-            {
-              '--club-color': detail.team.primaryColor,
-              '--club-accent': detail.team.secondaryColor,
-            } as CSSProperties
-          }
-        >
-          <IdentityMark kind="club" identity={detail.team} />
-          {detail.team.name}
-        </h2>
-        <p>
-          {copy.venue(detail.team.location, detail.park)} <TeamRecord record={detail.team.record} />
-        </p>
-      </header>
+      {header}
       <div className="league-sections">
         {detail.nextGames.length > 0 && (
           <TeamGames teamId={detail.team.id} games={detail.nextGames} mode={mode} />
@@ -225,4 +255,60 @@ function TeamContent({ teamId, mode }: { teamId: string; mode: SchedulingMode })
       </div>
     </>
   );
+}
+
+function TeamPageHeader({ detail, current }: { detail?: LeagueTeamDetail; current: string }) {
+  return (
+    <PageHeader detail>
+      {detail ? (
+        <>
+          <div className="team-heading-row">
+            <h2
+              className="management-club-name portrait-identity"
+              style={
+                {
+                  '--club-color': detail.team.primaryColor,
+                  '--club-accent': detail.team.secondaryColor,
+                } as CSSProperties
+              }
+            >
+              <IdentityMark kind="club" identity={detail.team} />
+              {detail.team.name} <ClassBadge classification={detail.team.classification} />{' '}
+              <TeamRecord record={detail.team.record} />
+            </h2>
+            <p className="team-venue">
+              {detail.team.cityId ? (
+                <Link to={`/cities/${encodeURIComponent(detail.team.cityId)}`}>
+                  {detail.team.location}
+                </Link>
+              ) : (
+                detail.team.location
+              )}
+              {copy.venueSeparator}
+              {detail.park}
+            </p>
+          </div>
+          {detail.team.motto && <p>{detail.team.motto}</p>}
+          {detail.manager && (
+            <p>
+              {managerCopy.role}{' '}
+              <Link to={`/managers/${encodeURIComponent(detail.manager.id)}`}>
+                {detail.manager.name}
+              </Link>
+            </p>
+          )}
+        </>
+      ) : (
+        <h2>{current}</h2>
+      )}
+    </PageHeader>
+  );
+}
+
+function leaguePanelPath(route: LeagueRoute) {
+  return route.kind === 'overview'
+    ? ''
+    : route.kind === 'team' || route.kind === 'player'
+      ? '/teams'
+      : `/${route.kind}`;
 }

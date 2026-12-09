@@ -1,3 +1,5 @@
+import { readTeamDirectory } from '#server/teams/directory';
+import { readManagerProfile } from '#server/league/managers/profile';
 import { createBoxSeasonReader } from '#server/league/stats/box-season-totals';
 import { readTeamForm } from '#server/league/stats/team-form';
 import { readPlayerCareer } from '#server/league/stats/career/career-repository';
@@ -27,8 +29,11 @@ import {
 import { scheduleViews, type ScheduleView } from '#models/league/league';
 import {
   readLeagueBracket,
+  readRegularSeasonDecisions,
   readStoredPlayoffs,
 } from '#server/league/scheduling/playoff-repository';
+import { rankPlayoffRace } from '#simulation/league/postseason/qualify-playoffs';
+import type { LeagueRules } from '#models/league/league';
 import { seasonFormat } from '#simulation/league/season-format';
 import { createLeaderboardReader } from '#server/league/stats/leaderboard-reader';
 import { displayLeagueGame } from '#server/league/history/game-display';
@@ -54,14 +59,23 @@ export function registerLeague(
   database: DatabaseSync,
   failed: (leagueId: string) => boolean = () => false,
   now = Date.now,
+  fieldDelayMs: (leagueId: string) => number = () => 2_000,
 ): void {
   const leaders = createLeaderboardReader(database);
   const boxSeason = createBoxSeasonReader(database);
+  app.get('/api/teams', (_request, reply) =>
+    reply.header('cache-control', 'no-store').send(readTeamDirectory(database)),
+  );
   app.get('/api/leagues', (_request, reply) =>
     reply.header('cache-control', 'no-store').send(readLeagueDirectory(database, failed, now())),
   );
+  app.get<{ Params: MemberParams }>('/api/managers/:id', ({ params }, reply) => {
+    const manager = readManagerProfile(database, params.id);
+    if (!manager) return reply.code(404).send({ error: 'manager-not-found' });
+    return reply.header('cache-control', 'no-store').send(manager);
+  });
   for (const path of ['/api/league', '/api/leagues/:leagueId']) {
-    registerLeagueScope(app, database, path, { failed, now, leaders, boxSeason });
+    registerLeagueScope(app, database, path, { failed, now, leaders, boxSeason, fieldDelayMs });
   }
 }
 
@@ -74,6 +88,7 @@ function registerLeagueScope(
     now: () => number;
     leaders: ReturnType<typeof createLeaderboardReader>;
     boxSeason: ReturnType<typeof createBoxSeasonReader>;
+    fieldDelayMs: (leagueId: string) => number;
   },
 ): void {
   app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(path, ({ params, query }, reply) => {
@@ -131,13 +146,41 @@ function registerLeagueScope(
     ({ params, query }, reply) => {
       const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
       if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
+      const divisions = season ? readDivisions(database, season.leagueId, season.id) : [];
+      const stored = season ? readStoredPlayoffs(database, season.id)?.seeds : undefined;
       const standings = season
-        ? divisionStandings(
-            readDivisions(database, season.leagueId, season.id),
-            readRecords(database, season.id),
-            readStoredPlayoffs(database, season.id)?.seeds,
-          )
+        ? divisionStandings(divisions, readRecords(database, season.id), stored)
         : [];
+      if (season && divisions.length === 3 && divisions.every(({ teams }) => teams.length)) {
+        const race = rankPlayoffRace(
+          divisions,
+          readRegularSeasonDecisions(database, season.id, true),
+          season.seed,
+          (JSON.parse(season.rules) as LeagueRules).playoffSeeding ?? 'percentage',
+        );
+        const storedByTeam = new Map(stored?.map((entry) => [entry.team.id, entry]));
+        const byTeam = new Map(
+          race.map((entry) => [entry.team.id, storedByTeam.get(entry.team.id) ?? entry]),
+        );
+        return reply.header('cache-control', 'no-store').send(
+          standings.map((division) => {
+            const clubs = division.clubs
+              .map((club) => ({
+                ...club,
+                playoffRace: byTeam.get(club.team.id),
+              }))
+              .sort((a, b) => (a.playoffRace?.seed ?? 0) - (b.playoffRace?.seed ?? 0));
+            const leader = clubs[0];
+            return {
+              ...division,
+              clubs: clubs.map((club) => ({
+                ...club,
+                gamesBack: (leader.wins - club.wins + club.losses - leader.losses) / 2,
+              })),
+            };
+          }),
+        );
+      }
       return reply.header('cache-control', 'no-store').send(standings);
     },
   );
@@ -193,11 +236,15 @@ function registerLeagueScope(
       }
       const context = scheduledGameContext(database, params.id, params.leagueId ?? 'continental');
       if (!context) return reply.code(404).send({ error: 'game-not-found' });
-      const update = readGameUpdate(database, params.id, after);
+      const update = readGameUpdate(database, params.id, after, reads.now());
       const view = update
         ? displayGameUpdate(database, params.id, update, reads.boxSeason)
         : { snapshot: null, cursor: 0, events: [] };
-      return reply.header('cache-control', 'no-store').send({ ...view, ...context });
+      return reply.header('cache-control', 'no-store').send({
+        ...view,
+        ...context,
+        fieldInactiveDelayMs: reads.fieldDelayMs(params.leagueId ?? 'continental'),
+      });
     },
   );
 }

@@ -101,30 +101,30 @@ test('renders every expanded facial feature and hairstyle in the preview', async
   await page.goto('/exhibition/portraits');
   const art = page.getByRole('img', { name: 'Player portrait preview' });
   const categories = [
-    { field: 'Face', folder: 'faces', file: 'piece.svg', count: 6 },
-    { field: 'Eyes', folder: 'eyes', file: 'piece.svg', count: 11 },
+    { field: 'Face', folder: 'faces', file: 'piece.svg', count: 9 },
+    { field: 'Eyes', folder: 'eyes', file: 'piece.svg', count: 14 },
     { field: 'Nose', folder: 'noses', file: 'piece.svg', count: 4 },
     { field: 'Mouth', folder: 'mouths', file: 'piece.svg', count: 13 },
-    { field: 'Hairstyle', folder: 'hair', file: 'front.svg', count: 13 },
-    { field: 'Facial hair', folder: 'facial-hair', file: 'piece.svg', count: 7 },
+    { field: 'Hairstyle', folder: 'hair', file: 'front.svg', count: 17 },
+    { field: 'Facial hair', folder: 'facial-hair', file: 'piece.svg', count: 10 },
     { field: 'Accessory', folder: 'accessories', file: 'piece.svg', count: 10 },
   ];
   for (const { field, folder, file, count } of categories) {
     const select = page.getByRole('combobox', { name: field, exact: true });
     for (let id = 1; id <= count; id++) {
       await select.selectOption(String(id));
-      await expect(art.locator(`[data-asset="${folder}/${id}/${file}"]`)).toBeVisible();
+      await expect(art.locator(`[data-asset="${folder}/${id}/${file}"]`)).toHaveCount(1);
     }
   }
 
   await page.getByRole('combobox', { name: 'Cap', exact: true }).selectOption('1');
-  for (const id of ['8', '11', '12', '13']) {
+  for (const id of ['8', '11', '12', '13', '14', '16']) {
     await page.getByRole('combobox', { name: 'Hairstyle', exact: true }).selectOption(id);
     await expect(art.locator(`[data-asset="hair/${id}/back.svg"]`)).toBeVisible();
     const layers = await art
       .locator('[data-asset]')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-asset')));
-    expect(layers.indexOf(`hair/${id}/back.svg`)).toBeLessThan(layers.indexOf('faces/6/piece.svg'));
+    expect(layers.indexOf(`hair/${id}/back.svg`)).toBeLessThan(layers.indexOf('faces/9/piece.svg'));
     expect(layers.indexOf(`hair/${id}/front.svg`)).toBeLessThan(layers.indexOf('caps/1/piece.svg'));
   }
 });
@@ -179,4 +179,56 @@ test('scales all portrait layers around the same bottom-center anchor', async ({
   await page.getByRole('button', { name: 'Reset sample' }).click();
   await expect(width).toHaveValue('100');
   await expect(height).toHaveValue('100');
+});
+
+test('new portrait pieces have clear labels and recolor with the palette', async ({
+  page,
+}, info) => {
+  await page.goto('/exhibition/portraits');
+  const art = page.getByRole('img', { name: 'Player portrait preview' });
+  const face = page.getByRole('combobox', { name: 'Face', exact: true });
+  const eyes = page.getByRole('combobox', { name: 'Eyes', exact: true });
+  const hair = page.getByRole('combobox', { name: 'Hairstyle', exact: true });
+  const beard = page.getByRole('combobox', { name: 'Facial hair', exact: true });
+  await face.selectOption({ label: 'Puffy cheeks' });
+  await eyes.selectOption({ label: 'Bushy brows' });
+  await hair.selectOption({ label: 'Dreadlocks' });
+  await beard.selectOption({ label: 'Lumberjack' });
+  await page.getByRole('radio', { name: 'Deep umber' }).check();
+  await page.getByRole('radio', { name: 'Blonde' }).check();
+  await expect(
+    art.locator('[data-asset="faces/7/piece.svg"] [data-fill="skin"]').first(),
+  ).toHaveCSS('fill', 'rgb(100, 63, 53)');
+  await expect(art.locator('[data-asset="hair/14/back.svg"] [data-fill="hair"]').first()).toHaveCSS(
+    'fill',
+    'rgb(229, 197, 139)',
+  );
+  await expect(
+    art.locator('[data-asset="facial-hair/8/piece.svg"] [data-fill="hair"]').first(),
+  ).toHaveCSS('fill', 'rgb(229, 197, 139)');
+  await info.attach('New layered portrait', {
+    body: await art.screenshot(),
+    contentType: 'image/png',
+  });
+  await face.selectOption({ label: 'Defined cheekbones' });
+  await eyes.selectOption({ label: 'Macho eyes' });
+  await hair.selectOption({ label: 'Luscious locks' });
+  await beard.selectOption({ label: 'Soul patch' });
+  await info.attach('New layered portrait 2', {
+    body: await art.screenshot(),
+    contentType: 'image/png',
+  });
+  await face.selectOption({ label: 'Large chin' });
+  await eyes.selectOption({ label: 'Browless' });
+  await hair.selectOption({ label: 'None (bald)' });
+  await beard.selectOption({ label: 'Handlebar' });
+  await expect(art.locator('[data-asset="hair/15/front.svg"] > *')).toHaveCount(0);
+  await info.attach('New layered portrait 3', {
+    body: await art.screenshot(),
+    contentType: 'image/png',
+  });
+  await hair.selectOption({ label: 'Small afro' });
+  await expect(
+    art.locator('[data-asset="hair/17/front.svg"] [data-fill="hair"]').first(),
+  ).toHaveCSS('fill', 'rgb(229, 197, 139)');
 });

@@ -1,3 +1,4 @@
+import type { ScrubWrite } from '#server/scrub/runtime/repository';
 import type { SQLInputValue } from 'node:sqlite';
 import { MessageChannel, Worker, type MessagePort } from 'node:worker_threads';
 import { restoreWriteError, serializeWriteError, type WriteReply } from './write-errors.ts';
@@ -8,8 +9,14 @@ export interface WriteStatement {
   readonly expectChanges?: number;
 }
 
+export type WriteOperation =
+  | WriteStatement
+  | { readonly scoutingGameId: string }
+  | { readonly readinessGameId: string }
+  | { readonly scrub: ScrubWrite };
+
 interface WriteRequest {
-  readonly statements: readonly WriteStatement[];
+  readonly statements: readonly WriteOperation[];
   readonly resolve: () => void;
   readonly reject: (error: Error) => void;
 }
@@ -66,7 +73,7 @@ export function createWriteQueue(filename: string) {
     if (!closed) fail(new Error(`SQLite writer exited with code ${code}.`));
   });
 
-  function write(statements: readonly WriteStatement[]): Promise<void> {
+  function write(statements: readonly WriteOperation[]): Promise<void> {
     if (failure || closed) return Promise.reject(failure ?? new Error('SQLite writer is closed.'));
     if (!statements.length) return Promise.resolve();
     if (pending.length >= 32)

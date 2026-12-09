@@ -14,6 +14,7 @@ import { readClock } from '#server/league/clock-repository';
 import { readStoredGame } from '#server/league/history/game-checkpoints';
 import { initializeLeague } from '#server/league/repository';
 import { placeOnInjuredList, readInjuredList } from '#server/league/workload/injured-list';
+import { createLeaguePlayback } from './league-playback.ts';
 
 it('paces each league independently and uses the global default for an unset override', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-league-pace-'));
@@ -38,6 +39,23 @@ it('paces each league independently and uses the global default for an unset ove
   const cursor = (league: string) =>
     readStoredGame(database, `${league}-1-regular-1-1`)?.cursor ?? 0;
   try {
+    await app.ready();
+    await expect
+      .poll(() => readStoredGame(database, 'continental-1-regular-1-1')?.stage)
+      .toBe('warming');
+    expect(cursor('continental')).toBe(0);
+    const warming = (
+      await app.inject('/api/league/games/continental-1-regular-1-1')
+    ).json<ExhibitionUpdate>();
+    expect(warming.fieldResumeInMs).toBe(10000);
+    time += 9000;
+    const preparing = (
+      await app.inject('/api/league/games/continental-1-regular-1-1')
+    ).json<ExhibitionUpdate>();
+    expect(preparing.snapshot.lifecycle).toBe('warming');
+    expect(preparing.fieldResumeInMs).toBe(1000);
+    expect(cursor('continental')).toBe(0);
+    time += 1000;
     await expect.poll(() => [cursor('continental'), cursor('coastal')]).toEqual([1, 1]);
     time += 5000;
     await expect.poll(() => cursor('continental')).toBe(2);
@@ -58,9 +76,18 @@ it('keeps reads responsive under write contention and resumes a short season fro
   const firstId = 'continental-1-regular-1-1';
   const secondId = 'continental-1-regular-2-1';
   const seasonId = 'continental-1';
+  let time = Date.now();
   let app = buildApp({
     dataDirectory: directory,
-    leaguePacing: { pitchMs: 20, slatePauseMs: 650 },
+    leaguePacing: {
+      pitchMs: 20,
+      slatePauseMs: 650,
+      now: () => time,
+      wait: async (ms, signal) => {
+        time += Math.ceil(ms);
+        await sleep(2, undefined, { signal });
+      },
+    },
   });
   try {
     database.exec('BEGIN IMMEDIATE');
@@ -101,6 +128,7 @@ it('keeps reads responsive under write contention and resumes a short season fro
       .run(firstId);
 
     app = buildApp({ dataDirectory: directory, leaguePacing: { pitchMs: 0, slatePauseMs: 650 } });
+    await app.ready();
     await expect.poll(() => readClock(database, seasonId)?.slate, { timeout: 3500 }).toBe(2);
     const pending = readClock(database, seasonId)!;
     expect(pending.resumeAt).toBeGreaterThan(Date.now());
@@ -132,6 +160,35 @@ it('keeps reads responsive under write contention and resumes a short season fro
       firstBatter.atBats,
     );
     expect(finished.snapshot.pitchingDecisions?.winningPitcherId).toBeTruthy();
+    const replay = createLeaguePlayback(frozen);
+    while (replay.snapshot().status === 'playing') replay.advance();
+    const tracked = replay.notablePlays()!;
+    const savedNotables = () =>
+      database
+        .prepare(
+          `SELECT kind,side,team_id AS teamId,sequence,inning,player_id AS playerId,pitcher_ids AS pitcherIds
+      FROM notable_plays WHERE game_id=? ORDER BY sequence,kind,side`,
+        )
+        .all(firstId)
+        .map((row) => ({
+          ...row,
+          ...(row.playerId === null && { playerId: undefined }),
+          pitcherIds: row.pitcherIds ? JSON.parse(String(row.pitcherIds)) : undefined,
+        }));
+    const expectedNotables = tracked.plays
+      .map((play) => ({ ...play, playerId: play.playerId, pitcherIds: play.pitcherIds }))
+      .sort(
+        (a, b) =>
+          a.sequence - b.sequence || a.kind.localeCompare(b.kind) || a.side.localeCompare(b.side),
+      );
+    expect(savedNotables()).toEqual(expectedNotables);
+    expect(
+      database
+        .prepare(
+          'SELECT status,fielders_complete AS fieldersComplete FROM notable_game_tracking WHERE game_id=?',
+        )
+        .get(firstId),
+    ).toEqual({ status: 'complete', fieldersComplete: 1 });
     // The already started game does not serve any of the stint.
     expect(readInjuredList(database, clubId)[0]?.gamesRemaining).toBe(1);
 
@@ -153,6 +210,10 @@ it('keeps reads responsive under write contention and resumes a short season fro
       database.prepare('SELECT sum(detail_retained) AS count FROM league_game_results').get()
         ?.count,
     ).toBe(25);
+    expect(
+      database.prepare('SELECT count(*) AS count FROM notable_game_tracking').get()?.count,
+    ).toBe(30);
+    expect(savedNotables()).toEqual(expectedNotables);
     expect((await app.inject('/api/league/schedule?view=current&slate=3')).json()).toMatchObject({
       view: 'past',
       number: 2,

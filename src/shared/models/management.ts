@@ -1,3 +1,5 @@
+import type { LeagueClass } from '#models/league/classification';
+import type { ManagerIdentity } from '#models/league/manager';
 import type {
   LeagueAccent,
   LeagueRules,
@@ -17,18 +19,12 @@ export interface AccountSummary {
 }
 
 export interface EditorSession {
+  readonly canEditWorld?: boolean;
   readonly account: AccountSummary;
   readonly csrf: string;
 }
 
-export interface WorldCity {
-  readonly id: string;
-  readonly name: string;
-  readonly timeZone: string;
-  readonly x: number;
-  readonly y: number;
-  readonly revision: number;
-}
+export type { WorldCity } from './world-enrichment.ts';
 
 export type PoolKind = 'city' | 'league' | 'first' | 'last';
 export interface NamePool {
@@ -39,6 +35,14 @@ export interface NamePool {
 }
 
 export interface WorldSettings {
+  readonly map?: import('./world-map.ts').WorldMapData | null;
+  readonly abroadShare?: number;
+  readonly originBackfill?: {
+    mapped: number;
+    abroad: number;
+    unknownLocale: number;
+    unresolved?: number;
+  };
   readonly name: string;
   readonly timeZone: string;
   readonly pools: readonly NamePool[];
@@ -48,7 +52,11 @@ export interface WorldSettings {
 export interface DraftDivision {
   readonly id: string;
   readonly name: string;
-  readonly teams: readonly { readonly id: string; readonly cityId: string }[];
+  readonly teams: readonly {
+    readonly id: string;
+    readonly cityId: string;
+    readonly managerId?: string;
+  }[];
 }
 
 export interface SeasonDraft {
@@ -62,6 +70,10 @@ export interface SeasonDraft {
 }
 
 export interface ManagedLeague {
+  readonly classification?: LeagueClass;
+  readonly classLocked?: boolean;
+  readonly motto?: string;
+  readonly color: string;
   readonly playback?: { readonly paused: boolean; readonly seasonId: string };
   readonly logoId: string | null;
   readonly portraitCaps: boolean;
@@ -74,7 +86,19 @@ export interface ManagedLeague {
   readonly archived: boolean;
 }
 
+export interface CompatibleLeagueDraft {
+  readonly template: 'continental' | 'coastal';
+  readonly revision: number;
+  readonly mode: SchedulingMode;
+  readonly openingDate: string;
+  readonly preset: 'full';
+}
+
 export interface ManagedTeam extends Required<ClubUniform> {
+  readonly setupOpen?: boolean;
+  readonly classification?: LeagueClass;
+  readonly motto?: string;
+  readonly managerOptions?: readonly Pick<ManagerIdentity, 'id' | 'name'>[];
   readonly logoId: string | null;
   readonly portraitCaps: boolean;
   readonly id: string;
@@ -95,7 +119,6 @@ export interface ManagedPlayer {
   readonly revision: number;
   readonly retired: boolean;
   readonly profile: Record<string, unknown>;
-  readonly reserveLeague?: PlayerReserveLeague;
 }
 
 export interface PlayerDirectoryEntry {
@@ -104,19 +127,15 @@ export interface PlayerDirectoryEntry {
   readonly position: string;
   readonly retired: boolean;
   readonly club: Pick<ManagedTeam, 'id' | 'name' | 'leagueId'> | null;
-  readonly reserveLeague?: PlayerReserveLeague;
 }
 
-export type PlayerReserveLeague = Pick<ManagedLeague, 'id' | 'name'>;
 export type PlayerDraft = Pick<ManagedPlayer, 'id' | 'role' | 'profile'>;
 
 export interface PlayerDraftPreview {
-  readonly leagues: readonly PlayerReserveLeague[];
   readonly players: readonly PlayerDraft[];
 }
 
 export interface PlayerDraftResult {
-  readonly league: PlayerReserveLeague;
   readonly count: number;
 }
 

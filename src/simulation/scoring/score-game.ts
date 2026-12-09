@@ -5,6 +5,7 @@ import type {
   GameBoxScore,
   GameLineScore,
   Hit,
+  IncidentDetail,
   PitchOutcome,
   PlateAppearanceEvent,
   RunnerPlayEvent,
@@ -30,7 +31,7 @@ import {
 
 export type { PlateAppearanceScoringContext } from './plate-appearance-credits.ts';
 export type { PitcherEntryContext } from '#simulation/scoring/pitching/pitching-appearances';
-export type ScorerVersion = 1 | 2 | 3;
+export type ScorerVersion = 1 | 2 | 3 | 4;
 
 function battingLine(playerId: string) {
   return { playerId, atBats: 0, runs: 0, hits: 0, runsBattedIn: 0, walks: 0, strikeouts: 0 };
@@ -74,9 +75,9 @@ export function createScorecard(fixture: ExhibitionFixture, version: ScorerVersi
   const { regulationInnings: innings } = fixture.rules;
   const teams = { away: teamScore(fixture.away, innings), home: teamScore(fixture.home, innings) };
   const enhanced = version >= 2 ? createEnhancedScoring(fixture) : undefined;
-  const appearances = version === 3 ? createPitchingAppearances(fixture) : undefined;
+  const appearances = version >= 3 ? createPitchingAppearances(fixture) : undefined;
   const battingOrder =
-    version === 3
+    version >= 3
       ? { away: startingOrder(fixture.away), home: startingOrder(fixture.home) }
       : undefined;
 
@@ -119,6 +120,36 @@ export function createScorecard(fixture: ExhibitionFixture, version: ScorerVersi
     teams[fielding].pitching.outs += Number(play.outcome === 'caughtStealing');
     enhanced.recordRunner(play);
     appearances?.recordRunner(play, pitcherId);
+  }
+
+  function recordIncident(
+    incident: IncidentDetail,
+    basesBefore: import('#models/game-result').GamePosition['bases'],
+    basesAfter: import('#models/game-result').GamePosition['bases'],
+    scoredPlayerIds: readonly string[],
+  ) {
+    if (version < 4 || !enhanced || !appearances)
+      throw new Error('Incident scoring requires scorer version 4.');
+    ensureInning(incident.inning);
+    const offense = teams[incident.batting];
+    const defense = teams[incident.batting === 'away' ? 'home' : 'away'];
+    for (const id of scoredPlayerIds) {
+      const runner = offense.batting.get(id);
+      if (!runner) throw new Error(`Unknown scoring runner ${id}.`);
+      runner.runs++;
+    }
+    offense.runs += scoredPlayerIds.length;
+    offense.innings[incident.inning - 1] =
+      (offense.innings[incident.inning - 1] ?? 0) + scoredPlayerIds.length;
+    defense.pitching.runs += scoredPlayerIds.length;
+    defense.pitching.outs += incident.actions.filter(
+      (action) => action.type === 'out' && action.from !== 0,
+    ).length;
+    defense.errors += Number(
+      incident.charge === 'throwingError' || Boolean(incident.throwingError),
+    );
+    enhanced.recordIncident(incident, scoredPlayerIds);
+    appearances.recordIncident(incident, basesBefore, basesAfter, scoredPlayerIds);
   }
 
   function enterBatter(side: BattingSide, id: string, slot: number, role: BattingRole) {
@@ -172,7 +203,7 @@ export function createScorecard(fixture: ExhibitionFixture, version: ScorerVersi
         ),
         pitching: { ...score.pitchingDetails, ...extras?.pitching },
         ...(extras && {
-          scoringVersion: version === 3 ? 3 : 2,
+          scoringVersion: version === 4 ? 4 : version === 3 ? 3 : 2,
           risp: { ...extras.risp },
           leftOnBase: extras.leftOnBase,
         }),
@@ -197,6 +228,7 @@ export function createScorecard(fixture: ExhibitionFixture, version: ScorerVersi
     recordPitch,
     record,
     recordRunnerPlay,
+    recordIncident,
     enterBatter,
     enterPitcher,
     replaceRunner,
@@ -232,7 +264,7 @@ function recordPlay(
 
   offense.runs += runs;
   offense.hits += hits;
-  if (play.contact) offense.fairContacts++;
+  if (play.contact && play.outcome !== 'foulOut') offense.fairContacts++;
   if (play.contact?.kind === 'groundBall') offense.groundBalls++;
   offense.innings[inningIndex] = (offense.innings[inningIndex] ?? 0) + runs;
   recordPitchingCredits(defense.pitching, defense.pitchingDetails, play, credits);

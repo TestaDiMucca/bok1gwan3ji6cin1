@@ -3,6 +3,7 @@ import type { FieldPoint, Pitch, PitchKind } from '#models/game-result';
 
 // Screen-space movement relative to the release-to-plate line, from behind home plate.
 const movement: Record<PitchKind, { armSide: number; drop: number }> = {
+  knuckleball: { armSide: -0.6, drop: 5.5 },
   fastball: { armSide: 1, drop: 2 },
   slider: { armSide: -17, drop: 7 },
   curveball: { armSide: -7, drop: 25 },

@@ -10,10 +10,18 @@ import { StrikeZone } from '#components/exhibition/pitch/strike-zone';
 interface GameViewsProps {
   exhibition: Extract<ExhibitionSnapshot, { status: 'playing' | 'final' }>;
   animation: FieldAnimation | null;
+  fieldReady: boolean;
+  fieldInactiveDelayMs: number;
   fieldPlay: ToastNotice | null;
 }
 
-export function GameViews({ exhibition, animation, fieldPlay }: GameViewsProps) {
+export function GameViews({
+  exhibition,
+  animation,
+  fieldReady,
+  fieldInactiveDelayMs,
+  fieldPlay,
+}: GameViewsProps) {
   const { away, home, atBat, latest, position } = exhibition;
   const batter = [...gamePlayers(away), ...gamePlayers(home)].find(
     ({ id }) => id === atBat.batterId,
@@ -28,7 +36,13 @@ export function GameViews({ exhibition, animation, fieldPlay }: GameViewsProps) 
 
   return (
     <div className="exhibition-views">
-      <Ballpark exhibition={exhibition} animation={animation} fieldPlay={fieldPlay} />
+      <Ballpark
+        exhibition={exhibition}
+        animation={animation}
+        fieldReady={fieldReady}
+        fieldInactiveDelayMs={fieldInactiveDelayMs}
+        fieldPlay={fieldPlay}
+      />
       <StrikeZone atBat={atBat} batterName={batter?.name} throws={pitcher.throws} />
       <BallInPlay
         event={ballInPlay}

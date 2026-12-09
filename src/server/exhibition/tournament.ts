@@ -3,7 +3,7 @@ import { defaultLeagueRules } from '#data/generation/league-defaults';
 import { currentSeasonEngine } from '#data/simulation/season-engine';
 import { randomFor } from '#helpers/generation/selection';
 import type { ExhibitionUpdate } from '#models/exhibition';
-import type { GamePitchEvent, TeamLineScore } from '#models/game-result';
+import type { GameEvent, TeamLineScore } from '#models/game-result';
 import type { LeagueGameScore } from '#models/league/league';
 import type { PlayoffGame, PlayoffSeed } from '#models/league/playoffs';
 import { pitchDelay } from '#server/games/pacing';
@@ -16,9 +16,10 @@ import { seasonFormat } from '#simulation/league/season-format';
 type TournamentState = 'waiting' | 'playing' | 'complete' | 'failed';
 
 interface TournamentGame {
+  nextPlayAt?: number;
   readonly fixture: PlayoffGame;
   readonly playback: ReturnType<typeof createPlayback>;
-  readonly events: GamePitchEvent[];
+  readonly events: GameEvent[];
 }
 
 const seed = 4100;
@@ -28,6 +29,7 @@ const rules = { ...defaultLeagueRules, regulationInnings: 3 };
 export function createExhibitionTournament(
   pitchMs: () => number,
   onError: (error: unknown) => void,
+  paused: () => boolean = () => false,
 ) {
   const { rosters } = generateLeague({ seed, preset: 'short' });
   const clubs = [rosters[0], rosters[5], rosters[1], rosters[6]];
@@ -58,6 +60,8 @@ export function createExhibitionTournament(
     if (!game) return undefined;
     const cursor = game.events.length;
     return {
+      fieldResumeInMs:
+        game.nextPlayAt === undefined ? undefined : Math.max(0, game.nextPlayAt - Date.now()),
       snapshot: game.playback.snapshot(),
       cursor,
       events: after === undefined ? [] : game.events.slice(Math.max(after, cursor - 40)),
@@ -86,7 +90,7 @@ export function createExhibitionTournament(
         slate,
       }));
       const slateGames = fixtures.map((fixture) => openGame(fixture, games, clubs));
-      await Promise.all(slateGames.map((game) => playGame(game, pitchMs, abort.signal)));
+      await Promise.all(slateGames.map((game) => playGame(game, pitchMs, abort.signal, paused)));
       projection = project();
       if (projection.nextGames.length > 0)
         await sleep(pitchMs() * 4, undefined, { signal: abort.signal });
@@ -135,10 +139,19 @@ function openGame(
   return game;
 }
 
-async function playGame(game: TournamentGame, pitchMs: () => number, signal: AbortSignal) {
+async function playGame(
+  game: TournamentGame,
+  pitchMs: () => number,
+  signal: AbortSignal,
+  paused: () => boolean = () => false,
+) {
   let snapshot = game.playback.snapshot();
   while (snapshot.status === 'playing') {
-    await sleep(pitchDelay(pitchMs(), snapshot), undefined, { signal });
+    while (paused() && !signal.aborted) await sleep(250, undefined, { signal });
+    const delay = pitchDelay(pitchMs(), snapshot);
+    game.nextPlayAt = Date.now() + delay;
+    await sleep(delay, undefined, { signal });
+    while (paused() && !signal.aborted) await sleep(250, undefined, { signal });
     const event = game.playback.advance();
     if (event) game.events.push(event);
     snapshot = game.playback.snapshot();

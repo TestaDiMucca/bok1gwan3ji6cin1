@@ -51,8 +51,22 @@ export function defensiveTouches(
     });
   }
 
+  if (contact.forceRace?.firstMs !== undefined && play.retirements?.length === 1) {
+    touches.push({
+      fielder: receiveAt(1, holder, contact, firstBaseCarryDistance),
+      at: { kind: 'base', base: 1 },
+    });
+  }
   const returned = throwWithoutRetirement(contact, play, holder, firstBaseCarryDistance);
   return returned ? [...touches, returned] : touches;
+}
+
+function isCaughtOut(outcome: PlayOutcome) {
+  return outcome === 'flyout' || outcome === 'lineout';
+}
+
+function missedForce(contact: BattedBall, play: ResolvedPlay) {
+  return Boolean(contact.forceRace && !play.retirements?.length);
 }
 
 function throwWithoutRetirement(
@@ -61,6 +75,18 @@ function throwWithoutRetirement(
   holder: FieldingPosition,
   firstBaseCarryDistance?: number,
 ): DefensiveTouch | undefined {
+  if (isCaughtOut(play.outcome) && play.returnBase && !play.retirements?.length) {
+    return {
+      fielder: receiveAt(play.returnBase, holder, contact, firstBaseCarryDistance),
+      at: { kind: 'base', base: play.returnBase },
+    };
+  }
+  if (missedForce(contact, play)) {
+    return {
+      fielder: receiveAt(2, holder, contact, firstBaseCarryDistance),
+      at: { kind: 'base', base: 2 },
+    };
+  }
   if (contact.fielding?.throwArrivalMs !== undefined && !play.retirements?.length) {
     return {
       fielder: receiveAt(1, holder, contact, firstBaseCarryDistance),

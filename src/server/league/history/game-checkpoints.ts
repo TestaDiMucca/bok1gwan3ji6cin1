@@ -1,13 +1,22 @@
+import { managerMoveCredits } from '#server/league/managers/move-credits';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ExhibitionSnapshot, ExhibitionUpdate } from '#models/exhibition';
-import type { GamePitchEvent, GameResult, PitchingDecisions } from '#models/game-result';
+import type {
+  GameEvent,
+  GameResult,
+  NotableGameTracking,
+  PitchingDecisions,
+} from '#models/game-result';
 import type { FrozenGame } from '#server/games/playback';
-import type { WriteStatement } from '#server/storage/write-queue';
+import type { WriteOperation, WriteStatement } from '#server/storage/write-queue';
 import { simulatedInjuryWrite } from '#server/league/workload/injured-list';
+import { notableGameWrites } from './notable-writes.ts';
 
 type Checkpoint = Extract<ExhibitionSnapshot, { status: 'playing' | 'final' }>;
 
 export interface StoredGame {
+  readonly stage?: string;
+  readonly stageUntil?: number;
   readonly status: 'live' | 'final';
   readonly inputs: string;
   readonly snapshot: string;
@@ -16,7 +25,9 @@ export interface StoredGame {
 
 export function readStoredGame(database: DatabaseSync, gameId: string): StoredGame | undefined {
   return database
-    .prepare('SELECT status, inputs, snapshot, cursor FROM league_game_runs WHERE game_id = ?')
+    .prepare(
+      'SELECT stage,stage_until AS stageUntil,status, inputs, snapshot, cursor FROM league_game_runs WHERE game_id = ?',
+    )
     .get(gameId) as StoredGame | undefined;
 }
 
@@ -36,11 +47,12 @@ export function readGameUpdate(
   database: DatabaseSync,
   gameId: string,
   after?: number,
+  now = Date.now(),
 ): ExhibitionUpdate | undefined {
   const stored = database
     .prepare(
       `
-    SELECT run.snapshot, run.cursor, r.home_runs_by_batter, coalesce(r.detail_retained, 1) AS detail,
+    SELECT run.stage,run.stage_until,run.next_play_at,run.snapshot, run.cursor, r.home_runs_by_batter, coalesce(r.detail_retained, 1) AS detail,
            (SELECT json_group_array(json(event)) FROM (
              SELECT event FROM league_game_events WHERE game_id = run.game_id AND sequence > max(?, run.cursor - 40)
              AND sequence <= run.cursor ORDER BY sequence
@@ -50,7 +62,10 @@ export function readGameUpdate(
     )
     .get(after ?? Number.MAX_SAFE_INTEGER, gameId);
   if (!stored) return undefined;
-  const snapshot = JSON.parse(String(stored.snapshot)) as Checkpoint;
+  const snapshot = {
+    ...JSON.parse(String(stored.snapshot)),
+    lifecycle: stored.stage === 'warming' || stored.stage === 'wrapping' ? stored.stage : undefined,
+  } as Checkpoint;
   return {
     snapshot:
       snapshot.status === 'final' &&
@@ -61,8 +76,12 @@ export function readGameUpdate(
             result: addLegacyPitchingHomers(snapshot.result, stored.home_runs_by_batter),
           }
         : snapshot,
+    fieldResumeInMs:
+      stored.stage === 'wrapping'
+        ? undefined
+        : Math.max(0, Number(stored.stage_until ?? stored.next_play_at ?? now) - now),
     cursor: Number(stored.cursor),
-    events: JSON.parse(String(stored.events)) as GamePitchEvent[],
+    events: JSON.parse(String(stored.events)) as GameEvent[],
     historyAvailable: Boolean(stored.detail),
   };
 }
@@ -119,12 +138,14 @@ export function startGameWrite(
 export function checkpointWrites(
   id: string,
   before: number,
-  events: readonly GamePitchEvent[],
+  events: readonly GameEvent[],
   snapshot: Checkpoint,
   now: number,
   decisions?: PitchingDecisions,
-): WriteStatement[] {
-  const writes: WriteStatement[] = [
+  notables?: NotableGameTracking,
+  deferFinal = false,
+): WriteOperation[] {
+  const writes: WriteOperation[] = [
     {
       sql: `UPDATE league_game_runs SET snapshot = ?, status = ?, inning = ?, batting = ?, away_runs = ?, home_runs = ?,
           away_hits = ?, home_hits = ?, away_errors = ?, home_errors = ?, away_innings = ?, home_innings = ?, cursor = ?
@@ -138,25 +159,42 @@ export function checkpointWrites(
       sql: 'INSERT INTO league_game_events (game_id, sequence, event) VALUES (?, ?, ?)',
       values: [id, event.sequence, JSON.stringify(event)],
     });
-  if (snapshot.status === 'final') writes.push(resultWrite(id, snapshot.result, now, decisions));
+  if (snapshot.status === 'final' && !deferFinal) {
+    writes.push(resultWrite(id, snapshot.result, now, decisions, snapshot), scoutingWrite(id), {
+      readinessGameId: id,
+    });
+    if (notables) writes.push(...notableGameWrites(id, notables));
+  }
   for (const { injuries = [] } of events) {
     for (const injury of injuries) writes.push(simulatedInjuryWrite(id, injury));
   }
+  if (deferFinal)
+    writes.push({ sql: "UPDATE league_game_runs SET status='live' WHERE game_id=?", values: [id] });
   return writes;
+}
+
+export function scoutingWrite(id: string): WriteOperation {
+  return { scoutingGameId: id };
 }
 
 export function resultWrite(
   id: string,
-  { plays, away, home, forfeit }: GameResult,
+  result: GameResult,
   now: number,
   decisions?: PitchingDecisions,
+  cards?: Pick<Checkpoint, 'away' | 'home'>,
 ): WriteStatement {
+  const { plays, away, home, forfeit } = result;
+  const moves = {
+    away: managerMoveCredits(result, 'away', cards?.away),
+    home: managerMoveCredits(result, 'home', cards?.home),
+  };
   const homeRuns: Record<string, number> = {};
   for (const play of plays)
     if (play.outcome === 'homeRun') homeRuns[play.batterId] = (homeRuns[play.batterId] ?? 0) + 1;
   return {
-    sql: `INSERT INTO league_game_results (game_id, completed_at, box_score, home_runs_by_batter, forfeiting_side, counts_stats, pitching_decisions)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    sql: `INSERT INTO league_game_results (game_id, completed_at, box_score, home_runs_by_batter, forfeiting_side, counts_stats, pitching_decisions, manager_moves)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     values: [
       id,
       now,
@@ -165,6 +203,7 @@ export function resultWrite(
       forfeit?.losingSide ?? null,
       Number(forfeit?.countsStats ?? true),
       decisions ? JSON.stringify(decisions) : null,
+      JSON.stringify(moves),
     ],
   };
 }

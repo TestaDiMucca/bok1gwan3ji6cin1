@@ -9,6 +9,9 @@ export function SeasonSelection() {
   const [query, change] = useSearchParams();
   const seasons = result.status === 'ready' ? result.value : null;
   if (!seasons?.length) return null;
+  const latest = seasons.reduce((current, season) =>
+    season.number > current.number ? season : current,
+  );
   function changeSeason(value: string) {
     const search = new URLSearchParams(query);
     search.delete('page');
@@ -24,7 +27,7 @@ export function SeasonSelection() {
       onChange={(event) => changeSeason(event.target.value)}
     >
       <option value="">
-        {managementCopy.latestSeason} · {copy.namedSeason(seasons[0].number, seasons[0].name)}
+        {managementCopy.latestSeason} · {copy.namedSeason(latest.number, latest.name)}
       </option>
       {seasons.map(({ number, name }) => (
         <option key={number} value={number}>

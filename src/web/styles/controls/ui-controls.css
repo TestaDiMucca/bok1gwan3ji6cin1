@@ -68,6 +68,22 @@
   outline: none;
   cursor: default;
 }
+.ui-dropdown-world-trigger {
+  grid-template-columns: 1rem 1fr auto;
+  white-space: nowrap;
+}
+.ui-dropdown-worlds {
+  width: min(20rem, calc(100vw - 2rem));
+  min-width: min(20rem, calc(100vw - 2rem));
+}
+.ui-dropdown-world {
+  grid-template-columns: 1rem minmax(0, 1fr);
+  white-space: nowrap;
+}
+.ui-dropdown-world > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .ui-dropdown-item[data-highlighted] {
   background: var(--accent);
   color: var(--accent-foreground);
@@ -78,6 +94,14 @@
 }
 .ui-dropdown-link[aria-current] {
   font-weight: 700;
+}
+.ui-dropdown-separator {
+  height: 1px;
+  background: var(--border);
+  margin-block: var(--space-xs);
+}
+.ui-dropdown-item[data-disabled] {
+  opacity: 0.5;
 }
 .ui-tooltip {
   max-width: min(17rem, calc(100vw - 2rem));
@@ -95,6 +119,13 @@
   inset-block-end: var(--space-sm);
   max-inline-size: calc(100% - 2 * var(--space-sm));
   pointer-events: none;
+}
+.ui-inline-toast.ui-notification-toast {
+  position: fixed;
+  z-index: 20;
+  inset-inline: auto var(--space-md);
+  inset-block: auto var(--space-md);
+  max-inline-size: min(28rem, calc(100vw - 2 * var(--space-md)));
 }
 .ui-toast-content {
   display: block;

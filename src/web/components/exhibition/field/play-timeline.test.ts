@@ -54,6 +54,83 @@ function fieldedPlay(
 }
 
 describe('field timelines', () => {
+  it('shows both runners on an ordinary double steal', () => {
+    const common = {
+      inning: 1,
+      batting: 'away' as const,
+      outcome: 'stolenBase' as const,
+      thrown: false,
+      defense: [],
+      afterPlateAppearances: 0,
+    };
+    const result = playTimeline({
+      ...eventWithPitch('ball'),
+      runnerPlay: { ...common, runnerId: 'lead', from: 2, to: 3 },
+      runnerPlays: [{ ...common, runnerId: 'follower', from: 1, to: 2 }],
+    });
+    expect(result.runners.map(({ move }) => move.playerId)).toEqual(['lead', 'follower']);
+  });
+  it('shows a pre-pitch pickoff throw and runner return without a pitch to home', () => {
+    const incident = {
+      kind: 'pickoff' as const,
+      inning: 1,
+      batting: 'away' as const,
+      pitcherId: 'p',
+      actions: [{ type: 'out' as const, runnerId: 'runner', from: 1 as const, at: 1 as const }],
+      defense: [
+        { fielder: 'P' as const, at: { kind: 'position' as const } },
+        {
+          fielder: '1B' as const,
+          at: { kind: 'base' as const, base: 1 as const },
+          retires: 'runner',
+        },
+      ],
+    };
+    const event = {
+      type: 'prePitch' as const,
+      sequence: 1,
+      inning: 1,
+      batting: 'away' as const,
+      batterId: 'batter',
+      pitcherId: 'p',
+      fielders: {
+        P: 'p',
+        C: 'c',
+        '1B': '1',
+        '2B': '2',
+        '3B': '3',
+        SS: 's',
+        LF: 'l',
+        CF: 'f',
+        RF: 'r',
+      },
+      incident,
+    };
+    const result = playTimeline(event);
+    expect(result.ball.steps.map(({ point }) => point)).not.toContainEqual(homePlate);
+    expect(motionGeometry(result.ball).end).toEqual(fieldBases[1]);
+    expect(result.runners[0].track.steps).toHaveLength(3);
+    expect(result.runners[0].track.steps.at(-1)?.at).toBe(result.ball.steps.at(-1)?.at);
+  });
+
+  it('merges a walk and later loose-pitch movement for the same runner', () => {
+    const event = fieldedPlay('walk', [], [{ playerId: 'batter', from: 0, to: 1, result: 'safe' }]);
+    const result = playTimeline({
+      ...event,
+      contact: undefined,
+      pitch: { ...pitch, outcome: 'ball' },
+      incident: {
+        kind: 'wildPitch',
+        inning: 1,
+        batting: 'away',
+        pitcherId: 'p',
+        actions: [{ type: 'advance', runnerId: 'batter', from: 1, to: 2 }],
+        defense: [],
+      },
+    });
+    expect(result.runners).toHaveLength(1);
+    expect(result.runners[0].move).toMatchObject({ from: 0, to: 2, result: 'safe' });
+  });
   it.each(['ball', 'calledStrike', 'swingingStrike'] as const)(
     'takes a %s across the plate to the catcher',
     (outcome) => {
@@ -293,5 +370,49 @@ describe('field timelines', () => {
     expect(timeline.runners[0].track.steps.at(-1)?.at).toBeLessThan(
       timeline.ball.steps.at(-1)?.at ?? 0,
     );
+  });
+  it.each([
+    { from: 1, to: 2, result: 'safe' },
+    { from: 2, to: 3, result: 'out' },
+  ] as const)('starts a tag-up from base $from at the catch', (move) => {
+    const event = fieldedPlay(
+      'flyout',
+      [
+        { fielder: 'CF', at: { kind: 'contact' }, retires: 'batter' },
+        {
+          fielder: move.to === 2 ? 'SS' : '3B',
+          at: { kind: 'base', base: move.to },
+          ...(move.result === 'out' && { retires: 'runner' }),
+        },
+      ],
+      [{ playerId: 'runner', ...move }],
+    );
+    const timeline = playTimeline({
+      ...event,
+      contact: { x: 0, y: 0.8, launchAngle: 35, kind: 'flyBall', fielder: 'CF' },
+    });
+    expect(timeline.runners[0].track.steps[0].at).toBe(timeline.ball.steps[1].at);
+  });
+  it('shows a runner turn back to the held base as a throw arrives', () => {
+    const event = fieldedPlay(
+      'single',
+      [
+        { fielder: 'RF', at: { kind: 'contact' } },
+        { fielder: '2B', at: { kind: 'point', point: { x: 0.1, y: 0.5 } } },
+        { fielder: '3B', at: { kind: 'base', base: 3 } },
+      ],
+      [{ playerId: 'runner', from: 1, to: 2, result: 'safe' }],
+    );
+    if (!event.play) throw new Error('Expected a play.');
+    const timeline = playTimeline({
+      ...event,
+      contact: { x: 0.2, y: 0.8, launchAngle: 12, kind: 'lineDrive' },
+      play: { ...event.play, heldRunnerIds: ['runner'] },
+    });
+    const steps = timeline.runners[0].track.steps;
+    expect(steps).toHaveLength(4);
+    expect(steps[1].point).toEqual(fieldBases[2]);
+    expect(steps[2].point).not.toEqual(fieldBases[2]);
+    expect(steps[3].point).toEqual(fieldBases[2]);
   });
 });

@@ -15,10 +15,13 @@ export function regenerateNeutralPlayerTraits(
   return inTransaction(db, () => {
     const clubs = new Set<string>();
     let updated = 0;
-    for (const table of ['roster_players', 'unsigned_players'] as const) {
-      const club = table === 'roster_players' ? 'team_id' : 'NULL AS team_id';
-      const players = db.prepare(`SELECT id,${club} FROM ${table} WHERE ${neutral}`).all();
-      const write = db.prepare(`UPDATE ${table}
+    {
+      const players = db
+        .prepare(
+          `SELECT p.id,m.team_id FROM players p LEFT JOIN player_memberships m ON m.player_id=p.id AND m.ended_at IS NULL WHERE p.retired=0 AND ${neutral}`,
+        )
+        .all();
+      const write = db.prepare(`UPDATE players
         SET player=json_set(player, '$.traits', json_patch(coalesce(player -> '$.traits', '{}'), json(?))),
           revision=revision+1 WHERE id=?`);
       for (const { id, team_id } of players) {

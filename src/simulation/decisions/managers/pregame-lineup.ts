@@ -14,6 +14,7 @@ import type {
 import { canCover } from '#simulation/rules/substitutions/position-eligibility';
 import { battingHand } from '#simulation/decisions/pitch-contact/plate-pitch-v3';
 import { hasSpareCoverage } from './bench-depth.ts';
+import { managerLineupPolicy } from '#simulation/decisions/managers/personalities/policy';
 
 export interface PregameContext {
   readonly opposingHand: ThrowingHand;
@@ -42,6 +43,10 @@ export function choosePregameLineup(
   team: ExhibitionTeam,
   context: PregameContext,
 ): Adjustment | undefined {
+  context = {
+    ...context,
+    policy: managerLineupPolicy(context.policy, team.managerQuirks, team.managerPersonalityPolicy),
+  };
   const { lineup } = team;
   const bench = team.available?.bench ?? [];
   const { policy, phase, workload } = context;
@@ -346,7 +351,7 @@ function eligibleReserves(bench: Lineup, outgoing: LineupPlayer, position: Posit
   const catchers = bench.filter((player) => canCover(player, 'C')).length;
   return bench.filter(
     (player) =>
-      !player.trainedPitcher &&
+      (!player.trainedPitcher || player.twoWay?.role === 'batter') &&
       canCover(player, position) &&
       (position === 'C' || catchers !== 1 || canCover(outgoing, 'C') || !canCover(player, 'C')),
   );
@@ -362,7 +367,11 @@ function replaceAtSlot(
   reason: 'rest' | 'matchup' | 'performance',
 ): Adjustment {
   const card = [...lineup];
-  card[slot] = { ...incoming, position, unfamiliarPosition: undefined };
+  card[slot] = {
+    ...incoming,
+    position,
+    unfamiliarPosition: incoming.twoWay?.role === 'batter' && position !== 'DH' ? true : undefined,
+  };
   return {
     lineup: card,
     bench: [...bench.filter(({ id }) => id !== incoming.id), outgoing],

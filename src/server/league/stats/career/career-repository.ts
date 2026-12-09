@@ -1,3 +1,6 @@
+import { readScoutingReport } from '#server/league/scouting/repository';
+import { interestNames } from '#server/players/interests';
+import { readInjuredList } from '#server/league/workload/injured-list';
 import { readSeasonClubBranding } from '#server/league/history/season-branding';
 import { recordForAppearance } from '#helpers/statistics/pitcher-record';
 import type { DatabaseSync } from 'node:sqlite';
@@ -117,7 +120,7 @@ export function readPlayerCareer(
     byStint.set(key, stint);
   }
 
-  const identity = profile ?? historical;
+  const identity = profile ?? worldProfile(database, playerId, historical);
   if (!identity) return undefined;
   const seasons = [...byStint.values()].map((entry) => ({
     ...entry.context,
@@ -127,12 +130,51 @@ export function readPlayerCareer(
     ({ team, season }) => team.leagueId === leagueId && season.number === number,
   );
   const team = requested?.team ?? profileTeam(database, identity.team, leagueId, number);
+  const evaluation = playerScouting(database, leagueId, playerId, number);
   return {
     ...identity,
     team,
+    leagueName: teamLeagueName(database, team, leagueId),
     seasons,
+    ...evaluation,
     totals: { regular: totals.regular.read(), postseason: totals.postseason.read() },
   };
+}
+
+function playerScouting(
+  database: DatabaseSync,
+  leagueId: string,
+  playerId: string,
+  number?: number,
+) {
+  const scouting = readScoutingReport(database, leagueId, playerId, number);
+  return { scouting, scoutingGrade: scouting?.total.grade };
+}
+
+function worldProfile(
+  database: DatabaseSync,
+  id: string,
+  historical?: CareerProfile,
+): CareerProfile | undefined {
+  const world = database.prepare('SELECT player FROM players WHERE id=?').get(id);
+  if (!world || !historical) return historical;
+  return profileFromPlayer(
+    database,
+    JSON.parse(String(world.player)),
+    historical.team,
+    historical.position,
+  );
+}
+
+function teamLeagueName(
+  database: DatabaseSync,
+  team: LeagueTeamSummary,
+  fallback: string,
+): string | undefined {
+  const name = database
+    .prepare('SELECT name FROM leagues WHERE id=?')
+    .get(team.leagueId ?? fallback)?.name;
+  return typeof name === 'string' ? name : undefined;
 }
 
 function creditedTeam(
@@ -171,7 +213,7 @@ function currentProfile(database: DatabaseSync, id: string): CareerProfile | und
       `
     SELECT p.player, p.role, t.id AS teamId, t.name AS teamName, t.location, t.abbreviation, d.league_id AS leagueId,
       l.portrait_caps AS caps
-    FROM roster_players p JOIN teams t ON t.id = p.team_id JOIN divisions d ON d.id = t.division_id
+    FROM club_roster p JOIN teams t ON t.id = p.team_id JOIN divisions d ON d.id = t.division_id
     JOIN leagues l ON l.id=d.league_id WHERE p.id = ?
   `,
     )
@@ -188,12 +230,15 @@ function currentProfile(database: DatabaseSync, id: string): CareerProfile | und
     leagueId: String(row.leagueId),
     portraitCaps: row.caps !== 0,
   };
-  return profileFromPlayer(
-    database,
-    player,
-    team,
-    player.position ?? (row.role === 'pitcher' ? 'P' : undefined),
-  );
+  return {
+    ...profileFromPlayer(
+      database,
+      player,
+      team,
+      player.position ?? (row.role === 'pitcher' ? 'P' : undefined),
+    ),
+    onInjuredList: readInjuredList(database, team.id).some((injury) => injury.id === id),
+  };
 }
 
 function frozenProfile(
@@ -224,30 +269,41 @@ function profileFromPlayer(
     age,
     height,
     weight,
-    hobbies,
+    interests,
     bats,
     throws,
     secondaryPositions,
   } = player;
-  const city = hometown
-    ? database.prepare('SELECT name FROM world_cities WHERE id=?').get(hometown)?.name
+  const hometownId =
+    hometown ?? (player.birthplace?.kind === 'city' ? player.birthplace.cityId : undefined);
+  const city = hometownId
+    ? database.prepare('SELECT name FROM world_cities WHERE id=?').get(hometownId)?.name
     : undefined;
   return {
     ...displayPlayerName({ id, name, firstName, lastName }),
     traits,
     position,
     team,
+    quirks: player.quirks,
     portrait: player.portrait,
     biography: {
       nickname,
-      hometown: typeof city === 'string' ? city : undefined,
+      hometown:
+        typeof city === 'string'
+          ? city
+          : player.birthplace?.kind === 'abroad'
+            ? player.birthplace.placeName
+            : undefined,
+      birthplace: player.birthplace,
+      hometownId: typeof city === 'string' ? hometownId : undefined,
       age,
       height,
       weight,
-      hobbies,
+      interests: interestNames(database, interests),
       bats,
       throws,
       secondaryPositions,
+      twoWayPosition: player.twoWay?.role === 'pitcher' ? 'P' : player.twoWay?.position,
     },
   };
 }

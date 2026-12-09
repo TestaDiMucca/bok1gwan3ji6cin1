@@ -1,7 +1,7 @@
 import { IdentityMark } from '#components/portraits/appearance';
 import { useState } from 'react';
 import { leaguePath, seasonSuffix } from '#api/league-path';
-import { TabBlock } from '#components/tab-block';
+import { TabBlock } from '#components/layout/tab-block';
 import { scoreCopy as copy } from '#copy/en/exhibition';
 import type { ExhibitionSnapshot } from '#models/exhibition';
 import type { BattingSide } from '#models/game-result';
@@ -12,11 +12,12 @@ import '#styles/game/game-box-score.css';
 interface BoxScoreProps {
   exhibition: Extract<ExhibitionSnapshot, { status: 'playing' | 'final' }>;
   league?: { leagueId?: string };
+  worldPlayers?: boolean;
 }
 
 const sides = ['away', 'home'] as const;
 
-export function BoxScore({ exhibition, league }: BoxScoreProps) {
+export function BoxScore({ exhibition, league, worldPlayers }: BoxScoreProps) {
   const { position } = exhibition;
   const live = exhibition.status === 'playing';
   const scores = live ? exhibition.boxScore : exhibition.result;
@@ -53,17 +54,20 @@ export function BoxScore({ exhibition, league }: BoxScoreProps) {
           content: (
             <TeamBoxTables
               team={exhibition[id]}
+              managerContext={league && { leagueId: exhibition[id].leagueId ?? league.leagueId }}
               score={scores[id]}
               season={exhibition.seasonBox}
               showReserves={live}
               appearance={live ? undefined : exhibition.playerAppearance}
               playerHref={
-                league &&
-                ((playerId) =>
-                  leaguePath(
-                    exhibition[id].leagueId ?? league.leagueId,
-                    `/players/${encodeURIComponent(playerId)}${seasonSuffix(exhibition[id].seasonNumber)}`,
-                  ))
+                worldPlayers
+                  ? (playerId) => `/players/${encodeURIComponent(playerId)}`
+                  : league &&
+                    ((playerId) =>
+                      leaguePath(
+                        exhibition[id].leagueId ?? league.leagueId,
+                        `/players/${encodeURIComponent(playerId)}${seasonSuffix(exhibition[id].seasonNumber)}`,
+                      ))
               }
               activeBatter={live && position.batting === id ? position.batterId : undefined}
             />

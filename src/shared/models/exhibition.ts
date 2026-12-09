@@ -1,10 +1,13 @@
+import type { PlayerQuirk, TemporaryModifier } from './differentiation.ts';
 import type { BoxSeasonTotals } from '#models/league/league-stats';
+import type { ManagerPersonalityPolicy, ManagerQuirk } from '#models/league/manager';
 import type { PitchingDecisions } from './game-result.ts';
 import type { ClubUniform, PlayerAppearance, PlayerArtwork } from './artwork.ts';
 import type {
   GameBoxScore,
   GameLineScore,
   GamePitchEvent,
+  GameEvent,
   GamePosition,
   GameResult,
   PitchEvent,
@@ -22,6 +25,17 @@ export type FieldingPosition = Exclude<Position, 'DH'> | 'P';
 export type ThrowingHand = 'left' | 'right';
 
 export interface Player {
+  readonly throws?: ThrowingHand;
+  readonly superUtilityActive?: boolean;
+  readonly birthplace?: import('./birthplace.ts').Birthplace;
+  readonly hometown?: string;
+  readonly interests?: readonly string[];
+  readonly pepTalk?: { readonly magnitude: number; readonly remainingInnings: number };
+  readonly quirks?: readonly PlayerQuirk[];
+  readonly modifiers?: readonly TemporaryModifier[];
+  readonly seasonAppearances?: number;
+  readonly recentProduction?: number;
+  readonly twoWay?: TwoWaySkill;
   readonly locale?: string;
   readonly height?: number;
   readonly weight?: number;
@@ -33,6 +47,20 @@ export interface Player {
   readonly traits?: PlayerTraits;
   readonly fieldingProfile?: FieldingProfile;
 }
+
+export type TwoWaySkill =
+  | {
+      readonly role: 'pitcher';
+      readonly repertoire: PitchRepertoire;
+      readonly pitchingProfile: PitcherProfile;
+    }
+  | {
+      readonly role: 'batter';
+      readonly position: Position;
+      readonly battingProfile: BatterProfile;
+      readonly bats: ThrowingHand | 'switch';
+      readonly penaltyScale: number;
+    };
 
 export interface LineupPlayer extends Player {
   readonly unfamiliarPosition?: boolean;
@@ -68,6 +96,25 @@ export type AvailablePitcher = GamePitcher & {
 };
 
 export interface ExhibitionTeam extends ClubUniform {
+  readonly modifiers?: readonly TemporaryModifier[];
+  readonly managerQuirks?: readonly ManagerQuirk[];
+  readonly managerPersonalityPolicy?: ManagerPersonalityPolicy;
+  readonly managerPitchingResearch?: Readonly<
+    Record<
+      string,
+      { readonly opportunities: number; readonly production: number; readonly expected: number }
+    >
+  >;
+  readonly managerResearch?: Readonly<
+    Record<
+      string,
+      {
+        readonly plateAppearances: number;
+        readonly onBase: number;
+        readonly slugging: number;
+      }
+    >
+  >;
   readonly seasonNumber?: number;
   readonly portraitCaps?: boolean;
   readonly logoId?: string | null;
@@ -87,6 +134,11 @@ export interface ExhibitionTeam extends ClubUniform {
 }
 
 export interface ExhibitionFixture {
+  readonly competitionPhase?: 'regular' | 'postseason';
+  readonly gameModifier?: import('./game-modifiers.ts').GameModifier;
+  readonly differentiationPolicy?: import('./differentiation.ts').DifferentiationPolicy;
+  readonly differentiation?: import('./differentiation.ts').DifferentiationSwitches;
+  readonly lifecycle?: 'warming' | 'wrapping';
   readonly seasonBox?: BoxSeasonTotals;
   readonly seasonBoxPhase?: 'regular' | 'postseason';
   readonly pitchingDecisions?: PitchingDecisions;
@@ -98,6 +150,8 @@ export interface ExhibitionFixture {
     readonly designatedHitter: boolean;
     readonly automaticRunner: boolean;
     readonly emergencyPitchingMargin?: number;
+    readonly sharedReserves?: true;
+    readonly disengagementLimit?: number | null;
   };
   readonly away: ExhibitionTeam;
   readonly home: ExhibitionTeam;
@@ -111,16 +165,16 @@ export type ExhibitionSnapshot = ExhibitionFixture &
         readonly position: GamePosition;
         readonly lineScore: GameLineScore;
         readonly boxScore: GameBoxScore;
-        readonly latest: GamePitchEvent | null;
+        readonly latest: GameEvent | null;
         readonly lastBallInPlay: GamePitchEvent | null;
-        readonly recentPlays: readonly GamePitchEvent[];
+        readonly recentPlays: readonly GameEvent[];
         readonly atBat: AtBatView;
       }
     | {
         readonly status: 'final';
         readonly result: GameResult;
         readonly position: GamePosition;
-        readonly latest: GamePitchEvent | null;
+        readonly latest: GameEvent | null;
         readonly lastBallInPlay: GamePitchEvent | null;
         readonly atBat: AtBatView;
       }
@@ -135,6 +189,8 @@ export interface AtBatView {
 export interface ExhibitionUpdate {
   readonly snapshot: ExhibitionSnapshot;
   readonly cursor: number;
-  readonly events: readonly GamePitchEvent[];
+  readonly events: readonly GameEvent[];
   readonly historyAvailable?: boolean;
+  readonly fieldResumeInMs?: number;
+  readonly fieldInactiveDelayMs?: number;
 }

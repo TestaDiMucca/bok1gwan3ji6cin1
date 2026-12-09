@@ -1,3 +1,7 @@
+import { readWorldMap } from '#server/worlds/world-map';
+import { cityCanHost, type LeagueClass } from '#models/league/classification';
+import { readCities, readCity } from '#server/cities/repository';
+import { initializeCity } from '#server/cities/editor';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { randomFor } from '#helpers/generation/selection';
@@ -5,13 +9,21 @@ import { pointOnLand } from '#helpers/world-map';
 import type { WorldCity, WorldSettings } from '#models/management';
 import { previewNames } from '#server/management/world/world';
 
-function orderedCities(db: DatabaseSync): WorldCity[] {
-  return db
-    .prepare(
-      `SELECT c.id,c.name,c.time_zone AS timeZone,c.x,c.y,c.revision
-    FROM world_cities c LEFT JOIN teams t ON t.city_id=c.id GROUP BY c.id ORDER BY count(t.id),c.name,c.id`,
-    )
-    .all() as unknown as WorldCity[];
+export function eligibleLeagueCities(db: DatabaseSync, classification: LeagueClass): WorldCity[] {
+  const counts = new Map(
+    db
+      .prepare('SELECT city_id,count(*) AS total FROM teams GROUP BY city_id')
+      .all()
+      .map((row) => [String(row.city_id), Number(row.total)]),
+  );
+  return readCities(db)
+    .filter((city) => cityCanHost(classification, city.hostTier))
+    .sort(
+      (a, b) =>
+        (counts.get(a.id) ?? 0) - (counts.get(b.id) ?? 0) ||
+        a.name.localeCompare(b.name) ||
+        a.id.localeCompare(b.id),
+    );
 }
 
 export function leagueCities(
@@ -20,8 +32,9 @@ export function leagueCities(
   count: number,
   seed: number,
   locale: string,
+  classification: LeagueClass = 'sun',
 ): WorldCity[] {
-  const cities = orderedCities(db);
+  const cities = eligibleLeagueCities(db, classification);
   const names = new Set(cities.map(({ name }) => name.toLocaleLowerCase()));
   while (cities.length < count) {
     const index = cities.length;
@@ -30,15 +43,10 @@ export function leagueCities(
     for (let suffix = 2; names.has(name.toLocaleLowerCase()); suffix++) name = `${base} ${suffix}`;
     names.add(name.toLocaleLowerCase());
     const id = randomUUID();
-    const { x, y } = pointOnLand(randomFor(seed, `league-city-${index}`));
-    db.prepare('INSERT INTO world_cities(id,name,time_zone,x,y) VALUES (?,?,?,?,?)').run(
-      id,
-      name,
-      settings.timeZone,
-      x,
-      y,
-    );
-    cities.push({ id, name, timeZone: settings.timeZone, x, y, revision: 0 });
+    const { x, y } = pointOnLand(randomFor(seed, `league-city-${index}`), readWorldMap(db)?.land);
+    db.prepare('INSERT INTO world_cities(id,name,x,y) VALUES (?,?,?,?)').run(id, name, x, y);
+    initializeCity(db, id, x, y);
+    cities.push(readCity(db, id)!);
   }
-  return orderedCities(db);
+  return eligibleLeagueCities(db, classification);
 }

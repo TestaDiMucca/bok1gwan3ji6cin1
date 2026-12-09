@@ -1,3 +1,6 @@
+import { gameModifierPolicy } from '#data/simulation/game-modifiers';
+import { chooseGameModifier } from '#simulation/differentiation/game-modifiers';
+import { spectatorFixture } from '#server/games/spectator-fixture';
 import { standardV2 } from '#data/simulation/profiles/standard-v2';
 import { standardV5 } from '#data/simulation/profiles/standard-v5';
 import { exhibitionCoverageTuning } from '#data/simulation/exhibition-tuning';
@@ -10,7 +13,7 @@ import {
 } from '#fixtures/exhibition';
 import type { ExhibitionScenario } from '#fixtures/exhibition-scenarios';
 import type { ExhibitionSnapshot, ExhibitionUpdate } from '#models/exhibition';
-import type { GamePitchEvent } from '#models/game-result';
+import type { GameEvent } from '#models/game-result';
 import { createPlayback } from '#server/games/playback';
 import { pitchDelay } from '#server/games/pacing';
 
@@ -45,24 +48,33 @@ export function createExhibitionSession(
   pitchMs: () => number,
   onError: (error: unknown) => void,
   scenario?: ExhibitionScenario,
+  paused: () => boolean = () => false,
 ) {
   const { base, tuning, engine } = scenarioPlayback(scenario);
-  const fixture = {
+  const initialFixture = {
     ...base,
     away: { ...base.away, primaryColor: '#285c72', secondaryColor: '#dbddc9' },
     home: { ...base.home, primaryColor: '#7e3929', secondaryColor: '#f4c786' },
   };
+  const gameModifier =
+    !scenario && engine >= 7 ? chooseGameModifier(initialFixture, gameModifierPolicy) : undefined;
+  const fixture = gameModifier ? { ...initialFixture, gameModifier } : initialFixture;
   const playback = createPlayback({
     fixture,
     pitchers: exhibitionPitching,
     tuning,
     engine,
   });
-  let snapshot: ExhibitionSnapshot = { ...fixture, status: 'waiting' };
-  const events: GamePitchEvent[] = [];
+  let snapshot: ExhibitionSnapshot = { ...spectatorFixture(fixture), status: 'waiting' };
+  const events: GameEvent[] = [];
+  let nextPlayAt: number | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   function advance() {
+    if (paused()) {
+      timer = setTimeout(advance, 250);
+      return;
+    }
     try {
       const next = playback.advance();
       if (next) events.push(next);
@@ -70,13 +82,12 @@ export function createExhibitionSession(
       if (snapshot.status === 'playing') {
         const naturalDelay = pitchDelay(pitchMs(), snapshot);
         const featured = scenario && events.length === scenario.checkpoint + 1;
-        timer = setTimeout(
-          advance,
-          featured ? Math.max(naturalDelay, scenarioReplayPause) : naturalDelay,
-        );
+        const delay = featured ? Math.max(naturalDelay, scenarioReplayPause) : naturalDelay;
+        nextPlayAt = Date.now() + delay;
+        timer = setTimeout(advance, delay);
       }
     } catch (error) {
-      snapshot = { ...fixture, status: 'failed' };
+      snapshot = { ...spectatorFixture(fixture), status: 'failed' };
       onError(error);
     }
   }
@@ -84,7 +95,15 @@ export function createExhibitionSession(
   function read(after?: number): ExhibitionUpdate {
     const cursor = events.length;
     const unread = after !== undefined && after <= cursor ? events.slice(after) : [];
-    return { snapshot, cursor, events: unread };
+    return {
+      snapshot,
+      cursor,
+      events: unread,
+      fieldResumeInMs:
+        snapshot.status === 'playing' && nextPlayAt !== undefined
+          ? Math.max(0, nextPlayAt - Date.now())
+          : undefined,
+    };
   }
 
   function start(): ExhibitionUpdate {
@@ -94,6 +113,7 @@ export function createExhibitionSession(
         if (event) events.push(event);
       }
       snapshot = playback.snapshot();
+      nextPlayAt = Date.now() + pitchMs();
       timer = setTimeout(advance, pitchMs());
     }
     return read();

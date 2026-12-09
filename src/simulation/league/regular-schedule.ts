@@ -1,3 +1,4 @@
+import { expandedSchedule } from '#simulation/league/scheduling/expanded-schedule';
 import { randomFor, sampleDistinct } from '#helpers/generation/selection';
 import type { LeagueDivision, SeasonPreset } from '#models/league/league';
 import { seasonFormat } from './season-format.ts';
@@ -33,6 +34,11 @@ export function generateRegularSchedule(
   preset: SeasonPreset,
 ): RegularSeasonGame[] {
   const clubIds = validateDivisions(divisions);
+  if (!legacyDivisions(divisions)) {
+    const games = expandedSchedule(divisions, seed, preset);
+    verifySchedule(games, clubIds, regularSeasonGameCount(preset));
+    return games;
+  }
   const games =
     preset === 'short'
       ? shortSchedule(divisions, seed)
@@ -43,18 +49,26 @@ export function generateRegularSchedule(
 
 function validateDivisions(divisions: readonly LeagueDivision[]): string[] {
   const clubIds = divisions.flatMap(({ teams }) => teams.map(({ id }) => id));
-  const size = divisions[0]?.teams.length;
   if (
-    divisions.length !== 2 ||
-    (size !== 5 && size !== 6) ||
-    divisions[1].teams.length !== size ||
-    new Set(clubIds).size !== clubIds.length
+    divisions.length < 2 ||
+    divisions.length > 4 ||
+    divisions.some(({ teams }) => teams.length === 0) ||
+    clubIds.length < 4 ||
+    clubIds.length > 24 ||
+    clubIds.length % 2 !== 0 ||
+    new Set(clubIds).size !== clubIds.length ||
+    new Set(divisions.map(({ id }) => id)).size !== divisions.length
   ) {
     throw new Error(
-      'The regular season requires two five-club divisions or two six-club divisions with distinct clubs.',
+      'The regular season requires two to four nonempty divisions and an even total of four to twenty-four distinct clubs.',
     );
   }
   return clubIds;
+}
+
+function legacyDivisions(divisions: readonly LeagueDivision[]) {
+  const size = divisions[0]?.teams.length;
+  return divisions.length === 2 && (size === 5 || size === 6) && divisions[1].teams.length === size;
 }
 
 export function withinLeagueSeries(
@@ -63,6 +77,8 @@ export function withinLeagueSeries(
   reserveInterleague: boolean,
 ): VenuePair[][] {
   validateDivisions(divisions);
+  if (!legacyDivisions(divisions))
+    throw new Error('Interleague requires two equal five- or six-club divisions.');
   const [first, second] = divisions.map(({ id, teams }) =>
     sampleDistinct(
       teams.map((team) => team.id),

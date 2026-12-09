@@ -1,0 +1,277 @@
+import { DeleteAction } from '#components/management/editors/icon-action';
+import { artworkCopy } from '#copy/en/artwork';
+import { editorCopy } from '#copy/en/editors';
+import type { LeagueCreation, CreationOptions } from '#models/league/creation';
+import { SelectField } from '#components/ui/controls';
+import { ClassificationField, MottoField } from '#components/management/classification-fields';
+import { LogoField } from '#components/management/artwork/logo-field';
+import { EditorDrillIn, useEditorNavigation } from '#components/management/editors/editor-dialog';
+import { FormPanel } from '#components/management/forms';
+import { managementCopy as copy } from '#copy/en/management';
+import { creationCopy as create } from '#copy/en/creation';
+import { generationLocales } from '#models/generation-locales';
+
+type Patch = (update: Partial<LeagueCreation>) => void;
+export function CreationIdentity({
+  value,
+  patch,
+  busy,
+}: {
+  value: LeagueCreation;
+  patch: Patch;
+  busy: (value: boolean) => void;
+}) {
+  return (
+    <div
+      className="management-fields"
+      onChange={(event) => {
+        const field = event.target as HTMLInputElement;
+        if (field.name === 'classification')
+          patch({ classification: field.value as LeagueCreation['classification'] });
+        if (field.name === 'motto') patch({ motto: field.value });
+      }}
+    >
+      <label>
+        {copy.name}
+        <input
+          value={value.name}
+          onChange={(event) => patch({ name: event.target.value })}
+          maxLength={120}
+        />
+      </label>
+      <ClassificationField value={value.classification} />
+      <MottoField value={value.motto} />
+      <label>
+        {copy.leagueColor}
+        <input
+          type="color"
+          value={value.color}
+          onChange={(event) => patch({ color: event.target.value })}
+        />
+      </label>
+      <SelectField
+        label={copy.accent}
+        value={value.accent}
+        onChange={(event) => patch({ accent: event.target.value as LeagueCreation['accent'] })}
+      >
+        <option value="forest">{copy.forest}</option>
+        <option value="coast">{copy.coast}</option>
+      </SelectField>
+      <label>
+        <span>
+          <input
+            type="checkbox"
+            checked={value.portraitCaps}
+            onChange={(event) => patch({ portraitCaps: event.target.checked })}
+          />{' '}
+          {artworkCopy.caps}
+        </span>
+      </label>
+      <SelectField
+        label={copy.locale}
+        value={value.locale}
+        onChange={(event) => patch({ locale: event.target.value })}
+      >
+        {generationLocales.map((locale) => (
+          <option key={locale} value={locale}>
+            {copy.generationLocales[locale]}
+          </option>
+        ))}
+      </SelectField>
+      <label>
+        {copy.seed}
+        <input
+          type="number"
+          min={0}
+          max={4294967295}
+          value={value.seed}
+          onChange={(event) =>
+            patch({
+              seed: event.target.valueAsNumber || 0,
+              season: { ...value.season, seed: event.target.valueAsNumber || 0 },
+            })
+          }
+        />
+      </label>
+      <LogoField
+        kind="league"
+        identity={value}
+        busy={busy}
+        change={(logo) => patch({ logoId: logo?.id ?? null })}
+      />
+    </div>
+  );
+}
+export function CreationFormat({
+  value,
+  patch,
+  options,
+}: {
+  value: LeagueCreation;
+  patch: Patch;
+  options: CreationOptions;
+}) {
+  const season = value.season;
+  const update = (next: Partial<LeagueCreation['season']>) =>
+    patch({ season: { ...season, ...next } });
+  return (
+    <div className="management-fields">
+      <SelectField
+        label={copy.seasonLength}
+        value={season.preset}
+        onChange={(event) => update({ preset: event.target.value as typeof season.preset })}
+      >
+        <option value="full">{copy.full}</option>
+        <option value="short">{copy.short}</option>
+      </SelectField>
+      <SelectField
+        label={copy.mode}
+        value={season.mode}
+        onChange={(event) =>
+          update({ mode: event.target.value as typeof season.mode, openingDate: '' })
+        }
+      >
+        {(['constant', 'real-time', 'monthly'] as const).map((mode) => (
+          <option value={mode} key={mode}>
+            {copy.modeLabels[mode]}
+          </option>
+        ))}
+      </SelectField>
+      {season.mode !== 'constant' && (
+        <label>
+          {season.mode === 'monthly' ? copy.month : copy.openingDate}
+          <input
+            type={season.mode === 'monthly' ? 'month' : 'date'}
+            value={season.openingDate}
+            onChange={(event) => update({ openingDate: event.target.value })}
+          />
+        </label>
+      )}
+      <SelectField
+        label={copy.partner}
+        value={season.partner}
+        onChange={(event) => {
+          const partner = options.partners.find(({ id }) => id === event.target.value);
+          patch({
+            partnerRevision: partner?.revision,
+            season: {
+              ...season,
+              partner: event.target.value,
+              ...(partner && {
+                preset: partner.preset,
+                mode: partner.mode,
+                openingDate: partner.openingDate,
+              }),
+            },
+          });
+        }}
+      >
+        <option value="">{copy.standalone}</option>
+        {options.partners.map((partner) => (
+          <option key={partner.id} value={partner.id}>
+            {partner.name}
+          </option>
+        ))}
+      </SelectField>
+      {(
+        ['designatedHitter', 'regularSeasonAutomaticRunner', 'postseasonAutomaticRunner'] as const
+      ).map((field) => (
+        <label key={field}>
+          <span>
+            <input
+              type="checkbox"
+              checked={season.rules[field]}
+              onChange={(event) =>
+                update({ rules: { ...season.rules, [field]: event.target.checked } })
+              }
+            />{' '}
+            {field === 'designatedHitter'
+              ? copy.dh
+              : field === 'regularSeasonAutomaticRunner'
+                ? copy.regularRunner
+                : copy.postseasonRunner}
+          </span>
+        </label>
+      ))}
+      <label>
+        {copy.emergencyPitchingMargin}
+        <input
+          type="number"
+          min={1}
+          max={30}
+          value={season.rules.emergencyPitchingMargin ?? 8}
+          onChange={(event) =>
+            update({
+              rules: { ...season.rules, emergencyPitchingMargin: event.target.valueAsNumber || 8 },
+            })
+          }
+        />
+      </label>
+      <div className="management-wide">
+        <h3>{copy.divisions}</h3>
+        {value.divisions.map((division) => (
+          <div className="editor-row" key={division.id}>
+            <span>{division.name}</span>
+            <EditorDrillIn
+              id={`setup-division-${division.id}`}
+              title={division.name || copy.divisions}
+            >
+              <DivisionEditor
+                name={division.name}
+                save={(name) =>
+                  patch({
+                    divisions: value.divisions.map((entry) =>
+                      entry.id === division.id ? { ...entry, name } : entry,
+                    ),
+                  })
+                }
+              />
+            </EditorDrillIn>
+            <DeleteAction
+              label={create.remove}
+              disabled={
+                value.divisions.length <= 2 ||
+                value.teams.some((team) => team.divisionId === division.id)
+              }
+              onClick={() => {
+                if (window.confirm(create.confirmRemove))
+                  patch({ divisions: value.divisions.filter((entry) => entry.id !== division.id) });
+              }}
+            />
+          </div>
+        ))}
+        <button
+          type="button"
+          disabled={value.divisions.length >= 4}
+          onClick={() =>
+            patch({
+              divisions: [
+                ...value.divisions,
+                { id: crypto.randomUUID(), name: copy.divisionNumber(value.divisions.length + 1) },
+              ],
+            })
+          }
+        >
+          {create.addDivision}
+        </button>
+      </div>
+    </div>
+  );
+}
+function DivisionEditor({ name, save }: { name: string; save: (name: string) => void }) {
+  const editor = useEditorNavigation();
+  return (
+    <FormPanel
+      action={editorCopy.done}
+      submit={(fields) => {
+        save(String(fields.get('name')));
+        editor?.saved();
+      }}
+    >
+      <label>
+        {copy.name}
+        <input name="name" defaultValue={name} maxLength={120} required />
+      </label>
+    </FormPanel>
+  );
+}

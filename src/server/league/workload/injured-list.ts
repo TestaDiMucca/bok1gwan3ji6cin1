@@ -21,14 +21,14 @@ export function simulatedInjuryWrite(
       SELECT CASE ? WHEN 'away' THEN away_team_id ELSE home_team_id END AS id
       FROM scheduled_games WHERE id=?
     )
-    INSERT INTO club_injuries(club_id,player_id,originating_game_id,after_completed,games_out)
+    INSERT INTO player_injuries(club_id,player_id,originating_game_id,after_completed,games_out)
     SELECT club.id,p.id,?,
       (SELECT count(*) FROM scheduled_games g JOIN league_game_results r ON r.game_id=g.id
         WHERE g.home_team_id=club.id OR g.away_team_id=club.id)
         + NOT EXISTS (SELECT 1 FROM league_game_results WHERE game_id=?),
       ?
-    FROM club JOIN roster_players p ON p.team_id=club.id AND p.id=?
-    WHERE NOT EXISTS (SELECT 1 FROM club_injuries i WHERE i.originating_game_id=? AND i.player_id=p.id)`,
+    FROM club JOIN club_roster p ON p.team_id=club.id AND p.id=?
+    WHERE NOT EXISTS (SELECT 1 FROM player_injuries i WHERE i.originating_game_id=? AND i.player_id=p.id)`,
     values: [side, gameId, gameId, gameId, gamesOut, playerId, gameId],
   };
 }
@@ -37,19 +37,29 @@ export function readInjuredList(database: DatabaseSync, clubId: string): ClubInj
   const rows = database
     .prepare(
       `
-    WITH completed AS (${completedQuery})
-    SELECT p.player, max(i.after_completed+i.games_out-completed.total
-      - (i.originating_game_id IS NOT NULL AND r.game_id IS NULL)) AS gamesRemaining
-    FROM club_injuries i JOIN roster_players p ON p.id=i.player_id AND p.team_id=i.club_id
-    LEFT JOIN league_game_results r ON r.game_id=i.originating_game_id
-    CROSS JOIN completed
-    WHERE i.club_id=? AND p.retired=0 GROUP BY i.player_id HAVING gamesRemaining>0 ORDER BY i.player_id
+    SELECT p.player,max(i.after_completed+i.games_out-
+      (SELECT count(*) FROM scheduled_games g JOIN league_game_results r ON r.game_id=g.id WHERE g.home_team_id=i.club_id OR g.away_team_id=i.club_id)
+      - (i.originating_game_id IS NOT NULL AND final.game_id IS NULL)) AS gamesRemaining
+    FROM player_injuries i JOIN players p ON p.id=i.player_id
+    JOIN player_memberships m ON m.player_id=p.id AND m.ended_at IS NULL
+    LEFT JOIN league_game_results final ON final.game_id=i.originating_game_id
+    WHERE m.team_id=? AND p.retired=0 GROUP BY p.id HAVING gamesRemaining>0 ORDER BY p.id
   `,
     )
-    .all(clubId, clubId, clubId) as { player: string; gamesRemaining: number }[];
+    .all(clubId) as { player: string; gamesRemaining: number }[];
   return rows.map(({ player, gamesRemaining }) => {
-    const { id, firstName, lastName, name } = displayPlayerName(JSON.parse(player) as ClubInjury);
-    return { id, firstName, lastName, name, gamesRemaining };
+    const { id, firstName, lastName, name, position, secondaryPositions } = displayPlayerName(
+      JSON.parse(player) as ClubInjury,
+    );
+    return {
+      id,
+      firstName,
+      lastName,
+      name,
+      position: position ?? 'P',
+      secondaryPositions,
+      gamesRemaining,
+    };
   });
 }
 
@@ -58,7 +68,7 @@ export function placeOnInjuredList(database: DatabaseSync, playerId: string, gam
     throw new Error('Games missed must be a positive whole number.');
   return inTransaction(database, () => {
     const clubId = database
-      .prepare('SELECT team_id FROM roster_players WHERE id=? AND retired=0')
+      .prepare('SELECT team_id FROM club_roster WHERE id=? AND retired=0')
       .get(playerId)?.team_id;
     if (typeof clubId !== 'string') throw new Error('Choose an active club player.');
     if (readInjuredList(database, clubId).some(({ id }) => id === playerId))
@@ -73,7 +83,7 @@ export function placeOnInjuredList(database: DatabaseSync, playerId: string, gam
     const after = completedGames(database, clubId) + live.length;
     database
       .prepare(
-        'INSERT INTO club_injuries(club_id,player_id,originating_game_id,after_completed,games_out) VALUES (?,?,?,?,?)',
+        'INSERT INTO player_injuries(club_id,player_id,originating_game_id,after_completed,games_out) VALUES (?,?,?,?,?)',
       )
       .run(clubId, playerId, live.at(0)?.id ?? null, after, games);
   });

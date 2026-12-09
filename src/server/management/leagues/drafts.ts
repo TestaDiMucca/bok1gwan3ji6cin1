@@ -1,3 +1,6 @@
+import { cityCanHost } from '#models/league/classification';
+import { randomUUID } from 'node:crypto';
+import { clubManagerOptions, freezeSeasonManagers } from '#server/league/managers/assignments';
 import type { DatabaseSync } from 'node:sqlite';
 import { defaultLeagueRules } from '#data/generation/league-defaults';
 import { currentSeasonEngine } from '#data/simulation/season-engine';
@@ -24,7 +27,7 @@ type DraftRecord = { revision: number; draft: SeasonDraft };
 export function managedLeague(db: DatabaseSync, id: string): ManagedLeague {
   const league = db
     .prepare(
-      'SELECT id,name,accent,revision,archived,logo_id AS logoId,portrait_caps AS caps FROM leagues WHERE id=?',
+      'SELECT id,name,accent,color,classification,motto,class_locked AS classLocked,revision,archived,logo_id AS logoId,portrait_caps AS caps FROM leagues WHERE id=?',
     )
     .get(id) as
     | (Omit<ManagedLeague, 'season' | 'canPublish' | 'archived' | 'portraitCaps'> & {
@@ -44,6 +47,7 @@ export function managedLeague(db: DatabaseSync, id: string): ManagedLeague {
     ...identity,
     playback,
     portraitCaps: Boolean(caps),
+    classLocked: Boolean(league.classLocked),
     season: season?.number ?? null,
     archived: Boolean(league.archived),
     canPublish: !league.archived && (!season || completed),
@@ -100,11 +104,14 @@ export function writeDraft(
 }
 
 function parseDivisions(db: DatabaseSync, leagueId: string, value: unknown): DraftDivision[] {
-  if (!Array.isArray(value) || value.length !== 2) invalid('Choose two divisions.');
+  if (!Array.isArray(value) || value.length < 2 || value.length > 4)
+    invalid('Choose two to four divisions.');
   const allowed = db
     .prepare('SELECT id FROM divisions WHERE league_id=?')
     .all(leagueId)
     .map(({ id }) => String(id));
+  const prior = readDraft(db, leagueId).draft.divisions;
+  for (const division of prior) if (!allowed.includes(division.id)) allowed.push(division.id);
   const teams = db
     .prepare('SELECT t.id FROM teams t JOIN divisions d ON d.id=t.division_id WHERE d.league_id=?')
     .all(leagueId);
@@ -120,18 +127,52 @@ function parseDivisions(db: DatabaseSync, leagueId: string, value: unknown): Dra
       id: row.id,
       name: validateText(row.name, 'division name'),
       teams: row.teams.map((club) => {
-        const { id, cityId } = object(club);
+        const { id, cityId, managerId } = object(club);
         if (typeof id !== 'string' || !teamIds.has(id) || seen.has(id))
           invalid('Assign each club to one division.');
-        if (typeof cityId !== 'string' || !readCity(db, cityId))
-          invalid('Choose a city for each club.');
+        if (typeof cityId !== 'string') invalid('Choose a city for each club.');
+        const city = readCity(db, cityId);
+        if (!city) invalid('Choose a city for each club.');
+        const currentCity = db.prepare('SELECT city_id FROM teams WHERE id=?').get(id)?.city_id;
+        const classification = managedLeague(db, leagueId).classification ?? 'sun';
+        if (currentCity !== cityId && !cityCanHost(classification, city.hostTier))
+          invalid('Choose a city eligible to host this classification.');
         seen.add(id);
-        return { id, cityId };
+        if (
+          managerId !== undefined &&
+          (typeof managerId !== 'string' ||
+            !clubManagerOptions(db, id).some((manager) => manager.id === managerId))
+        ) {
+          invalid('Choose an available manager for this club.');
+        }
+        return { id, cityId, managerId };
       }),
     };
   });
-  if (divisions[0].id === divisions[1].id) invalid('Choose two distinct divisions.');
+  if (new Set(divisions.map(({ id }) => id)).size !== divisions.length)
+    invalid('Choose distinct divisions.');
+  if (prior.some(({ id }) => !divisions.some((division) => division.id === id)))
+    invalid('Division removal is not supported.');
+  const managers = divisions.flatMap(({ teams }) =>
+    teams.flatMap(({ managerId }) => (managerId ? [managerId] : [])),
+  );
+  if (new Set(managers).size !== managers.length)
+    invalid('A manager can be assigned to only one club in a season.');
   return divisions;
+}
+
+export function addDraftDivision(db: DatabaseSync, id: string, input: unknown) {
+  const row = object(input);
+  return inTransaction(db, () => {
+    const current = readDraft(db, id);
+    if (row.revision !== current.revision) conflict();
+    if (current.draft.divisions.length >= 4) invalid('A league can have at most four divisions.');
+    const division = { id: randomUUID(), name: validateText(row.name, 'division name'), teams: [] };
+    return writeDraft(db, id, current.revision, {
+      ...current.draft,
+      divisions: [...current.draft.divisions, division],
+    });
+  });
 }
 
 export function saveDraft(db: DatabaseSync, id: string, value: unknown) {
@@ -214,22 +255,28 @@ function prepare(db: DatabaseSync, id: string): DraftSeason {
       const club = team.get(id);
       const city = readCity(db, cityId);
       if (!club || !city) invalid('Each club needs a city and a complete roster.');
+      if (!cityCanHost(league.classification ?? 'sun', city.hostTier))
+        invalid('Each club needs a city eligible to host this classification before publication.');
       return {
         id,
         name: String(club.name),
         abbreviation: String(club.abbreviation),
         location: city.name,
-        timeZone: city.timeZone,
+        timeZone: calendarTimeZone,
         leagueId: league.id,
       };
     }),
   }));
+  const clubCount = divisions.reduce((total, division) => total + division.teams.length, 0);
   if (
-    divisions.length !== 2 ||
-    ![5, 6].includes(divisions[0].teams.length) ||
-    divisions[0].teams.length !== divisions[1].teams.length
+    divisions.length < 2 ||
+    divisions.length > 4 ||
+    divisions.some(({ teams }) => teams.length === 0) ||
+    clubCount < 4 ||
+    clubCount > 24 ||
+    clubCount % 2 !== 0
   ) {
-    invalid('Use ten or twelve clubs in two equal divisions.');
+    invalid('Use two to four nonempty divisions and an even total of 4 to 24 clubs.');
   }
   return {
     league,
@@ -243,7 +290,7 @@ function prepare(db: DatabaseSync, id: string): DraftSeason {
       number,
       seed: draft.seed,
       preset: draft.preset,
-      rules: JSON.stringify(draft.rules),
+      rules: JSON.stringify({ ...draft.rules, playoffSeeding: 'wins', disengagementLimit: 2 }),
       ...currentSeasonEngine,
       mode: draft.mode,
       calendarTimeZone,
@@ -254,12 +301,22 @@ function prepare(db: DatabaseSync, id: string): DraftSeason {
   };
 }
 
+function interleagueDivisions(divisions: readonly LeagueDivision[]) {
+  return (
+    divisions.length === 2 &&
+    [5, 6].includes(divisions[0].teams.length) &&
+    divisions[0].teams.length === divisions[1].teams.length
+  );
+}
+
 function preparePartner(db: DatabaseSync, first: DraftSeason) {
   if (!first.draft.partner) return undefined;
   const second = prepare(db, first.draft.partner);
   const { season: a } = first;
   const { season: b } = second;
   if (
+    !interleagueDivisions(first.divisions) ||
+    !interleagueDivisions(second.divisions) ||
     second.draft.partner !== first.league.id ||
     a.mode !== b.mode ||
     a.openingDate !== b.openingDate ||
@@ -330,7 +387,13 @@ export function publishDraft(
       for (const division of draft.divisions) {
         for (const team of division.teams) validateActiveRoster(db, team.id);
       }
+      publishDivisionCatalog(db, draft);
       insertSeason(db, draft);
+      const selections = new Map<string, string>();
+      for (const { teams } of draft.draft.divisions) {
+        for (const { id, managerId } of teams) if (managerId) selections.set(id, managerId);
+      }
+      freezeSeasonManagers(db, draft.season.id, selections);
     });
     if (second)
       publishInterleague(db, [first.season, second.season], [first.divisions, second.divisions]);
@@ -340,6 +403,31 @@ export function publishDraft(
     );
     return { season: first.season.number, partner: second?.league.id };
   });
+}
+
+function publishDivisionCatalog(db: DatabaseSync, { league, divisions }: DraftSeason) {
+  const maximum = Number(
+    db
+      .prepare('SELECT coalesce(max(ordinal),0) AS n FROM divisions WHERE league_id=?')
+      .get(league.id)?.n ?? 0,
+  );
+  const existing = db
+    .prepare('SELECT id FROM divisions WHERE league_id=?')
+    .all(league.id)
+    .map(({ id }) => String(id));
+  const shift = db.prepare('UPDATE divisions SET ordinal=? WHERE id=?');
+  existing.forEach((id, index) => shift.run(maximum + index + 1, id));
+  const insert = db.prepare(
+    'INSERT INTO divisions(id,league_id,name,ordinal) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,ordinal=excluded.ordinal',
+  );
+  divisions.forEach(({ id, name }, index) => insert.run(id, league.id, name, index + 1));
+  const maxTeam = Number(
+    db.prepare('SELECT coalesce(max(ordinal),0) AS n FROM teams').get()?.n ?? 0,
+  );
+  const move = db.prepare('UPDATE teams SET division_id=?,ordinal=? WHERE id=?');
+  let ordinal = maxTeam;
+  for (const division of divisions)
+    for (const team of division.teams) move.run(division.id, ++ordinal, team.id);
 }
 
 function insertSeason(db: DatabaseSync, { season, draft, divisions }: DraftSeason) {
@@ -364,6 +452,9 @@ function insertSeason(db: DatabaseSync, { season, draft, divisions }: DraftSeaso
     name,
     abbreviation,
   );
+  db.prepare(
+    'UPDATE seasons SET classification=(SELECT classification FROM leagues WHERE id=?) WHERE id=?',
+  ).run(season.leagueId, season.id);
   const insertDivision = db.prepare('INSERT INTO season_divisions VALUES (?,?,?,?)');
   const insertClub = db.prepare('INSERT INTO season_clubs VALUES (?,?,?,?,?)');
   const updateClub = db.prepare(

@@ -1,3 +1,4 @@
+import { PageLayout, PageHeader } from '#components/layout/page';
 import { Link, useSearchParams } from 'react-router';
 import { useState } from 'react';
 import { leaguePath } from '#api/league-path';
@@ -21,9 +22,9 @@ export function LeaguePlayoffsContent() {
 
   return (
     <>
-      <header className="league-heading league-detail-heading">
+      <PageHeader detail>
         <h2>{copy.title}</h2>
-      </header>
+      </PageHeader>
       {result.status === 'loading' && <p role="status">{copy.loading}</p>}
       {result.status === 'error' && <ReadError message={copy.error} retry={retry} />}
       {result.status === 'ready' &&
@@ -50,14 +51,14 @@ export function ExhibitionTournamentPage() {
   const { result, retry, replace } = usePollingRead(readTournament, 500);
 
   return (
-    <main className="league-page" id="main-content" tabIndex={-1}>
-      <header className="league-heading">
+    <PageLayout className="league-page">
+      <PageHeader>
         <Breadcrumb
           links={[{ href: '/exhibition', label: leagueCopy.exhibition }]}
           current={copy.tournament}
         />
         <h1>{copy.tournament}</h1>
-      </header>
+      </PageHeader>
       {result.status === 'loading' && <p role="status">{copy.loadingTournament}</p>}
       {result.status === 'error' && <ReadError message={copy.tournamentError} retry={retry} />}
       {result.status === 'ready' && result.value && (
@@ -71,7 +72,7 @@ export function ExhibitionTournamentPage() {
           </section>
         </div>
       )}
-    </main>
+    </PageLayout>
   );
 }
 

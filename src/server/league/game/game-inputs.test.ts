@@ -3,6 +3,8 @@ import { standardLineupPolicy } from '#data/simulation/lineup-policy';
 import { createPlayback } from '#server/games/playback';
 import { generateLeague } from '#server/seeding/league';
 import { simulateGame } from '#simulation/game';
+import { randomFor } from '#helpers/generation/selection';
+import { chooseGameModifier } from '#simulation/differentiation/game-modifiers';
 import { leagueGameInputs } from './game-inputs.ts';
 
 const league = generateLeague({ seed: 2019, preset: 'short' });
@@ -16,6 +18,23 @@ const leagueGame = {
   engine: 4,
   rules: { ...league.season.rules, designatedHitter: false },
 } as const;
+
+it('selects and freezes a rare modifier only for eligible new games', () => {
+  const seed = Array.from({ length: 100 }, (_, value) => value).find(
+    (value) => randomFor(value, 'game-modifier/gate')() < 0.1,
+  )!;
+  const request = { ...leagueGame, seed, engine: 7, tuningProfile: 'standard-v8' } as const;
+  const input = leagueGameInputs(request);
+  expect(input.fixture.gameModifier).toBeDefined();
+  expect(input.fixture.gameModifier).toEqual(
+    chooseGameModifier(input.fixture, input.tuning.gameModifiers),
+  );
+  expect(leagueGameInputs(request).fixture).toEqual(input.fixture);
+  expect(leagueGameInputs({ ...request, engine: 6 }).fixture.gameModifier).toBeUndefined();
+  expect(
+    leagueGameInputs({ ...request, tuningProfile: 'standard-v7' }).fixture.gameModifier,
+  ).toBeUndefined();
+});
 
 it('freezes both selected starters at ninth without changing the club lineup or DH games', () => {
   const { fixture } = leagueGameInputs(leagueGame);
@@ -116,6 +135,13 @@ it('picks both healthy pitchers before matching hands and reopens the frozen car
   const lineup = away.lineup.map((player) => ({
     ...player,
     bats: player.id === rightFielder.id ? ('right' as const) : ('switch' as const),
+    ...(player.id === rightFielder.id && {
+      twoWay: {
+        role: 'pitcher' as const,
+        repertoire: away.rotation[0].repertoire,
+        pitchingProfile: { whiff: -0.3, groundBallTendency: 0 },
+      },
+    }),
   }));
   const leftReserve = { ...rightFielder, id: 'platoon-reserve', bats: 'left' as const };
   const rotation = home.rotation.map((player, slot) => ({
@@ -148,6 +174,12 @@ it('picks both healthy pitchers before matching hands and reopens the frozen car
       player: { id: leftReserve.id, name: leftReserve.name },
     }),
   ]);
+  expect(altered.fixture.away.available?.relief.some(({ id }) => id === rightFielder.id)).toBe(
+    true,
+  );
+  expect(original.fixture.away.available?.relief.some(({ id }) => id === rightFielder.id)).toBe(
+    false,
+  );
   expect(altered.fixture.home.openingChanges).toContainEqual(
     expect.objectContaining({ reason: 'injury', position: 'P' }),
   );
@@ -159,4 +191,138 @@ it('picks both healthy pitchers before matching hands and reopens the frozen car
   for (let cursor = 0; cursor < 30; cursor++) expect(restored.advance()).toEqual(opened.advance());
   expect(JSON.stringify(restored.snapshot())).toBe(JSON.stringify(opened.snapshot()));
   expect(restored.snapshot().away.openingChanges).toEqual(altered.fixture.away.openingChanges);
+});
+
+it.each([true, false])(
+  'freezes healthy two-way reserves in both roles without duplicating the starting card (DH %s)',
+  (dh) => {
+    const bat = {
+      ...away.bench[0],
+      twoWay: {
+        role: 'pitcher' as const,
+        repertoire: away.rotation[0].repertoire,
+        pitchingProfile: { whiff: -0.3, groundBallTendency: 0, command: -0.3 },
+      },
+    };
+    const arm = {
+      ...away.bullpen[0],
+      twoWay: {
+        role: 'batter' as const,
+        position: 'DH' as const,
+        bats: 'left' as const,
+        battingProfile: { contact: 0.2, power: 0.2 },
+        penaltyScale: 0.5,
+      },
+    };
+    const roster = {
+      ...away,
+      bench: [bat, ...away.bench.slice(1)],
+      bullpen: [arm, ...away.bullpen.slice(1)],
+    };
+    const input = leagueGameInputs({
+      ...leagueGame,
+      engine: 7,
+      tuningProfile: 'standard-v8',
+      rules: { ...leagueGame.rules, designatedHitter: dh },
+      away: { ...leagueGame.away, roster },
+    });
+    const club = input.fixture.away;
+    expect(club.available?.bench.map(({ id }) => id)).toEqual(
+      expect.arrayContaining([bat.id, arm.id]),
+    );
+    expect(club.available?.relief.map(({ id }) => id)).toEqual(
+      expect.arrayContaining([bat.id, arm.id]),
+    );
+    expect(club.available?.relief.find(({ id }) => id === bat.id)?.pitchingProfile).toEqual(
+      bat.twoWay.pitchingProfile,
+    );
+    expect(club.available?.bench.find(({ id }) => id === arm.id)).toMatchObject({
+      position: 'DH',
+      battingProfile: arm.twoWay.battingProfile,
+    });
+    expect(new Set(club.lineup.map(({ id }) => id)).size).toBe(9);
+    expect(
+      club.available?.bench.some(
+        ({ id }) =>
+          club.lineup.some((player) => player.id === id) || club.startingPitcher.id === id,
+      ),
+    ).toBe(false);
+    const frozen = { ...input, engine: 7 } as const;
+    const first = createPlayback(frozen);
+    const restored = createPlayback(JSON.parse(JSON.stringify(frozen)));
+    for (let i = 0; i < 80; i++) expect(first.advance()).toEqual(restored.advance());
+    const injured = leagueGameInputs({
+      ...leagueGame,
+      engine: 7,
+      tuningProfile: 'standard-v8',
+      away: {
+        ...leagueGame.away,
+        roster: {
+          ...roster,
+          injuredList: [
+            { ...bat, gamesRemaining: 1 },
+            { ...arm, gamesRemaining: 1 },
+          ],
+        },
+      },
+    });
+    expect(JSON.stringify(injured.fixture.away.available)).not.toContain(bat.id);
+    expect(JSON.stringify(injured.fixture.away.available)).not.toContain(arm.id);
+  },
+);
+
+it('removes a two-way pitcher from relief when the opening manager selects him as a fielder', () => {
+  const rightFielder = away.lineup.find(({ position }) => position === 'RF')!;
+  const lineup = away.lineup.map((player) => ({
+    ...player,
+    bats: player.id === rightFielder.id ? ('right' as const) : ('switch' as const),
+  }));
+  const pitcher = {
+    ...away.bullpen[0],
+    twoWay: {
+      role: 'batter' as const,
+      position: 'RF' as const,
+      bats: 'left' as const,
+      battingProfile: { contact: 1, power: 1 },
+      penaltyScale: 0.5,
+    },
+  };
+  const opposing = home.rotation.map((player) => ({ ...player, throws: 'right' as const }));
+  const input = leagueGameInputs({
+    ...leagueGame,
+    engine: 7,
+    tuningProfile: 'standard-v8',
+    lineupPolicy: standardLineupPolicy,
+    rules: { ...leagueGame.rules, designatedHitter: true },
+    away: {
+      ...leagueGame.away,
+      roster: { ...away, lineup, bullpen: [pitcher, ...away.bullpen.slice(1)] },
+    },
+    home: { ...leagueGame.home, roster: { ...home, rotation: opposing } },
+  });
+  expect(input.fixture.away.lineup.find(({ position }) => position === 'RF')?.id).toBe(pitcher.id);
+  expect(input.fixture.away.available?.relief.some(({ id }) => id === pitcher.id)).toBe(false);
+  expect(input.fixture.away.available?.bench.some(({ id }) => id === pitcher.id)).toBe(false);
+});
+
+it('freezes super utility eligibility only for enabled games before lineup decisions', () => {
+  const bench = away.bench.map((player, index) =>
+    index === 1 ? { ...player, quirks: [{ key: 'superUtility' as const, strength: 1 }] } : player,
+  );
+  const request = {
+    ...leagueGame,
+    engine: 7 as const,
+    tuningProfile: 'standard-v9' as const,
+    away: { ...leagueGame.away, roster: { ...away, bench } },
+    rules: { ...leagueGame.rules, designatedHitter: true },
+  };
+  const active = leagueGameInputs({ ...request, utilityEnabled: true });
+  const inactive = leagueGameInputs({ ...request, utilityEnabled: false });
+  expect(
+    active.fixture.away.available?.bench.find(({ id }) => id === bench[1].id)?.superUtilityActive,
+  ).toBe(true);
+  expect(
+    inactive.fixture.away.available?.bench.find(({ id }) => id === bench[1].id)?.superUtilityActive,
+  ).toBeUndefined();
+  expect(bench[1].superUtilityActive).toBeUndefined();
 });

@@ -3,6 +3,8 @@ export const playbackLimits = {
   leaguePitchMs: { min: 1000, max: 60_000 },
   roundPauseMs: { min: 1000, max: 3_600_000 },
   exhibitionPitchMs: { min: 1000, max: 60_000 },
+  warmupMs: { min: 5000, max: 60000 },
+  wrapupMs: { min: 2000, max: 10000 },
 } as const;
 
 export type PlaybackPacing = Readonly<Record<keyof typeof playbackLimits, number>>;

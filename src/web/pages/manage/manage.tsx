@@ -1,3 +1,4 @@
+import { InstallationPanel } from '#components/management/worlds/world-admin';
 import { Link } from 'react-router';
 import {
   EditPrompt,
@@ -12,12 +13,7 @@ import { useManagementRead, useManagementWrite, useUnsavedEdits } from '#hooks/u
 import type { AccountSummary } from '#models/management';
 
 export function ManageHome() {
-  const { session, setSession } = useEditorSession();
-  const form = useManagementWrite();
-  async function signOut() {
-    const result = await form.write('/api/manage/sign-out', 'POST', undefined);
-    if (result.ok) setSession(null);
-  }
+  const { session } = useEditorSession();
   return (
     <ManagementPage title={copy.manage}>
       <section className="league-panel">
@@ -31,18 +27,22 @@ export function ManageHome() {
               <Link to="/admin">{copy.admin}</Link>
             </li>
             <li>
-              <Link to="/manage/world">{copy.editWorld}</Link>
-            </li>
-            <li>
               <Link to="/admin/accounts">{copy.accounts}</Link>
             </li>
           </ul>
         )}
-        <button type="button" disabled={form.pending} onClick={() => void signOut()}>
-          {copy.signOut}
-        </button>
-        <SaveStatus {...form} />
       </section>
+    </ManagementPage>
+  );
+}
+
+export function InstallationAdminPage() {
+  return (
+    <ManagementPage title={copy.admin} trail={[{ href: '/manage', label: copy.manage }]}>
+      <p>
+        <Link to="/admin/accounts">{copy.accounts}</Link>
+      </p>
+      <InstallationPanel />
     </ManagementPage>
   );
 }

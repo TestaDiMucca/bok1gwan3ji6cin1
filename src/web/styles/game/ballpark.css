@@ -27,6 +27,7 @@
   margin-block: var(--space-md);
   border-radius: var(--radius-sm);
   background: var(--diagram-background);
+  transition: filter 0s linear;
 }
 
 .diamond[data-inactive='true'] {

@@ -2,7 +2,14 @@ import { expect, it } from 'vitest';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import { exhibitionTuning } from '#data/simulation/exhibition-tuning';
 import { createPlayback } from './playback.ts';
+import { fieldInactiveDelayMs } from './field-view-delay.ts';
 import { pitchDelay } from './pacing.ts';
+
+it('caps the field dimming delay at two seconds and otherwise uses half the round break', () => {
+  expect(fieldInactiveDelayMs(1_000)).toBe(500);
+  expect(fieldInactiveDelayMs(3_000)).toBe(1_500);
+  expect(fieldInactiveDelayMs(30_000)).toBe(2_000);
+});
 
 it('scales ordinary pitch delays and between-batter waits while preserving defaults and events', () => {
   const original = createPlayback({

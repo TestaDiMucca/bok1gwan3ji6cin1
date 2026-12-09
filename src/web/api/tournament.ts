@@ -1,3 +1,4 @@
+import { worldFetch } from './world-scope.ts';
 import type { PlayoffBracket } from '#models/league/playoffs';
 
 export interface TournamentUpdate {
@@ -6,7 +7,7 @@ export interface TournamentUpdate {
 }
 
 async function requestTournament(path: string, init: RequestInit): Promise<TournamentUpdate> {
-  const response = await fetch(`/api/exhibition/tournament${path}`, init);
+  const response = await worldFetch(`/api/exhibition/tournament${path}`, init);
   if (!response.ok) throw new Error(`Tournament request failed (${response.status}).`);
   return response.json();
 }

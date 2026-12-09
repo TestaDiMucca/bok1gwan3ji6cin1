@@ -1,3 +1,4 @@
+import { ageOverlayStyles, type AgeOverlayStyle } from '#models/artwork';
 import { SelectField } from '#components/ui/controls';
 import { artworkCopy } from '#copy/en/artwork';
 import { portraitCopy as copy } from '#copy/en/portraits';
@@ -21,17 +22,53 @@ export function LayerControls({
   change,
   managed = false,
   clubJersey = false,
+  ageOverlay,
 }: {
   recipe: PortraitRecipe;
   change: (recipe: PortraitRecipe) => void;
   managed?: boolean;
   clubJersey?: boolean;
+  ageOverlay?: { value: AgeOverlayStyle; change: (value: AgeOverlayStyle) => void };
 }) {
   return (
     <>
       <fieldset className="portrait-fieldset">
         <legend>{copy.layers}</legend>
         <div className="portrait-layer-fields">
+          {ageOverlay && (
+            <div className={managed ? 'portrait-reroll-row' : undefined}>
+              <SelectField
+                label={copy.ageLines}
+                aria-label={copy.ageLines}
+                value={ageOverlay.value}
+                onChange={(event) =>
+                  ageOverlay.change(Number(event.target.value) as AgeOverlayStyle)
+                }
+              >
+                {ageOverlayStyles.map((value) => (
+                  <option key={value} value={value}>
+                    {copy.ageOverlay[value]}
+                  </option>
+                ))}
+              </SelectField>
+              {managed && (
+                <button
+                  type="button"
+                  aria-label={artworkCopy.reroll(copy.ageLines)}
+                  onClick={() => {
+                    const alternatives = ageOverlayStyles.filter(
+                      (value) => value !== ageOverlay.value,
+                    );
+                    ageOverlay.change(
+                      alternatives[Math.floor(Math.random() * alternatives.length)],
+                    );
+                  }}
+                >
+                  {copy.reroll}
+                </button>
+              )}
+            </div>
+          )}
           {slots
             .filter((key) => (!managed || key !== 'cap') && (!clubJersey || key !== 'jersey'))
             .map((key) => {

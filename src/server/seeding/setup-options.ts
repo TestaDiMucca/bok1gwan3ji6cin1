@@ -21,7 +21,6 @@ const setupArguments = {
   mode: { type: 'string' },
   'opening-date': { type: 'string' },
   month: { type: 'string' },
-  'time-zone': { type: 'string' },
   interleague: { type: 'boolean' },
 } as const;
 
@@ -50,7 +49,6 @@ export function readSetupOptions(args: string[], reseed = false): SetupOptions {
       preset: values.short ? 'short' : 'full',
       mode,
       openingDate,
-      calendarTimeZone: values['time-zone'],
     },
     interleague: values.interleague === true,
     yes: 'yes' in values && values.yes === true,

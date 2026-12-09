@@ -1,0 +1,71 @@
+import { differentiationPolicy } from '#data/differentiation/policy';
+import type { SimulationTuning } from '#simulation/models/tuning';
+import type { DatabaseSync } from 'node:sqlite';
+import { currentSeasonEngine } from '#data/simulation/season-engine';
+import { leagueTuningProfiles, type LeagueTuningId } from '#data/simulation/league-tuning';
+import type { FrozenGame } from '#server/games/playback';
+import type { FrozenReadiness } from '#server/players/readiness/repository';
+import { chooseGameModifier } from '#simulation/differentiation/game-modifiers';
+import { buildScrubFixture, type ScrubPerson, type ScrubLineupAssignments } from './roster.ts';
+
+/** The caller owns the start transaction; this read does not consume a slot or write a person. */
+export function readScrubPool(db: DatabaseSync): ScrubPerson[] {
+  return db
+    .prepare(
+      `SELECT p.role,p.player,coalesce(r.readiness,0) AS readiness FROM players p
+    LEFT JOIN player_readiness r ON r.player_id=p.id WHERE p.retired=0
+    AND NOT EXISTS(SELECT 1 FROM player_memberships m WHERE m.player_id=p.id AND m.ended_at IS NULL)
+    AND NOT EXISTS(SELECT 1 FROM player_injuries i WHERE i.player_id=p.id AND
+      i.after_completed+i.games_out-
+      (SELECT count(*) FROM scheduled_games g JOIN league_game_results final ON final.game_id=g.id WHERE g.home_team_id=i.club_id OR g.away_team_id=i.club_id)
+      - (i.originating_game_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM league_game_results final WHERE final.game_id=i.originating_game_id))>0)
+    ORDER BY p.id`,
+    )
+    .all()
+    .map((row) => ({
+      role: row.role as ScrubPerson['role'],
+      profile: JSON.parse(String(row.player)),
+      readiness: Number(row.readiness),
+    }));
+}
+
+export function freezeScrubGame(
+  db: DatabaseSync,
+  seed: number,
+  tuningProfile: LeagueTuningId = currentSeasonEngine.tuningProfile,
+  assignments?: ScrubLineupAssignments,
+): FrozenGame | undefined {
+  const pool = readScrubPool(db);
+  const card = buildScrubFixture(pool, seed, assignments);
+  if (!card) return undefined;
+  const base: SimulationTuning = leagueTuningProfiles[tuningProfile];
+  const fixture = {
+    ...card,
+    differentiation: { modifiers: false, quirks: base.differentiation?.quirks ?? false },
+    differentiationPolicy,
+  };
+  const modifier = chooseGameModifier(fixture, base.gameModifiers);
+  const players: Record<string, FrozenReadiness['players'][string]> = Object.fromEntries(
+    pool.map(({ profile }) => [
+      profile.id,
+      {
+        competition: 'scrub',
+        traits: { reads: profile.traits?.reads, composure: profile.traits?.composure },
+      },
+    ]),
+  );
+  return {
+    fixture: modifier ? { ...fixture, gameModifier: modifier } : fixture,
+    pitchers: {
+      away: (fixture.away.startingPitcher as import('#models/exhibition').AvailablePitcher)
+        .repertoire,
+      home: (fixture.home.startingPitcher as import('#models/exhibition').AvailablePitcher)
+        .repertoire,
+    },
+    readiness: { policyVersion: 1, players },
+    tuning: { ...base, injuries: undefined },
+    tuningProfile,
+    engine: currentSeasonEngine.engine,
+    scorerVersion: currentSeasonEngine.scorerVersion,
+  };
+}

@@ -97,7 +97,7 @@ it('enforces SVG validation, quota, and two opt-in cleanup rounds', () => {
 
 it('backfills a missing portrait and a supported locale without replacing an existing height', () => {
   using db = openLeagueDatabase();
-  db.prepare('INSERT INTO unsigned_players(id,role,player) VALUES(?,?,?)').run(
+  db.prepare('INSERT INTO players(id,role,player) VALUES(?,?,?)').run(
     'legacy',
     'batter',
     JSON.stringify({ height: 194 }),

@@ -1,11 +1,14 @@
+import { PageLayout, PageHeader } from '#components/layout/page';
 import { Link } from 'react-router';
 import { leagueCopy as copy } from '#copy/en/league';
 import '#styles/home.css';
 
 export function HomePage() {
   return (
-    <main className="home-page" id="main-content" tabIndex={-1}>
-      <h1>{copy.brand}</h1>
+    <PageLayout className="home-page">
+      <PageHeader>
+        <h1>{copy.brand}</h1>
+      </PageHeader>
       <p>{copy.homeIntro}</p>
       <div className="home-actions">
         <Link className="home-primary" to="/leagues">
@@ -13,6 +16,6 @@ export function HomePage() {
         </Link>
         <Link to="/exhibition">{copy.watchExhibition}</Link>
       </div>
-    </main>
+    </PageLayout>
   );
 }

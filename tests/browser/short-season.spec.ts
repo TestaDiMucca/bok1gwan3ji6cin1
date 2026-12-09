@@ -35,6 +35,8 @@ test('the short league crowns a champion and opens the clinching box score', asy
     await page.goto(`${url}/league/teams/${teamId}`);
     const injuredList = page.getByRole('table', { name: 'Injured List', exact: true });
     await expect(injuredList.getByRole('rowheader', { name: injured })).toBeVisible();
+    await expect(injuredList.getByRole('columnheader', { name: 'Position' })).toBeVisible();
+    await expect(injuredList.getByRole('cell', { name: 'C' })).toBeVisible();
     await page.goto(`${url}/league/schedule`);
     const playoffs = page.getByRole('tab', { name: 'Playoffs', exact: true });
     await expect(playoffs).toBeVisible({ timeout: 15_000 });

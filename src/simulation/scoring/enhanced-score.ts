@@ -2,6 +2,7 @@ import type { ExhibitionFixture } from '#models/exhibition';
 import type {
   BattingSide,
   GamePosition,
+  IncidentDetail,
   PlateAppearanceEvent,
   RunnerPlayEvent,
 } from '#models/game-result';
@@ -31,7 +32,7 @@ function emptyBattingDetails() {
 function teamDetails(team: ExhibitionFixture['away']) {
   return {
     batting: new Map(team.lineup.map(({ id }) => [id, emptyBattingDetails()])),
-    pitching: { earnedRuns: 0, hitBatters: 0 },
+    pitching: { earnedRuns: 0, hitBatters: 0 } as { earnedRuns: number; hitBatters: number; wildPitches?: number; balks?: number; pickoffs?: number },
     risp: { hits: 0, atBats: 0 },
     leftOnBase: 0,
   };
@@ -87,6 +88,16 @@ export function createEnhancedScoring(fixture: ExhibitionFixture) {
     earned.recordRunner(play);
   }
 
+  function recordIncident(incident: IncidentDetail, scoredPlayerIds: readonly string[]) {
+    const defense = teams[incident.batting === 'away' ? 'home' : 'away'];
+    const outs = incident.actions.filter((action) => action.type === 'out' && action.from !== 0).length;
+    halfAt(incident).leftOnBase -= outs + scoredPlayerIds.length;
+    defense.pitching.earnedRuns += earned.recordIncident(incident, scoredPlayerIds);
+    if (incident.charge === 'wildPitch') defense.pitching.wildPitches = (defense.pitching.wildPitches ?? 0) + 1;
+    if (incident.charge === 'balk') defense.pitching.balks = (defense.pitching.balks ?? 0) + 1;
+    if (incident.kind === 'pickoff' && outs) defense.pitching.pickoffs = (defense.pitching.pickoffs ?? 0) + outs;
+  }
+
   function finishHalf({ batting, inning }: HalfScoringContext) {
     if (half?.batting !== batting || half.inning !== inning) return;
     teams[batting].leftOnBase += half.leftOnBase;
@@ -102,6 +113,7 @@ export function createEnhancedScoring(fixture: ExhibitionFixture) {
     teams,
     record,
     recordRunner,
+    recordIncident,
     finishHalf,
     enterBatter,
     replaceRunner: earned.replaceRunner,

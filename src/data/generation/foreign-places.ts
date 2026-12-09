@@ -1,0 +1,20 @@
+import type { GenerationLocale } from '#models/generation-locales';
+export const foreignPlaces: Record<GenerationLocale, readonly string[]> = {
+  'en-US': ['Willow Falls', 'Cedar Lake', 'Northbridge', 'Redwater'],
+  'es-MX': ['Valle Azul', 'Puerto Claro', 'Santa Lucía', 'Río Verde'],
+  'pt-BR': ['Vila Serena', 'Porto Verde', 'Lago Claro', 'Boa Vista'],
+  fr: ['Belle-Rive', 'Montclair', 'Val-des-Pins', 'Saint-Aubin'],
+  de: ['Lindenberg', 'Waldheim', 'Neustetten', 'Sonnenfeld'],
+  it: ['Vallechiara', 'Porto Sereno', 'Montelago', 'Borgoverde'],
+  'en-IN': ['Devapur', 'Sundarnagar', 'Navagaon', 'Chandrapur'],
+  'en-NG': ['Oke Ayo', 'Umuoma', 'Ile Omi', 'Gidan Rafi'],
+  ja: ['Aokawa', 'Midoriyama', 'Harumori', 'Shiohama'],
+  ko: ['Cheongha', 'Sanmae', 'Haneul', 'Nokcheon'],
+  vi: ['An Bình', 'Tân Phú', 'Bình Minh', 'Thanh Sơn'],
+  zh: ['Qingshan', 'Haiwan', 'Songlin', 'Minghe'],
+  fi: ['Koivula', 'Järvilahti', 'Mäntylä', 'Kallioniemi'],
+  'yue-HK': ['Ching Wan', 'Shek Lam', 'Hoi Shan', 'Pak Tin'],
+  'yue-MO': ['Nam Wan', 'Chuk Lam', 'San Hoi', 'Ching Ho'],
+  'es-VE': ['Villa del Sol', 'Puerto Palma', 'Valle Dorado', 'La Esperanza'],
+  'es-CO': ['Buenavista', 'Monteverde', 'Santa Isabel', 'Río Claro'],
+};

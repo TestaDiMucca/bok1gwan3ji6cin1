@@ -1,3 +1,5 @@
+import type { MapPolygon } from '#models/world-map';
+
 export const mapWidth = 960;
 export const mapHeight = 480;
 
@@ -49,6 +51,9 @@ export const land = [
   ],
 ] as const;
 
+// These polygons render on the map but do not accept city placement.
+export const decorativeLand: readonly (readonly (readonly [number, number])[])[] = [];
+
 function inside(polygon: readonly (readonly [number, number])[], x: number, y: number) {
   let result = false;
   for (
@@ -63,20 +68,46 @@ function inside(polygon: readonly (readonly [number, number])[], x: number, y: n
   return result;
 }
 
-export function onLand(x: number, y: number): boolean {
-  return Number.isFinite(x) && Number.isFinite(y) && land.some((polygon) => inside(polygon, x, y));
+export function onLand(x: number, y: number, polygons: readonly MapPolygon[] = land): boolean {
+  return (
+    Number.isFinite(x) && Number.isFinite(y) && polygons.some((polygon) => inside(polygon, x, y))
+  );
 }
 
-export function pointOnLand(random: () => number): { x: number; y: number } {
+export function pointOnLand(
+  random: () => number,
+  polygons: readonly MapPolygon[] = land,
+): { x: number; y: number } {
+  if (polygons !== land) return pointOnCustomLand(random, polygons);
   for (let attempt = 0; attempt < 4096; attempt++) {
     const x = Math.round(random() * mapWidth);
     const y = Math.round(random() * mapHeight);
-    if (onLand(x, y)) return { x, y };
+    if (onLand(x, y, polygons)) return { x, y };
   }
   for (let y = 0; y <= mapHeight; y++) {
     for (let x = 0; x <= mapWidth; x++) {
-      if (onLand(x, y)) return { x, y };
+      if (onLand(x, y, polygons)) return { x, y };
     }
   }
+  throw new Error('The world map must contain at least one integer point on land.');
+}
+
+function pointOnCustomLand(random: () => number, polygons: readonly MapPolygon[]) {
+  const bounds = polygons.map((polygon) => ({
+    polygon,
+    minX: Math.ceil(Math.min(...polygon.map(([x]) => x))),
+    maxX: Math.floor(Math.max(...polygon.map(([x]) => x))),
+    minY: Math.ceil(Math.min(...polygon.map(([, y]) => y))),
+    maxY: Math.floor(Math.max(...polygon.map(([, y]) => y))),
+  }));
+  for (let attempt = 0; attempt < 256; attempt++) {
+    const box = bounds[Math.floor(random() * bounds.length)];
+    const x = box.minX + Math.floor(random() * (box.maxX - box.minX + 1));
+    const y = box.minY + Math.floor(random() * (box.maxY - box.minY + 1));
+    if (onLand(x, y, [box.polygon])) return { x, y };
+  }
+  for (const box of bounds)
+    for (let y = box.minY; y <= box.maxY; y++)
+      for (let x = box.minX; x <= box.maxX; x++) if (onLand(x, y, [box.polygon])) return { x, y };
   throw new Error('The world map must contain at least one integer point on land.');
 }

@@ -1,8 +1,10 @@
+import { gameModifierPolicy } from '#data/simulation/game-modifiers';
 import type { SimulationTuning } from '#simulation/models/tuning';
 import { standardV7 } from './standard-v7.ts';
 
 export const standardV8 = {
   ...standardV7,
+  gameModifiers: gameModifierPolicy,
   lineup: {
     ...standardV7.lineup,
     rest: {

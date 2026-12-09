@@ -45,7 +45,7 @@ export function useLeagueSeasons() {
 }
 
 export function useLeague() {
-  return useScopedRead(readLeague, 1000, false);
+  return useScopedRead(readLeague, 5000, false);
 }
 
 export function useLeagueTeam(teamId: string) {
@@ -71,7 +71,7 @@ export function useLeagueSchedule(
         : Promise.resolve(null),
     [view, page, slate, team, enabled],
   );
-  return useScopedRead(read, 1000);
+  return useScopedRead(read, 5000);
 }
 
 export function useLeaguePlayoffs() {

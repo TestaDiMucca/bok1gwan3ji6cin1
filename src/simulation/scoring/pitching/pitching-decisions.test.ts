@@ -58,6 +58,141 @@ function result(
   };
 }
 
+it('charges an inherited go-ahead run on a balk to the pitcher who put the runner on', () => {
+  const scorer = createPitchingDecisionScorer(exhibitionFixture);
+  const start = position('away', 1, { away: 0, home: 0 });
+  const loaded = position('away', 1, { away: 0, home: 0 }, [null, null, 'runner']);
+  scorer.record(
+    {
+      sequence: 1,
+      batting: 'away',
+      inning: 1,
+      batterId: 'runner',
+      pitcherId: homeStarter,
+      pitch,
+      play: {
+        inning: 1,
+        batting: 'away',
+        batterId: 'runner',
+        outcome: 'triple',
+        outsRecorded: 0,
+        scoredPlayerIds: [],
+        pitches: [pitch],
+        runners: [],
+        defense: [],
+      },
+    },
+    start,
+    loaded,
+  );
+  scorer.record(
+    {
+      type: 'prePitch',
+      sequence: 2,
+      batting: 'away',
+      inning: 1,
+      batterId: 'next',
+      pitcherId: 'relief',
+      fielders: {
+        P: 'relief',
+        C: 'c',
+        '1B': '1',
+        '2B': '2',
+        '3B': '3',
+        SS: 's',
+        LF: 'l',
+        CF: 'f',
+        RF: 'r',
+      },
+      incident: {
+        kind: 'balk',
+        charge: 'balk',
+        inning: 1,
+        batting: 'away',
+        pitcherId: 'relief',
+        actions: [{ type: 'advance', runnerId: 'runner', from: 3, to: 4 }],
+        defense: [],
+      },
+    },
+    loaded,
+    { ...loaded, bases: emptyBases, runs: { away: 1, home: 0 } },
+    1,
+  );
+  expect(
+    scorer.decisions(
+      result(
+        [pitcher(awayStarter, 27, true)],
+        [pitcher(homeStarter, 18, true), pitcher('relief', 3)],
+      ),
+    ),
+  ).toMatchObject({ winningPitcherId: awayStarter, losingPitcherId: homeStarter });
+});
+
+it('tracks a walk followed by a wild-pitch run in the same event', () => {
+  const scorer = createPitchingDecisionScorer(exhibitionFixture);
+  const before = position('away', 1, { away: 0, home: 0 }, [null, null, 'runner']);
+  scorer.record(
+    {
+      sequence: 1,
+      batting: 'away',
+      inning: 1,
+      batterId: 'runner',
+      pitcherId: homeStarter,
+      pitch,
+      play: {
+        inning: 1,
+        batting: 'away',
+        batterId: 'runner',
+        outcome: 'triple',
+        outsRecorded: 0,
+        scoredPlayerIds: [],
+        pitches: [pitch],
+        runners: [],
+        defense: [],
+      },
+    },
+    position('away', 1, { away: 0, home: 0 }),
+    before,
+  );
+  const play: PlateAppearanceEvent = {
+    inning: 1,
+    batting: 'away',
+    batterId: 'batter',
+    outcome: 'walk',
+    outsRecorded: 0,
+    scoredPlayerIds: [],
+    pitches: [pitch],
+    runners: [{ playerId: 'batter', from: 0, to: 1, result: 'safe' }],
+    defense: [],
+  };
+  scorer.record(
+    {
+      sequence: 2,
+      batting: 'away',
+      inning: 1,
+      batterId: 'batter',
+      pitcherId: homeStarter,
+      pitch,
+      play,
+      incident: {
+        kind: 'wildPitch',
+        charge: 'wildPitch',
+        inning: 1,
+        batting: 'away',
+        pitcherId: homeStarter,
+        actions: [{ type: 'advance', runnerId: 'runner', from: 3, to: 4 }],
+        defense: [],
+      },
+    },
+    before,
+    { ...before, bases: ['batter', null, null], runs: { away: 1, home: 0 } },
+    1,
+  );
+  expect(
+    scorer.decisions(result([pitcher(awayStarter, 27, true)], [pitcher(homeStarter, 27, true)])),
+  ).toMatchObject({ winningPitcherId: awayStarter, losingPitcherId: homeStarter });
+});
+
 function scenario(automaticRunner = false) {
   const scorer = createPitchingDecisionScorer({
     ...exhibitionFixture,

@@ -1,3 +1,5 @@
+import { initializeReadiness } from '#server/players/readiness/repository';
+import type { LeagueClass } from '#models/league/classification';
 import { defaultMeasurements, fillPortraitDefaults } from '#server/management/portraits';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ClubStyle, LeagueBatter, LeaguePitcher } from '#models/league/league';
@@ -11,9 +13,19 @@ export function insertRosterPlayers(
   bench: readonly LeagueBatter[],
   bullpen: readonly LeaguePitcher[],
 ): void {
-  const insert = database.prepare(
-    'INSERT INTO roster_players (id, team_id, role, slot, player) VALUES (?, ?, ?, ?, ?)',
+  const world = Boolean(
+    database.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='players'").get(),
   );
+  const insert = database.prepare(
+    world
+      ? 'INSERT INTO players(id,role,player) VALUES (?,?,?)'
+      : 'INSERT INTO roster_players (id, team_id, role, slot, player) VALUES (?, ?, ?, ?, ?)',
+  );
+  const membership = world
+    ? database.prepare(
+        'INSERT INTO player_memberships(player_id,team_id,role,slot) VALUES(?,?,?,?)',
+      )
+    : undefined;
   for (const [role, players, offset] of [
     ['batter', lineup, 0],
     ['pitcher', rotation, 0],
@@ -23,7 +35,22 @@ export function insertRosterPlayers(
     players.forEach((player, index) => {
       const profile = { ...defaultMeasurements(player.id), ...player };
       fillPortraitDefaults(player.id, profile);
-      insert.run(player.id, teamId, role, offset + index + 1, JSON.stringify(profile));
+      if (membership) {
+        insert.run(player.id, role, JSON.stringify(profile));
+        membership.run(player.id, teamId, role, offset + index + 1);
+        if (database.prepare("SELECT 1 FROM sqlite_schema WHERE name='player_readiness'").get()) {
+          const league = database
+            .prepare(
+              'SELECT l.classification FROM leagues l JOIN divisions d ON d.league_id=l.id JOIN teams t ON t.division_id=d.id WHERE t.id=?',
+            )
+            .get(teamId);
+          initializeReadiness(
+            database,
+            player.id,
+            (league?.classification ?? 'sun') as LeagueClass,
+          );
+        }
+      } else insert.run(player.id, teamId, role, offset + index + 1, JSON.stringify(profile));
     });
   }
 }

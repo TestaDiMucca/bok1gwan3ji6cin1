@@ -139,7 +139,9 @@ it('backs up and resets the current season, then reseeds without replacing world
   const filename = join(worldDirectory, 'world.sqlite');
   const adminUrl = `${root}/admin`;
   initializeLeague(db, { seed: 14, preset: 'short' });
-  db.exec("UPDATE seasons SET engine=5 WHERE league_id='continental'");
+  db.exec(
+    "UPDATE seasons SET engine=5,scorer_version=3,tuning_profile='standard-v5' WHERE league_id='continental'",
+  );
   const world = (await call('GET', `${root}/world`, undefined, session)).json();
   expect(
     (await call('PUT', `${root}/world`, { ...world, name: 'Backup Test World' }, session))
@@ -175,6 +177,11 @@ it('backs up and resets the current season, then reseeds without replacing world
     db.prepare('SELECT id FROM scheduled_games ORDER BY id LIMIT 1').get()?.id,
   );
   const finals = db.prepare('SELECT count(*) AS count FROM league_game_results');
+  db.prepare(
+    `INSERT INTO scouting_evaluations(season_id,league_id,player_id,grade,games,model_version,public_report,private_evaluation)
+      SELECT id,'continental','reset-player','B',30,'simplified-war-v1','{}','{}' FROM seasons WHERE league_id='continental' LIMIT 1`,
+  ).run();
+  expect(db.prepare('SELECT count(*) AS count FROM notable_game_tracking').get()?.count).toBe(5);
   await call('GET', '/api/league/leaders', undefined, session);
   expect(
     (
@@ -204,6 +211,9 @@ it('backs up and resets the current season, then reseeds without replacing world
   ).toBe(5);
   expect(readSeason(beforeReset)?.engine).toBe(5);
   expect(finals.get()?.count).toBe(0);
+  expect(db.prepare('SELECT count(*) AS count FROM scouting_evaluations').get()?.count).toBe(0);
+  expect(db.prepare('SELECT count(*) AS count FROM notable_game_tracking').get()?.count).toBe(0);
+  expect(db.prepare('SELECT count(*) AS count FROM notable_plays').get()?.count).toBe(0);
   expect(db.prepare('SELECT id FROM scheduled_games ORDER BY id LIMIT 1').get()?.id).toBe(fixture);
   expect(readSeason(db)).toMatchObject(currentSeasonEngine);
   const [round] = (await call('GET', adminUrl, undefined, session)).json<WorldAdministration>()
@@ -260,11 +270,55 @@ async function leagueEditor(session: Session, id: string) {
   return (await call('GET', `${root}/leagues/${id}`, undefined, session)).json<DraftRead>();
 }
 
+it('creates and atomically links a compatible league using the source calendar', async () => {
+  const session = await admin();
+  const source = await createLeague(session, 'continental', 'First League');
+  const detail = (await call('GET', `${root}/leagues/${source.id}`, undefined, session)).json();
+  expect(detail.compatible).toMatchObject({
+    template: 'coastal',
+    preset: 'full',
+    mode: 'constant',
+  });
+  const body = {
+    name: 'Partner League',
+    template: 'coastal',
+    seed: 25,
+    cityCount: 12,
+    color: '#123456',
+    partnerLeagueId: source.id,
+    partnerRevision: detail.compatible.revision,
+  };
+  expect(
+    (await call('POST', `${root}/leagues`, { ...body, template: 'continental' }, session))
+      .statusCode,
+  ).toBe(400);
+  expect(
+    (await call('POST', `${root}/leagues`, { ...body, partnerRevision: 999 }, session)).statusCode,
+  ).toBe(409);
+  const created = await call('POST', `${root}/leagues`, body, session);
+  expect(created.statusCode).toBe(201);
+  const partner = created.json<ManagedLeague>();
+  expect(partner.color).toBe('#123456');
+  const first = await leagueEditor(session, source.id);
+  const second = await leagueEditor(session, partner.id);
+  expect(first.draft.draft.partner).toBe(partner.id);
+  expect(second.draft.draft).toMatchObject({
+    partner: source.id,
+    mode: 'constant',
+    preset: 'full',
+    openingDate: '',
+  });
+  expect(
+    (await call('GET', `${root}/leagues/${source.id}`, undefined, session)).json().compatible,
+  ).toBeNull();
+  expect((await call('POST', `${root}/leagues`, body, session)).statusCode).toBe(409);
+});
+
 it('creates a league with named divisions, reused cities and localized clubs, adding mapped cities only for a shortfall', async () => {
   worldDirectory = mkdtempSync(join(tmpdir(), 'baseball-league-cities-'));
   const session = await admin(worldDirectory);
   const before = (await call('GET', '/api/world')).json<{ cities: WorldCity[] }>().cities;
-  const requested = before.length + 3;
+  const requested = before.filter((city) => city.hostTier === 'topLevel').length + 3;
   const payload = {
     name: 'Locale League',
     template: 'continental',
@@ -287,7 +341,7 @@ it('creates a league with named divisions, reused cities and localized clubs, ad
     ),
   ).toBe(true);
   const after = (await call('GET', '/api/world')).json<{ cities: WorldCity[] }>().cities;
-  expect(after).toHaveLength(requested);
+  expect(after).toHaveLength(before.length + 3);
   const added = after.filter(({ id }) => !before.some((city) => city.id === id));
   expect(added).toHaveLength(3);
   expect(added.every(({ x, y }) => onLand(x, y))).toBe(true);
@@ -302,13 +356,13 @@ it('creates a league with named divisions, reused cities and localized clubs, ad
   expect(second.statusCode).toBe(201);
   expect((await leagueEditor(session, second.json<ManagedLeague>().id)).clubs).toHaveLength(0);
   expect((await call('GET', '/api/world')).json<{ cities: WorldCity[] }>().cities).toHaveLength(
-    requested + 2,
+    before.length + 5,
   );
   using db = openLeagueDatabase(worldDirectory);
   const expected = db
     .prepare(
       `SELECT c.id FROM world_cities c LEFT JOIN teams t ON t.city_id=c.id
-    GROUP BY c.id ORDER BY count(t.id),c.name,c.id LIMIT 10`,
+    WHERE c.population>=250000 GROUP BY c.id ORDER BY count(t.id),c.name,c.id LIMIT 10`,
     )
     .all()
     .map(({ id }) => String(id));
@@ -336,7 +390,7 @@ it('publishes two opted-in calendars once and uses the home league’s DH rule i
   const settings = (await call('GET', `${root}/world`, undefined, session)).json();
   const pools = [
     { kind: 'league', locale: '*', weight: 1, names: ['Cedar League'] },
-    { kind: 'first', locale: 'en-US', weight: 1, names: ['Casey'] },
+    { kind: 'first', locale: '*', weight: 1, names: ['Casey'] },
   ];
   expect((await call('PUT', `${root}/world`, { ...settings, pools }, session)).statusCode).toBe(
     200,
@@ -481,7 +535,11 @@ it('keeps live lineups frozen, applies roster changes to later games, and retain
     const svg =
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>';
     const originalLogo = stageArtwork(db, { kind: 'logo', svg }).id;
-    db.prepare('UPDATE leagues SET logo_id=? WHERE id=?').run(originalLogo, league.id);
+    db.prepare('UPDATE leagues SET logo_id=?,color=? WHERE id=?').run(
+      originalLogo,
+      '#2468ac',
+      league.id,
+    );
     db.prepare(
       'UPDATE teams SET logo_id=?,primary_color=? WHERE division_id IN (SELECT id FROM divisions WHERE league_id=?)',
     ).run(originalLogo, '#253443', league.id);
@@ -504,6 +562,10 @@ it('keeps live lineups frozen, applies roster changes to later games, and retain
       (await call('POST', `${path}/publish`, { revision: saved.json().revision }, session))
         .statusCode,
     ).toBe(201);
+    db.prepare('UPDATE leagues SET color=? WHERE id=?').run('#abcdef', league.id);
+    expect((await call('GET', `/api/leagues/${league.id}`)).json()).toMatchObject({
+      color: '#2468ac',
+    });
     const season = `${league.id}-1`;
     const scheduled = db
       .prepare(
@@ -559,7 +621,7 @@ it('keeps live lineups frozen, applies roster changes to later games, and retain
     ).toBe(200);
     const artwork = {
       ...JSON.parse(
-        String(db.prepare('SELECT player FROM roster_players WHERE id=?').get(player.id)?.player),
+        String(db.prepare('SELECT player FROM club_roster WHERE id=?').get(player.id)?.player),
       ).portrait,
     };
     const editedArt = { ...artwork, recipe: { ...artwork.recipe, face: '6' } };
@@ -735,29 +797,24 @@ it('keeps drafted players unsigned and fills missing values without changing exp
   });
 });
 
-it('previews a bulk draft, validates all rows before saving and retries the same unsigned reserve batch', async () => {
+it('previews a bulk draft, validates all rows before saving and retries the same world pool batch', async () => {
   const session = await admin();
   const path = `${root}/players/bulk`;
-  const prepare = (name: string) =>
-    call('POST', `${root}/leagues`, { name, template: 'empty', seed: 81 }, session);
-  const league = (await prepare('Prospect Reserve')).json<ManagedLeague>();
-  const other = (await prepare('Unselected Reserve')).json<ManagedLeague>();
   expect((await call('GET', `${path}?count=2`)).statusCode).toBe(401);
   expect((await call('GET', `${path}?count=501`, undefined, session)).statusCode).toBe(400);
   const response = await call('GET', `${path}?count=2`, undefined, session);
   expect(response.statusCode).toBe(200);
-  const { players, leagues } = response.json<PlayerDraftPreview>();
-  expect(leagues.map(({ id }) => id)).toEqual([league.id, other.id]);
+  const { players } = response.json<PlayerDraftPreview>();
   expect(players.map(({ role }) => role)).toEqual(['batter', 'pitcher']);
-  const list = async (id: string) =>
-    (await call('GET', `${root}/players?reserve=${id}`, undefined, session)).json().entries;
-  expect(await list(league.id)).toEqual([]);
+  const list = async () =>
+    (await call('GET', `${root}/players?unsigned=1`, undefined, session)).json().entries;
+  expect(await list()).toEqual([]);
 
   const first = {
     ...players[0],
     profile: { ...players[0].profile, firstName: 'Reviewed', age: 30 },
   };
-  const valid = { leagueId: league.id, players: [first, players[1]] };
+  const valid = { players: [first, players[1]] };
   expect((await call('POST', path, valid, { ...session, csrf: 'invalid' })).statusCode).toBe(403);
   const rejection = await call(
     'POST',
@@ -767,25 +824,20 @@ it('previews a bulk draft, validates all rows before saving and retries the same
   );
   expect(rejection.statusCode).toBe(400);
   expect(rejection.json().error).toMatch(/^Player 2/);
-  expect(await list(league.id)).toEqual([]);
+  expect(await list()).toEqual([]);
   expect((await call('POST', path, valid, session)).statusCode).toBe(201);
   expect((await call('POST', path, valid, session)).statusCode).toBe(201);
-  expect((await call('POST', path, { ...valid, leagueId: other.id }, session)).statusCode).toBe(
-    409,
-  );
-  expect(await list(other.id)).toEqual([]);
-  expect(await list(league.id)).toEqual(
+  expect(await list()).toEqual(
     expect.arrayContaining(
       players.map(({ id }) =>
         expect.objectContaining({
           id,
           club: null,
-          reserveLeague: { id: league.id, name: 'Prospect Reserve' },
         }),
       ),
     ),
   );
-  expect(await list(league.id)).toHaveLength(2);
+  expect(await list()).toHaveLength(2);
   expect(
     (await call('GET', `${root}/players/${first.id}`, undefined, session)).json().player.profile,
   ).toMatchObject({ firstName: 'Reviewed', age: 30 });
@@ -838,4 +890,60 @@ it('authorizes artwork uploads and persists a custom portrait and a league appea
     cleanupEnabled: false,
     quotaBytes: 100_000_000,
   });
+});
+
+it('lets admins create manager candidates with public profiles and protects published assignments', async () => {
+  worldDirectory = mkdtempSync(join(tmpdir(), 'baseball-managers-'));
+  using db = openLeagueDatabase(worldDirectory);
+  initializeLeague(db, { seed: 42, preset: 'short' });
+  const session = await admin(worldDirectory);
+  expect((await call('GET', root + '/managers')).statusCode).toBe(401);
+  const directory = (await call('GET', root + '/managers', undefined, session)).json();
+  expect(directory.clubs).toBeUndefined();
+  const clubId = String(db.prepare('SELECT id FROM teams ORDER BY id LIMIT 1').get()!.id);
+  const before = db
+    .prepare('SELECT manager_id FROM season_managers WHERE team_id=?')
+    .get(clubId)?.manager_id;
+  const created = await call(
+    'POST',
+    root + '/managers',
+    { clubId, firstName: 'Alex', lastName: 'Park' },
+    session,
+  );
+  expect(created.statusCode).toBe(200);
+  const id = created.json().id as string;
+  const profile = await call('GET', '/api/managers/' + id);
+  expect(profile.statusCode).toBe(200);
+  expect(profile.json()).toMatchObject({
+    name: 'Alex Park',
+    ageLines: 1,
+    assignments: [],
+  });
+  expect(
+    db.prepare('SELECT manager_id FROM season_managers WHERE team_id=?').get(clubId)?.manager_id,
+  ).toBe(before);
+  const editPath = `${root}/managers/${id}`;
+  expect((await call('GET', editPath)).statusCode).toBe(401);
+  const editable = (await call('GET', editPath, undefined, session)).json();
+  const edited = { ...editable, name: 'Alex Editor', quirks: [{ key: 'careful', strength: 0.5 }] };
+  expect((await call('PUT', editPath, edited)).statusCode).toBe(401);
+  expect((await call('PUT', editPath, edited, session)).statusCode).toBe(200);
+  expect((await call('PUT', editPath, edited, session)).statusCode).toBe(409);
+  expect((await call('GET', '/api/managers/' + id)).json()).toMatchObject({
+    name: 'Alex Editor',
+    quirks: edited.quirks,
+  });
+  const incumbent = await call('GET', '/api/managers/' + before);
+  expect(incumbent.statusCode).toBe(200);
+  expect(incumbent.json().assignments).toHaveLength(1);
+  expect(
+    (
+      await call(
+        'POST',
+        root + '/managers',
+        { clubId: 'missing', firstName: 'Alex', lastName: 'Park' },
+        session,
+      )
+    ).statusCode,
+  ).toBe(200);
 });

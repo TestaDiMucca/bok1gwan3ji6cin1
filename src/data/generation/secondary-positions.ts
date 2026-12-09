@@ -1,3 +1,4 @@
+import { playerGeneration } from '#data/generation/player-tuning';
 import { randomFor } from '#helpers/generation/selection';
 import { weightedChoice } from '#helpers/random';
 import type { Position, ThrowingHand } from '#models/exhibition';
@@ -77,4 +78,26 @@ export function generateSecondaryPositions(
     if (ticket < 0) return [role];
   }
   return [];
+}
+
+/** Independent utility training preserves ordinary secondary-position and rating draws. */
+export function generateUtilityPositions(
+  id: string,
+  seed: number,
+  position: Position,
+  throws: ThrowingHand,
+  multiplier = 1,
+): readonly Position[] {
+  const random = randomFor(seed, `${id}/utility-training-v1`);
+  if (random() >= Math.min(1, playerGeneration.utilityChance * multiplier)) return [];
+  const choices: Position[] = ['1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
+  const eligible = choices.filter(
+    (candidate) => candidate !== position && supportsGeneratedPosition(candidate, throws),
+  );
+  const needed = position === 'DH' ? 4 : 3;
+  const selected: Position[] = [];
+  while (selected.length < needed && eligible.length) {
+    selected.push(...eligible.splice(Math.floor(random() * eligible.length), 1));
+  }
+  return selected;
 }

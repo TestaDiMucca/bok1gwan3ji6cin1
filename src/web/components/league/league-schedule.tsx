@@ -3,6 +3,8 @@ import { Form, Link, useSearchParams } from 'react-router';
 import { useId, useState } from 'react';
 import { leaguePath, teamPath } from '#api/league-path';
 import { LeagueStatus, TeamRecord } from './league-labels.tsx';
+import { baseballCopy } from '#copy/en/baseball/baseball';
+import { LiveScorebug, ScheduleOuts } from './schedule/live-scorebug.tsx';
 import { LineScore } from '#components/exhibition/line-score';
 import { scoreCopy } from '#copy/en/exhibition';
 import { leagueCopy as copy } from '#copy/en/league';
@@ -31,11 +33,7 @@ function Matchup({ game }: { game: LeagueScheduledGame }) {
   const [pinned, setPinned] = useState(false);
   const detailId = useId();
   const expanded = Boolean(status && (hovered || pinned));
-  const label =
-    status?.state === 'live'
-      ? copy.inning(status.batting, status.inning)
-      : copy.progress[status?.state ?? 'scheduled'];
-  const accessibleStatus = status?.state === 'live' ? `${copy.progress.live} · ${label}` : label;
+  const { label, outs, accessibleStatus } = matchupHeader(status);
 
   function dismiss() {
     setHovered(false);
@@ -58,7 +56,10 @@ function Matchup({ game }: { game: LeagueScheduledGame }) {
         to={leaguePath(leagueId, `/games/${encodeURIComponent(id)}`)}
         aria-label={copy.openGame(accessibleStatus, game.away.name, game.home.name)}
       >
-        <span>{label}</span>
+        <span className="slate-header-situation">
+          <span>{label}</span>
+          {outs !== undefined && <ScheduleOuts outs={outs} />}
+        </span>
         {status?.state === 'live' && (
           <span aria-hidden="true">
             <LeagueStatus state="live" />
@@ -82,18 +83,58 @@ function Matchup({ game }: { game: LeagueScheduledGame }) {
       </div>
       <MatchupMetadata game={game} />
       <PitcherDecisions game={game} />
-      {status && (
-        <button
-          className="slate-innings-button"
-          type="button"
-          aria-controls={detailId}
-          aria-expanded={expanded}
-          onClick={() => (expanded ? dismiss() : setPinned(true))}
-        >
-          {copy.innings}
-        </button>
-      )}
+      <MatchupFooter
+        status={status}
+        detailId={detailId}
+        expanded={expanded}
+        dismiss={dismiss}
+        pin={() => setPinned(true)}
+      />
     </li>
+  );
+}
+
+function matchupHeader(status: LeagueScheduledGame['status']) {
+  const label =
+    status?.state === 'live'
+      ? copy.inning(status.batting, status.inning)
+      : copy.progress[status?.state ?? 'scheduled'];
+  const outs = status?.state === 'live' ? status.liveScorebug?.outs : undefined;
+  const accessibleStatus =
+    status?.state === 'live'
+      ? `${copy.progress.live} · ${label}${outs === undefined ? '' : ` · ${baseballCopy.outs(outs)}`}`
+      : label;
+  return { label, outs, accessibleStatus };
+}
+
+function MatchupFooter({
+  status,
+  detailId,
+  expanded,
+  dismiss,
+  pin,
+}: {
+  status: LeagueScheduledGame['status'];
+  detailId: string;
+  expanded: boolean;
+  dismiss: () => void;
+  pin: () => void;
+}) {
+  if (!status) return null;
+  return (
+    <div className="slate-card-footer">
+      {status.state === 'live' && status.liveScorebug && <LiveScorebug {...status.liveScorebug} />}
+      <button
+        className="slate-innings-button"
+        type="button"
+        aria-label={copy.innings}
+        aria-controls={detailId}
+        aria-expanded={expanded}
+        onClick={() => (expanded ? dismiss() : pin())}
+      >
+        <span aria-hidden="true">▾</span>
+      </button>
+    </div>
   );
 }
 
@@ -186,26 +227,11 @@ export function LeagueSchedule({
     (season ? `&season=${encodeURIComponent(season)}` : '');
   return (
     <div className="league-sections">
-      <div className="league-panel-heading">
-        <p>{totalPages > 1 ? copy.pageOf(number, totalPages) : undefined}</p>
-        <Form className="slate-jump" method="get" action={schedulePath}>
-          {season && <input name="season" type="hidden" value={season} />}
-          {teamId && <input name="team" type="hidden" value={teamId} />}
-          <label htmlFor="league-slate-number">{copy.jumpToSlate(mode)}</label>
-          <input
-            id="league-slate-number"
-            name="slate"
-            type="number"
-            min="1"
-            max={totalSlates}
-            defaultValue={slates[0]?.number}
-            required
-          />
-          <button type="submit" className="league-action">
-            {copy.go}
-          </button>
-        </Form>
-      </div>
+      {totalPages > 1 && (
+        <div className="league-panel-heading">
+          <p>{copy.pageOf(number, totalPages)}</p>
+        </div>
+      )}
       {slates.length === 0 && <p>{copy.emptySchedule[view]}</p>}
       {slates.map((slate) => (
         <section
@@ -237,6 +263,23 @@ export function LeagueSchedule({
           )}
         </nav>
       )}
+      <Form className="slate-jump" method="get" action={schedulePath}>
+        {season && <input name="season" type="hidden" value={season} />}
+        {teamId && <input name="team" type="hidden" value={teamId} />}
+        <label htmlFor="league-slate-number">{copy.jumpToSlate(mode)}</label>
+        <input
+          id="league-slate-number"
+          name="slate"
+          type="number"
+          min="1"
+          max={totalSlates}
+          defaultValue={slates[0]?.number}
+          required
+        />
+        <button type="submit" className="league-action">
+          {copy.go}
+        </button>
+      </Form>
     </div>
   );
 }

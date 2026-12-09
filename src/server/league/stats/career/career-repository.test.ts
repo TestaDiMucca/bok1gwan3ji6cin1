@@ -32,30 +32,28 @@ it('uses frozen teams and final box credits across seasons and phases, including
   const id = String(
     database
       .prepare(
-        "SELECT id FROM roster_players WHERE team_id='north-1' AND role='batter' ORDER BY slot LIMIT 1",
+        "SELECT id FROM club_roster WHERE team_id='north-1' AND role='batter' ORDER BY slot LIMIT 1",
       )
       .get()?.id,
   );
   const hometown = database.prepare('SELECT id,name FROM world_cities ORDER BY id LIMIT 1').get()!;
-  database
-    .prepare(`UPDATE roster_players SET player=json_patch(player, json(?)) WHERE id=?`)
-    .run(
-      JSON.stringify({
-        nickname: 'Ace',
-        hometown: hometown.id,
-        age: 28,
-        height: 185,
-        weight: 90,
-        hobbies: 'Chess',
-        bats: 'switch',
-        throws: 'right',
-      }),
-      id,
-    );
+  database.prepare(`UPDATE players SET player=json_patch(player, json(?)) WHERE id=?`).run(
+    JSON.stringify({
+      nickname: 'Ace',
+      hometown: hometown.id,
+      age: 28,
+      height: 185,
+      weight: 90,
+      interests: ['chess'],
+      bats: 'switch',
+      throws: 'right',
+    }),
+    id,
+  );
   const starter = String(
     database
       .prepare(
-        "SELECT id FROM roster_players WHERE team_id='north-1' AND role='pitcher' ORDER BY slot LIMIT 1",
+        "SELECT id FROM club_roster WHERE team_id='north-1' AND role='pitcher' ORDER BY slot LIMIT 1",
       )
       .get()?.id,
   );
@@ -182,7 +180,7 @@ it('uses frozen teams and final box credits across seasons and phases, including
     age: 28,
     height: 185,
     weight: 90,
-    hobbies: 'Chess',
+    interests: ['Chess'],
     bats: 'switch',
     throws: 'right',
   });
@@ -191,6 +189,7 @@ it('uses frozen teams and final box credits across seasons and phases, including
     ({ seasonId, phase }) => seasonId === 'continental-2' && phase === 'regular',
   )!;
   expect(career.team.name).toBe('Current Club Name');
+  expect(career.leagueName).toBe('Continental Baseball League');
   expect(old.fieldingAvailability).toBe('unavailable');
   expect(old.fielding).toEqual([]);
   expect(old.batting).toMatchObject({ hits: 2, doubles: null, triples: null, totalBases: null });
@@ -242,9 +241,9 @@ it('uses frozen teams and final box credits across seasons and phases, including
     battersFaced: null,
   });
 
-  database.prepare('DELETE FROM roster_players WHERE id=?').run(id);
+  database.prepare('DELETE FROM player_memberships WHERE player_id=?').run(id);
   expect(readPlayerCareer(database, id)).toMatchObject({
-    name: 'Recorded Player',
+    name: career.name,
     team: { id: 'north-1', name: 'Frozen Club' },
   });
 });
@@ -298,3 +297,23 @@ function persist(
     )
     .run(id, slate, JSON.stringify(box), JSON.stringify(homeRuns), Number(countsStats));
 }
+
+it('reports current injured-list status on a player profile and removes it after recovery', async () => {
+  const { placeOnInjuredList } = await import('#server/league/workload/injured-list');
+  using database = openLeagueDatabase();
+  initializeLeague(database, { seed: 81, preset: 'short' });
+  const id = 'north-1-b1';
+  expect(readPlayerCareer(database, id)?.onInjuredList).toBe(false);
+  placeOnInjuredList(database, id, 3);
+  expect(readPlayerCareer(database, id)?.onInjuredList).toBe(true);
+  for (let game = 0; game < 3; game++)
+    persist(
+      database,
+      `injury-${game}`,
+      'continental-1',
+      'regular',
+      { home: empty, away: empty },
+      { home: { id: 'north-1' } },
+    );
+  expect(readPlayerCareer(database, id)?.onInjuredList).toBe(false);
+});

@@ -1,3 +1,6 @@
+import { originGenerator } from '#server/players/origin/origin';
+import { initializeWorldCities } from '#server/cities/seeding';
+import { createClubManagers, readSeasonManager } from '#server/league/managers/assignments';
 import { readSeasonClubBranding } from '#server/league/history/season-branding';
 import { generateClubColors } from '#data/generation/club-colors';
 import { randomFor } from '#helpers/generation/selection';
@@ -44,9 +47,12 @@ import {
 } from './season-publication.ts';
 
 export interface StoredSeason {
+  classification?: import('#models/league/classification').LeagueClass;
+  motto?: string;
   leagueId: string;
   leagueName: string;
   logoId?: string | null;
+  color?: string;
   accent: LeagueAccent;
   id: string;
   number: number;
@@ -69,8 +75,9 @@ export interface StoredSeason {
 }
 
 const seasonQuery = `
-  SELECT l.id AS leagueId, l.name AS leagueName, CASE WHEN s.schedule_published=1 THEN b.logo_id ELSE l.logo_id END AS logoId,
-         coalesce(b.accent,l.accent) AS accent, s.id, s.number, s.seed, s.preset, s.rules, s.display_name AS displayName, s.abbreviation,
+  SELECT s.classification, CASE WHEN s.number=(SELECT max(number) FROM seasons WHERE league_id=l.id)
+         THEN l.motto ELSE coalesce(b.motto,'') END AS motto, l.id AS leagueId, l.name AS leagueName, CASE WHEN s.schedule_published=1 THEN b.logo_id ELSE l.logo_id END AS logoId,
+         coalesce(b.accent,l.accent) AS accent, coalesce(b.color,l.color) AS color, s.id, s.number, s.seed, s.preset, s.rules, s.display_name AS displayName, s.abbreviation,
          s.tuning_profile AS tuningProfile, s.schedule_published AS schedulePublished, s.engine, s.scorer_version AS scorerVersion,
          s.scheduling_mode AS mode, s.opening_date AS openingDate, s.published_at AS publishedAt, s.started_at AS startedAt, s.calendar_time_zone AS calendarTimeZone,
          s.partner_season_id AS partnerSeasonId, s.playback_paused AS playbackPaused
@@ -139,6 +146,9 @@ export function readLeague(
     name: season.leagueName,
     logoId: season.logoId,
     accent: season.accent,
+    color: season.color,
+    classification: season.classification,
+    motto: season.motto,
     divisions: readDivisions(database, season.leagueId, season.id),
     upcoming:
       season.schedulePublished && progress.state !== 'complete'
@@ -185,6 +195,9 @@ export function readLeagueDirectory(
       name: season.leagueName,
       logoId: season.logoId,
       accent: season.accent,
+      color: season.color,
+      classification: season.classification,
+      motto: season.motto,
       clubCount: Number(count.get(season.id)?.clubs),
       season: {
         number: season.number,
@@ -221,7 +234,7 @@ export function readDivisions(
     seasonId
       ? database
           .prepare(
-            `SELECT t.id,t.name,t.location,t.abbreviation,sc.time_zone AS timeZone,b.primary_color AS primaryColor,
+            `SELECT s.classification,CASE WHEN s.number=(SELECT max(number) FROM seasons WHERE league_id=s.league_id) THEN t.motto ELSE b.motto END AS motto,t.id,t.name,t.location,t.abbreviation,sc.time_zone AS timeZone,b.primary_color AS primaryColor,
       b.secondary_color AS secondaryColor,b.logo_id AS logoId,
       CASE WHEN s.number<(SELECT max(next.number) FROM seasons next WHERE next.league_id=s.league_id AND next.schedule_published=1)
            THEN s.number END AS seasonNumber
@@ -256,7 +269,7 @@ export function readTeamRoster(
   const row = database
     .prepare(
       `
-    SELECT t.id, t.name, t.abbreviation, t.location, t.time_zone AS timeZone, t.park, t.style,
+    SELECT t.motto,(SELECT classification FROM leagues WHERE id=d.league_id) AS classification,t.id, t.name, t.abbreviation, t.location, t.time_zone AS timeZone, t.park, t.style,
            d.name AS divisionName, d.league_id AS leagueId, t.primary_color AS primaryColor, t.secondary_color AS secondaryColor
     FROM teams AS t JOIN divisions AS d ON d.id = t.division_id WHERE t.id = ?
   `,
@@ -270,7 +283,7 @@ export function readTeamRoster(
   const bullpen: LeaguePitcher[] = [];
   const players = database
     .prepare(
-      'SELECT role, slot, player FROM roster_players WHERE team_id = ? AND retired=0 ORDER BY slot',
+      'SELECT role, slot, player FROM club_roster WHERE team_id = ? AND retired=0 ORDER BY slot',
     )
     .all(id);
   for (const { role, slot, player } of players) {
@@ -302,7 +315,15 @@ export function readTeam(
   return {
     ...roster,
     divisionName: division.name,
-    team: { ...roster.team, ...branding, record: { wins, losses } },
+    team: {
+      ...roster.team,
+      cityId: String(
+        database.prepare('SELECT city_id FROM teams WHERE id=?').get(id)?.city_id ?? '',
+      ),
+      ...branding,
+      record: { wins, losses },
+    },
+    manager: readSeasonManager(database, season.id, id),
     injuredList: readInjuredList(database, id),
     lineup: roster.lineup.map(displayPlayerName),
     bench: roster.bench.map(displayPlayerName),
@@ -340,9 +361,13 @@ export function provisionStandaloneLeague(database: DatabaseSync, options: Leagu
       gamesPerClub: regularScheduleLength(database, existing.id),
     };
   }
-  const calendar = worldCalendarOptions(database, options);
+  const calendar = worldCalendarOptions(options);
   validateCalendarOptions(calendar);
-  const league = generateLeague(calendar);
+  initializeWorldCities(database, calendar.seed);
+  const league = generateLeague({
+    ...calendar,
+    originFor: originGenerator(database, calendar.seed),
+  });
   insertLeague(database, league);
   publishRegularSchedule(database, readSeason(database, league.id)!, league.divisions);
   return {
@@ -360,7 +385,7 @@ export function initializeInterleague(
 ) {
   if (options.preset === 'short') throw new Error('Short leagues use standalone schedules.');
   return inTransaction(database, () => {
-    const calendar = worldCalendarOptions(database, options);
+    const calendar = worldCalendarOptions(options);
     validateCalendarOptions(calendar);
     const first = readSeason(database, 'continental');
     const second = readSeason(database, 'coastal');
@@ -378,8 +403,10 @@ export function initializeInterleague(
       throw new Error(
         'Publish the interleague pair in a world without an existing league schedule.',
       );
-    const continental = generateLeague({ ...calendar, league: 'continental' });
-    const coastal = generateLeague({ ...calendar, league: 'coastal' });
+    initializeWorldCities(database, calendar.seed);
+    const originFor = originGenerator(database, calendar.seed);
+    const continental = generateLeague({ ...calendar, originFor, league: 'continental' });
+    const coastal = generateLeague({ ...calendar, originFor, league: 'coastal' });
     insertLeague(database, continental);
     insertLeague(database, coastal);
     publishInterleague(
@@ -396,8 +423,13 @@ function insertLeague(database: DatabaseSync, league: LeagueSeed): void {
   const { tuningProfile, engine, scorerVersion } = currentSeasonEngine;
   const { name: displayName, abbreviation } = generateSeasonName(id, league.seed);
   database
-    .prepare('INSERT INTO leagues (id, name, accent) VALUES (?, ?, ?)')
-    .run(league.id, league.name, league.accent ?? 'forest');
+    .prepare('INSERT INTO leagues (id, name, accent, color) VALUES (?, ?, ?, ?)')
+    .run(
+      league.id,
+      league.name,
+      league.accent ?? 'forest',
+      league.accent === 'coast' ? '#285d83' : '#295444',
+    );
   database
     .prepare(
       `
@@ -411,7 +443,7 @@ function insertLeague(database: DatabaseSync, league: LeagueSeed): void {
       number,
       league.seed,
       preset,
-      JSON.stringify(rules),
+      JSON.stringify({ ...rules, disengagementLimit: 2 }),
       tuningProfile,
       engine,
       scorerVersion,
@@ -450,10 +482,11 @@ function insertLeague(database: DatabaseSync, league: LeagueSeed): void {
         roster.park,
         roster.style,
         zone,
-        ensureCity(database, team.location, zone),
+        ensureCity(database, team.location),
         colors.primaryColor,
         colors.secondaryColor,
       );
+      createClubManagers(database, team.id, league.seed);
       seasonClub.run(id, division.id, team.id, teamIndex + 1, zone);
       insertRosterPlayers(
         database,

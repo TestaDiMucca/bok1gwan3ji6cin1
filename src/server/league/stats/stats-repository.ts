@@ -124,7 +124,10 @@ const battingQuery = (singlePlayer: boolean) => `${gameSides}, lines AS (
 
 const pitchingQuery = (singlePlayer: boolean) => `${gameSides}, lines AS (
    SELECT a.value ->> '$.playerId' AS id, a.value AS stats, a.value ->> '$.started' AS started,
-          a.value ->> '$.details.earnedRuns' AS earnedRuns, a.value ->> '$.details.hitBatters' AS hitBatters
+          a.value ->> '$.details.earnedRuns' AS earnedRuns, a.value ->> '$.details.hitBatters' AS hitBatters,
+          CASE WHEN g.box_score ->> ('$.' || s.side || '.details.scoringVersion') >= 4 THEN coalesce(a.value ->> '$.details.wildPitches',0) END AS wildPitches,
+          CASE WHEN g.box_score ->> ('$.' || s.side || '.details.scoringVersion') >= 4 THEN coalesce(a.value ->> '$.details.balks',0) END AS balks,
+          CASE WHEN g.box_score ->> ('$.' || s.side || '.details.scoringVersion') >= 4 THEN coalesce(a.value ->> '$.details.pickoffs',0) END AS pickoffs
    FROM games g ${ownSides} CROSS JOIN json_each(g.box_score, '$.' || s.side || '.pitchingAppearances') a
    UNION ALL
    SELECT g.inputs ->> ('$.fixture.' || s.side || '.startingPitcher.id'),
@@ -133,13 +136,16 @@ const pitchingQuery = (singlePlayer: boolean) => `${gameSides}, lines AS (
           coalesce(g.box_score ->> ('$.' || s.side || '.details.pitching.earnedRuns'),
                    g.box_score ->> ('$.' || s.side || '.pitching.runs')) AS earnedRuns,
           CASE WHEN coalesce(g.inputs ->> '$.engine', 1) IN (1, 2) THEN 0
-               ELSE g.box_score ->> ('$.' || s.side || '.details.pitching.hitBatters') END AS hitBatters
+               ELSE g.box_score ->> ('$.' || s.side || '.details.pitching.hitBatters') END AS hitBatters,
+          CASE WHEN g.box_score ->> ('$.' || s.side || '.details.scoringVersion') >= 4 THEN coalesce(g.box_score ->> ('$.' || s.side || '.details.pitching.wildPitches'),0) END AS wildPitches,
+          CASE WHEN g.box_score ->> ('$.' || s.side || '.details.scoringVersion') >= 4 THEN coalesce(g.box_score ->> ('$.' || s.side || '.details.pitching.balks'),0) END AS balks,
+          CASE WHEN g.box_score ->> ('$.' || s.side || '.details.scoringVersion') >= 4 THEN coalesce(g.box_score ->> ('$.' || s.side || '.details.pitching.pickoffs'),0) END AS pickoffs
    FROM games g ${ownSides} WHERE json_type(g.box_score, '$.' || s.side || '.pitchingAppearances') IS NULL
   )
   SELECT id, count(*) AS appearances, sum(started) AS starts, sum(stats ->> '$.outs') AS outs, sum(stats ->> '$.hits') AS hits,
          sum(stats ->> '$.runs') AS runs, sum(stats ->> '$.walks') AS walks,
          sum(stats ->> '$.strikeouts') AS strikeouts, sum(stats ->> '$.pitches') AS pitches,
-         ${completeSums(['earnedRuns', 'hitBatters'])}
+         ${completeSums(['earnedRuns', 'hitBatters', 'wildPitches', 'balks', 'pickoffs'])}
   FROM lines WHERE id IS NOT NULL ${singlePlayer ? 'AND id = ?' : ''} GROUP BY id
 `;
 
@@ -200,7 +206,7 @@ export function readPlayerStats(
     SELECT p.id, p.player ->> '$.name' AS name, p.player ->> '$.firstName' AS firstName, p.player ->> '$.lastName' AS lastName,
            p.player ->> '$.position' AS position, ${singlePlayer ? "p.player -> '$.traits'" : 'NULL'} AS traits,
            p.role, t.id AS teamId, t.name AS teamName, t.location, t.abbreviation
-    FROM roster_players p JOIN teams t ON t.id = p.team_id JOIN divisions d ON d.id = t.division_id
+    FROM club_roster p JOIN teams t ON t.id = p.team_id JOIN divisions d ON d.id = t.division_id
     JOIN season_clubs sc ON sc.team_id=t.id WHERE sc.season_id = ? ${singlePlayer ? 'AND p.id = ?' : ''} ORDER BY p.id
   `,
     )

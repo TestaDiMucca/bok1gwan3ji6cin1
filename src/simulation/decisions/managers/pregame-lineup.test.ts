@@ -197,3 +197,63 @@ it('rests a catcher early and allows a second fatigued fielder out without reusi
   ).toEqual([backup.id, utility.id]);
   expect(result?.bench.map(({ id }) => id)).toEqual([catcher.id, shortstop.id]);
 });
+
+it('can rest a shortstop with an activated super utility reserve', () => {
+  const base = team();
+  const shortstop = base.lineup.find(({ position }) => position === 'SS')!;
+  const reserve = {
+    ...base.lineup.find(({ position }) => position === 'CF')!,
+    id: 'super-utility-reserve',
+    trainedPositions: ['CF'] as const,
+    quirks: [{ key: 'superUtility' as const, strength: 1 }],
+    superUtilityActive: true,
+  };
+  const backup = { ...base.lineup.find(({ position }) => position === 'C')!, id: 'backup-catcher' };
+  const active = { ...base, available: { bench: [reserve, backup], relief: [] } };
+  const inputs = { ...context, workload: workload(shortstop.id, { consecutiveFieldStarts: 8 }) };
+  expect(choosePregameLineup(active, inputs)?.change).toMatchObject({
+    reason: 'rest',
+    player: { id: reserve.id },
+    position: 'SS',
+  });
+  expect(
+    choosePregameLineup(
+      {
+        ...active,
+        available: {
+          ...active.available,
+          bench: [{ ...reserve, superUtilityActive: undefined }, backup],
+        },
+      },
+      inputs,
+    ),
+  ).toBeUndefined();
+});
+
+it('can use an activated super utility reserve as a backup catcher', () => {
+  const base = team();
+  const catcher = base.lineup.find(({ position }) => position === 'C')!;
+  const reserve = {
+    ...base.lineup.find(({ position }) => position === 'CF')!,
+    id: 'super-utility-catcher',
+    trainedPositions: ['CF'] as const,
+    quirks: [{ key: 'superUtility' as const, strength: 1 }],
+    superUtilityActive: true,
+  };
+  const active = { ...base, available: { bench: [reserve], relief: [] } };
+  const inputs = { ...context, workload: workload(catcher.id, { consecutiveCatcherStarts: 4 }) };
+  expect(choosePregameLineup(active, inputs)?.change).toMatchObject({
+    reason: 'rest',
+    player: { id: reserve.id },
+    position: 'C',
+  });
+  expect(
+    choosePregameLineup(
+      {
+        ...active,
+        available: { ...active.available, bench: [{ ...reserve, superUtilityActive: undefined }] },
+      },
+      inputs,
+    ),
+  ).toBeUndefined();
+});

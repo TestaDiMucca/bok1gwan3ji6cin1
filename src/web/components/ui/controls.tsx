@@ -27,7 +27,7 @@ export function SegmentedFilter<Key extends string>({
   change,
 }: {
   label: string;
-  options: readonly { value: Key; label: string }[];
+  options: readonly { value: Key; label: string; disabled?: boolean }[];
   value: Key;
   change: (value: Key) => void;
 }) {
@@ -38,6 +38,7 @@ export function SegmentedFilter<Key extends string>({
           type="button"
           key={option.value}
           aria-pressed={option.value === value}
+          disabled={option.disabled}
           onClick={() => change(option.value)}
         >
           {option.label}

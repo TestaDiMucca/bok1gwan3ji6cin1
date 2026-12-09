@@ -252,7 +252,7 @@ test('the exhibition keeps playing when viewers leave and shares the final box s
       !event.play.heldRunnerIds &&
       event.play.outsRecorded === 0,
   );
-  const pitch = game.events.find((event) => event.pitch.outcome === 'calledStrike');
+  const pitch = game.events.find((event) => event.pitch?.outcome === 'calledStrike');
   if (!out || !caught || !force || !returned || !pitch)
     throw new Error('Expected a completed exhibition with defensive plays.');
   let selected = pitch;

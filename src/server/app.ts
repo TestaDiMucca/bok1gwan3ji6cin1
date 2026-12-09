@@ -1,12 +1,13 @@
-import { registerArtwork } from '#server/routes/management/artwork';
+import { ManagementError } from '#server/management/errors';
+import { openInstallation } from '#server/worlds/installation';
+import { worldRuntimeManager } from '#server/worlds/runtime';
+import { registerWorldAdministration } from '#server/routes/worlds/routes';
+import { openLeagueDatabase } from '#server/storage/database';
+import { bindWorldAccounts } from '#server/worlds/account-ownership';
+import { registerEditorAuth } from '#server/routes/management/auth';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyServerOptions } from 'fastify';
-import { registerExhibition } from '#server/routes/exhibition/routes';
 import type { LeaguePacing } from '#server/league/running/slate-runner';
-import { createHostPlayback } from '#server/league/running/host-playback';
-import { registerLeague } from '#server/routes/league/routes';
-import { registerManagement } from '#server/routes/management/routes';
-import { openLeagueDatabase } from '#server/storage/database';
 
 interface AppOptions {
   webRoot?: string;
@@ -26,23 +27,65 @@ export function buildApp({
   allowAdminBootstrap = Boolean(webRoot),
 }: AppOptions = {}) {
   const app = Fastify({ logger });
-  const database = openLeagueDatabase(dataDirectory);
-  const host = createHostPlayback(
-    database,
-    dataDirectory,
-    leaguePacing,
+  const installation = openInstallation(dataDirectory);
+  app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof ManagementError)
+      return reply.code(error.statusCode).send({ error: error.message });
+    const status = (error as { statusCode?: number }).statusCode;
+    if (status && status >= 400 && status < 500)
+      return reply.code(status).send({ error: (error as Error).message });
+    app.log.error(error);
+    return reply.code(500).send({ error: 'The world operation failed. Try again.' });
+  });
+  const authDb = openLeagueDatabase();
+  bindWorldAccounts(authDb, installation.catalog, '');
+  const authApp = Fastify({ logger });
+  registerEditorAuth(authApp, authDb, allowAdminBootstrap);
+  const manager = worldRuntimeManager(installation, {
+    logger,
+    pacing: leaguePacing,
     exhibitionPitchMs,
-    (error) => app.log.error(error),
-  );
-  registerArtwork(app, database, host.busy);
+    bootstrap: allowAdminBootstrap,
+  });
+  app.addHook('onReady', async () => {
+    await authApp.ready();
+    await manager.ready();
+  });
   app.addHook('onClose', async () => {
-    await host.close();
-    database.close();
+    try {
+      await manager.close();
+    } finally {
+      await authApp.close();
+      authDb.close();
+      installation.close();
+    }
   });
   app.get('/api/health', () => ({ status: 'ok' }));
-  registerExhibition(app, () => host.settings().exhibitionPitchMs);
-  registerLeague(app, database, host.failed, leaguePacing?.now);
-  registerManagement(app, database, allowAdminBootstrap, host);
+  registerWorldAdministration(app, installation, manager, authDb);
+  app.all<{ Params: { worldId: string } }>(
+    '/api/worlds/:worldId/*',
+    {
+      onRequest: async (request, reply) => {
+        const runtime = manager.get(request.params.worldId);
+        if (!runtime) return reply.code(404).send({ error: 'world-not-found' });
+        reply.hijack();
+        runtime.app.server.emit('request', request.raw, reply.raw);
+      },
+    },
+    async () => undefined,
+  );
+  app.all(
+    '/api/*',
+    {
+      onRequest: async (request, reply) => {
+        const runtime = manager.get('default');
+        const target = runtime?.app ?? authApp;
+        reply.hijack();
+        target.server.emit('request', request.raw, reply.raw);
+      },
+    },
+    async () => undefined,
+  );
 
   if (webRoot) {
     app.register(fastifyStatic, { root: webRoot, index: false });
@@ -57,20 +100,58 @@ export function buildApp({
       '/players/:id',
       '/playoffs',
     ];
+    app.get<{ Params: { worldId: string } }>('/worlds/:worldId/*', (request, reply) => {
+      if (!manager.get(request.params.worldId)) {
+        const deleted = installation.catalog
+          .prepare("SELECT 1 FROM worlds WHERE id=? AND status='deleting'")
+          .get(request.params.worldId);
+        if (deleted) {
+          const next = installation.worlds[0];
+          return reply.redirect(next ? `/worlds/${next.world.id}/world` : '/manage');
+        }
+        return reply.code(404).send({ error: 'world-not-found' });
+      }
+      return reply.sendFile('index.html', { cacheControl: false });
+    });
+    app.get<{ Params: { worldId: string } }>('/worlds/:worldId', (request, reply) => {
+      if (!manager.get(request.params.worldId)) {
+        const deleted = installation.catalog
+          .prepare("SELECT 1 FROM worlds WHERE id=? AND status='deleting'")
+          .get(request.params.worldId);
+        if (deleted) {
+          const next = installation.worlds[0];
+          return reply.redirect(next ? `/worlds/${next.world.id}/world` : '/manage');
+        }
+        return reply.code(404).send({ error: 'world-not-found' });
+      }
+      return reply.sendFile('index.html', { cacheControl: false });
+    });
     for (const path of [
       '/',
+      '/managers/:id',
+      '/manage/managers',
+      '/manage/managers/:id',
       '/world',
+      '/players',
+      '/players/:id',
+      '/cities/:id',
+      '/teams',
       '/sign-in',
       '/admin',
       '/admin/accounts',
       '/manage',
       '/manage/world',
+      '/manage/world/settings',
+      '/manage/world/cities/:id',
+      '/manage/scrub',
       '/manage/leagues',
       '/manage/leagues/:id',
       '/manage/players',
       '/manage/players/:player',
       '/manage/teams/:id',
       '/manage/teams/:id/players/:player',
+      '/scrub',
+      '/scrub/players',
       '/leagues',
       '/exhibition',
       '/exhibition/tournament',

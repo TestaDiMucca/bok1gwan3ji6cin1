@@ -5,7 +5,9 @@ import type {
   DefensiveTouch,
   FieldingLine,
   GameBoxScore,
+  GameEvent,
   GamePitchEvent,
+  IncidentDetail,
   PlateAppearanceEvent,
   RunnerPlayEvent,
 } from '#models/game-result';
@@ -26,7 +28,8 @@ function fieldingLine(playerId: string, position: FieldingPosition, started: boo
   };
 }
 
-type CurrentFielders = ReadonlyMap<FieldingPosition, ReturnType<typeof fieldingLine>>;
+type FieldingAccumulator = ReturnType<typeof fieldingLine> & { passedBalls?: number };
+type CurrentFielders = ReadonlyMap<FieldingPosition, FieldingAccumulator>;
 
 export function createFieldingScorecard(starters: StartingFielders) {
   const clubs = {
@@ -61,7 +64,41 @@ export function createFieldingScorecard(starters: StartingFielders) {
     return [...clubs[side].values()].map((line) => ({ ...line }));
   }
 
-  return { record, lines };
+  function recordIncident(incident: IncidentDetail, fielders: ActiveFielders) {
+    const side = incident.batting === 'away' ? 'home' : 'away';
+    const club = clubs[side];
+    const starting = incident.inning === 1 && !clubsOnDefense.has(side);
+    clubsOnDefense.add(side);
+    const outs = incident.actions.filter(
+      (action) => action.type === 'out' && action.from !== 0,
+    ).length;
+    const current = new Map<FieldingPosition, FieldingAccumulator>();
+    for (const [position, playerId] of Object.entries(fielders) as [FieldingPosition, string][]) {
+      const key = `${position}/${playerId}`;
+      const line =
+        club.get(key) ??
+        fieldingLine(playerId, position, starting && starters[side][position] === playerId);
+      line.outs += outs;
+      club.set(key, line);
+      current.set(position, line);
+    }
+    const participants = new Set<FieldingPosition>();
+    const retired = new Set<string>();
+    creditTouches(current, incident.defense, participants, retired);
+    if (retired.size !== outs) throw new Error('Incident fielding putouts must match runner outs.');
+    if (incident.charge === 'passedBall') {
+      const catcher = fielderAt(current, 'C');
+      catcher.passedBalls = (catcher.passedBalls ?? 0) + 1;
+    }
+    if (incident.charge === 'throwingError' || incident.throwingError) {
+      const fielder = incident.defense[0]?.fielder;
+      if (!fielder) throw new Error('A throwing error requires the responsible defender.');
+      fielderAt(current, fielder).errors++;
+    }
+    if (outs === 2) for (const position of participants) fielderAt(current, position).doublePlays++;
+  }
+
+  return { record, recordIncident, lines };
 }
 
 function recordPlay(
@@ -74,7 +111,7 @@ function recordPlay(
   const retired = new Set<string>();
   creditTouches(current, play?.defense ?? [], participants, retired);
   creditTouches(current, runnerPlay?.defense ?? [], participants, retired);
-  const strikeout = play?.outcome === 'strikeout';
+  const strikeout = ordinaryStrikeout(play);
   if (strikeout) {
     fielderAt(current, 'C').putouts++;
     participants.add('C');
@@ -89,6 +126,10 @@ function recordPlay(
   if (outs === 2) {
     for (const position of participants) fielderAt(current, position).doublePlays++;
   }
+}
+
+function ordinaryStrikeout(play?: PlateAppearanceEvent) {
+  return play?.outcome === 'strikeout' && !play.uncaughtThirdStrike;
 }
 
 function creditTouches(
@@ -126,14 +167,31 @@ function fielderAt(current: CurrentFielders, position: FieldingPosition) {
 export function fieldingBoxScore(
   enabled: boolean | undefined,
   starters: StartingFielders,
-): (box: GameBoxScore, event?: GamePitchEvent) => GameBoxScore {
+): (box: GameBoxScore, event?: GameEvent) => GameBoxScore {
   if (!enabled) return (box) => box;
   const fielding = createFieldingScorecard(starters);
   return (box, event) => {
-    if (event) fielding.record(event);
+    if (event?.pitch) fielding.record(event);
+    if (event?.incident) {
+      if (!event.fielders) throw new Error('Incident fielding requires the recorded defenders.');
+      fielding.recordIncident(uncreditedIncident(event.incident, event.play), event.fielders);
+    }
     return {
       away: { ...box.away, fielding: fielding.lines('away') },
       home: { ...box.home, fielding: fielding.lines('home') },
     };
+  };
+}
+
+function uncreditedIncident(incident: IncidentDetail, play?: PlateAppearanceEvent): IncidentDetail {
+  if (!play) return incident;
+  const retired = new Set(play.defense.flatMap(({ retires }) => (retires ? [retires] : [])));
+  if (play.outcome === 'strikeout') retired.add(play.batterId);
+  return {
+    ...incident,
+    actions: incident.actions.filter(
+      (action) => action.type !== 'out' || !retired.has(action.runnerId),
+    ),
+    defense: incident.defense.filter(({ retires }) => !retires || !retired.has(retires)),
   };
 }

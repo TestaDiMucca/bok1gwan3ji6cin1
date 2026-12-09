@@ -20,6 +20,7 @@ export interface PlayerArtwork {
 }
 
 export interface PlayerAppearance {
+  readonly ageLines?: AgeOverlayStyle;
   readonly artwork?: PlayerArtwork;
   readonly height?: number;
   readonly weight?: number;
@@ -33,3 +34,6 @@ export interface UploadSettings {
 }
 
 export const artworkFileLimit = 1_000_000;
+
+export const ageOverlayStyles = [0, 1, 2, 3, 4, 5] as const;
+export type AgeOverlayStyle = (typeof ageOverlayStyles)[number];

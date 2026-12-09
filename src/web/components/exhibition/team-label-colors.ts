@@ -6,7 +6,7 @@ const colorPattern = /^#[0-9a-f]{6}$/i;
 export function teamLabelColors({
   primaryColor,
   secondaryColor,
-}: ExhibitionTeam): CSSProperties | undefined {
+}: Pick<ExhibitionTeam, 'primaryColor' | 'secondaryColor'>): CSSProperties | undefined {
   if (!primaryColor || !colorPattern.test(primaryColor)) return;
   const channels = [1, 3, 5].map((start) => {
     const value = Number.parseInt(primaryColor.slice(start, start + 2), 16) / 255;

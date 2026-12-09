@@ -4,7 +4,7 @@ import { exhibitionCopy as copy } from '#copy/en/exhibition';
 import type { FieldAnimation } from '#hooks/use-exhibition';
 import { gamePlayers } from '#helpers/game-players';
 import type { ExhibitionSnapshot, ExhibitionTeam, FieldingPosition } from '#models/exhibition';
-import type { ActiveFielders, FieldPoint, GamePitchEvent, GamePosition } from '#models/game-result';
+import type { ActiveFielders, FieldPoint, GameEvent, GamePosition } from '#models/game-result';
 import '#styles/game/ballpark.css';
 import { Ball, Fielder, Runner } from './field-actors.tsx';
 import { fieldBases, fielders, homePlate, mound } from './field-projection.ts';
@@ -27,14 +27,23 @@ interface OccupiedBase extends FieldPoint {
 interface BallparkProps {
   exhibition: FieldExhibition;
   animation: FieldAnimation | null;
+  fieldReady: boolean;
+  fieldInactiveDelayMs: number;
   fieldPlay: ToastNotice | null;
 }
 
-export function Ballpark({ exhibition, animation, fieldPlay }: BallparkProps) {
+export function Ballpark({
+  exhibition,
+  animation,
+  fieldReady,
+  fieldInactiveDelayMs,
+  fieldPlay,
+}: BallparkProps) {
   const { position } = exhibition;
   const { defending, latest, assignments, animate, halfComplete } = fieldView(
     exhibition,
     animation,
+    fieldReady,
   );
   const allBatters = new Map(
     [...gamePlayers(exhibition.away), ...gamePlayers(exhibition.home)].map(({ id, name }) => [
@@ -43,6 +52,11 @@ export function Ballpark({ exhibition, animation, fieldPlay }: BallparkProps) {
     ]),
   );
   const names = fieldNames(defending, allBatters, assignments);
+  const warming = exhibition.lifecycle === 'warming';
+  const inactive =
+    exhibition.status === 'final' ||
+    exhibition.lifecycle === 'wrapping' ||
+    (!fieldReady && (halfComplete || warming));
   const occupiedBases: OccupiedBase[] = bases.map((base, index) => ({
     ...base,
     runnerId: position.bases[index],
@@ -58,7 +72,8 @@ export function Ballpark({ exhibition, animation, fieldPlay }: BallparkProps) {
       <div className="field-view">
         <svg
           className="diamond"
-          data-inactive={halfComplete || exhibition.status === 'final'}
+          data-inactive={inactive}
+          style={{ transitionDelay: inactive ? `${fieldInactiveDelayMs}ms` : '0ms' }}
           viewBox="0 55 640 455"
           role="img"
           aria-label={copy.diamond}
@@ -86,16 +101,18 @@ export function Ballpark({ exhibition, animation, fieldPlay }: BallparkProps) {
               <title>{baseballCopy.baseTitle(label, runner)}</title>
             </rect>
           ))}
-          <FieldPlayers
-            latest={latest}
-            animate={animate}
-            animateRunners={animation?.animateRunners ?? false}
-            halfComplete={halfComplete}
-            half={`${position.inning}-${position.batting}`}
-            bases={occupiedBases}
-            batterNames={allBatters}
-            fielderNames={names}
-          />
+          {!warming && (
+            <FieldPlayers
+              latest={latest}
+              animate={animate}
+              animateRunners={animation?.animateRunners ?? false}
+              halfComplete={halfComplete}
+              half={`${position.inning}-${position.batting}`}
+              bases={occupiedBases}
+              batterNames={allBatters}
+              fielderNames={names}
+            />
+          )}
         </svg>
         <InlineToast label={copy.fieldResult} notice={fieldPlay} />
       </div>
@@ -114,23 +131,44 @@ export function Ballpark({ exhibition, animation, fieldPlay }: BallparkProps) {
 function fieldView(
   { position, latest, away, home }: FieldExhibition,
   animation: FieldAnimation | null,
+  ready: boolean,
 ) {
-  const halfComplete = endedFieldingHalf(latest, position);
-  const animate = latest !== null && latest.sequence === animation?.sequence;
-  const displayPlay = animate || !position.fielders;
-  const defending =
-    ((displayPlay ? latest?.batting : undefined) ?? position.batting) === 'away' ? home : away;
-  const assignments = (displayPlay ? latest?.fielders : undefined) ?? position.fielders;
+  const ended = endedFieldingHalf(latest, position);
+  const halfComplete = ended && !ready;
+  const animate = !(ready && ended) && latest !== null && latest.sequence === animation?.sequence;
+  const displayPlay = !ready && (animate || !position.fielders);
+  const { defending, assignments } = fieldAlignment(
+    position,
+    displayPlay ? latest : null,
+    away,
+    home,
+  );
   return {
     defending,
-    latest: displayPlay || !halfComplete ? latest : null,
+    latest: displayedEvent(latest, ready && ended, displayPlay || !halfComplete),
     assignments,
     animate,
     halfComplete,
   };
 }
 
-function endedFieldingHalf(latest: GamePitchEvent | null, position: GamePosition) {
+function fieldAlignment(
+  position: GamePosition,
+  latest: GameEvent | null,
+  away: ExhibitionTeam,
+  home: ExhibitionTeam,
+) {
+  return {
+    defending: (latest?.batting ?? position.batting) === 'away' ? home : away,
+    assignments: latest?.fielders ?? position.fielders,
+  };
+}
+
+function displayedEvent(latest: GameEvent | null, preparedHalf: boolean, visible: boolean) {
+  return !preparedHalf && visible ? latest : null;
+}
+
+function endedFieldingHalf(latest: GameEvent | null, position: GamePosition) {
   return (
     latest !== null &&
     (latest.batting !== position.batting || latest.inning !== position.inning || position.outs >= 3)
@@ -164,7 +202,7 @@ function FieldPlayers({
   batterNames,
   fielderNames,
 }: {
-  latest: GamePitchEvent | null;
+  latest: GameEvent | null;
   animate: boolean;
   animateRunners: boolean;
   halfComplete: boolean;

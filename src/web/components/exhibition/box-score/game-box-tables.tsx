@@ -1,7 +1,9 @@
+import { ManagerBox } from './manager-box.tsx';
+import { PlayerPreview } from '#components/players/player-preview';
+import { gamePlayerCard } from '#components/players/game-player-card';
 import { PortraitAppearance } from '#components/portraits/appearance';
 import type { PlayerAppearance } from '#models/artwork';
 import type { BoxSeasonTotals, CareerBatting, CareerPitching } from '#models/league/league-stats';
-import { Link } from 'react-router';
 import { scoreCopy as copy } from '#copy/en/exhibition';
 import { gamePlayers } from '#helpers/game-players';
 import {
@@ -30,6 +32,9 @@ const pitchingColumns = [
   'walks',
   'strikeouts',
   'homeRuns',
+  'wildPitches',
+  'balks',
+  'pickoffs',
   'era',
 ] as const;
 
@@ -41,6 +46,7 @@ interface BoxTeamProps {
   season?: BoxSeasonTotals;
   playerHref?: (playerId: string) => string;
   showReserves?: boolean;
+  managerContext?: { leagueId?: string };
 }
 
 export function TeamBoxTables(props: BoxTeamProps) {
@@ -56,6 +62,7 @@ export function TeamBoxTables(props: BoxTeamProps) {
           playerHref={props.playerHref}
         />
       )}
+      <ManagerBox team={props.team} context={props.managerContext} />
     </div>
   );
 }
@@ -180,7 +187,7 @@ function PitchingTable({ team, score, playerHref, season, appearance }: BoxTeamP
                       team={team}
                     />
                   </th>
-                  <PitchingCells line={line} details={line.details} season={totals} />
+                  <PitchingCells line={line} details={line.details} season={totals} recordedIncidents={(score.details?.scoringVersion ?? 0) >= 4} />
                 </tr>
               );
             })}
@@ -189,13 +196,16 @@ function PitchingTable({ team, score, playerHref, season, appearance }: BoxTeamP
             <tfoot>
               <tr>
                 <th scope="row">{copy.totals}</th>
-                <PitchingCells line={pitching} details={score.details?.pitching} total />
+                <PitchingCells line={pitching} details={score.details?.pitching} total recordedIncidents={(score.details?.scoringVersion ?? 0) >= 4} />
               </tr>
             </tfoot>
           )}
         </table>
       </div>
       <PitchingNotes score={score} team={team} />
+      {score.fielding?.filter((line) => line.position === 'C').map((line) => (
+        <p key={line.playerId}>{copy.columns.passedBalls} · {names.get(line.playerId) ?? line.playerId}: <StatValue value={line.passedBalls ?? ((score.details?.scoringVersion ?? 0) >= 4 ? 0 : undefined)} /></p>
+      ))}
     </div>
   );
 }
@@ -213,7 +223,10 @@ function BoxPlayer({
   portrait?: PlayerAppearance;
   team: ExhibitionTeam;
 }) {
-  const player = href ? <Link to={href(id)}>{name}</Link> : <>{name}</>;
+  const profile = gamePlayers(team).find((candidate) => candidate.id === id) ?? { id, name };
+  const player = (
+    <PlayerPreview player={gamePlayerCard(profile, team, portrait)} href={href?.(id)} />
+  );
   return portrait ? (
     <span className="box-player-mark">
       <PortraitAppearance player={portrait} identity={team} />
@@ -229,11 +242,13 @@ function PitchingCells({
   details,
   season,
   total,
+  recordedIncidents,
 }: {
   line: PitchingLine;
   details?: Partial<PitcherBoxDetails>;
   season?: CareerPitching | null;
   total?: boolean;
+  recordedIncidents: boolean;
 }) {
   const earnedRuns = details?.earnedRuns ?? line.runs;
   const era = season === null ? null : earnedRunAverage(season ?? { ...line, earnedRuns });
@@ -248,9 +263,14 @@ function PitchingCells({
       <td>
         <StatValue value={details?.homeRunsAllowed} />
       </td>
+      <IncidentPitchingCells details={details} recorded={recordedIncidents} />
       <td>{!total && <StatValue value={era?.toFixed(2)} />}</td>
     </>
   );
+}
+
+function IncidentPitchingCells({ details, recorded }: { details?: Partial<PitcherBoxDetails>; recorded: boolean }) {
+  return <>{(['wildPitches', 'balks', 'pickoffs'] as const).map((key) => <td key={key}><StatValue value={details?.[key] ?? (recorded ? 0 : undefined)} /></td>)}</>;
 }
 
 function BattingCountCells({ line }: { line: Omit<BattingLine, 'playerId'> }) {

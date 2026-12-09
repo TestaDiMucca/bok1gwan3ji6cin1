@@ -19,7 +19,7 @@ type BattingDetails = NonNullable<TeamBoxScore['details']>['batting'][string];
 export interface CareerGameCredits {
   batting: CareerBatting | null;
   pitching: CareerPitching | null;
-  fielding?: readonly FieldingLine[];
+  fielding?: readonly (Omit<FieldingLine, 'passedBalls'> & { passedBalls?: number | null })[];
   pitchingRecord?: PitcherRecord;
 }
 
@@ -39,7 +39,7 @@ export function gameCredits(
       ? battingCredits(batting, box.details?.batting[playerId], game.homers, game.engine <= 2)
       : null,
     pitching: pitchingCredits(box, playerId, starterId, game),
-    fielding: box.fielding?.filter((line) => line.playerId === playerId),
+    fielding: box.fielding?.filter((line) => line.playerId === playerId).map((line) => ({ ...line, passedBalls: (box.details?.scoringVersion ?? 0) >= 4 ? (line.passedBalls ?? 0) : null })),
   };
 }
 
@@ -112,7 +112,7 @@ function pitchingCredits(
       walks,
       strikeouts,
       pitches,
-      ...extraPitching(details),
+      ...extraPitching(details, null, hasIncidentStats(box)),
       earnedRuns: details.earnedRuns ?? null,
       hitBatters: details.hitBatters ?? null,
     };
@@ -121,7 +121,7 @@ function pitchingCredits(
   const details = box.details?.pitching;
   return {
     ...box.pitching,
-    ...extraPitching(details, game.homeRunsAllowed),
+    ...extraPitching(details, game.homeRunsAllowed, hasIncidentStats(box)),
     starts: 1,
     appearances: 1,
     earnedRuns: details?.earnedRuns ?? box.pitching.runs,
@@ -129,13 +129,26 @@ function pitchingCredits(
   };
 }
 
-function extraPitching(details?: Partial<PitcherBoxDetails>, opponentHomers: number | null = null) {
+function hasIncidentStats(box: TeamBoxScore) {
+  return (box.details?.scoringVersion ?? 0) >= 4;
+}
+
+function extraPitching(details?: Partial<PitcherBoxDetails>, opponentHomers: number | null = null, incidentStats = false) {
   return {
     homeRunsAllowed: details?.homeRunsAllowed ?? opponentHomers,
     battersFaced: details?.battersFaced ?? null,
     strikes: details?.strikes ?? null,
     groundOuts: details?.groundOuts ?? null,
     airOuts: details?.airOuts ?? null,
+    ...incidentPitching(details, incidentStats),
+  };
+}
+
+function incidentPitching(details: Partial<PitcherBoxDetails> | undefined, available: boolean) {
+  return {
+    wildPitches: available ? (details?.wildPitches ?? 0) : null,
+    balks: available ? (details?.balks ?? 0) : null,
+    pickoffs: available ? (details?.pickoffs ?? 0) : null,
   };
 }
 
@@ -171,8 +184,9 @@ export function careerTotals() {
         assists,
         errors,
         doublePlays,
+        passedBalls,
       } of credits.fielding) {
-        const line = { games, starts, outs, putouts, assists, errors, doublePlays };
+        const line = { games, starts, outs, putouts, assists, errors, doublePlays, passedBalls: passedBalls ?? null };
         fielding.set(position, sumCounts(fielding.get(position) ?? null, line));
       }
     },
@@ -206,14 +220,14 @@ export function careerTotals() {
   };
 }
 
-function sumCounts<T extends Record<keyof T, number | null>>(current: T | null, next: T): T {
+function sumCounts<T extends { [K in keyof T]: number | null | undefined }>(current: T | null, next: T): T {
   if (!current) return next;
   const combined = { ...current };
   for (const field of Object.keys(next) as (keyof T)[]) {
     const previous = current[field];
     const additional = next[field];
     combined[field] = (
-      previous === null || additional === null ? null : previous + additional
+      previous == null || additional == null ? null : previous + additional
     ) as T[keyof T];
   }
   return combined;

@@ -2,6 +2,7 @@ import type { ExhibitionFixture } from '#models/exhibition';
 import type {
   BattingSide,
   GamePosition,
+  IncidentDetail,
   PitchingAppearance,
   PlateAppearanceEvent,
   PitchOutcome,
@@ -35,7 +36,15 @@ function pitchingAppearance(playerId: string, started: boolean) {
     ...emptyPitching(),
     playerId,
     started,
-    details: { ...emptyPitchingDetails(), earnedRuns: 0, hitBatters: 0 },
+    details: { ...emptyPitchingDetails(), earnedRuns: 0, hitBatters: 0 } as ReturnType<
+      typeof emptyPitchingDetails
+    > & {
+      earnedRuns: number;
+      hitBatters: number;
+      wildPitches?: number;
+      balks?: number;
+      pickoffs?: number;
+    },
   };
 }
 
@@ -173,6 +182,49 @@ export function createPitchingAppearances({ away, home, rules }: ExhibitionFixtu
     }
   }
 
+  function recordIncident(
+    incident: IncidentDetail,
+    basesBefore: Bases,
+    basesAfter: Bases,
+    scoredPlayerIds: readonly string[],
+  ) {
+    const club = clubs[opposite(incident.batting)];
+    const active = activeAppearance(opposite(incident.batting), incident.pitcherId);
+    const half = halfAt(incident.batting, incident.inning, basesBefore);
+    const scored = new Map(
+      scoredPlayerIds.map((runner) => [runner, half.responsibility.get(runner)]),
+    );
+    for (const owner of scored.values()) {
+      if (!owner) throw new Error('Missing pitching responsibility for incident runner.');
+      club.appearances.get(owner)!.runs++;
+    }
+    const runnerOuts = incident.actions.filter(
+      (action) => action.type === 'out' && action.from !== 0,
+    );
+    active.outs += runnerOuts.length;
+    if (incident.charge === 'wildPitch')
+      active.details.wildPitches = (active.details.wildPitches ?? 0) + 1;
+    if (incident.charge === 'balk') active.details.balks = (active.details.balks ?? 0) + 1;
+    if (incident.kind === 'pickoff' && runnerOuts.length)
+      active.details.pickoffs = (active.details.pickoffs ?? 0) + runnerOuts.length;
+    half.responsibility = retainRunners(half.responsibility, basesAfter);
+    half.automaticRunner = remainingAutomaticRunner(half.automaticRunner, half.responsibility);
+    for (const [id, shadow] of half.shadows) {
+      const actual = [...scored].flatMap(([runner, owner]) => (owner === id ? [runner] : []));
+      club.appearances.get(id)!.details.earnedRuns += shadow.tracker.recordIncident(
+        incident,
+        actual,
+        (_before, clean) => {
+          const cleanScored = clean.scoredPlayerIds.filter(
+            (runner) => shadow.responsibility.get(runner) === id,
+          );
+          shadow.responsibility = retainRunners(shadow.responsibility, clean.bases);
+          return cleanScored;
+        },
+      );
+    }
+  }
+
   function replaceRunner(batting: BattingSide, outgoing: string, incoming: string) {
     const half = clubs[opposite(batting)].half;
     if (!half) return;
@@ -191,7 +243,19 @@ export function createPitchingAppearances({ away, home, rules }: ExhibitionFixtu
     }));
   }
 
-  return { enterPitcher, recordPitch, record, recordRunner, replaceRunner, snapshot };
+  return {
+    enterPitcher,
+    recordPitch,
+    record,
+    recordRunner,
+    recordIncident,
+    replaceRunner,
+    snapshot,
+  };
+}
+
+function retainRunners(previous: RunnerResponsibility, bases: Bases): RunnerResponsibility {
+  return new Map([...previous].filter(([runner]) => bases.includes(runner)));
 }
 
 function opposite(side: BattingSide): BattingSide {

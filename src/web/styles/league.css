@@ -1,9 +1,4 @@
 .league-page {
-  width: min(72rem, calc(100% - 2rem));
-  padding-block: clamp(0.85rem, 2vw, 1.5rem);
-}
-
-.league-page {
   --league-mark: var(--primary);
   --league-surface: var(--accent);
 }
@@ -23,6 +18,10 @@
   text-underline-offset: 0.2em;
 }
 .league-context-heading {
+  display: grid;
+  gap: var(--space-sm);
+}
+.league-context-heading-content {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -36,20 +35,6 @@
 .league-page input:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 0.2rem;
-}
-
-.league-heading {
-  margin-bottom: var(--space-lg);
-}
-.league-heading h1 {
-  overflow-wrap: anywhere;
-}
-.league-heading h1 + p {
-  margin-top: var(--space-sm);
-  color: var(--muted-foreground);
-}
-.league-detail-heading {
-  margin-bottom: var(--space-md);
 }
 
 .league-nav {
@@ -77,6 +62,7 @@
 
 .league-sections {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-md);
 }
 .league-section-title {
@@ -90,32 +76,94 @@
   background: var(--card);
 }
 
+.player-name-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+.player-injury-chip {
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font: 650 var(--font-size-sm)/1.2 var(--font-sans);
+}
+
 .player-bio {
+  display: grid;
+  gap: var(--space-sm);
+  margin: var(--space-sm) 0 0;
+}
+.player-bio-row {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-sm) var(--space-xl);
-  margin: var(--space-sm) 0 0;
 }
-.player-bio dt,
-.scouting-scores dt {
+.player-bio dt {
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
 }
-.player-bio dd,
-.scouting-scores dd {
+.player-bio dd {
   margin: 0;
   font-weight: 650;
 }
 .scouting-report {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-lg);
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(12rem, 0.85fr) minmax(0, 1.8fr);
+  align-items: start;
+  gap: var(--space-xl);
+}
+.scouting-performance {
+  min-width: 0;
+}
+.scouting-context {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-sm);
+  margin: var(--space-sm) 0 0;
+}
+.scouting-scores,
+.scouting-performance table {
+  width: 100%;
+  table-layout: fixed;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.scouting-scores th,
+.scouting-scores td,
+.scouting-performance th,
+.scouting-performance td {
+  padding: var(--space-sm);
+  line-height: 1.5rem;
+  text-align: left;
+}
+.scouting-rating-column {
+  width: 4.75rem;
+}
+.scouting-contribution-column {
+  width: 52%;
+}
+.scouting-percentile-column {
+  width: 32%;
+}
+.scouting-scores :is(th, td):last-child {
+  text-align: right;
+}
+.scouting-scores tbody th {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+}
+.scouting-scores td {
+  font-weight: 650;
 }
 .scouting-chart {
   display: block;
-  width: min(100%, 23rem);
+  width: 100%;
+  max-width: 23rem;
   height: auto;
+  justify-self: center;
 }
 .scouting-chart text {
   fill: var(--foreground);
@@ -134,16 +182,18 @@
 .scouting-point {
   fill: var(--primary);
 }
-.scouting-scores {
-  display: grid;
-  gap: var(--space-sm);
-  margin: 0;
-  font-variant-numeric: tabular-nums;
+@media (max-width: 64rem) {
+  .scouting-report {
+    grid-template-columns: minmax(0, 1.2fr) minmax(12rem, 1fr);
+  }
+  .scouting-performance {
+    grid-column: 1 / -1;
+  }
 }
-.scouting-scores > div {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-md);
+@media (max-width: 40rem) {
+  .scouting-report {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .league-season {
@@ -166,6 +216,23 @@
   font-weight: 650;
 }
 
+.team-heading-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-lg);
+  margin-bottom: var(--space-sm);
+}
+.team-heading-row h2 {
+  min-width: 0;
+}
+.team-heading-row .team-venue {
+  margin: 0 0 0 auto;
+  color: var(--muted-foreground);
+  text-align: end;
+}
+
 .league-overline {
   margin-bottom: 0.4rem;
   color: var(--muted-foreground);
@@ -186,6 +253,9 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-lg);
   align-items: start;
+}
+.league-roster-grid > .league-roster {
+  align-self: stretch;
 }
 
 .league-division-link {
@@ -291,6 +361,80 @@
 .slate-card-header:hover {
   background: var(--muted);
 }
+.slate-header-situation {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+.slate-card-footer {
+  display: flex;
+  align-items: end;
+  gap: var(--space-sm);
+}
+.slate-live-scorebug {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  gap: var(--space-md);
+  min-width: 0;
+  margin-top: var(--space-xs);
+  color: var(--foreground);
+  font-size: var(--font-size-xs);
+}
+.slate-live-situation {
+  display: grid;
+  justify-items: center;
+  gap: 0.2rem;
+}
+.slate-live-bases {
+  display: block;
+  width: 2.4rem;
+  height: 1.5rem;
+}
+.slate-live-bases path {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 1.2;
+}
+.slate-live-bases [data-occupied='true'] {
+  fill: var(--primary);
+}
+.slate-live-outs {
+  display: flex;
+  gap: 0.25rem;
+}
+.slate-live-outs > span {
+  width: 0.4rem;
+  height: 0.4rem;
+  border: 1px solid var(--primary);
+  border-radius: 50%;
+}
+.slate-live-outs [data-filled='true'] {
+  background: var(--primary);
+}
+.slate-live-players {
+  min-width: 0;
+  margin: 0;
+}
+.slate-live-players > div {
+  display: flex;
+  gap: var(--space-xs);
+}
+.slate-live-players dt {
+  min-width: 1.5rem;
+  color: var(--muted-foreground);
+  font-weight: 700;
+}
+.slate-live-players dd {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.slate-live-players abbr {
+  text-decoration: none;
+}
 .slate-innings-button {
   display: block;
   margin: 0.2rem 0 0 auto;
@@ -314,6 +458,8 @@
   white-space: nowrap;
 }
 .league-status[data-state='live'] {
+  vertical-align: middle;
+  line-height: 1;
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
@@ -428,13 +574,6 @@
   }
 }
 
-.league-detail-heading h2 {
-  font: 700 var(--font-size-section-title)/1.15 var(--font-display);
-}
-.league-detail-heading h2 + p {
-  margin-top: var(--space-sm);
-  color: var(--muted-foreground);
-}
 .league-roster h3,
 .league-panel > h3 {
   margin: 0 0 var(--space-sm);
@@ -444,7 +583,7 @@
 }
 .next-games li {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: 6rem minmax(0, 1fr) 4.5rem;
   gap: var(--space-sm);
   padding-block: var(--space-sm);
   border-top: 1px solid var(--border-subtle);
@@ -475,6 +614,9 @@
 .season-stats thead,
 .season-stats td {
   white-space: nowrap;
+}
+.season-stats .wild-card-cutoff > * {
+  border-bottom: 1px dashed var(--border-table);
 }
 .season-stats abbr {
   text-decoration: none;
@@ -530,4 +672,169 @@
 }
 .schedule-pitcher-decisions dd {
   margin: 0;
+}
+
+.quirk-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  list-style: none;
+  padding: 0;
+}
+.quirk-badges li {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 0.25rem 0.65rem;
+  font-size: var(--font-size-sm);
+}
+
+.next-games li > :nth-child(3) {
+  text-align: end;
+}
+@media (max-width: 35rem) {
+  .next-games li {
+    grid-template-columns: 4.5rem minmax(0, 1fr) 3.75rem;
+  }
+}
+
+.next-games .schedule-pitcher-decisions {
+  grid-column: 1 / -1;
+}
+
+.team-directory,
+.team-directory-league {
+  display: grid;
+  gap: var(--space-lg);
+  min-width: 0;
+}
+.team-directory-league + .team-directory-league {
+  margin-top: var(--space-lg);
+}
+.team-directory-league > h2 {
+  font: 700 var(--font-size-section-title)/1.15 var(--font-display);
+}
+.team-directory-division > h3 {
+  margin: 0 0 var(--space-sm);
+  font-size: var(--font-size-heading);
+}
+.team-directory-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: var(--space-md);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.team-directory-card {
+  display: block;
+  height: 100%;
+  box-sizing: border-box;
+  padding: var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  text-decoration: none;
+}
+.team-directory-card:hover {
+  border-color: var(--primary);
+  background: var(--accent);
+}
+.team-directory-card-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+.team-directory-card-heading .portrait-sample-mark {
+  width: 2.75rem;
+  height: 2.75rem;
+  flex-shrink: 0;
+}
+.team-directory-card-heading strong {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.team-color-swatches {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.team-color-swatches span {
+  width: 0.8rem;
+  height: 1.25rem;
+  border: 1px solid var(--border-strong);
+}
+.team-color-swatches span:first-child {
+  background: var(--team-primary);
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+.team-color-swatches span:last-child {
+  background: var(--team-secondary);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.team-directory-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md) var(--space-xl);
+  margin: var(--space-md) 0 0;
+}
+.team-directory-stats dt {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-xs);
+}
+.team-directory-stats dd {
+  margin: 0;
+  font-weight: 650;
+}
+
+.league-schedule-team-filter {
+  margin: 0 0 var(--space-sm);
+  color: var(--muted-foreground);
+}
+
+.league-class-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--font-size-sm);
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.league-directory-card {
+  position: relative;
+}
+.league-directory-card > .league-class-badge {
+  position: absolute;
+  inset-block-start: var(--space-md);
+  inset-inline-end: var(--space-md);
+}
+.league-directory-card h2 {
+  padding-inline-end: 5rem;
+}
+.league-context-heading h1.portrait-identity {
+  align-items: end;
+}
+.league-context-heading h1 .league-class-badge {
+  padding-block-end: 0.15em;
+}
+.scrub-participants {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+.scrub-participants .scrub-spares {
+  grid-column: 1 / -1;
+}
+.scrub-participants ol {
+  padding-inline-start: var(--space-lg);
+}
+.scrub-participants ol li {
+  padding-block: var(--space-xs);
+}
+
+@media (max-width: 40rem) {
+  .scrub-participants {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

@@ -4,7 +4,7 @@ import type {
   LineupPlayer,
   ThrowingHand,
 } from '#models/exhibition';
-import type { PitcherBattingTuning } from '#simulation/models/tuning';
+import type { PitcherBattingTuning, SimulationTuning } from '#simulation/models/tuning';
 import { boundedRating } from '#simulation/decisions/pitch-contact/ratings';
 
 const emergencyArm = {
@@ -22,6 +22,15 @@ export function emergencyPitcher(player: LineupPlayer, throws?: ThrowingHand): A
   const arm = boundedRating(player.fieldingProfile?.arm);
   const reads = boundedRating(player.traits?.reads);
   const hand = throws ?? ('throws' in player && player.throws === 'left' ? 'left' : 'right');
+  if (player.twoWay?.role === 'pitcher')
+    return {
+      ...player,
+      throws: hand,
+      workloadRole: 'long',
+      trainedPitcher: false,
+      repertoire: player.twoWay.repertoire,
+      pitchingProfile: player.twoWay.pitchingProfile,
+    };
   return {
     ...player,
     throws: hand,
@@ -44,6 +53,7 @@ export function pitcherBattingProfile(
   base: PitcherBattingTuning | undefined,
   player: LineupPlayer,
   emergencyRules: boolean,
+  normal?: Pick<SimulationTuning, 'batter' | 'fairBall'>,
 ) {
   if (!base) return undefined;
   if (!emergencyRules) return player.position === 'P' ? base : undefined;
@@ -53,13 +63,38 @@ export function pitcherBattingProfile(
     Math.max(0, player.pitcherBattingFamiliarity ?? familiarityContact.prior),
   );
   const difference = experience - familiarityContact.prior;
-  return {
+  const profile = {
     ...base,
     batting: {
       ...base.batting,
       zoneContactRate: base.batting.zoneContactRate + familiarityContact.zone * difference,
       chaseContactRate: base.batting.chaseContactRate + familiarityContact.chase * difference,
     },
+  };
+  if (player.twoWay?.role !== 'batter' || !normal) return profile;
+  const scale = Number.isFinite(player.twoWay.penaltyScale)
+    ? Math.max(0, Math.min(1, player.twoWay.penaltyScale))
+    : 1;
+  const blend = (ordinary: number, penalty: number) => ordinary + (penalty - ordinary) * scale;
+  const batting = Object.fromEntries(
+    Object.entries(profile.batting).map(([key, value]) => [
+      key,
+      blend(normal.batter[key as keyof typeof profile.batting], value),
+    ]),
+  ) as PitcherBattingTuning['batting'];
+  const mix = ([outcome, weight]: PitcherBattingTuning['fairBall'][number]) =>
+    [
+      outcome,
+      blend(normal.fairBall.find(([kind]) => kind === outcome)?.[1] ?? weight, weight),
+    ] as const;
+  const [first, ...rest] = profile.fairBall;
+  const fairBall: PitcherBattingTuning['fairBall'] = [mix(first), ...rest.map(mix)];
+  return {
+    ...profile,
+    batting,
+    fairBall,
+    zoneRateBoost: profile.zoneRateBoost * scale,
+    buntAttemptScale: blend(1, profile.buntAttemptScale),
   };
 }
 
@@ -76,18 +111,29 @@ function adjustFielder(player: LineupPlayer): LineupPlayer {
   const speed = boundedRating(traits?.speed);
   const outfield = position === 'LF' || position === 'CF' || position === 'RF';
   const catcher = position === 'C';
+  const scale = fieldingPenaltyScale(player);
   return {
     ...player,
     traits: {
       ...traits,
-      speed: boundedRating(speed - (outfield ? 0.68 - 0.1 * reads : 0.21)),
-      reads: boundedRating(reads - 0.54 + 0.1 * speed),
+      speed: boundedRating(speed - scale * (outfield ? 0.68 - 0.1 * reads : 0.21)),
+      reads: boundedRating(reads - 0.54 * scale + 0.1 * speed * scale),
     },
     fieldingProfile: {
       ...fieldingProfile,
-      handling: boundedRating(boundedRating(fieldingProfile?.handling) - (catcher ? 0.5 : 0.37)),
-      arm: boundedRating(boundedRating(fieldingProfile?.arm) - (catcher ? 0.64 : 0.19)),
-      exchange: boundedRating(boundedRating(fieldingProfile?.exchange) - (outfield ? 0.27 : 0.64)),
+      handling: boundedRating(
+        boundedRating(fieldingProfile?.handling) - scale * (catcher ? 0.5 : 0.37),
+      ),
+      arm: boundedRating(boundedRating(fieldingProfile?.arm) - scale * (catcher ? 0.64 : 0.19)),
+      exchange: boundedRating(
+        boundedRating(fieldingProfile?.exchange) - scale * (outfield ? 0.27 : 0.64),
+      ),
     },
   };
+}
+
+function fieldingPenaltyScale(player: LineupPlayer) {
+  return player.twoWay?.role === 'batter' && Number.isFinite(player.twoWay.penaltyScale)
+    ? Math.max(0, Math.min(1, player.twoWay.penaltyScale))
+    : 1;
 }

@@ -1,3 +1,5 @@
+import { useBattingNotice } from './use-batting-notice.ts';
+import { useFieldPreparation } from './use-field-preparation.ts';
 import { fieldNotice } from './field-notice.ts';
 import type { ToastNotice } from '#components/ui/inline-toast';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -22,15 +24,18 @@ export function useExhibition(game?: SavedGameRoute) {
   const [exhibition, setExhibition] = useState<ExhibitionSnapshot | null>(null);
   const [phase, setPhase] = useState<GamePhase>();
   const [seasonNumber, setSeasonNumber] = useState<number>();
+  const [fieldResumeInMs, setFieldResume] = useState<number>();
   const [fieldPlay, setFieldPlay] = useState<ToastNotice | null>(null);
   const [animation, setAnimation] = useState<FieldAnimation | null>(null);
+  const [fieldInactiveDelayMs, setFieldInactiveDelayMs] = useState(2_000);
   const [connectionError, setConnectionError] = useState(false);
   const [historyAvailable, setHistoryAvailable] = useState(true);
   const [missing, setMissing] = useState(false);
   const [scheduled, setScheduled] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState(false);
-  const finished = exhibition?.status === 'final' || exhibition?.status === 'failed';
+  const finished =
+    (exhibition?.status === 'final' && !exhibition.lifecycle) || exhibition?.status === 'failed';
   const cursor = useRef<number | undefined>(undefined);
   const reconnecting = useRef(false);
 
@@ -40,6 +45,8 @@ export function useExhibition(game?: SavedGameRoute) {
       cursor: nextCursor,
       events,
       historyAvailable: retained,
+      fieldInactiveDelayMs: delayMs,
+      fieldResumeInMs: resumeInMs,
       phase,
       seasonNumber,
     }: SavedGameUpdate) => {
@@ -74,6 +81,8 @@ export function useExhibition(game?: SavedGameRoute) {
       cursor.current = nextCursor;
       reconnecting.current = false;
       setExhibition(snapshot);
+      setFieldResume(resumeInMs);
+      setFieldInactiveDelayMs(delayMs ?? 2_000);
       setPhase(phase);
       setSeasonNumber(seasonNumber);
       setHistoryAvailable(retained ?? true);
@@ -102,7 +111,11 @@ export function useExhibition(game?: SavedGameRoute) {
           return;
         }
         applyUpdate(update);
-        if (update.snapshot?.status === 'final' || update.snapshot?.status === 'failed') return;
+        if (
+          (update.snapshot?.status === 'final' && !update.snapshot.lifecycle) ||
+          update.snapshot?.status === 'failed'
+        )
+          return;
       } catch {
         if (controller.signal.aborted) return;
         reconnecting.current = true;
@@ -132,11 +145,15 @@ export function useExhibition(game?: SavedGameRoute) {
     }
   }
 
+  const fieldReady = useFieldPreparation(exhibition, fieldResumeInMs);
+  useBattingNotice(exhibition, fieldReady, setFieldPlay, !connectionError);
   return {
+    fieldReady,
     exhibition,
     phase,
     seasonNumber,
     animation,
+    fieldInactiveDelayMs,
     fieldPlay,
     connectionError,
     starting,

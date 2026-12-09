@@ -1,3 +1,8 @@
+import {
+  accountDatabase,
+  grantCreatedEditor,
+  mayEditWorld,
+} from '#server/worlds/account-ownership';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { AccountRole, AccountSummary, EditorSession } from '#models/management';
@@ -28,6 +33,7 @@ function digest(value: string): string {
 }
 
 export function accountByName(db: DatabaseSync, username: string): AccountRow | undefined {
+  db = accountDatabase(db);
   return db.prepare(`SELECT ${columns} FROM accounts WHERE username=?`).get(username) as
     AccountRow | undefined;
 }
@@ -51,6 +57,7 @@ function publicAccount({
 }
 
 export function createSession(db: DatabaseSync, account: AccountRow) {
+  db = accountDatabase(db);
   const token = randomBytes(32).toString('hex');
   db.prepare('DELETE FROM account_sessions WHERE expires_at<=?').run(Date.now());
   db.prepare('INSERT INTO account_sessions VALUES (?,?,?)').run(
@@ -74,6 +81,8 @@ export function currentSession(
   token: string | undefined,
 ): EditorSession | undefined {
   if (!token) return;
+  const world = db;
+  db = accountDatabase(db);
   const account = db
     .prepare(
       `SELECT ${columns} FROM accounts WHERE disabled=0 AND id=(
@@ -81,31 +90,47 @@ export function currentSession(
   )`,
     )
     .get(digest(token), Date.now()) as AccountRow | undefined;
-  return account && { account: publicAccount(account), csrf: digest(`baseball-csrf:${token}`) };
+  return (
+    account && {
+      account: publicAccount(account),
+      csrf: digest(`baseball-csrf:${token}`),
+      canEditWorld: mayEditWorld(world, account.id, account.role),
+    }
+  );
 }
 
 export function revokeSession(db: DatabaseSync, token: string) {
+  db = accountDatabase(db);
   db.prepare('DELETE FROM account_sessions WHERE digest=?').run(digest(token));
 }
 
 export function listAccounts(db: DatabaseSync) {
+  db = accountDatabase(db);
   return (
     db.prepare(`SELECT ${columns} FROM accounts ORDER BY username`).all() as unknown as AccountRow[]
   ).map(publicAccount);
 }
 
 export function addAccount(db: DatabaseSync, username: string, role: AccountRole, hash: string) {
-  if (accountByName(db, username)) conflict('That username is already in use.');
-  db.prepare('INSERT INTO accounts (id, username, password_hash, role) VALUES (?,?,?,?)').run(
-    randomUUID(),
-    username,
-    hash,
-    role,
-  );
-  return accountByName(db, username)!;
+  const world = db;
+  db = accountDatabase(db);
+  const create = () => {
+    if (accountByName(db, username)) conflict('That username is already in use.');
+    db.prepare('INSERT INTO accounts (id, username, password_hash, role) VALUES (?,?,?,?)').run(
+      randomUUID(),
+      username,
+      hash,
+      role,
+    );
+    const saved = accountByName(db, username)!;
+    if (role === 'editor') grantCreatedEditor(world, saved.id);
+    return saved;
+  };
+  return db.isTransaction ? create() : inTransaction(db, create);
 }
 
 export function bootstrapAccount(db: DatabaseSync, hash: string) {
+  db = accountDatabase(db);
   return inTransaction(db, () => {
     if (db.prepare('SELECT 1 FROM accounts LIMIT 1').get())
       conflict('The first account is already set up.');
@@ -119,6 +144,8 @@ export function updateAccount(
   revision: unknown,
   update: { disabled?: boolean; role?: AccountRole; hash?: string; temporary?: boolean },
 ) {
+  const world = db;
+  db = accountDatabase(db);
   return inTransaction(db, () => {
     const old = db.prepare(`SELECT ${columns} FROM accounts WHERE id=?`).get(id) as
       AccountRow | undefined;
@@ -136,6 +163,7 @@ export function updateAccount(
       update.hash ? Number(update.temporary ?? false) : old.mustChange,
       id,
     );
+    if (role === 'editor' && old.role === 'admin') grantCreatedEditor(world, id);
     db.prepare('DELETE FROM account_sessions WHERE account_id=?').run(id);
     return accountByName(db, old.username)!;
   });

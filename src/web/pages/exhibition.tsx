@@ -1,3 +1,6 @@
+import { useLeagueDirectory } from '#hooks/use-league';
+import { Ballpark } from '#components/exhibition/field/ballpark';
+import { PageLayout, PageHeader } from '#components/layout/page';
 import { Link } from 'react-router';
 import { useEffect } from 'react';
 import type { SavedGameRoute } from '#api/exhibition';
@@ -24,6 +27,8 @@ export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
     phase,
     seasonNumber,
     animation,
+    fieldReady,
+    fieldInactiveDelayMs,
     fieldPlay,
     connectionError,
     starting,
@@ -36,7 +41,7 @@ export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
   const startLabel = game?.source === 'scenario' ? copy.startScenario : copy.start;
 
   return (
-    <main className="exhibition-page" id="main-content" tabIndex={-1}>
+    <PageLayout wide>
       <GameHeading game={game} phase={phase} season={seasonNumber} exhibition={exhibition} />
       {connectionError && <ConnectionOverlay />}
       {!exhibition && !connectionError && (
@@ -58,7 +63,7 @@ export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
                 </button>
               ) : (
                 <p className="final" role="status">
-                  {copy.status[exhibition.status]}
+                  {copy.status[exhibition.lifecycle ?? exhibition.status]}
                 </p>
               )}
               {startError && exhibition.status === 'waiting' && (
@@ -70,13 +75,15 @@ export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
           <ExhibitionContent
             exhibition={exhibition}
             animation={animation}
+            fieldReady={fieldReady}
+            fieldInactiveDelayMs={fieldInactiveDelayMs}
             fieldPlay={fieldPlay}
             historyAvailable={historyAvailable}
             league={game?.source === 'league' ? game : undefined}
           />
         </>
       )}
-    </main>
+    </PageLayout>
   );
 }
 
@@ -99,8 +106,12 @@ function GameHeading({
   }, [game, title]);
 
   return (
-    <header className="page-header">
-      {links && <Breadcrumb links={links} current={title} />}
+    <PageHeader>
+      {game?.source === 'league' ? (
+        <LeagueGameBreadcrumb game={game} phase={phase} season={season} title={title} />
+      ) : (
+        links && <Breadcrumb links={links} current={title} />
+      )}
       <h1>{title}</h1>
       {!game && (
         <nav className="exhibition-entries">
@@ -109,7 +120,7 @@ function GameHeading({
           <Link to="/exhibition/portraits">{portraitCopy.title}</Link>
         </nav>
       )}
-    </header>
+    </PageHeader>
   );
 }
 
@@ -124,6 +135,7 @@ function gameBreadcrumb(
   { source, leagueId }: SavedGameRoute,
   phase?: GamePhase,
   season?: number,
+  leagueName: string = leagueCopy.leagueTitle,
 ): readonly BreadcrumbLink[] {
   if (source === 'scenario')
     return [
@@ -136,7 +148,8 @@ function gameBreadcrumb(
       { href: '/exhibition/tournament', label: playoffCopy.tournament },
     ];
   return [
-    { href: leaguePath(leagueId), label: leagueCopy.leagueTitle },
+    { href: '/leagues', label: leagueCopy.directory },
+    { href: leaguePath(leagueId), label: leagueName },
     phase === 'postseason'
       ? { href: playoffSchedulePath(leagueId, season?.toString()), label: playoffCopy.title }
       : {
@@ -171,20 +184,42 @@ function ConnectionOverlay() {
   );
 }
 
-function ExhibitionContent({
+export function ExhibitionContent({
   exhibition,
   animation,
+  fieldReady,
+  fieldInactiveDelayMs,
   fieldPlay,
   historyAvailable,
   league,
+  worldPlayers,
 }: {
   exhibition: ExhibitionSnapshot;
   animation: FieldAnimation | null;
+  fieldReady: boolean;
+  fieldInactiveDelayMs: number;
   fieldPlay: ToastNotice | null;
   historyAvailable: boolean;
   league?: Pick<SavedGameRoute, 'leagueId'>;
+  worldPlayers?: boolean;
 }) {
-  if (exhibition.status === 'final' && exhibition.result.forfeit)
+  if (
+    exhibition.lifecycle === 'warming' &&
+    (exhibition.status === 'playing' || exhibition.status === 'final')
+  )
+    return (
+      <>
+        <p role="status">{copy.status.warming}</p>
+        <Ballpark
+          exhibition={exhibition}
+          animation={null}
+          fieldReady={fieldReady}
+          fieldInactiveDelayMs={0}
+          fieldPlay={null}
+        />
+      </>
+    );
+  if (exhibition.status === 'final' && exhibition.result.forfeit && !exhibition.lifecycle)
     return (
       <ForfeitedGame exhibition={exhibition} league={league} historyAvailable={historyAvailable} />
     );
@@ -192,7 +227,7 @@ function ExhibitionContent({
     return (
       <>
         <p className="league-status">{leagueCopy.historyExpired}</p>
-        <BoxScore exhibition={exhibition} league={league} />
+        <BoxScore exhibition={exhibition} league={league} worldPlayers={worldPlayers} />
       </>
     );
   }
@@ -201,9 +236,17 @@ function ExhibitionContent({
     case 'final':
       return (
         <>
-          {exhibition.status === 'playing' ? <LiveGame exhibition={exhibition} /> : null}
-          <GameViews exhibition={exhibition} animation={animation} fieldPlay={fieldPlay} />
-          <BoxScore exhibition={exhibition} league={league} />
+          {exhibition.status === 'playing' ? (
+            <LiveGame exhibition={exhibition} worldPlayers={worldPlayers} />
+          ) : null}
+          <GameViews
+            exhibition={exhibition}
+            animation={animation}
+            fieldReady={fieldReady}
+            fieldInactiveDelayMs={fieldInactiveDelayMs}
+            fieldPlay={fieldPlay}
+          />
+          <BoxScore exhibition={exhibition} league={league} worldPlayers={worldPlayers} />
           {exhibition.status === 'playing' ? (
             <RecentPlays exhibition={exhibition} />
           ) : (
@@ -230,6 +273,7 @@ function ForfeitedGame({
 }: {
   exhibition: Extract<ExhibitionSnapshot, { status: 'final' }>;
   league?: Pick<SavedGameRoute, 'leagueId'>;
+  worldPlayers?: boolean;
   historyAvailable: boolean;
 }) {
   const { result } = exhibition;
@@ -254,4 +298,23 @@ function ForfeitedGame({
         ))}
     </>
   );
+}
+
+function LeagueGameBreadcrumb({
+  game,
+  phase,
+  season,
+  title,
+}: {
+  game: SavedGameRoute;
+  phase?: GamePhase;
+  season?: number;
+  title: string;
+}) {
+  const { result } = useLeagueDirectory();
+  const league =
+    result.status === 'ready'
+      ? result.value?.find(({ id }) => id === (game.leagueId ?? 'continental'))
+      : undefined;
+  return <Breadcrumb links={gameBreadcrumb(game, phase, season, league?.name)} current={title} />;
 }

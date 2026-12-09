@@ -1,21 +1,17 @@
-import {
-  defaultMeasurements,
-  fillPortraitDefaults,
-  portraitLocale,
-  validatedArtwork,
-} from '#server/management/portraits';
-import { randomInt, randomUUID } from 'node:crypto';
+import { validatedBirthplace } from '#server/players/origin/origin';
+import { profileInterests } from '#server/players/interests';
+import { saveQuirkGeneration } from './quirks/provenance.ts';
+import { validQuirks } from '#simulation/differentiation/quirks';
+import { portraitLocale, validatedArtwork } from '#server/management/portraits';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ManagedPlayer } from '#models/management';
-import type { Position } from '#models/exhibition';
 import { inTransaction } from '#server/storage/database';
-import { generateDraftPlayer } from '#server/seeding/players/roster';
+import { writeRerolledPlayer } from '#server/management/players/generation/player-draft';
 import { managedTeam } from '#server/management/leagues/clubs';
 import { conflict, invalid, missing, object, validateText } from '#server/management/errors';
-import { previewNames, readCity, readWorld } from '#server/management/world/world';
 
 const positions = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
-const playerQuery = 'SELECT id,role,slot,player,revision,retired FROM roster_players';
+const playerQuery = 'SELECT id,role,slot,player,revision,retired FROM club_roster';
 
 function playerRow(row: Record<string, unknown>): ManagedPlayer {
   return {
@@ -43,7 +39,7 @@ export function managedPlayer(db: DatabaseSync, team: string, id: string) {
 }
 
 const profileRatings = {
-  battingProfile: { contact: [-1, 1], power: [-1, 1], boxSetup: [1, 1.25] },
+  battingProfile: { contact: [-1, 1], power: [-1, 1], zoneCoverage: [-1, 1], boxSetup: [1, 1.25] },
   pitchingProfile: {
     whiff: [-1, 1],
     groundBallTendency: [-1, 1],
@@ -74,18 +70,26 @@ function numeric(value: unknown, field: string, low: number, high: number): numb
   return value;
 }
 
-function playerIdentity(db: DatabaseSync, input: Record<string, unknown>) {
+function playerIdentity(
+  db: DatabaseSync,
+  input: Record<string, unknown>,
+  previous: Record<string, unknown>,
+) {
   const firstName = validateText(input.firstName, 'first name');
   const lastName = validateText(input.lastName, 'last name');
-  const hometown = input.hometown ? validateText(input.hometown, 'hometown') : undefined;
-  if (hometown && !readCity(db, hometown)) invalid('Choose a city for the hometown.');
+  const familyFirst = input.name
+    ? input.name === `${lastName} ${firstName}`
+    : previous.name === `${previous.lastName} ${previous.firstName}`;
+  const birthplace = validatedBirthplace(db, input, previous);
+  const hometown = birthplace?.kind === 'city' ? birthplace.cityId : undefined;
   return {
     firstName,
     lastName,
-    name: `${firstName} ${lastName}`,
+    name: familyFirst ? `${lastName} ${firstName}` : `${firstName} ${lastName}`,
     hometown,
+    birthplace,
     nickname: input.nickname ? validateText(input.nickname, 'nickname') : undefined,
-    hobbies: input.hobbies ? validateText(input.hobbies, 'hobbies', 500) : undefined,
+    interests: profileInterests(db, input, previous),
     age: input.age == null ? undefined : numeric(input.age, 'Age', 16, 65),
     height: input.height == null ? undefined : numeric(input.height, 'Height in cm', 100, 250),
     weight: input.weight == null ? undefined : numeric(input.weight, 'Weight in kg', 40, 200),
@@ -122,10 +126,25 @@ function repertoire(input: unknown) {
   const pitches = input.map((value) => {
     const pitch = object(value);
     return {
-      kind: option(pitch.kind, ['fastball', 'curveball', 'slider', 'changeup'], 'pitch'),
+      kind: option(
+        pitch.kind,
+        ['fastball', 'curveball', 'slider', 'changeup', 'knuckleball'],
+        'pitch',
+      ),
       velocity: numeric(pitch.velocity, 'Pitch velocity', 45, 105),
+      ...(pitch.usage == null ? {} : { usage: numeric(pitch.usage, 'Pitch usage', 0.01, 1) }),
     };
   });
+  if (pitches[0].kind === 'knuckleball') {
+    if (
+      pitches.length < 2 ||
+      pitches.length > 3 ||
+      pitches[1].kind !== 'fastball' ||
+      new Set(pitches.map(({ kind }) => kind)).size !== pitches.length
+    )
+      invalid('Use a primary knuckleball, a fastball and at most one other pitch.');
+    return pitches;
+  }
   const fastball = pitches[0];
   if (
     fastball.kind !== 'fastball' ||
@@ -151,6 +170,40 @@ function defense(input: Record<string, unknown>) {
   };
 }
 
+function twoWaySkill(value: unknown, role: ManagedPlayer['role']) {
+  if (value == null) return undefined;
+  const skill = object(value);
+  if (role === 'batter' && skill.role === 'pitcher') {
+    const profiles = ratings({ pitchingProfile: skill.pitchingProfile });
+    return {
+      role: 'pitcher',
+      repertoire: repertoire(skill.repertoire),
+      pitchingProfile: profiles.pitchingProfile,
+    };
+  }
+  if (role === 'pitcher' && skill.role === 'batter') {
+    const profiles = ratings({ battingProfile: skill.battingProfile });
+    return {
+      role: 'batter',
+      position: option(skill.position, positions, 'two-way position'),
+      penaltyScale: numeric(skill.penaltyScale, 'two-way penalty', 0, 1),
+      bats: option(skill.bats, ['left', 'right', 'switch'], 'batting hand'),
+      battingProfile: profiles.battingProfile,
+    };
+  }
+  return invalid('Choose a valid secondary player role.');
+}
+
+export function hasValidTwoWay(value: unknown, role: ManagedPlayer['role']) {
+  try {
+    const skill = object(value);
+    object(role === 'pitcher' ? skill.battingProfile : skill.pitchingProfile);
+    return twoWaySkill(skill, role) !== undefined;
+  } catch {
+    return false;
+  }
+}
+
 export function validatePlayerProfile(
   db: DatabaseSync,
   id: string,
@@ -158,6 +211,14 @@ export function validatePlayerProfile(
   profile: Record<string, unknown>,
   previous: Record<string, unknown> = {},
 ) {
+  const quirks = profile.quirks ?? previous.quirks ?? [];
+  if (!validQuirks(quirks, role))
+    invalid('Choose eligible, distinct quirks with strengths from zero to one.');
+  if (
+    quirks.some(({ key }) => key === 'fullTwp') &&
+    !hasValidTwoWay(profile.twoWay ?? previous.twoWay, role)
+  )
+    invalid('Full TWP requires both role profiles.');
   const stamina =
     previous.pitchingProfile == null ? undefined : object(previous.pitchingProfile).stamina;
   const attributes =
@@ -166,10 +227,14 @@ export function validatePlayerProfile(
       : { ...profile, pitchingProfile: { stamina, ...object(profile.pitchingProfile ?? {}) } };
   return {
     id,
-    ...playerIdentity(db, profile),
+    quirks,
+    quirkGeneration: saveQuirkGeneration(profile, previous),
+    ...playerIdentity(db, profile, previous),
     ...ratings(attributes),
-    locale: portraitLocale(id, previous.locale ?? profile.locale),
+    locale:
+      typeof previous.locale === 'string' ? previous.locale : portraitLocale(id, profile.locale),
     portrait: validatedArtwork(db, profile.portrait, previous.portrait),
+    twoWay: twoWaySkill(profile.twoWay ?? previous.twoWay, role),
     ...(role === 'pitcher' ? { repertoire: repertoire(profile.repertoire) } : defense(profile)),
   };
 }
@@ -182,7 +247,7 @@ export function savePlayer(db: DatabaseSync, team: string, id: string, input: un
     if (player.revision !== row.revision) conflict();
     if (player.retired) conflict('This player has retired.');
     const edited = validatePlayerProfile(db, id, player.role, profile, player.profile);
-    db.prepare('UPDATE roster_players SET player=?,revision=revision+1 WHERE id=?').run(
+    db.prepare('UPDATE players SET player=?,revision=revision+1 WHERE id=?').run(
       JSON.stringify(edited),
       id,
     );
@@ -242,10 +307,14 @@ function reorderRole(
   )
     invalid(`Select ${size} distinct ${role}s.`);
   const ordered = [...requested, ...ids.filter((id) => !requested.includes(id))];
-  const move = db.prepare('UPDATE roster_players SET slot=?,revision=revision+1 WHERE id=?');
-  const high = Number(db.prepare('SELECT max(slot) AS slot FROM roster_players').get()?.slot ?? 0);
+  const move = db.prepare(
+    'UPDATE player_memberships SET slot=? WHERE player_id=? AND ended_at IS NULL',
+  );
+  const high = Number(db.prepare('SELECT max(slot) AS slot FROM club_roster').get()?.slot ?? 0);
   ordered.forEach((id, index) => move.run(high + 1 + index, id));
   ordered.forEach((id, index) => move.run(index + 1, id));
+  const bump = db.prepare('UPDATE players SET revision=revision+1 WHERE id=?');
+  ordered.forEach((id) => bump.run(id));
 }
 
 export function replacePlayer(db: DatabaseSync, team: string, id: string, input: unknown) {
@@ -253,52 +322,35 @@ export function replacePlayer(db: DatabaseSync, team: string, id: string, input:
   return inTransaction(db, () => {
     if (managedTeam(db, team).revision !== row.revision) conflict();
     const player = managedPlayer(db, team, id);
+    if (row.generate === true) {
+      writeRerolledPlayer(db, player);
+      return managedPlayers(db, team);
+    }
     if (player.retired) conflict('This player has retired.');
     const core = player.role === 'batter' ? 9 : 5;
     if (row.generate !== true && player.slot <= core)
       conflict('Replace a starter or move them to a reserve slot before retiring them.');
     const high = Number(
       db
-        .prepare('SELECT max(slot) AS slot FROM roster_players WHERE team_id=? AND role=?')
+        .prepare('SELECT max(slot) AS slot FROM club_roster WHERE team_id=? AND role=?')
         .get(team, player.role)?.slot ?? 0,
     );
-    db.prepare('UPDATE roster_players SET retired=1,slot=?,revision=revision+1 WHERE id=?').run(
-      high + 1,
-      id,
-    );
-    if (row.generate === true)
-      generateReplacement(db, team, player, typeof row.locale === 'string' ? row.locale : 'en-US');
+    db.prepare(
+      'UPDATE player_memberships SET slot=?,ended_at=? WHERE player_id=? AND ended_at IS NULL',
+    ).run(high + 1, Date.now(), id);
+    db.prepare('UPDATE players SET retired=1,revision=revision+1 WHERE id=?').run(id);
     validateActiveRoster(db, team);
     bumpRoster(db, team);
     return managedPlayers(db, team);
   });
 }
 
-function generateReplacement(
-  db: DatabaseSync,
-  team: string,
-  player: ManagedPlayer,
-  locale: string,
-) {
-  const seed = randomInt(0, 2 ** 32);
-  const id = randomUUID();
-  const profile = {
-    ...defaultMeasurements(id),
-    ...generateDraftPlayer({
-      id,
-      seed,
-      role: player.role,
-      position: player.profile.position as Position | undefined,
-    }),
-    locale,
-  };
-  fillPortraitDefaults(id, profile);
-  const { firstName, lastName } = previewNames(readWorld(db, true), seed, locale)[0];
-  db.prepare('INSERT INTO roster_players(id,team_id,role,slot,player) VALUES (?,?,?,?,?)').run(
-    id,
-    team,
-    player.role,
-    player.slot,
-    JSON.stringify({ ...profile, id, firstName, lastName, name: `${firstName} ${lastName}` }),
-  );
+export function rerollManagedPlayer(db: DatabaseSync, team: string, id: string, input: unknown) {
+  const row = object(input);
+  return inTransaction(db, () => {
+    const player = managedPlayer(db, team, id);
+    if (player.revision !== row.revision) conflict();
+    writeRerolledPlayer(db, player);
+    return managedPlayer(db, team, id);
+  });
 }

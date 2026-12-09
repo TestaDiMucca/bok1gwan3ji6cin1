@@ -1,23 +1,13 @@
-import { Link } from 'react-router';
+import { availableSubstitutes } from './reserve-availability.ts';
+import { PlayerPreview } from '#components/players/player-preview';
+import { gamePlayerCard } from '#components/players/game-player-card';
+import { gamePlayers } from '#helpers/game-players';
 import { scoreCopy as copy } from '#copy/en/exhibition';
 import { battingAverage, earnedRunAverage, formatInnings } from '#helpers/statistics/stat-rates';
 import type { ExhibitionTeam } from '#models/exhibition';
 import type { TeamBoxScore } from '#models/game-result';
 import type { BoxSeasonTotals } from '#models/league/league-stats';
 import { StatValue } from './game-box-notes.tsx';
-
-export function availableSubstitutes(team: ExhibitionTeam, score: TeamBoxScore) {
-  const used = new Set([
-    ...score.batting.map(({ playerId }) => playerId),
-    ...(score.battingOrder?.map(({ playerId }) => playerId) ?? []),
-    ...(score.pitchingAppearances?.map(({ playerId }) => playerId) ?? []),
-    ...(score.fielding?.map(({ playerId }) => playerId) ?? []),
-  ]);
-  return {
-    bench: (team.available?.bench ?? []).filter(({ id }) => !used.has(id)),
-    relief: (team.available?.relief ?? []).filter(({ id }) => !used.has(id)),
-  };
-}
 
 export function ReserveTables({
   team,
@@ -31,8 +21,15 @@ export function ReserveTables({
   playerHref?: (id: string) => string;
 }) {
   const { bench, relief } = availableSubstitutes(team, score);
-  const name = (id: string, label: string) =>
-    playerHref ? <Link to={playerHref(id)}>{label}</Link> : label;
+  const name = (id: string, label: string) => (
+    <PlayerPreview
+      player={gamePlayerCard(
+        gamePlayers(team).find((player) => player.id === id) ?? { id, name: label },
+        team,
+      )}
+      href={playerHref?.(id)}
+    />
+  );
   return (
     <div className="game-box-reserves">
       <div className="table-scroll">

@@ -1,32 +1,26 @@
+import { freezeGame } from '#server/league/analysis/freeze-game';
+import type { LeagueTuningId } from '#data/simulation/league-tuning';
+import type { DifferentiationSwitches } from '#models/differentiation';
+import { readPlaybackSettings } from '#server/management/playback-settings';
 import type { DatabaseSync } from 'node:sqlite';
 import type { LeaguePlaybackPacing } from '#models/admin';
-import type { GamePhase, LeagueRules } from '#models/league/league';
-import { leagueTuningProfiles, type LeagueTuningId } from '#data/simulation/league-tuning';
-import { tuningForNewGame } from '#data/simulation/season-engine';
-import { randomFor } from '#helpers/generation/selection';
+import type { GamePhase } from '#models/league/league';
 import type { FrozenGame } from '#server/games/playback';
 import { pitchDelay } from '#server/games/pacing';
-import type { createWriteQueue, WriteStatement } from '#server/storage/write-queue';
+import type { createWriteQueue, WriteOperation } from '#server/storage/write-queue';
 import { isSimulationEngine } from '#simulation/game';
-import type { SimulationTuning } from '#simulation/models/tuning';
-import type { LineupPolicy } from '#simulation/models/lineup-policy';
 import {
   checkpointWrites,
   matchesLiveCheckpoint,
   readStoredGame,
   resultWrite,
+  scoutingWrite,
   startGameWrite,
 } from '#server/league/history/game-checkpoints';
 import { pruneHistoryWrites } from '#server/league/history/history-retention';
-import { leagueGameInputs } from '#server/league/game/game-inputs';
+import { notableGameWrites } from '#server/league/history/notable-writes';
 import { createLeaguePlayback } from './league-playback.ts';
-import { type StoredSeason, readSeason, readTeamRoster } from '#server/league/repository';
-import { teamGameNumber } from '#server/league/scheduling/schedule-repository';
-import { readInjuredList } from '#server/league/workload/injured-list';
-import { recentPitching } from '#server/league/workload/recent-pitching';
-import { pitcherBattingExperience } from '#server/league/game/pitcher-batting-experience';
-import { recentLineupWorkload } from '#server/league/workload/lineup-workload';
-import { readRotationWorkload } from '#server/league/workload/rotation-workload';
+import { type StoredSeason } from '#server/league/repository';
 
 interface FixtureRow {
   id: string;
@@ -46,6 +40,9 @@ interface CurrentGame {
   cursor: number;
   nextPitch: number;
   pitchMs: number;
+  stage?: string;
+  wrapupMs: number;
+  closed?: boolean;
 }
 
 export interface SlateRuntime {
@@ -57,6 +54,7 @@ export interface SlateRuntime {
   pitchMs: number;
   leaguePacing?: (id: string) => LeaguePlaybackPacing;
   tuningOverride?: LeagueTuningId;
+  differentiation?: DifferentiationSwitches;
   acceleratedBatchSize?: number;
   bootTime: number;
   fastForward?: { readonly throughTime?: number };
@@ -97,10 +95,12 @@ export async function playCalendarSlate(
     pending = fastForward ? [] : pending.filter((game) => dueAt(game) > time);
     active.push(...(await openGames(runtime, bySeason, due, slate, time)));
 
-    const writes = active.flatMap((game) =>
-      advanceDueGame(game, now(), runtime.acceleratedBatchSize),
-    );
-    const remaining = active.filter((game) => game.playback.snapshot().status !== 'final');
+    const writes = active.flatMap((game) => {
+      const writes = advanceDueGame(game, now(), runtime.acceleratedBatchSize);
+      if (writes.length) writes.push(resumeTimeWrite(game));
+      return writes;
+    });
+    const remaining = active.filter((game) => !game.closed);
     if (remaining.length !== active.length) writes.push(...pruneHistoryWrites());
     await writer.write(writes);
     active = remaining;
@@ -125,7 +125,7 @@ async function openGames(
   now: number,
 ): Promise<CurrentGame[]> {
   if (!fixtures.length) return [];
-  const { database, writer, bootTime, pitchMs } = runtime;
+  const { database, writer, pitchMs } = runtime;
   const pitchBySeason = new Map(
     [...seasons].map(([id, { leagueId }]) => [
       id,
@@ -136,15 +136,25 @@ async function openGames(
     const stored = readStoredGame(database, fixture.id);
     const frozen = stored
       ? (JSON.parse(stored.inputs) as FrozenGame)
-      : freezeGame(database, seasons, fixture, slate, runtime.tuningOverride);
+      : freezeGame(
+          database,
+          seasons,
+          fixture,
+          slate,
+          runtime.tuningOverride,
+          runtime.differentiation,
+        );
     if (!isSimulationEngine(frozen.engine))
       throw new Error(`Unsupported engine version for ${fixture.id}.`);
     const playback = createLeaguePlayback(frozen);
     for (let cursor = 0; cursor < (stored?.cursor ?? 0); cursor++) playback.advance();
-    if (stored && !matchesLiveCheckpoint(playback.snapshot(), stored.snapshot)) {
-      throw new Error(`Checkpoint mismatch for ${fixture.id}.`);
-    }
-    const accelerated = fixture.scheduledAt !== null && fixture.scheduledAt < bootTime;
+    verifyRestoredPlayback(playback, stored, fixture.id);
+    const { accelerated, stage, deadline, wrapupMs } = phaseTiming(
+      { ...runtime, pitchMs: pitchBySeason.get(fixture.seasonId) ?? pitchMs },
+      fixture,
+      stored,
+      now,
+    );
     return {
       frozen,
       stored,
@@ -152,7 +162,9 @@ async function openGames(
         id: fixture.id,
         playback,
         cursor: stored?.cursor ?? 0,
-        nextPitch: now,
+        nextPitch: deadline,
+        stage,
+        wrapupMs,
         pitchMs:
           accelerated || runtime.fastForward ? 0 : (pitchBySeason.get(fixture.seasonId) ?? pitchMs),
       },
@@ -163,11 +175,18 @@ async function openGames(
     .flatMap(({ game, frozen }) => {
       const snapshot = game.playback.snapshot();
       const insert = startGameWrite(game.id, frozen, snapshot);
-      return snapshot.status === 'final'
-        ? [insert, resultWrite(game.id, snapshot.result, now)]
+      return snapshot.status === 'final' && !game.stage
+        ? [
+            insert,
+            resultWrite(game.id, snapshot.result, now),
+            scoutingWrite(game.id),
+            { readinessGameId: game.id },
+            ...notableGameWrites(game.id, game.playback.notablePlays()!),
+            ...game.playback.reviewWrites(game.id),
+          ]
         : [insert];
     });
-  const starts: WriteStatement[] =
+  const starts: WriteOperation[] =
     slate === 1 && newGames.length > 0
       ? [...seasons.values()]
           .filter(({ mode, startedAt }) => mode === 'constant' && startedAt == null)
@@ -176,94 +195,67 @@ async function openGames(
             values: [now, id],
           }))
       : [];
-  const live = prepared.filter(({ game }) => game.playback.snapshot().status === 'playing');
+  const live = prepared.filter(
+    ({ game }) => game.playback.snapshot().status === 'playing' || game.stage,
+  );
+  const stages = prepared
+    .filter(({ stored }) => !stored)
+    .flatMap(({ game }) =>
+      game.stage
+        ? [
+            {
+              sql: "UPDATE league_game_runs SET stage=?,stage_until=?,status='live' WHERE game_id=?",
+              values: [game.stage, game.nextPitch, game.id],
+            },
+          ]
+        : [],
+    );
   await writer.write([
     ...newGames,
+    ...stages,
+    ...prepared.map(({ game }) => resumeTimeWrite(game)),
     ...starts,
     ...(live.length < prepared.length ? pruneHistoryWrites() : []),
   ]);
   return live.map(({ game }) => game);
 }
 
-function freezeGame(
-  database: DatabaseSync,
-  seasons: ReadonlyMap<string, StoredSeason>,
-  fixture: FixtureRow,
-  slate: number,
-  tuningOverride?: LeagueTuningId,
-): FrozenGame {
-  const season = seasons.get(fixture.seasonId);
-  const away = readTeamRoster(database, fixture.awayId);
-  const home = readTeamRoster(database, fixture.homeId);
-  if (!season || !away || !home) throw new Error(`Missing season or roster for ${fixture.id}.`);
-  const tuningProfile = tuningOverride ?? tuningForNewGame(season.engine, season.tuningProfile);
-  const tuning: SimulationTuning = leagueTuningProfiles[tuningProfile];
-  const lineupPolicy = season.engine >= 7 ? tuning.lineup : undefined;
-  const scheduledAt = season.mode === 'real-time' ? (fixture.scheduledAt ?? undefined) : undefined;
-  const inputs = (roster: typeof away, seasonId: string) =>
-    freezeClub(database, roster, seasonId, slate, season.engine, lineupPolicy, scheduledAt);
-  return {
-    ...leagueGameInputs({
-      away: inputs(away, fixture.awaySeasonId ?? season.id),
-      home: inputs(home, season.id),
-      seed: Math.floor(randomFor(season.seed, fixture.id)() * 2 ** 32),
-      phase: fixture.phase,
-      rules: JSON.parse(season.rules) as LeagueRules,
-      tuningProfile,
-      engine: season.engine,
-      lineupPolicy,
-    }),
-    tuningProfile,
-    engine: season.engine,
-    scorerVersion: season.scorerVersion,
-  };
-}
-
-function freezeClub(
-  database: DatabaseSync,
-  roster: NonNullable<ReturnType<typeof readTeamRoster>>,
-  seasonId: string,
-  slate: number,
-  engine: number,
-  lineupPolicy: LineupPolicy | undefined,
-  scheduledAt: number | undefined,
-) {
-  const clubId = roster.team.id;
-  const active = engine >= 5;
-  return {
-    roster: active ? { ...roster, injuredList: readInjuredList(database, clubId) } : roster,
-    gameNumber: teamGameNumber(database, seasonId, slate, clubId),
-    ...(active && { recentPitches: recentPitching(database, clubId) }),
-    ...(engine >= 7 && {
-      pitcherBatting: pitcherBattingExperience(database, clubId),
-      nonDhHome:
-        (
-          JSON.parse(
-            readSeason(database, roster.team.leagueId)?.rules ?? '{}',
-          ) as Partial<LeagueRules>
-        ).designatedHitter === false,
-    }),
-    ...(lineupPolicy && {
-      lineupWorkload: recentLineupWorkload(database, clubId, seasonId, scheduledAt),
-    }),
-    ...(lineupPolicy?.rotation && {
-      rotationWorkload: readRotationWorkload(
-        database,
-        clubId,
-        seasonId,
-        lineupPolicy.rotation,
-        scheduledAt,
-      ),
-    }),
-  };
-}
-
 function advanceDueGame(
   game: CurrentGame,
   now: number,
   acceleratedBatchSize = 24,
-): WriteStatement[] {
+): WriteOperation[] {
   if (game.nextPitch > now) return [];
+  if (game.stage === 'wrapping') {
+    game.closed = true;
+    const snapshot = game.playback.snapshot();
+    return [
+      ...checkpointWrites(
+        game.id,
+        game.cursor,
+        [],
+        snapshot,
+        now,
+        game.playback.pitchingDecisions(),
+        game.playback.notablePlays(),
+      ),
+      ...game.playback.reviewWrites(game.id),
+      {
+        sql: 'UPDATE league_game_runs SET stage=NULL,stage_until=NULL WHERE game_id=?',
+        values: [game.id],
+      },
+    ];
+  }
+  const stageWrites: WriteOperation[] =
+    game.stage === 'warming'
+      ? [
+          {
+            sql: 'UPDATE league_game_runs SET stage=NULL,stage_until=NULL WHERE game_id=?',
+            values: [game.id],
+          },
+        ]
+      : [];
+  game.stage = undefined;
   const before = game.cursor;
   const events = [];
   const count = game.pitchMs === 0 ? acceleratedBatchSize : 1;
@@ -274,12 +266,98 @@ function advanceDueGame(
   const snapshot = game.playback.snapshot();
   game.cursor += events.length;
   game.nextPitch = now + pitchDelay(game.pitchMs, snapshot);
-  return checkpointWrites(
-    game.id,
-    before,
-    events,
-    snapshot,
-    now,
-    game.playback.pitchingDecisions(),
+  if (snapshot.status === 'final' && game.wrapupMs > 0) {
+    game.stage = 'wrapping';
+    game.nextPitch = now + game.wrapupMs;
+    return [
+      ...stageWrites,
+      ...checkpointWrites(
+        game.id,
+        before,
+        events,
+        snapshot,
+        now,
+        game.playback.pitchingDecisions(),
+        game.playback.notablePlays(),
+        true,
+      ),
+      {
+        sql: "UPDATE league_game_runs SET stage='wrapping',stage_until=? WHERE game_id=?",
+        values: [game.nextPitch, game.id],
+      },
+    ];
+  }
+  game.closed = snapshot.status === 'final';
+  return [
+    ...stageWrites,
+    ...checkpointWrites(
+      game.id,
+      before,
+      events,
+      snapshot,
+      now,
+      game.playback.pitchingDecisions(),
+      game.playback.notablePlays(),
+    ),
+    ...(game.closed ? game.playback.reviewWrites(game.id) : []),
+  ];
+}
+
+function phaseTiming(
+  runtime: SlateRuntime,
+  fixture: FixtureRow,
+  stored: ReturnType<typeof readStoredGame>,
+  now: number,
+) {
+  const { database, pitchMs, bootTime } = runtime;
+  const accelerated = Boolean(
+    runtime.fastForward ||
+    pitchMs === 0 ||
+    (!stored && fixture.scheduledAt !== null && fixture.scheduledAt < bootTime),
   );
+  const delays = readPlaybackSettings(database, {
+    leaguePitchMs: pitchMs,
+    roundPauseMs: 30000,
+    exhibitionPitchMs: 1500,
+    warmupMs: 10000,
+    wrapupMs: 2000,
+  });
+  const stage = stored?.stage ?? (stored || accelerated ? undefined : 'warming');
+  const deadline = accelerated
+    ? now
+    : (restoredDeadline(database, fixture.id, stored) ?? (stored ? now : now + delays.warmupMs));
+  return { accelerated, stage, deadline, wrapupMs: accelerated ? 0 : delays.wrapupMs };
+}
+
+function restoredDeadline(
+  database: DatabaseSync,
+  id: string,
+  stored: ReturnType<typeof readStoredGame>,
+) {
+  if (!stored) return undefined;
+  if (typeof stored.stageUntil === 'number') return stored.stageUntil;
+  const pitch = database
+    .prepare('SELECT next_play_at AS deadline FROM league_game_runs WHERE game_id=?')
+    .get(id)?.deadline;
+  return typeof pitch === 'number' ? pitch : undefined;
+}
+
+function verifyRestoredPlayback(
+  playback: ReturnType<typeof createLeaguePlayback>,
+  stored: ReturnType<typeof readStoredGame>,
+  id: string,
+) {
+  if (!stored) return;
+  if (JSON.parse(stored.snapshot).status === 'final' && playback.snapshot().status === 'playing') {
+    if (playback.advance()) throw new Error('Terminal recovery unexpectedly produced a pitch.');
+  }
+  if (!matchesLiveCheckpoint(playback.snapshot(), stored.snapshot))
+    throw new Error(`Checkpoint mismatch for ${id}.`);
+}
+
+function resumeTimeWrite(game: CurrentGame): WriteOperation {
+  return {
+    sql: 'UPDATE league_game_runs SET next_play_at=? WHERE game_id=?',
+    values: [game.closed ? null : Math.ceil(game.nextPitch), game.id],
+  };
 }

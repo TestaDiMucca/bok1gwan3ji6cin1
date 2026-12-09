@@ -1,3 +1,4 @@
+import { PageLayout, PageHeader } from '#components/layout/page';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Breadcrumb } from '#components/navigation/breadcrumb';
 import { LayerControls } from '#components/portraits/layer-controls';
@@ -37,15 +38,15 @@ export function PortraitPreviewPage() {
   }
 
   return (
-    <main className="league-page portrait-preview-page" id="main-content" tabIndex={-1}>
-      <header className="league-heading">
+    <PageLayout className="league-page portrait-preview-page">
+      <PageHeader>
         <Breadcrumb
           links={[{ href: '/exhibition', label: exhibitionCopy.title }]}
           current={copy.title}
         />
         <h1>{copy.title}</h1>
         <p>{copy.intro}</p>
-      </header>
+      </PageHeader>
       <div className="portrait-preview-grid">
         <PortraitExamples
           recipe={recipe}
@@ -114,7 +115,7 @@ export function PortraitPreviewPage() {
           </div>
         </section>
       </div>
-    </main>
+    </PageLayout>
   );
 }
 

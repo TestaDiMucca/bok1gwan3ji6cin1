@@ -12,7 +12,13 @@ export interface AdvancedPlayContext extends PlayContext {
 }
 
 export type GroundPlay =
-  'batterAtFirst' | 'advance' | 'forceAtSecond' | 'forceAtThird' | 'forceAtHome' | 'doublePlay';
+  | 'batterAtFirst'
+  | 'advance'
+  | 'forceAtSecond'
+  | 'forceAtThird'
+  | 'forceAtHome'
+  | 'doublePlay'
+  | 'triplePlay';
 export type ExtraBaseAttempt = 'hold' | 'safe' | 'out';
 
 export interface AdvancementPlan {
@@ -47,6 +53,18 @@ export function resolveAdvancedPlay(
 function resolveGroundBall(context: AdvancedPlayContext, plan: GroundPlay): ResolvedPlay {
   const { batterId, bases, outs } = context;
   const batterOut: Out = { type: 'out', playerId: batterId, kind: 'batterBeforeFirst', base: 1 };
+  if (plan === 'triplePlay' && canTurnTriple(context)) {
+    return orderedPlay(
+      'triplePlay',
+      [null, null, bases[2]],
+      [
+        { type: 'out', playerId: bases[1]!, kind: 'force', base: 3 },
+        { type: 'out', playerId: bases[0]!, kind: 'force', base: 2 },
+        batterOut,
+      ],
+      outs,
+    );
+  }
   if (plan === 'doublePlay' && bases[0] && outs < 2) {
     return resolveForce(context, 2, [batterOut]);
   }
@@ -63,6 +81,10 @@ function resolveGroundBall(context: AdvancedPlayContext, plan: GroundPlay): Reso
     if (runner) placeRunner(runner, baseNumbers[index + 1], destinations, actions);
   }
   return orderedPlay('groundout', destinations, actions, outs);
+}
+
+function canTurnTriple({ bases, outs }: AdvancedPlayContext): boolean {
+  return outs === 0 && bases[0] !== null && bases[1] !== null;
 }
 
 function resolveForce(

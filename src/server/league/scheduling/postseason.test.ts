@@ -17,6 +17,7 @@ it('crowns one durable short-season champion and recovers between the clinch and
   const options = { dataDirectory: directory, leaguePacing: { pitchMs: 0, slatePauseMs: 0 } };
   let app = buildApp(options);
   try {
+    await app.ready();
     await expect
       .poll(() => readStoredPlayoffs(database, 'continental-1')?.championId, { timeout: 8_000 })
       .toBeTruthy();
@@ -64,6 +65,7 @@ it('crowns one durable short-season champion and recovers between the clinch and
     await app.close();
     database.exec('UPDATE season_playoffs SET champion_team_id = NULL');
     app = buildApp(options);
+    await app.ready();
     await expect
       .poll(() => readStoredPlayoffs(database, 'continental-1')?.championId, { timeout: 5_000 })
       .toBe(bracket.champion?.id);

@@ -4,7 +4,7 @@ import type {
   GameBoxScore,
   GameForfeit,
   GameLineScore,
-  GamePitchEvent,
+  GameEvent,
   GamePosition,
   GameResult,
 } from '#models/game-result';
@@ -14,7 +14,7 @@ export const emptyCount: Count = { balls: 0, strikes: 0 };
 export const pitchLimit = 10_000;
 
 export interface GameFrame {
-  readonly event: GamePitchEvent;
+  readonly event: GameEvent;
   readonly position: GamePosition;
   readonly lineScore: GameLineScore;
   readonly boxScore: GameBoxScore;

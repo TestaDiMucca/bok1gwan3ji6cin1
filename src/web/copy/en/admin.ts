@@ -5,15 +5,15 @@ export const adminCopy = {
   updatedClubColors: (count: number) => `Regenerated colors for ${count} clubs.`,
   playback: 'Playback settings',
   playbackHelp:
-    'Delays are in seconds, with a 1-second minimum. An existing round break ends at its scheduled time.',
+    'Delays are in seconds. Warmup defaults to 10 seconds and allows 5–60 seconds. Other fields show their limits. An existing round break ends at its scheduled time.',
   leaguePlayback: 'League playback overrides',
-  leaguePlaybackHelp:
-    'Leave a field blank to use the global setting. Pitch delays apply when a game opens and use the home league for shared games. Round breaks apply to constant play. Paired leagues wait for both breaks.',
   playbackLeague: 'League to configure',
   noPlaybackLeagues: 'Create a league to configure its playback.',
   discardPlayback: 'Discard edits',
   inheritedDelay: (seconds: number) => `Global: ${seconds}`,
   pacing: {
+    warmupMs: 'Pregame warmup (s)',
+    wrapupMs: 'Postgame wrap-up (s)',
     leaguePitchMs: 'League pitch delay (s)',
     roundPauseMs: 'Break between rounds (s)',
     exhibitionPitchMs: 'Exhibition pitch delay (s)',

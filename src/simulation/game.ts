@@ -9,7 +9,7 @@ import type {
   PlayOutcome,
 } from '#models/game-result';
 import { chooseAdvancement } from '#simulation/decisions/advancement';
-import { respondToPitch } from '#simulation/decisions/pitch-contact/batting';
+import { respondToPitch } from '#simulation/decisions/pitch-contact/batting/batting';
 import { resolveContact } from '#simulation/decisions/pitch-contact/contact-geometry';
 import { selectFairBall, type FairBallBias } from '#simulation/decisions/pitch-contact/fair-ball';
 import {
@@ -37,7 +37,7 @@ import { playGameV3, type GameOptions } from './game-v3.ts';
 
 const contactSeedOffset = 1;
 
-export type SimulationEngine = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type SimulationEngine = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
 export function isSimulationEngine(value: unknown): value is SimulationEngine {
   return (
@@ -47,7 +47,8 @@ export function isSimulationEngine(value: unknown): value is SimulationEngine {
     value === 4 ||
     value === 5 ||
     value === 6 ||
-    value === 7
+    value === 7 ||
+    value === 8
   );
 }
 
@@ -60,6 +61,7 @@ export function openingPosition(
 }
 
 export function defaultScorer(engine: SimulationEngine): ScorerVersion {
+  if (engine >= 8) return 4;
   if (engine >= 5) return 3;
   return engine >= 3 ? 2 : 1;
 }
@@ -102,7 +104,9 @@ export function* playGame(
       pitcherBatting,
       engine >= 5 ? tuning.staff : undefined,
       firstBaseCarryDistance,
-      engine >= 7 ? { ...options, emergency: true, fielding: true } : undefined,
+      engine >= 7
+        ? { ...options, emergency: true, fielding: true, incidents: engine >= 8 }
+        : undefined,
     );
   }
   yield* playLegacyGame(fixture, pitchers, tuning, engine);
@@ -117,8 +121,8 @@ function enhancedPitcherBatting(
   const pitcherBats = engine >= 4 && !fixture.rules.designatedHitter;
   const pitcherBatting = pitcherBats || engine >= 7 ? tuning.pitcherBatting : undefined;
   if (pitcherBats) validateNonDhGame(fixture, pitcherBatting);
-  if (engine >= 5 && (!tuning.staff || scorerVersion !== 3))
-    throw new Error(`Simulation engine ${engine} requires staff tuning and scorer 3.`);
+  if (engine >= 5 && (!tuning.staff || scorerVersion !== (engine >= 8 ? 4 : 3)))
+    throw new Error(`Simulation engine ${engine} requires staff tuning and its matching scorer.`);
   return pitcherBatting;
 }
 

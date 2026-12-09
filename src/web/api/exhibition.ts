@@ -1,3 +1,4 @@
+import { worldFetch } from './world-scope.ts';
 import type { ExhibitionUpdate } from '#models/exhibition';
 import type { GamePhase } from '#models/league/league';
 import { leagueApiPath } from './league-path.ts';
@@ -15,7 +16,7 @@ export type SavedGameUpdate = Omit<ExhibitionUpdate, 'snapshot'> & {
 };
 
 async function requestExhibition(path: string, init?: RequestInit): Promise<ExhibitionUpdate> {
-  const response = await fetch(path, init);
+  const response = await worldFetch(path, init);
   if (!response.ok) throw new Error(`Exhibition request failed (${response.status}).`);
   return response.json();
 }
@@ -35,7 +36,7 @@ export interface ScenarioSummary {
 }
 
 export async function readScenarios(signal: AbortSignal): Promise<ScenarioSummary[]> {
-  const response = await fetch('/api/exhibition/scenarios', { signal });
+  const response = await worldFetch('/api/exhibition/scenarios', { signal });
   if (!response.ok) throw new Error(`Scenarios request failed (${response.status}).`);
   return response.json();
 }
@@ -58,7 +59,7 @@ export async function readSavedGame(
       : source === 'tournament'
         ? '/api/exhibition/tournament/games'
         : '/api/exhibition/scenarios';
-  const response = await fetch(`${prefix}/${encodeURIComponent(id)}${query}`, { signal });
+  const response = await worldFetch(`${prefix}/${encodeURIComponent(id)}${query}`, { signal });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Game request failed (${response.status}).`);
   return response.json();

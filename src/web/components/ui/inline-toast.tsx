@@ -10,10 +10,12 @@ export function InlineToast({
   label,
   notice,
   durationMs = 2000,
+  className = '',
 }: {
   label: string;
   notice: ToastNotice | null;
   durationMs?: number;
+  className?: string;
 }) {
   const [expired, expire] = useState<number>();
   const sequence = notice?.sequence;
@@ -23,7 +25,12 @@ export function InlineToast({
     return () => window.clearTimeout(timer);
   }, [sequence, durationMs]);
   return (
-    <div className="ui-inline-toast" role="status" aria-label={label} aria-atomic="true">
+    <div
+      className={`ui-inline-toast ${className}`}
+      role="status"
+      aria-label={label}
+      aria-atomic="true"
+    >
       {notice && sequence !== expired && (
         <div className="ui-toast-content">
           {'message' in notice

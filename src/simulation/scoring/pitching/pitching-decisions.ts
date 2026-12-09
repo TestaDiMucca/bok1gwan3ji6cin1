@@ -1,7 +1,7 @@
 import type { ExhibitionFixture } from '#models/exhibition';
 import type {
   BattingSide,
-  GamePitchEvent,
+  GameEvent,
   GamePosition,
   GameResult,
   PitchingAppearance,
@@ -55,7 +55,7 @@ export function createPitchingDecisionScorer({ away, home, rules }: ExhibitionFi
   let lead: LeadChange | undefined;
   let responsibility: RunnerResponsibility = new Map();
 
-  function enterPitcher(event: GamePitchEvent, before: GamePosition) {
+  function enterPitcher(event: GameEvent, before: GamePosition) {
     const fielding = opposite(event.batting);
     const defense = clubs[fielding];
     if (event.pitcherId && event.pitcherId !== defense.active.id) {
@@ -75,7 +75,7 @@ export function createPitchingDecisionScorer({ away, home, rules }: ExhibitionFi
     return defense.active;
   }
 
-  function replaceRunners(event: GamePitchEvent, bases: Bases): Bases {
+  function replaceRunners(event: GameEvent, bases: Bases): Bases {
     if (!event.substitutions?.length) return bases;
     const adjusted: [string | null, string | null, string | null] = [...bases];
     for (const change of event.substitutions) {
@@ -93,7 +93,7 @@ export function createPitchingDecisionScorer({ away, home, rules }: ExhibitionFi
   }
 
   function record(
-    event: GamePitchEvent,
+    event: GameEvent,
     before: GamePosition,
     after: GamePosition,
     earnedRunsOnPlay = 0,
@@ -103,12 +103,55 @@ export function createPitchingDecisionScorer({ away, home, rules }: ExhibitionFi
     if (event.runnerPlay?.outcome === 'caughtStealing') {
       responsibility = retireResponsibleRunner(responsibility, event.runnerPlay.runnerId);
     }
-    if (!event.play) return;
-    const play = event.play;
+    if (!event.play && !event.incident) return;
+    pitcher.earnedWhilePitching += earnedRunsOnPlay;
+    const allScored: string[] = [];
+    const allOwners = new Map<string, string>();
+    if (event.play)
+      recordAppearance(event.play, event, before, after, pitcher.id, bases, allScored, allOwners);
+    recordIncident(event, allScored, allOwners);
+    const marginBefore = margin(before, event.batting);
+    const marginAfter = margin(after, event.batting);
+    if (marginAfter >= 0) pitcher.preservedLead = false;
+    if (marginAfter === 0) lead = undefined;
+    if (marginBefore <= 0 && marginAfter > 0)
+      lead = takingLead(event.batting, allScored, marginBefore, allOwners);
+  }
+
+  function recordIncident(event: GameEvent, scored: string[], owners: Map<string, string>) {
+    if (!event.incident || (event.play && event.incident.kind === 'uncaughtThirdStrike')) return;
+    for (const action of event.incident.actions) {
+      if (action.type === 'out')
+        responsibility = retireResponsibleRunner(responsibility, action.runnerId);
+      else if (action.to === 4) {
+        const owner = responsibility.get(action.runnerId);
+        if (!owner)
+          throw new Error(`Missing pitching responsibility for runner ${action.runnerId}.`);
+        scored.push(action.runnerId);
+        owners.set(action.runnerId, owner);
+        responsibility = retireResponsibleRunner(responsibility, action.runnerId);
+      }
+    }
+  }
+
+  function recordAppearance(
+    play: PlateAppearanceEvent,
+    event: GameEvent,
+    before: GamePosition,
+    after: GamePosition,
+    pitcherId: string,
+    bases: Bases,
+    allScored: string[],
+    allOwners: Map<string, string>,
+  ) {
     const nextBases =
-      play.batting === after.batting && play.inning === after.inning ? after.bases : emptyBases;
+      event.incident && event.incident.kind !== 'uncaughtThirdStrike'
+        ? appearanceBases(bases, play)
+        : play.batting === after.batting && play.inning === after.inning
+          ? after.bases
+          : emptyBases;
     const { onBase, scored } = pitcherResponsibilityAfterPlay(responsibility, {
-      pitcherId: pitcher.id,
+      pitcherId,
       batterId: play.batterId,
       outcome: play.outcome,
       actions: play.actions,
@@ -117,23 +160,23 @@ export function createPitchingDecisionScorer({ away, home, rules }: ExhibitionFi
       scoredPlayerIds: play.scoredPlayerIds,
     });
     responsibility = onBase;
-    pitcher.earnedWhilePitching += earnedRunsOnPlay;
-    const marginBefore = margin(before, play.batting);
-    const marginAfter = margin(after, play.batting);
-    if (marginAfter >= 0) pitcher.preservedLead = false;
-    if (marginAfter === 0) lead = undefined;
-    if (marginBefore <= 0 && marginAfter > 0) lead = takingLead(play, marginBefore, scored);
+    for (const runner of play.scoredPlayerIds) {
+      allScored.push(runner);
+      const owner = scored.get(runner);
+      if (owner) allOwners.set(runner, owner);
+    }
   }
 
   function takingLead(
-    play: PlateAppearanceEvent,
+    batting: BattingSide,
+    runners: readonly string[],
     previousMargin: number,
     scored: RunnerResponsibility,
   ): LeadChange {
-    const runner = play.scoredPlayerIds[-previousMargin];
+    const runner = runners[-previousMargin];
     const loserOfRecord = scored.get(runner);
     if (!loserOfRecord) throw new Error('The go-ahead runner must be charged to a pitcher.');
-    return { winner: play.batting, winnerOfRecord: clubs[play.batting].active.id, loserOfRecord };
+    return { winner: batting, winnerOfRecord: clubs[batting].active.id, loserOfRecord };
   }
 
   function decisions(result: GameResult): PitchingDecisions | undefined {
@@ -167,6 +210,14 @@ export function createPitchingDecisionScorer({ away, home, rules }: ExhibitionFi
   }
 
   return { record, decisions };
+}
+
+function appearanceBases(before: Bases, play: PlateAppearanceEvent): Bases {
+  const bases: [string | null, string | null, string | null] = [...before];
+  for (const move of play.runners) if (move.from > 0) bases[move.from - 1] = null;
+  for (const move of play.runners)
+    if (move.result === 'safe' && move.to < 4) bases[move.to - 1] = move.playerId;
+  return bases;
 }
 
 function margin(position: GamePosition, batting: BattingSide) {

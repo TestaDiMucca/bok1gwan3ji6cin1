@@ -44,8 +44,6 @@ it('preserves a backup and unrelated files when rebuilding a world with new setu
         'monthly',
         '--month',
         '2025-02',
-        '--time-zone',
-        'America/Los_Angeles',
         '--yes',
       ],
       true,
@@ -100,7 +98,7 @@ it('preserves uploaded art and freezes restored draft branding into reseeded sea
       db.prepare("UPDATE teams SET logo_id=?,primary_color='#235678' WHERE id='north-1'").run(logo);
       db.prepare("UPDATE leagues SET logo_id=?,accent='coast' WHERE id='continental'").run(logo);
       db.prepare(
-        "UPDATE roster_players SET player=json_set(player,'$.portrait.recipe.face','6') WHERE id=?",
+        "UPDATE players SET player=json_set(player,'$.portrait.recipe.face','6') WHERE id=?",
       ).run('north-1-b1');
       saveUploadSettings(db, { quotaBytes: 7_000_000, cleanupEnabled: true });
     }
@@ -115,7 +113,7 @@ it('preserves uploaded art and freezes restored draft branding into reseeded sea
     expect(
       world
         .prepare(
-          "SELECT player ->> '$.portrait.recipe.face' AS face FROM roster_players WHERE id='north-1-b1'",
+          "SELECT player ->> '$.portrait.recipe.face' AS face FROM club_roster WHERE id='north-1-b1'",
         )
         .get()?.face,
     ).toBe('6');

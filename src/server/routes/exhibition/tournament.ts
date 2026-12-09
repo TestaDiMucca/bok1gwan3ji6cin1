@@ -1,10 +1,15 @@
 import type { FastifyInstance } from 'fastify';
 import { createExhibitionTournament } from '#server/exhibition/tournament';
 
-export function registerTournament(app: FastifyInstance, pitchMs: () => number): void {
+export function registerTournament(
+  app: FastifyInstance,
+  pitchMs: () => number,
+  fieldDelayMs: () => number = () => 2_000,
+  paused: () => boolean = () => false,
+): void {
   let session: ReturnType<typeof createExhibitionTournament> | undefined;
   const tournament = () =>
-    (session ??= createExhibitionTournament(pitchMs, (error) => app.log.error(error)));
+    (session ??= createExhibitionTournament(pitchMs, (error) => app.log.error(error), paused));
   app.addHook('onClose', async () => {
     await session?.close();
   });
@@ -28,7 +33,11 @@ export function registerTournament(app: FastifyInstance, pitchMs: () => number):
     ({ params, query }, reply) => {
       const update = tournament().readGame(params.id, query.after);
       if (!update) return reply.code(404).send({ error: 'game-not-found' });
-      return reply.header('cache-control', 'no-store').send({ ...update, phase: 'postseason' });
+      return reply.header('cache-control', 'no-store').send({
+        ...update,
+        phase: 'postseason',
+        fieldInactiveDelayMs: fieldDelayMs(),
+      });
     },
   );
 }

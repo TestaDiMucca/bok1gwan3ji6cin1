@@ -1,4 +1,10 @@
-import { useState } from 'react';
+import { EditorSection } from './editors/editor-section.tsx';
+import { EditorDrillIn, useEditorNavigation } from './editors/editor-dialog.tsx';
+import { AccordionGroup, AccordionSection } from '#components/ui/accordion';
+import { editorCopy } from '#copy/en/editors';
+import type { ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { InlineToast, type ToastNotice } from '#components/ui/inline-toast';
 import { Link } from 'react-router';
 import { managementCopy as copy } from '#copy/en/management';
 import { useManagementRead, useManagementWrite } from '#hooks/use-management';
@@ -34,7 +40,7 @@ export function SeasonDraftForm({
   onPublished,
   locked,
   publishingBlocked,
-  addClub,
+  createClub,
 }: {
   data: SeasonFormData;
   changed: (dirty: boolean) => void;
@@ -42,13 +48,20 @@ export function SeasonDraftForm({
   onPublished: (season: number) => void;
   locked: boolean;
   publishingBlocked: boolean;
-  addClub?: () => void;
+  createClub?: ReactNode;
 }) {
   const { league, draft, clubs, cities } = data;
   const [dirty, setDirty] = useState(false);
   const [preview, setPreview] = useState<Preview>();
   const form = useManagementWrite();
   const calendar = useManagementWrite();
+  const [calendarNotice, setCalendarNotice] = useState<ToastNotice | null>(null);
+  const noticeSequence = useRef(0);
+  useEffect(() => {
+    if (calendar.error)
+      setCalendarNotice({ sequence: ++noticeSequence.current, message: calendar.error });
+    else setCalendarNotice(null);
+  }, [calendar.error]);
   const leagues = useManagementRead<ManagedLeague[]>('/api/manage/leagues');
   const path = `/api/manage/leagues/${league.id}`;
   const busy = locked || form.pending || calendar.pending;
@@ -62,7 +75,9 @@ export function SeasonDraftForm({
       setDirty(false);
       changed(false);
       refresh();
+      return true;
     }
+    return false;
   }
   async function calculate() {
     setPreview(undefined);
@@ -83,54 +98,84 @@ export function SeasonDraftForm({
   }
   return (
     <>
-      <FormPanel
+      <EditorSection
         title={copy.seasonDraft}
-        note={copy.nextSeason}
-        pending={busy}
-        submit={(fields) => void save(fields)}
-        change={() => {
-          setDirty(true);
-          setPreview(undefined);
-          changed(true);
+        disabled={locked}
+        onClose={() => {
+          setDirty(false);
+          changed(false);
         }}
-        status={<SaveStatus {...form} />}
+        summary={
+          <ul className="management-list">
+            {draft.draft.divisions.map((division) => (
+              <li key={division.id}>
+                {division.name} · {division.teams.length}
+              </li>
+            ))}
+          </ul>
+        }
       >
-        <CalendarFields
-          draft={draft.draft}
-          partners={leagues.data?.filter(({ id, archived }) => id !== league.id && !archived)}
-          partnerError={leagues.error}
-          retryPartners={leagues.refresh}
-        />
-        <Rule name="designatedHitter" label={copy.dh} value={draft.draft.rules.designatedHitter} />
-        <Rule
-          name="regularSeasonAutomaticRunner"
-          label={copy.regularRunner}
-          value={draft.draft.rules.regularSeasonAutomaticRunner}
-        />
-        <Rule
-          name="postseasonAutomaticRunner"
-          label={copy.postseasonRunner}
-          value={draft.draft.rules.postseasonAutomaticRunner}
-        />
-        <label>
-          {copy.emergencyPitchingMargin}
-          <input
-            type="number"
-            name="emergencyPitchingMargin"
-            min={1}
-            max={30}
-            defaultValue={draft.draft.rules.emergencyPitchingMargin ?? 8}
-            required
+        <DraftEditorForm
+          title={copy.seasonDraft}
+          note={copy.nextSeason}
+          pending={busy}
+          save={save}
+          change={() => {
+            setDirty(true);
+            setPreview(undefined);
+            changed(true);
+          }}
+          status={<SaveStatus {...form} />}
+        >
+          <AccordionGroup defaultOpen={[editorCopy.calendarRules]}>
+            <AccordionSection title={editorCopy.calendarRules}>
+              <CalendarFields
+                draft={draft.draft}
+                partners={leagues.data?.filter(({ id, archived }) => id !== league.id && !archived)}
+                partnerError={leagues.error}
+                retryPartners={leagues.refresh}
+              />
+              <Rule
+                name="designatedHitter"
+                label={copy.dh}
+                value={draft.draft.rules.designatedHitter}
+              />
+              <Rule
+                name="regularSeasonAutomaticRunner"
+                label={copy.regularRunner}
+                value={draft.draft.rules.regularSeasonAutomaticRunner}
+              />
+              <Rule
+                name="postseasonAutomaticRunner"
+                label={copy.postseasonRunner}
+                value={draft.draft.rules.postseasonAutomaticRunner}
+              />
+              <label>
+                {copy.emergencyPitchingMargin}
+                <input
+                  type="number"
+                  name="emergencyPitchingMargin"
+                  min={1}
+                  max={30}
+                  defaultValue={draft.draft.rules.emergencyPitchingMargin ?? 8}
+                  required
+                />
+              </label>
+            </AccordionSection>
+          </AccordionGroup>
+          <DivisionFields
+            key={draft.revision}
+            divisions={draft.draft.divisions}
+            clubs={clubs}
+            cities={cities}
+            createClub={createClub}
+            createDivision={
+              <NewDivisionForm path={path} revision={draft.revision} refresh={refresh} />
+            }
+            dirty={dirty}
           />
-        </label>
-        <DivisionFields
-          divisions={draft.draft.divisions}
-          clubs={clubs}
-          cities={cities}
-          addClub={addClub}
-          dirty={dirty}
-        />
-      </FormPanel>
+        </DraftEditorForm>
+      </EditorSection>
       <section className="league-panel management-panel">
         <h2>{copy.preview}</h2>
         <button type="button" disabled={busy || dirty} onClick={() => void calculate()}>
@@ -144,6 +189,12 @@ export function SeasonDraftForm({
           {copy.publish}
         </button>
         <SaveStatus {...calendar} />
+        <InlineToast
+          label={copy.scheduleError}
+          notice={calendarNotice}
+          durationMs={5000}
+          className="ui-notification-toast"
+        />
         {!league.canPublish && <p>{league.archived ? copy.archived : copy.needsFinish}</p>}
         {preview && <CalendarPreview value={preview} />}
       </section>
@@ -237,7 +288,6 @@ function CalendarFields({
           <ReadStatus error={partnerError} retry={retryPartners} />
         </div>
       )}
-      <p className="management-wide">{copy.partnerHint}</p>
     </>
   );
 }
@@ -246,13 +296,15 @@ function DivisionFields({
   divisions,
   clubs,
   cities,
-  addClub,
+  createClub,
+  createDivision,
   dirty,
 }: {
   divisions: SeasonDraft['divisions'];
   clubs: readonly ManagedTeam[];
   cities: readonly WorldCity[];
-  addClub?: () => void;
+  createClub?: ReactNode;
+  createDivision: ReactNode;
   dirty: boolean;
 }) {
   const [names, setNames] = useState(() =>
@@ -267,28 +319,52 @@ function DivisionFields({
       <fieldset className="management-fields">
         <legend>{copy.divisions}</legend>
         {divisions.map(({ id }, index) => (
-          <label key={id}>
-            {index === 0 ? copy.divisionOne : copy.divisionTwo}
-            <input
-              name={id}
-              value={names[id]}
-              maxLength={120}
-              required
-              onChange={(event) => {
-                const value = event.target.value;
-                setNames((current) => ({ ...current, [id]: value }));
-              }}
-            />
-          </label>
+          <div className="editor-row" key={id}>
+            <input type="hidden" name={id} value={names[id]} />
+            <span>{names[id]}</span>
+            <EditorDrillIn id={`division-${id}`} title={copy.divisionNumber(index + 1)}>
+              <fieldset className="management-fields">
+                <legend>{editorCopy.division}</legend>
+                <label>
+                  {copy.name}
+                  <input
+                    value={names[id]}
+                    maxLength={120}
+                    required
+                    onChange={(event) =>
+                      setNames((current) => ({ ...current, [id]: event.target.value }))
+                    }
+                  />
+                </label>
+              </fieldset>
+            </EditorDrillIn>
+          </div>
         ))}
+        <div className="management-wide">
+          <EditorDrillIn
+            id="create-division"
+            requiresClean
+            title={copy.addDivision}
+            label={copy.addDivision}
+            disabled={dirty || divisions.length >= 4}
+          >
+            {createDivision}
+          </EditorDrillIn>
+        </div>
       </fieldset>
       <fieldset className="management-fields">
         <legend>{copy.clubs}</legend>
-        {addClub && (
+        {createClub && (
           <div className="management-inline">
-            <button type="button" disabled={dirty} onClick={addClub}>
-              {copy.createClub}
-            </button>
+            <EditorDrillIn
+              id="create-club"
+              requiresClean
+              title={copy.createClub}
+              label={copy.createClub}
+              disabled={dirty}
+            >
+              {createClub}
+            </EditorDrillIn>
             {dirty && <span className="management-subtext">{copy.saveDraftBeforeAddingClub}</span>}
           </div>
         )}
@@ -323,6 +399,7 @@ function ClubAssignment({
   cities: readonly WorldCity[];
 }) {
   const division = divisions.find(({ teams }) => teams.some(({ id }) => id === club.id));
+  const assignment = division?.teams.find(({ id }) => id === club.id);
   const [divisionId, setDivisionId] = useState(division?.id ?? '');
   return (
     <fieldset className="management-club-assignment">
@@ -349,11 +426,32 @@ function ClubAssignment({
         <select
           name={`city:${club.id}`}
           disabled={!divisionId}
-          defaultValue={division?.teams.find(({ id }) => id === club.id)?.cityId ?? club.cityId}
+          defaultValue={assignment?.cityId ?? club.cityId}
         >
-          <CityOptions cities={cities} />
+          <CityOptions
+            cities={cities}
+            classification={club.classification}
+            currentCity={assignment?.cityId ?? club.cityId}
+          />
         </select>
       </label>
+      {!!club.managerOptions?.length && (
+        <label>
+          {copy.manager}{' '}
+          <select
+            name={`manager:${club.id}`}
+            disabled={!divisionId}
+            defaultValue={assignment?.managerId ?? ''}
+          >
+            <option value="">{copy.incumbentManager}</option>
+            {club.managerOptions.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
     </fieldset>
   );
 }
@@ -375,7 +473,11 @@ function draftFromForm(
       name: String(fields.get(id)),
       teams: clubs
         .filter((club) => fields.get(`division:${club.id}`) === id)
-        .map((club) => ({ id: club.id, cityId: String(fields.get(`city:${club.id}`)) })),
+        .map((club) => ({
+          id: club.id,
+          cityId: String(fields.get(`city:${club.id}`)),
+          managerId: String(fields.get(`manager:${club.id}`) ?? '') || undefined,
+        })),
     })),
     rules: {
       regulationInnings: 9,
@@ -426,5 +528,61 @@ function CalendarPreview({ value }: { value: Preview }) {
         </table>
       </div>
     </>
+  );
+}
+
+function DraftEditorForm({
+  save,
+  ...props
+}: Omit<Parameters<typeof FormPanel>[0], 'submit'> & {
+  save: (fields: FormData) => Promise<boolean>;
+}) {
+  const editor = useEditorNavigation();
+  return (
+    <FormPanel
+      {...props}
+      submit={(fields) => {
+        void save(fields).then((saved) => {
+          if (saved) editor?.saved();
+        });
+      }}
+    />
+  );
+}
+
+function NewDivisionForm({
+  path,
+  revision,
+  refresh,
+}: {
+  path: string;
+  revision: number;
+  refresh: () => void;
+}) {
+  const form = useManagementWrite();
+  const editor = useEditorNavigation();
+  async function save(fields: FormData) {
+    const result = await form.write(`${path}/divisions`, 'POST', {
+      revision,
+      name: fields.get('name'),
+    });
+    if (result.ok) {
+      refresh();
+      editor?.finish();
+    }
+  }
+  return (
+    <FormPanel
+      title={copy.addDivision}
+      action={copy.addDivision}
+      submit={(fields) => void save(fields)}
+      pending={form.pending}
+      status={<SaveStatus {...form} />}
+    >
+      <label>
+        {copy.name}
+        <input name="name" maxLength={120} required />
+      </label>
+    </FormPanel>
   );
 }

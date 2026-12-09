@@ -39,14 +39,14 @@ it('fills legacy signed and unsigned players once while preserving saved edits, 
   initializeLeague(db, { seed: 2000, preset: 'short' });
   const [signed, retired] = db
     .prepare(
-      `SELECT id,team_id,player FROM roster_players WHERE
+      `SELECT id,team_id,player FROM club_roster WHERE
     player ->> '$.position'='CF' AND json_array_length(player, '$.secondaryPositions')=1 ORDER BY id LIMIT 2`,
     )
     .all();
   db.prepare(
-    "UPDATE roster_players SET player=json_remove(player,'$.secondaryPositions') WHERE id IN (?,?)",
+    "UPDATE players SET player=json_remove(player,'$.secondaryPositions') WHERE id IN (?,?)",
   ).run(signed.id, retired.id);
-  db.prepare('UPDATE roster_players SET retired=1 WHERE id=?').run(retired.id);
+  db.prepare('UPDATE players SET retired=1 WHERE id=?').run(retired.id);
   const [unsigned, edited, kept] = samples.filter(
     (id) => generateSecondaryPositions(id, 'CF', 'left').length > 0,
   );
@@ -58,7 +58,7 @@ it('fills legacy signed and unsigned players once while preserving saved edits, 
     (id) => id !== young && id !== explicit && generateDhTraining(id, 38, 'left').length === 0,
   )!;
   const insert = db.prepare(
-    "INSERT INTO unsigned_players (id,role,revision,player) VALUES (?,'batter',?,?)",
+    "INSERT INTO players (id,role,revision,player) VALUES (?,'batter',?,?)",
   );
   const legacy = { position: 'CF', throws: 'left', secondaryPositions: [] };
   insert.run(unsigned, 0, JSON.stringify(legacy));
@@ -70,14 +70,14 @@ it('fills legacy signed and unsigned players once while preserving saved edits, 
   insert.run(veteran, 0, JSON.stringify({ ...dh, age: 38 }));
 
   expect(backfillSecondaryPositions(db)).toBe(3);
-  const profile = db.prepare('SELECT player,revision FROM roster_players WHERE id=?');
+  const profile = db.prepare('SELECT player,revision FROM club_roster WHERE id=?');
   expect(JSON.parse(String(profile.get(signed.id)?.player))).toEqual(
     JSON.parse(String(signed.player)),
   );
   expect(profile.get(retired.id)?.revision).toBe(0);
   expect(db.prepare('SELECT revision FROM teams WHERE id=?').get(signed.team_id)?.revision).toBe(1);
   const unsignedProfile = db.prepare(
-    "SELECT player ->> '$.secondaryPositions' AS positions,revision FROM unsigned_players WHERE id=?",
+    "SELECT player ->> '$.secondaryPositions' AS positions,revision FROM players WHERE id=?",
   );
   expect(unsignedProfile.get(unsigned)).toMatchObject({
     positions: JSON.stringify(generateSecondaryPositions(unsigned, 'CF', 'left')),
@@ -89,7 +89,7 @@ it('fills legacy signed and unsigned players once while preserving saved edits, 
     JSON.stringify(generateDhTraining(young, 22, 'left')),
   );
   const youngProfile = JSON.parse(
-    String(db.prepare('SELECT player FROM unsigned_players WHERE id=?').get(young)?.player),
+    String(db.prepare('SELECT player FROM players WHERE id=?').get(young)?.player),
   );
   expect(youngProfile).toMatchObject({
     position: 'DH',

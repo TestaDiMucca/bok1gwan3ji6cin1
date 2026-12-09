@@ -179,13 +179,81 @@ test('standings reveal playoff seeds without replacing games behind', async ({ p
       ],
     }),
   );
+  await page.route('**/team-form**', (route) =>
+    route.fulfill({
+      json: [
+        {
+          teamId: clubs[0].id,
+          wins: 5,
+          losses: 1,
+          lastTen: { wins: 5, losses: 1 },
+          streak: { winning: true, games: 2 },
+          runDifferential: 6,
+        },
+      ],
+    }),
+  );
   await page.goto('/league/standings');
   const table = page.getByRole('table', { name: 'Fixture division' });
   await expect(table.getByRole('columnheader', { name: 'GB', exact: true })).toBeVisible();
+  await expect(table.getByRole('columnheader', { name: 'L10', exact: true })).toBeVisible();
+  await expect(table.getByRole('columnheader', { name: 'STRK', exact: true })).toBeVisible();
   await expect(table.getByRole('columnheader', { name: 'Seed', exact: true })).toBeVisible();
+  await expect(table.getByRole('row').nth(1).getByRole('cell').nth(4)).toHaveText('5–1');
+  await expect(table.getByRole('row').nth(1).getByRole('cell').nth(5)).toHaveText('W2');
   await expect(table.getByRole('link', { name: /Seed 1 · Division winner/ })).toHaveAttribute(
     'href',
     '/league/schedule?panel=playoffs',
   );
   await expect(table.getByRole('row').last().getByRole('cell').last()).toHaveText('–');
 });
+
+for (const width of [390, 1280]) {
+  test(`three-division standings show the wildcard race at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    const fixtureClubs = [...clubs, { ...clubs[0], id: 'fifth', name: 'Fifth Club' }];
+    const standing = (index: number, seed: number, berth: 'division' | 'wildCard') => ({
+      team: fixtureClubs[index],
+      wins: 6 - index,
+      losses: index,
+      percentage: (6 - index) / 6,
+      gamesBack: 0,
+      runsFor: 12,
+      runsAgainst: 6,
+      playoffRace: { seed, berth },
+    });
+    await page.route('**/api/league/standings', (route) =>
+      route.fulfill({
+        json: [
+          {
+            id: 'a',
+            name: 'East',
+            clubs: [standing(0, 1, 'division'), standing(3, 4, 'wildCard')],
+          },
+          {
+            id: 'b',
+            name: 'Central',
+            clubs: [standing(1, 2, 'division'), standing(4, 5, 'wildCard')],
+          },
+          { id: 'c', name: 'West', clubs: [standing(2, 3, 'division')] },
+        ],
+      }),
+    );
+    await page.route('**/team-form**', (route) => route.fulfill({ json: [] }));
+    await page.goto('/league/standings');
+    const tabs = page.getByRole('tablist', { name: 'Standings view' });
+    await expect(page.getByRole('table', { name: 'East' })).toBeVisible();
+    await tabs.getByRole('tab', { name: 'Division' }).focus();
+    await page.keyboard.press('ArrowRight');
+    const leaders = page.getByRole('table', { name: 'Division leaders' });
+    const race = page.getByRole('table', { name: 'Wild card race (1 spot)' });
+    await expect(leaders.getByRole('row')).toHaveCount(4);
+    await expect(race.getByRole('row')).toHaveCount(3);
+    await expect(race.getByRole('row').nth(1)).toContainText('Cedar Point Owls');
+    await expect(race.getByRole('row').nth(2)).toContainText('Fifth Club');
+    await expect(race.getByRole('row').nth(1)).toHaveClass(/wild-card-cutoff/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  });
+}

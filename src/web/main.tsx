@@ -1,11 +1,20 @@
+import { ScrubPage } from '#pages/scrub/scrub';
+import { ManageScrubPage } from '#pages/scrub/manage-scrub';
+import { CityPage } from '#pages/directory/city';
+import { worldBasePath } from '#api/world-scope';
+import { WorldPlayerPage } from '#pages/directory/player';
+import { ManageManagerPage } from '#pages/manage/manage-manager';
+import { ManageManagersPage } from '#pages/manage/manage-managers';
+import { ManagerPage } from '#pages/directory/manager';
 import { lazy, StrictMode, Suspense, useEffect } from 'react';
 import { createBrowserRouter, Route, RouterProvider, Routes, useLocation } from 'react-router';
 import { createRoot } from 'react-dom/client';
 import type { SavedGameRoute } from '#api/exhibition';
 import { RequireEditor, SessionProvider } from '#components/management/session';
 import { SignInPage } from '#pages/sign-in';
+import { ManageCityPage } from '#pages/manage/manage-city';
 import { WorldPage } from '#pages/world';
-import { AccountsPage, ManageHome } from '#pages/manage/manage';
+import { AccountsPage, ManageHome, InstallationAdminPage } from '#pages/manage/manage';
 import { AdminPage } from '#pages/admin';
 import { ManageTeamPage } from '#pages/manage/manage-teams';
 import { SiteHeader } from '#components/navigation/site-header';
@@ -14,6 +23,8 @@ import { leagueCopy } from '#copy/en/league';
 import { LeagueScope } from '#hooks/use-league-scope';
 import { ExhibitionPage } from '#pages/exhibition';
 import { HomePage } from '#pages/home';
+import { TeamsPage } from '#pages/directory/teams';
+import { PlayersPage } from '#pages/directory/players';
 import { LeaguePage, type LeagueRoute } from '#pages/league/league';
 import { LeagueDirectoryPage } from '#pages/league/league-directory';
 import { ExhibitionTournamentPage } from '#pages/playoffs';
@@ -56,16 +67,19 @@ const ManagePlayerBatchPage = lazy(() =>
 const root = document.getElementById('root');
 if (!root) throw new Error('The app root is missing.');
 
-const router = createBrowserRouter([
-  {
-    path: '*',
-    element: (
-      <SessionProvider>
-        <App />
-      </SessionProvider>
-    ),
-  },
-]);
+const router = createBrowserRouter(
+  [
+    {
+      path: '*',
+      element: (
+        <SessionProvider>
+          <App />
+        </SessionProvider>
+      ),
+    },
+  ],
+  { basename: worldBasePath() || '/' },
+);
 createRoot(root).render(
   <StrictMode>
     <RouterProvider router={router} />
@@ -95,12 +109,24 @@ function App() {
       <SiteHeader exhibition={inExhibition} directory={directory} home={home} />
       <Suspense fallback={<p role="status">{leagueCopy.loading}</p>}>
         <Routes>
+          <Route path="/scrub" element={<ScrubPage />} />
+          <Route path="/scrub/players" element={<ScrubPage />} />
+          <Route path="/teams" element={<TeamsPage />} />
+          <Route path="/managers/:id" element={<ManagerPage />} />
+          <Route path="/players" element={<PlayersPage />} />
+          <Route path="/players/:id" element={<WorldPlayerPage />} />
+          <Route path="/cities/:id" element={<CityPage />} />
           <Route path="/exhibition/portraits" element={<PortraitPreviewPage />} />
           <Route path="/world" element={<WorldPage />} />
           <Route path="/sign-in" element={<SignInPage />} />
           <Route element={<RequireEditor admin />}>
+            <Route path="/manage/scrub" element={<ManageScrubPage />} />
             <Route path="/manage/world" element={<WorldPage editing />} />
-            <Route path="/admin" element={<AdminPage />} />
+            <Route path="/manage/world/cities/:id" element={<ManageCityPage />} />
+            <Route path="/admin" element={<InstallationAdminPage />} />
+            <Route path="/manage/world/settings" element={<AdminPage />} />
+            <Route path="/manage/managers" element={<ManageManagersPage />} />
+            <Route path="/manage/managers/:id" element={<ManageManagerPage />} />
             <Route path="/admin/accounts" element={<AccountsPage />} />
           </Route>
           <Route element={<RequireEditor />}>

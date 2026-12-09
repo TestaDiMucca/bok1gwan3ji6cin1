@@ -51,6 +51,7 @@ export function seasonHasChampion(database: DatabaseSync, seasonId: string): boo
 export function readRegularSeasonDecisions(
   database: DatabaseSync,
   seasonId: string,
+  completedOnly = false,
 ): RegularSeasonDecision[] {
   const rows = database
     .prepare(
@@ -60,7 +61,7 @@ export function readRegularSeasonDecisions(
            CASE d.winner WHEN 'home' THEN g.home_team_id WHEN 'away' THEN g.away_team_id END AS winnerId
     FROM season_schedule g
     LEFT JOIN decided_league_games d ON d.game_id = g.id
-    WHERE g.calendar_season_id = ? AND g.phase = 'regular' ORDER BY g.slate, g.calendar_slot
+    WHERE g.calendar_season_id = ? AND g.phase = 'regular' ${completedOnly ? 'AND d.winner IS NOT NULL' : ''} ORDER BY g.slate, g.calendar_slot
   `,
     )
     .all(seasonId);

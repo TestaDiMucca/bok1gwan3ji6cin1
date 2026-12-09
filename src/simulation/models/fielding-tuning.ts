@@ -33,3 +33,15 @@ export interface RangeFieldingTuning {
   readonly setupWindowMs: number;
   readonly recoveryMs: number;
 }
+
+export interface ForceRaceTuning {
+  readonly reactionMs: number;
+  readonly fieldingSpeed: number;
+  readonly speedEffect: number;
+  readonly pickupMs: number;
+  readonly throwSpeed: number;
+  readonly armEffect: number;
+  readonly relayExchangeMs: number;
+  readonly runnerMs: number;
+  readonly raceSpreadMs: number;
+}

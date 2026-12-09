@@ -1,52 +1,29 @@
+import { worldCopy } from '#copy/en/worlds';
 import { UploadSettingsForm } from '#components/management/upload-settings';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import {
-  EditPrompt,
-  FormPanel,
-  ManagementPage,
-  ReadStatus,
-  SaveStatus,
-} from '#components/management/forms';
+import { ManagementPage, ReadStatus, SaveStatus } from '#components/management/forms';
 import { InstantRoundForm } from '#components/management/instant-round';
-import { PlaybackDelayField } from '#components/management/playback-delay-field';
-import { LeaguePlaybackSettings } from '#components/management/league-playback-settings';
 import { adminCopy as copy } from '#copy/en/admin';
 import { managementCopy as labels } from '#copy/en/management';
-import { useManagementRead, useManagementWrite, useUnsavedEdits } from '#hooks/use-management';
-import {
-  playbackLimits,
-  type PlaybackPacing,
-  type PlaybackSettings,
-  type WorldAdministration,
-  type WorldMaintenanceResult,
-} from '#models/admin';
+import { useManagementRead, useManagementWrite } from '#hooks/use-management';
+import { type WorldAdministration, type WorldMaintenanceResult } from '#models/admin';
 
 const path = '/api/manage/admin';
-const pacingFields = Object.keys(playbackLimits) as (keyof PlaybackPacing)[];
 type MaintenanceAction = keyof typeof copy.actions;
 
 export function AdminPage() {
   const read = useManagementRead<WorldAdministration>(path, true);
-  const edits = useUnsavedEdits();
   return (
-    <ManagementPage title={labels.admin} trail={[{ href: '/manage', label: labels.manage }]}>
-      <EditPrompt blocker={edits.blocker} />
+    <ManagementPage
+      title={worldCopy.maintenance}
+      trail={[
+        { href: '/manage', label: labels.manage },
+        { href: '/manage/world', label: labels.world },
+      ]}
+    >
       {(!read.data || read.error) && <ReadStatus error={read.error} retry={read.refresh} />}
       {read.data ? (
         <>
-          <PlaybackForm
-            settings={read.data.settings}
-            changed={(dirty) => edits.mark('globalPlayback', dirty)}
-            refresh={read.refresh}
-          />
-          <LeaguePlaybackSettings
-            leagues={read.data.leagues}
-            global={read.data.settings}
-            refresh={read.refresh}
-            refreshing={read.refreshing || Boolean(read.error)}
-            dirty={Boolean(edits.dirty.leaguePlayback)}
-            changed={(dirty) => edits.mark('leaguePlayback', dirty)}
-          />
           <UploadSettingsForm settings={read.data.uploads} />
           {read.data.maintenanceAvailable && (
             <InstantRoundForm rounds={read.data.rounds} refresh={read.refresh} />
@@ -132,49 +109,6 @@ function PlayerMaintenanceAction({
       <SaveStatus pending={form.pending} error={form.error} />
       {updated !== undefined && <p role="status">{done(updated)}</p>}
     </div>
-  );
-}
-
-function PlaybackForm({
-  settings,
-  changed,
-  refresh,
-}: {
-  settings: PlaybackSettings;
-  changed: (dirty: boolean) => void;
-  refresh: () => void;
-}) {
-  const form = useManagementWrite();
-  const [revision, setRevision] = useState(settings.revision);
-
-  async function save(fields: FormData) {
-    const pacing = Object.fromEntries(
-      pacingFields.map((key) => [key, Math.round(Number(fields.get(key)) * 1000)]),
-    );
-    const response = await form.write<PlaybackSettings>(`${path}/playback`, 'PUT', {
-      ...pacing,
-      revision,
-    });
-    if (response.ok) {
-      setRevision(response.result.revision);
-      changed(false);
-      refresh();
-    }
-  }
-
-  return (
-    <FormPanel
-      title={copy.playback}
-      note={copy.playbackHelp}
-      submit={(fields) => void save(fields)}
-      change={() => changed(true)}
-      status={<SaveStatus {...form} />}
-      pending={form.pending}
-    >
-      {pacingFields.map((key) => (
-        <PlaybackDelayField key={key} field={key} value={settings[key]} />
-      ))}
-    </FormPanel>
   );
 }
 

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { generateLeague } from '#server/seeding/league';
 import { leagueGameInputs } from '#server/league/game/game-inputs';
-import type { GamePitchEvent } from '#models/game-result';
+import type { GameEvent } from '#models/game-result';
 import { createPlayback, type FrozenGame } from './playback.ts';
 
 it.each([
@@ -44,7 +44,7 @@ it.each([
       },
     };
     const uninterrupted = createPlayback(frozen);
-    const frames: { event: GamePitchEvent; checkpoint: string }[] = [];
+    const frames: { event: GameEvent; checkpoint: string }[] = [];
     while (uninterrupted.snapshot().status === 'playing') {
       const event = uninterrupted.advance();
       if (!event) throw new Error('The fixture should finish with an ordinary pitch.');

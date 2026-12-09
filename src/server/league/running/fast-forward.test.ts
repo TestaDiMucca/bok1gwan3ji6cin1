@@ -1,3 +1,8 @@
+import { readSeasonAppearanceForms } from '#server/league/analysis/season-appearances';
+import { publishDraft, readDraft } from '#server/management/leagues/drafts';
+import { readSeason } from '#server/league/repository';
+import { readPlayerCareer } from '#server/league/stats/career/career-repository';
+import type { FrozenGame } from '#server/games/playback';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +24,7 @@ it('stops at the requested regular-season slate and then resumes through a champ
     const advance = (limit: SimulationLimit) =>
       fastForwardLeague(database, file, {
         leagueId: 'continental',
+        tuningOverride: 'differentiation-v1',
         signal: new AbortController().signal,
         slatePauseMs: 30_000,
         limit,
@@ -48,10 +54,50 @@ it('stops at the requested regular-season slate and then resumes through a champ
     expect(Number(expired?.total)).toBeGreaterThan(0);
     expect(readStoredPlayoffs(database, 'continental-1')?.championId).toBeTruthy();
     expect(await advance({ kind: 'complete-season' })).toBe(0);
+    const evaluated = database
+      .prepare(
+        "SELECT player_id,public_report,private_evaluation FROM scouting_evaluations WHERE season_id='continental-1'",
+      )
+      .all();
+    expect(
+      evaluated.some((row) => JSON.parse(String(row.public_report)).total.status === 'ready'),
+    ).toBe(true);
+    for (const row of evaluated.slice(0, 2)) {
+      const career = readPlayerCareer(database, String(row.player_id))!;
+      expect(career.scouting?.games).toBe(30);
+      expect(JSON.stringify(career)).not.toMatch(/worthScore|totalWAR|potential/);
+      expect(JSON.parse(String(row.private_evaluation))).toHaveProperty('totalWAR');
+    }
+    const beforeRollover = database
+      .prepare('SELECT count(*) AS total FROM game_club_reviews')
+      .get()?.total;
+    expect(Number(beforeRollover)).toBeGreaterThan(0);
+    const draft = readDraft(database, 'continental');
+    expect(publishDraft(database, 'continental', draft.revision, undefined).season).toBe(2);
+    expect(readSeason(database)?.number).toBe(2);
+    expect(readPlayerCareer(database, String(evaluated[0].player_id))?.scouting).toBeUndefined();
+    expect(await advance({ kind: 'through-slate', slate: 1 })).toBe(5);
+    const firstNew = database
+      .prepare(
+        "SELECT run.inputs FROM league_game_runs run JOIN scheduled_games g ON g.id=run.game_id WHERE g.season_id='continental-2' ORDER BY g.id LIMIT 1",
+      )
+      .get();
+    const newFrozen = JSON.parse(String(firstNew?.inputs)) as FrozenGame;
+    expect(newFrozen.fixture.differentiation).toEqual({ modifiers: true, quirks: true });
+    expect(
+      Object.values(newFrozen.analysis!.away.subjects).every(
+        ({ appearances }) => appearances === 0,
+      ),
+    ).toBe(true);
+    expect(
+      Object.entries(newFrozen.analysis!.away.subjects)
+        .filter(([id]) => id !== 'team')
+        .every(([, { modifiers }]) => modifiers.length === 0),
+    ).toBe(true);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-});
+}, 10_000);
 
 it('uses the inclusive UTC invocation cutoff and keeps a partially eligible slate open', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-dated-forward-'));
@@ -65,6 +111,10 @@ it('uses the inclusive UTC invocation cutoff and keeps a partially eligible slat
       mode: 'real-time',
       openingDate: '2025-04-01',
     });
+    // A legacy/custom published slate can retain staggered starts after timezone simplification.
+    database.exec(
+      'UPDATE scheduled_games SET scheduled_at=scheduled_at+3600000 WHERE slate=1 AND slot>1',
+    );
     const schedule = database
       .prepare('SELECT id, slate, scheduled_at AS due FROM scheduled_games ORDER BY slate, due')
       .all();
@@ -110,6 +160,7 @@ it('advances both regular-season clocks and records each interleague game once w
     const advance = (through = slate) =>
       fastForwardLeague(database, file, {
         leagueId: 'continental',
+        tuningOverride: 'differentiation-v1',
         signal: new AbortController().signal,
         slatePauseMs: 0,
         limit: { kind: 'through-slate', slate: through },
@@ -131,16 +182,36 @@ it('advances both regular-season clocks and records each interleague game once w
       .all();
     expect(shared).toHaveLength(10);
     expect(shared.every(({ used, expected }) => used === expected)).toBe(true);
+    const reviewAttribution = database
+      .prepare(
+        `SELECT g.id,count(v.club_id) AS reviews,
+      sum(v.season_id = CASE WHEN v.club_id=g.away_team_id THEN coalesce(g.away_season_id,g.season_id) ELSE g.season_id END) AS attributed
+      FROM scheduled_games g JOIN game_club_reviews v ON v.game_id=g.id WHERE g.away_season_id IS NOT NULL GROUP BY g.id`,
+      )
+      .all();
+    expect(reviewAttribution).toHaveLength(shared.length);
+    expect(
+      reviewAttribution.every(({ reviews, attributed }) => reviews === 2 && attributed === 2),
+    ).toBe(true);
 
     const id = String(shared[0].id);
     const clubs = database
-      .prepare('SELECT away_team_id AS away, home_team_id AS home FROM scheduled_games WHERE id=?')
+      .prepare(
+        'SELECT away_team_id AS away, home_team_id AS home,away_season_id AS awaySeason,season_id AS homeSeason FROM scheduled_games WHERE id=?',
+      )
       .get(id)!;
+    expect(
+      Object.keys(readSeasonAppearanceForms(database, String(clubs.away), String(clubs.awaySeason)))
+        .length,
+    ).toBeGreaterThan(0);
+    expect(
+      readSeasonAppearanceForms(database, String(clubs.away), String(clubs.homeSeason)),
+    ).toEqual({});
     const selected = (['away', 'home'] as const).map((side) => {
       const clubId = String(clubs[side]);
       const unavailable = new Set(readInjuredList(database, clubId).map(({ id }) => id));
       const { id: playerId } = database
-        .prepare("SELECT id FROM roster_players WHERE team_id=? AND role='batter' ORDER BY slot")
+        .prepare("SELECT id FROM club_roster WHERE team_id=? AND role='batter' ORDER BY slot")
         .all(clubId)
         .find(({ id }) => !unavailable.has(String(id)))!;
       return { clubId, playerId: String(playerId), side };
@@ -166,7 +237,7 @@ it('advances both regular-season clocks and records each interleague game once w
     expect(
       database
         .prepare(
-          'SELECT count(*) AS injuries FROM club_injuries WHERE originating_game_id=? AND games_out=2',
+          'SELECT count(*) AS injuries FROM player_injuries WHERE originating_game_id=? AND games_out=2',
         )
         .get(id)?.injuries,
     ).toBe(2);

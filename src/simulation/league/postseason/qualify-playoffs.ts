@@ -41,6 +41,16 @@ export function qualifyPlayoffs(
   divisions: readonly LeagueDivision[],
   games: readonly RegularSeasonDecision[],
   seed: number,
+  ranking: 'wins' | 'percentage' = 'percentage',
+): PlayoffSeed[] {
+  return rankPlayoffRace(divisions, games, seed, ranking).slice(0, bracketSize);
+}
+
+export function rankPlayoffRace(
+  divisions: readonly LeagueDivision[],
+  games: readonly RegularSeasonDecision[],
+  seed: number,
+  ranking: 'wins' | 'percentage' = 'percentage',
 ): PlayoffSeed[] {
   const clubs = buildClubs(divisions, games);
   const winners = divisions.map(
@@ -48,6 +58,7 @@ export function qualifyPlayoffs(
       rankClubs(
         clubs.filter(({ divisionId }) => divisionId === id),
         seed,
+        ranking,
       )[0],
   );
   const winnerIds = new Set(winners.map(({ club }) => club.team.id));
@@ -55,6 +66,7 @@ export function qualifyPlayoffs(
   const divisionSeeds = rankClubs(
     winners.map(({ club }) => club),
     seed,
+    ranking,
   );
   const wildCardSlots = bracketSize - winners.length;
   const wildCards =
@@ -62,7 +74,8 @@ export function qualifyPlayoffs(
       ? rankClubs(
           clubs.filter(({ team }) => !winnerIds.has(team.id)),
           seed,
-        ).slice(0, wildCardSlots)
+          ranking,
+        )
       : [];
 
   return [...divisionSeeds, ...wildCards].map(({ club, tiebreak }, index) => {
@@ -121,10 +134,25 @@ function recordDecision(
   home?.games.push({ opponent: awayId, won: winnerId === homeId, inDivision });
 }
 
-function rankClubs(clubs: readonly Club[], seed: number): RankedClub[] {
-  return groupByRecord(clubs, ({ games }) => record(games)).flatMap((group) =>
-    rankTiedClubs(group, seed),
-  );
+function rankClubs(
+  clubs: readonly Club[],
+  seed: number,
+  ranking: 'wins' | 'percentage',
+): RankedClub[] {
+  const groups =
+    ranking === 'wins' ? groupByWins(clubs) : groupByRecord(clubs, ({ games }) => record(games));
+  return groups.flatMap((group) => rankTiedClubs(group, seed));
+}
+
+function groupByWins(clubs: readonly Club[]): Club[][] {
+  const byWins = new Map<number, Club[]>();
+  for (const club of clubs) {
+    const wins = record(club.games).wins;
+    const group = byWins.get(wins) ?? [];
+    group.push(club);
+    byWins.set(wins, group);
+  }
+  return [...byWins].sort(([a], [b]) => b - a).map(([, group]) => group);
 }
 
 function rankTiedClubs(clubs: readonly Club[], seed: number, reason?: Tiebreak): RankedClub[] {

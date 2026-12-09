@@ -1,3 +1,4 @@
+import { PageLayout, PageHeader } from '#components/layout/page';
 import { DirectoryLeagues } from '#components/league/league-directory';
 import { ReadError } from '#components/league/read-error';
 import { leagueCopy as copy } from '#copy/en/league';
@@ -8,15 +9,14 @@ export function LeagueDirectoryPage() {
   const { result, retry } = useLeagueDirectory();
   const leagues = result.status === 'ready' ? (result.value ?? []) : [];
   return (
-    <main className="league-page" id="main-content" tabIndex={-1}>
-      <header className="league-heading">
+    <PageLayout className="league-page">
+      <PageHeader>
         <h1>{copy.directory}</h1>
-      </header>
+      </PageHeader>
       {result.status === 'loading' && <p role="status">{copy.loadingDirectory}</p>}
       {result.status === 'error' && <ReadError message={copy.directoryError} retry={retry} />}
-      {result.status === 'ready' &&
-        (leagues.length ? <DirectoryLeagues leagues={leagues} /> : <EmptyLeagueDirectory />)}
-    </main>
+      {result.status === 'ready' && <DirectoryLeagues leagues={leagues} />}
+    </PageLayout>
   );
 }
 

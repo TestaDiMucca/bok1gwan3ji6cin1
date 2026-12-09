@@ -1,0 +1,322 @@
+import { DeleteAction } from '#components/management/editors/icon-action';
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { useNavigate } from 'react-router';
+import type {
+  CreationOptions,
+  CreationRecord,
+  CreationTeam,
+  LeagueCreation,
+} from '#models/league/creation';
+import type { ManagedLeague } from '#models/management';
+import { emptyLeagueCreation } from '#data/generation/creation-defaults';
+import { generateClubColors } from '#data/generation/club-colors';
+import { useManagementWrite } from '#hooks/use-management';
+import { FormPanel, SaveStatus } from '#components/management/forms';
+import { EditorDrillIn, useEditorNavigation } from '#components/management/editors/editor-dialog';
+import { SelectField } from '#components/ui/controls';
+import { creationCopy as copy } from '#copy/en/creation';
+import { managementCopy } from '#copy/en/management';
+import { CreationIdentity, CreationFormat } from './setup-fields.tsx';
+import { CreationTeamEditor } from './team-editor.tsx';
+import { CreationRosterEditor } from './roster-editor.tsx';
+
+const path = '/api/manage/league-creations';
+export function CreationComposer({
+  initial,
+  options: initialOptions,
+  saved,
+  onCreated,
+  partnerId,
+}: {
+  initial?: CreationRecord;
+  options: CreationOptions;
+  saved: () => void;
+  onCreated: (league: ManagedLeague) => void;
+  partnerId?: string;
+}) {
+  const [id] = useState(() => initial?.id ?? crypto.randomUUID());
+  const [revision, setRevision] = useState(initial?.revision ?? 0);
+  const [value, setValue] = useState(() => {
+    const config = initial?.configuration ?? emptyLeagueCreation(id, initialOptions.worldRevision);
+    const partner = initialOptions.partners.find((entry) => entry.id === partnerId);
+    return partner && !initial
+      ? {
+          ...config,
+          partnerRevision: partner.revision,
+          season: {
+            ...config.season,
+            partner: partner.id,
+            preset: partner.preset,
+            mode: partner.mode,
+            openingDate: partner.openingDate,
+          },
+        }
+      : config;
+  });
+  const [options, setOptions] = useState(initialOptions);
+  const [mode, setMode] = useState<'direct' | 'wizard'>('direct'),
+    [step, setStep] = useState(0);
+  const [template, setTemplate] = useState(
+    initialOptions.partners.find((entry) => entry.id === partnerId)?.template ?? 'continental',
+  );
+  const [uploading, setUploading] = useState(false);
+  const submitting = useRef(false);
+  const form = useManagementWrite(),
+    editor = useEditorNavigation(),
+    navigate = useNavigate();
+  const childDirty = editor?.hasOtherEdits('root') ?? false;
+  const pending = form.pending || uploading;
+  const visible = (index: number) => mode === 'direct' || step === index;
+  function patch(next: Partial<LeagueCreation>) {
+    setValue((current) => ({ ...current, ...next }));
+    editor?.markRoot();
+  }
+  const teamSaved = (team: CreationTeam) =>
+    patch({ teams: value.teams.map((entry) => (entry.id === team.id ? team : entry)) });
+  async function generate() {
+    if (value.teams.length && !window.confirm(copy.confirmGenerate)) return;
+    const result = await form.write<LeagueCreation>(`${path}/preview`, 'POST', {
+      id,
+      seed: value.seed,
+      template,
+      locale: value.locale,
+      name: value.name,
+      classification: value.classification,
+      partnerLeagueId: value.season.partner || undefined,
+      partnerRevision: value.partnerRevision,
+    });
+    if (result.ok)
+      patch({
+        ...result.result,
+        motto: value.motto,
+        color: value.color,
+        accent: value.accent,
+        logoId: value.logoId,
+        portraitCaps: value.portraitCaps,
+        season: value.season,
+      });
+  }
+  async function saveDraft() {
+    if (submitting.current) return;
+    submitting.current = true;
+    try {
+      const result = await form.write<CreationRecord>(`${path}/${id}`, 'PUT', {
+        revision,
+        configuration: value,
+      });
+      if (result.ok) {
+        setRevision(result.result.revision);
+        saved();
+        editor?.finish();
+      }
+    } finally {
+      submitting.current = false;
+    }
+  }
+  async function complete() {
+    if (submitting.current) return;
+    submitting.current = true;
+    try {
+      const result = await form.write<ManagedLeague>(`${path}/${id}/complete`, 'POST', {
+        revision,
+        configuration: value,
+      });
+      if (result.ok) {
+        saved();
+        onCreated(result.result);
+        flushSync(() => editor?.finish());
+        void navigate(`/manage/leagues/${result.result.id}`);
+      }
+    } finally {
+      submitting.current = false;
+    }
+  }
+  async function refreshChoices() {
+    const result = await form.write<CreationOptions>(`${path}/options`, 'GET', undefined);
+    if (!result.ok) return;
+    setOptions(result.result);
+    patch({
+      worldRevision: result.result.worldRevision,
+      partnerRevision: result.result.partners.find((entry) => entry.id === value.season.partner)
+        ?.revision,
+      teams: value.teams.map((team) => ({
+        ...team,
+        cityRevision: result.result.cities.find((city) => city.id === team.cityId)?.revision,
+        managerRevision: result.result.managers.find((manager) => manager.id === team.managerId)
+          ?.revision,
+      })),
+    });
+  }
+  async function addTeam() {
+    const teamId = crypto.randomUUID();
+    const team: CreationTeam = {
+      id: teamId,
+      divisionId: value.divisions[0].id,
+      name: '',
+      abbreviation: '',
+      park: '',
+      motto: '',
+      cityId: '',
+      style: 'balanced',
+      logoId: null,
+      capStyle: '1',
+      jerseyStyle: '1',
+      generation: 0,
+      players: [],
+      ...generateClubColors(Math.random),
+    };
+    const candidate = { ...value, teams: [...value.teams, team] };
+    const result = await form.write<CreationTeam>(`${path}/team-preview`, 'POST', {
+      teamId,
+      configuration: candidate,
+    });
+    if (result.ok) patch({ teams: [...value.teams, result.result] });
+  }
+  return (
+    <FormPanel
+      title={managementCopy.createLeague}
+      noValidate
+      submit={() => void complete()}
+      submitDisabled={childDirty}
+      action={copy.complete}
+      pending={pending}
+      secondaryAction={
+        <>
+          <button type="button" disabled={pending || childDirty} onClick={() => void saveDraft()}>
+            {copy.saveDraft}
+          </button>
+          {mode === 'wizard' && (
+            <>
+              <button
+                type="button"
+                disabled={step === 0}
+                onClick={() => setStep((value) => value - 1)}
+              >
+                {copy.previous}
+              </button>
+              <button
+                type="button"
+                disabled={step === 3}
+                onClick={() => setStep((value) => value + 1)}
+              >
+                {copy.next}
+              </button>
+            </>
+          )}
+        </>
+      }
+      status={<SaveStatus pending={form.pending} error={form.error} />}
+    >
+      <div className="management-wide management-inline">
+        <SelectField
+          label={copy.presentation}
+          value={mode}
+          onChange={(event) => setMode(event.target.value as typeof mode)}
+        >
+          <option value="direct">{copy.direct}</option>
+          <option value="wizard">{copy.wizard}</option>
+        </SelectField>
+        <button type="button" onClick={() => void refreshChoices()}>
+          {copy.choices}
+        </button>
+        <SelectField
+          label={managementCopy.template}
+          value={template}
+          onChange={(event) => setTemplate(event.target.value as typeof template)}
+        >
+          <option value="continental">{managementCopy.continental}</option>
+          <option value="coastal">{managementCopy.coastal}</option>
+          <option value="empty">{managementCopy.empty}</option>
+        </SelectField>
+        <button type="button" disabled={childDirty} onClick={() => void generate()}>
+          {copy.generate}
+        </button>
+      </div>
+      {childDirty && (
+        <p className="management-wide" role="status">
+          {copy.finishChild}
+        </p>
+      )}
+      {mode === 'wizard' && (
+        <nav className="management-wide management-inline" aria-label={copy.presentation}>
+          {copy.steps.map((title, index) => (
+            <button
+              type="button"
+              key={title}
+              aria-current={step === index ? 'step' : undefined}
+              onClick={() => setStep(index)}
+            >
+              {index + 1}. {title}
+            </button>
+          ))}
+        </nav>
+      )}
+      <section className="management-wide" aria-label={copy.steps[0]} hidden={!visible(0)}>
+        <h3>{copy.steps[0]}</h3>
+        <CreationIdentity value={value} patch={patch} busy={setUploading} />
+      </section>
+      <section className="management-wide" aria-label={copy.steps[1]} hidden={!visible(1)}>
+        <h3>{copy.steps[1]}</h3>
+        <CreationFormat value={value} patch={patch} options={options} />
+      </section>
+      <section className="management-wide" aria-label={copy.steps[2]} hidden={!visible(2)}>
+        <h3>{copy.steps[2]}</h3>
+        <button
+          type="button"
+          disabled={value.teams.length >= 24 || value.divisions.length === 0}
+          onClick={() => void addTeam()}
+        >
+          {copy.addTeam}
+        </button>
+        {!value.teams.length && <p>{copy.noTeams}</p>}
+        <ul className="management-list">
+          {value.teams.map((team) => (
+            <li key={team.id}>
+              <span>{team.name || copy.editTeam}</span>
+              <EditorDrillIn id={`setup-team-${team.id}`} title={copy.editTeam}>
+                <CreationTeamEditor team={team} config={value} options={options} save={teamSaved} />
+              </EditorDrillIn>
+              <EditorDrillIn
+                id={`setup-roster-${team.id}`}
+                title={copy.editRoster}
+                label={copy.editStaff}
+              >
+                <CreationRosterEditor
+                  team={team}
+                  config={value}
+                  options={options}
+                  save={teamSaved}
+                />
+              </EditorDrillIn>
+              <DeleteAction
+                label={copy.remove}
+                onClick={() => {
+                  if (window.confirm(copy.confirmRemove))
+                    patch({ teams: value.teams.filter((entry) => entry.id !== team.id) });
+                }}
+              />
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section className="management-wide" aria-label={copy.steps[3]} hidden={!visible(3)}>
+        <h3>{copy.steps[3]}</h3>
+        <p>
+          {value.name || copy.unnamed} · {copy.teams(value.teams.length)}
+        </p>
+        <ul>
+          {value.divisions.map((division) => (
+            <li key={division.id}>
+              {division.name}:{' '}
+              {value.teams
+                .filter((team) => team.divisionId === division.id)
+                .map((team) => team.name)
+                .join(', ')}
+            </li>
+          ))}
+        </ul>
+      </section>
+    </FormPanel>
+  );
+}

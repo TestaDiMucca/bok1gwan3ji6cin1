@@ -30,8 +30,8 @@ it('serves an empty league, then reads the same roster after setup reruns and ho
       );
       database
         .prepare(
-          `UPDATE roster_players SET player = json_set(player, '$.name', ?, '$.firstName', ?, '$.lastName', ?)
-        WHERE team_id = 'north-1' AND role = 'batter' AND slot = 1`,
+          `UPDATE players SET player = json_set(player, '$.name', ?, '$.firstName', ?, '$.lastName', ?)
+        WHERE id IN (SELECT id FROM club_roster WHERE team_id = 'north-1' AND role = 'batter' AND slot = 1)`,
         )
         .run('陳 志明', '志明', '陳');
     } finally {
@@ -88,6 +88,50 @@ it('serves an empty league, then reads the same roster after setup reruns and ho
     expect((await app.inject('/api/exhibition')).json()).toMatchObject({
       snapshot: { status: 'waiting' },
     });
+  } finally {
+    await app.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it('projects a three-division wild card race with unfinished games', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'baseball-race-'));
+  const database = openLeagueDatabase(directory);
+  initializeLeague(database, { seed: 31, preset: 'short' });
+  database
+    .prepare(
+      "INSERT INTO divisions(id, league_id, name, ordinal) VALUES('third', 'continental', 'Third', 3)",
+    )
+    .run();
+  database
+    .prepare(
+      "INSERT INTO season_divisions(season_id, division_id, name, ordinal) VALUES('continental-1', 'third', 'Third', 3)",
+    )
+    .run();
+  database
+    .prepare(
+      "UPDATE season_clubs SET division_id='third' WHERE season_id='continental-1' AND team_id='north-1'",
+    )
+    .run();
+  database.close();
+  const app = buildApp({ dataDirectory: directory });
+  try {
+    const response = await app.inject('/api/league/standings');
+    expect(response.statusCode).toBe(200);
+    const divisions = response.json<import('#models/league/league-stats').DivisionStandings[]>();
+    expect(divisions).toHaveLength(3);
+    expect(
+      divisions
+        .flatMap(({ clubs }) => clubs)
+        .filter(({ playoffRace }) => playoffRace?.berth === 'division'),
+    ).toHaveLength(3);
+    expect(
+      divisions
+        .flatMap(({ clubs }) => clubs)
+        .filter(({ playoffRace }) => playoffRace?.berth === 'wildCard'),
+    ).toHaveLength(7);
+    expect(divisions.every(({ clubs }) => clubs[0].playoffRace?.berth === 'division')).toBe(true);
+    expect((await app.inject('/api/league/standings')).json()).toEqual(divisions);
   } finally {
     await app.close();
     rmSync(directory, { recursive: true, force: true });

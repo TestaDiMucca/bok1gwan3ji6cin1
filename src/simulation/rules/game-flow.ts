@@ -1,5 +1,10 @@
 import type { ExhibitionFixture } from '#models/exhibition';
-import type { BattingSide, PlayOutcome, RunnerPlayEvent } from '#models/game-result';
+import type {
+  BattingSide,
+  IncidentDetail,
+  PlayOutcome,
+  RunnerPlayEvent,
+} from '#models/game-result';
 import { orderedPlay } from './advanced-plays.ts';
 import { isHit, resolvePlay, type Bases, type ResolvedPlay } from './play-resolution.ts';
 
@@ -59,6 +64,75 @@ export function applyRunnerPlay(
     return { state: { ...next, bases: openingState.bases, final: true }, stranded: bases };
   }
   return { state: beginNextHalf(next, fixture), stranded: bases };
+}
+
+/** Apply ordered runner-only actions without consuming the active plate appearance. */
+export function applyPrePitchIncident(
+  state: GameState,
+  incident: IncidentDetail,
+  fixture: ExhibitionFixture,
+) {
+  if (incident.inning !== state.inning || incident.batting !== state.batting || state.final)
+    throw new Error('Incident must occur in the current half inning.');
+  const bases: [string | null, string | null, string | null] = [...state.bases];
+  const actions: IncidentDetail['actions'][number][] = [];
+  const scoredPlayerIds: string[] = [];
+  let outs = state.outs;
+  for (const action of incident.actions) {
+    outs += applyIncidentAction(bases, action, scoredPlayerIds);
+    actions.push(action);
+    if (outs >= 3 || incidentWalkOff(state, fixture, scoredPlayerIds.length)) break;
+  }
+  const next: GameState = {
+    ...state,
+    bases,
+    outs,
+    runs: { ...state.runs, [state.batting]: state.runs[state.batting] + scoredPlayerIds.length },
+  };
+  const retired = new Set(
+    actions.filter((action) => action.type === 'out').map((action) => action.runnerId),
+  );
+  const defense = incident.defense.filter((touch) => !touch.retires || retired.has(touch.retires));
+  const credited =
+    incident.errorAfterActions !== undefined && actions.length <= incident.errorAfterActions
+      ? { ...incident, actions, defense, throwingError: false }
+      : { ...incident, actions, defense };
+  if (next.inning >= fixture.rules.regulationInnings && gameIsOver(next))
+    return {
+      state: { ...next, bases: outs >= 3 ? openingState.bases : next.bases, final: true },
+      credited,
+      stranded: bases,
+      scoredPlayerIds,
+    };
+  if (outs >= 3)
+    return { state: beginNextHalf(next, fixture), credited, stranded: bases, scoredPlayerIds };
+  return { state: next, credited, stranded: bases, scoredPlayerIds };
+}
+
+function applyIncidentAction(
+  bases: [string | null, string | null, string | null],
+  action: IncidentDetail['actions'][number],
+  scored: string[],
+) {
+  if (!action.from || bases[action.from - 1] !== action.runnerId)
+    throw new Error('Incident runner must occupy the recorded base.');
+  bases[action.from - 1] = null;
+  if (action.type === 'out') return 1;
+  if (action.to === 4) scored.push(action.runnerId);
+  else {
+    if (action.to <= action.from || bases[action.to - 1])
+      throw new Error('Invalid runner advance.');
+    bases[action.to - 1] = action.runnerId;
+  }
+  return 0;
+}
+
+function incidentWalkOff(state: GameState, fixture: ExhibitionFixture, scored: number) {
+  return (
+    state.batting === 'home' &&
+    state.inning >= fixture.rules.regulationInnings &&
+    state.runs.home + scored > state.runs.away
+  );
 }
 
 function gameIsOver(state: GameState): boolean {

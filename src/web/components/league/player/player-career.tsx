@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { teamPath } from '#api/league-path';
-import { TabBlock } from '#components/tab-block';
+import { TabBlock } from '#components/layout/tab-block';
 import { SegmentedFilter } from '#components/ui/controls';
 import { leagueCopy as copy } from '#copy/en/league';
 import {
@@ -72,6 +72,9 @@ const pitchingColumns = [
   'strikes',
   'groundOuts',
   'airOuts',
+  'wildPitches',
+  'balks',
+  'pickoffs',
   'whip',
   'era',
 ] as const;
@@ -85,6 +88,7 @@ const fieldingColumns = [
   'assists',
   'errors',
   'doublePlays',
+  'passedBalls',
   'totalChances',
   'fieldingPercentage',
 ] as const;
@@ -101,6 +105,10 @@ export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
     fielding: total.fielding.length > 0,
     pitching: Boolean(total.pitching),
   };
+  const postseasonTotals = player.totals.postseason;
+  const hasPostseasonStats =
+    Boolean(postseasonTotals.batting || postseasonTotals.pitching) ||
+    postseasonTotals.fielding.length > 0;
   const selected = available[category]
     ? category
     : (['batting', 'fielding', 'pitching'] as const).find((entry) => available[entry]);
@@ -117,7 +125,11 @@ export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
             change={selectPhase}
             options={[
               { value: 'regular', label: copy.regularSeason },
-              { value: 'postseason', label: copy.careerPostseason },
+              {
+                value: 'postseason',
+                label: copy.careerPostseason,
+                disabled: !hasPostseasonStats,
+              },
             ]}
           />
         }
@@ -223,10 +235,7 @@ function PitchingHistory({
           row.pitching
             ? [
                 <tr key={`${row.seasonId}/${row.team.id}`}>
-                  <SeasonCells
-                    row={row}
-                    note={row.pitchingRecordPartial ? copy.partialPitcherRecord : undefined}
-                  />
+                  <SeasonCells row={row} />
                   <PitchingCells line={row.pitching} record={row.pitchingRecord} />
                 </tr>,
               ]
@@ -234,9 +243,7 @@ function PitchingHistory({
         )}
         {total.pitching ? (
           <tr>
-            <SeasonCells
-              note={total.pitchingRecordPartial ? copy.partialPitcherRecord : undefined}
-            />
+            <SeasonCells />
             <PitchingCells line={total.pitching} record={total.pitchingRecord} />
           </tr>
         ) : (
@@ -274,6 +281,9 @@ function PitchingCells({
     p.strikes,
     p.groundOuts,
     p.airOuts,
+    p.wildPitches,
+    p.balks,
+    p.pickoffs,
     whip(p)?.toFixed(2),
     earnedRunAverage(p)?.toFixed(2),
   ]);
@@ -346,6 +356,7 @@ function FieldingCells({ line: f }: { line: SeasonFielding }) {
     f.assists,
     f.errors,
     f.doublePlays,
+    f.passedBalls,
     chances,
     rate(percentage),
   ]);

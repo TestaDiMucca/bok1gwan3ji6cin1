@@ -1,3 +1,6 @@
+import { registerLeagueCreations } from './league-creations.ts';
+import { addSetupPlayer } from '#server/management/players/team-setup';
+import { registerManagerManagement } from './managers.ts';
 import { registerArtworkManagement } from './artwork.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
@@ -18,17 +21,20 @@ import {
 } from '#server/management/leagues/clubs';
 import {
   managedLeague,
+  addDraftDivision,
   previewDraft,
   publishDraft,
   readDraft,
   saveDraft,
 } from '#server/management/leagues/drafts';
+import { compatibleLeagueDraft } from '#server/management/leagues/compatible';
 import { conflict, invalid, ManagementError, object } from '#server/management/errors';
 import {
   managedPlayer,
   managedPlayers,
   reorderRoster,
   replacePlayer,
+  rerollManagedPlayer,
   savePlayer,
 } from '#server/management/players/rosters';
 import {
@@ -36,6 +42,7 @@ import {
   namePools,
   previewNames,
   readWorld,
+  readCity,
   saveCity,
   saveWorld,
 } from '#server/management/world/world';
@@ -75,12 +82,14 @@ export function registerManagement(
       return reply.code(500).send({ error: 'The change could not be saved.' });
     });
     registerEditorAuth(scope, db, directBootstrap);
+    registerLeagueCreations(scope, db);
     registerWorldAdministration(scope, db, host);
     registerArtworkManagement(scope, db);
     registerWorld(scope, db);
     registerLeagues(scope, db, host);
     registerClubs(scope, db);
     registerPlayerDirectory(scope, db);
+    registerManagerManagement(scope, db);
   });
 }
 
@@ -112,6 +121,12 @@ function registerWorld(app: FastifyInstance, db: DatabaseSync) {
       2000,
       typeof body.locale === 'string' ? body.locale : 'en-US',
     );
+  });
+  app.get<{ Params: Params }>(`${path}/cities/:id`, (req, reply) => {
+    requireSession(db, req, true);
+    const city = readCity(db, req.params.id);
+    if (!city) return reply.code(404).send({ error: 'City not found.' });
+    return { city };
   });
   app.post(`${path}/cities`, (req) => {
     const { account } = requireSession(db, req, true);
@@ -153,6 +168,7 @@ function registerLeagues(app: FastifyInstance, db: DatabaseSync, host: HostPlayb
       draft: readDraft(db, id),
       clubs: managedTeams(db, id),
       cities: readWorld(db).cities,
+      compatible: compatibleLeagueDraft(db, id),
     };
   });
   app.put<{ Params: Params }>(`${path}/:id`, (req) => {
@@ -193,6 +209,12 @@ function registerLeagues(app: FastifyInstance, db: DatabaseSync, host: HostPlayb
     activity(db, account.username, 'Updated season draft', req.params.id);
     return draft;
   });
+  app.post<{ Params: Params }>(`${path}/:id/divisions`, (req) => {
+    const { account } = requireSession(db, req);
+    const draft = addDraftDivision(db, req.params.id, req.body);
+    activity(db, account.username, 'Added draft division', req.params.id);
+    return draft;
+  });
   app.get<{ Params: Params }>(`${path}/:id/preview`, (req) => {
     requireSession(db, req);
     const { draft } = readDraft(db, req.params.id);
@@ -231,6 +253,9 @@ function registerClubs(app: FastifyInstance, db: DatabaseSync) {
       players: managedPlayers(db, team.id),
       stats,
       draftRevision: draft.revision,
+      draftManager: draft.draft.divisions
+        .flatMap(({ teams }) => teams)
+        .find(({ id }) => id === team.id)?.managerId,
       cities: readWorld(db).cities,
       draftDivisions: draft.draft.divisions.map(({ id, name }) => ({ id, name })),
       draftDivision: draft.draft.divisions.find(({ teams }) =>
@@ -264,6 +289,12 @@ function registerClubs(app: FastifyInstance, db: DatabaseSync) {
     activity(db, account.username, 'Reordered roster', req.params.id);
     return players;
   });
+  app.post<{ Params: Params }>(`${path}/players`, (req, reply) => {
+    const { account } = requireSession(db, req);
+    const player = addSetupPlayer(db, req.params.id, req.body);
+    activity(db, account.username, 'Added setup player', player.id);
+    return reply.code(201).send(player);
+  });
   app.get<{ Params: PlayerParams }>(`${path}/players/:player`, (req) => {
     requireSession(db, req);
     return {
@@ -276,6 +307,12 @@ function registerClubs(app: FastifyInstance, db: DatabaseSync) {
     const { account } = requireSession(db, req);
     const player = savePlayer(db, req.params.id, req.params.player, req.body);
     activity(db, account.username, 'Updated player', player.id);
+    return player;
+  });
+  app.post<{ Params: PlayerParams }>(`${path}/players/:player/reroll`, (req) => {
+    const { account } = requireSession(db, req);
+    const player = rerollManagedPlayer(db, req.params.id, req.params.player, req.body);
+    activity(db, account.username, 'Re-rolled player', player.id);
     return player;
   });
   app.post<{ Params: PlayerParams }>(`${path}/players/:player/replace`, (req) => {

@@ -21,7 +21,13 @@ export function resetCurrentSeasons(db: DatabaseSync, now: number) {
   const { engine, scorerVersion, tuningProfile } = currentSeasonEngine;
   return inTransaction(db, () => {
     db.prepare(
-      `DELETE FROM club_injuries WHERE originating_game_id IN (${games}) OR club_id IN (
+      `DELETE FROM scouting_evaluations WHERE league_id IN (SELECT league_id FROM seasons WHERE id IN (${placeholders}))`,
+    ).run(...ids);
+    db.prepare(`DELETE FROM scouting_refreshes WHERE season_id IN (${placeholders})`).run(...ids);
+    db.prepare(`DELETE FROM notable_plays WHERE game_id IN (${games})`).run(...ids, ...ids);
+    db.prepare(`DELETE FROM notable_game_tracking WHERE game_id IN (${games})`).run(...ids, ...ids);
+    db.prepare(
+      `DELETE FROM player_injuries WHERE originating_game_id IN (${games}) OR club_id IN (
       SELECT team_id FROM season_clubs WHERE season_id IN (${placeholders}))`,
     ).run(...ids, ...ids, ...ids);
     for (const table of ['league_game_events', 'league_game_results', 'league_game_runs']) {
@@ -45,7 +51,11 @@ export function reseedLeagues(db: DatabaseSync, seed: number, preset: SeasonPres
   return inTransaction(db, () => {
     const branding = captureBranding(db);
     db.exec(`
-      DELETE FROM club_injuries;
+      DELETE FROM player_injuries;
+      DELETE FROM scouting_evaluations;
+      DELETE FROM scouting_refreshes;
+      DELETE FROM notable_plays;
+      DELETE FROM notable_game_tracking;
       DELETE FROM league_game_events;
       DELETE FROM league_game_results;
       DELETE FROM league_game_runs;
@@ -59,7 +69,11 @@ export function reseedLeagues(db: DatabaseSync, seed: number, preset: SeasonPres
       UPDATE seasons SET partner_season_id=NULL;
       DELETE FROM seasons;
       DELETE FROM league_drafts;
-      DELETE FROM roster_players;
+      DELETE FROM player_identity_remaps WHERE player_id IN (SELECT player_id FROM player_memberships);
+      CREATE TEMP TABLE reseeded_players AS SELECT DISTINCT player_id FROM player_memberships;
+      DELETE FROM player_memberships;
+      DELETE FROM players WHERE id IN (SELECT player_id FROM reseeded_players);
+      DROP TABLE reseeded_players;
       DELETE FROM teams;
       DELETE FROM divisions;
       DELETE FROM leagues;

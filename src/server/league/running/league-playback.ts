@@ -1,3 +1,4 @@
+import { postgameReviewWrites } from '#server/league/analysis/postgame';
 import type { BattingSide } from '#models/game-result';
 import { createPlayback, type FrozenGame } from '#server/games/playback';
 import { opposite } from '#simulation/rules/substitutions/active-clubs';
@@ -14,9 +15,11 @@ export function createLeaguePlayback(frozen: FrozenGame) {
       const after = playback.snapshot();
       const fielding = opposite(event.batting);
       // Rule 9.17(c) considers earned runs that scored during the outing, including those charged to a predecessor.
-      const earned = event.play?.scoredPlayerIds.length
-        ? earnedRuns(after, fielding) - earnedRuns(before, fielding)
-        : 0;
+      const earned =
+        event.play?.scoredPlayerIds.length ||
+        event.incident?.actions.some((action) => action.type === 'advance' && action.to === 4)
+          ? earnedRuns(after, fielding) - earnedRuns(before, fielding)
+          : 0;
       scorer.record(event, before.position, after.position, earned);
     }
     return event;
@@ -27,7 +30,15 @@ export function createLeaguePlayback(frozen: FrozenGame) {
     return snapshot.status === 'final' ? scorer.decisions(snapshot.result) : undefined;
   }
 
-  return { ...playback, advance, pitchingDecisions };
+  return {
+    ...playback,
+    advance,
+    pitchingDecisions,
+    reviewWrites: (id: string) => {
+      const snapshot = playback.snapshot();
+      return snapshot.status === 'final' ? postgameReviewWrites(id, frozen, snapshot.result) : [];
+    },
+  };
 }
 
 function earnedRuns(

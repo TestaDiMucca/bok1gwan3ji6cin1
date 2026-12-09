@@ -1,16 +1,14 @@
+import { EditorSection } from '#components/management/editors/editor-section';
+import { useEditorNavigation } from '#components/management/editors/editor-dialog';
+import { useFormChanges } from '#hooks/use-form-changes';
+import { PlayerCreationFields } from '#components/management/player/player-core-fields';
 import { Form, Link, useSearchParams } from 'react-router';
 import { useState } from 'react';
 import { MultiSelectDropdown } from '#components/ui/menu-controls';
 import { PlayerStatSummary } from '#components/management/player/player-stat-summary';
-import {
-  EditPrompt,
-  FormPanel,
-  ManagementPage,
-  ReadStatus,
-  SaveStatus,
-} from '#components/management/forms';
+import { FormPanel, ManagementPage, ReadStatus, SaveStatus } from '#components/management/forms';
 import { managementCopy as copy } from '#copy/en/management';
-import { useManagementRead, useManagementWrite, useUnsavedEdits } from '#hooks/use-management';
+import { useManagementRead, useManagementWrite } from '#hooks/use-management';
 import type { PlayerSeasonStats } from '#models/league/league-stats';
 import {
   bulkPlayerDraftLimit,
@@ -23,6 +21,7 @@ const path = '/api/manage/players';
 
 export function ManagePlayersPage() {
   const [query] = useSearchParams();
+  const [created, setCreated] = useState<ManagedPlayer>();
   const read = useManagementRead<{
     entries: (PlayerDirectoryEntry & { stats?: PlayerSeasonStats })[];
     hasNext: boolean;
@@ -30,7 +29,7 @@ export function ManagePlayersPage() {
   const search = query.get('search') ?? '';
   const page = Math.max(1, Number(query.get('page')) || 1);
   const positions = query.getAll('position');
-  const reserve = query.get('reserve');
+  const unsigned = query.get('unsigned') === '1';
   function link(number: number) {
     const next = new URLSearchParams(query);
     next.set('page', String(number));
@@ -38,43 +37,44 @@ export function ManagePlayersPage() {
   }
   return (
     <ManagementPage title={copy.players}>
-      <BulkDraftLaunch />
+      <BulkDraftLaunch
+        onCreated={(player) => {
+          setCreated(player);
+          read.refresh();
+        }}
+      />
       <section className="league-panel management-panel">
         <h2>{copy.playerDirectory}</h2>
         <PlayerDirectoryFilters
           key={JSON.stringify([search, positions])}
           search={search}
           positions={positions}
-          reserve={reserve}
+          unsigned={unsigned}
         />
         {!read.data ? (
           <ReadStatus error={read.error} retry={read.refresh} />
         ) : (
           <>
             <ul className="management-list">
-              {read.data.entries.map(
-                ({ id, name, position, club, retired, stats, reserveLeague }) => (
-                  <li key={id}>
-                    <Link
-                      to={club ? `/manage/teams/${club.id}/players/${id}` : `/manage/players/${id}`}
-                    >
-                      {name}
-                    </Link>
-                    <span className="management-subtext">
-                      {position} ·{' '}
-                      {club?.name ??
-                        (reserveLeague ? copy.unsignedReserve(reserveLeague.name) : copy.unsigned)}
-                      {retired ? ` · ${copy.retired}` : ''}
-                    </span>
-                    {stats && (
-                      <PlayerStatSummary
-                        role={stats.pitching ? 'pitcher' : 'batter'}
-                        season={stats}
-                      />
-                    )}
-                  </li>
-                ),
-              )}
+              {read.data.entries.map(({ id, name, position, club, retired, stats }) => (
+                <li key={id}>
+                  <Link
+                    to={club ? `/manage/teams/${club.id}/players/${id}` : `/manage/players/${id}`}
+                  >
+                    {name}
+                  </Link>
+                  <span className="management-subtext">
+                    {position} · {club?.name ?? copy.unsigned}
+                    {retired ? ` · ${copy.retired}` : ''}
+                  </span>
+                  {stats && (
+                    <PlayerStatSummary
+                      role={stats.pitching ? 'pitcher' : 'batter'}
+                      season={stats}
+                    />
+                  )}
+                </li>
+              ))}
             </ul>
             {read.data.entries.length === 0 && (
               <p className="management-subtext">{copy.noPlayers}</p>
@@ -94,7 +94,12 @@ export function ManagePlayersPage() {
           </>
         )}
       </section>
-      <DraftPlayerForm onCreated={read.refresh} />
+      {created && (
+        <p role="status">
+          <Link to={`/manage/players/${created.id}`}>{String(created.profile.name)}</Link> ·{' '}
+          {copy.unsigned}
+        </p>
+      )}
       <BackfillPanel />
     </ManagementPage>
   );
@@ -103,16 +108,16 @@ export function ManagePlayersPage() {
 function PlayerDirectoryFilters({
   search,
   positions,
-  reserve,
+  unsigned,
 }: {
   search: string;
   positions: string[];
-  reserve: string | null;
+  unsigned: boolean;
 }) {
   const [selected, select] = useState(positions);
   return (
     <Form method="get" className="management-filter management-fields">
-      {reserve && <input type="hidden" name="reserve" value={reserve} />}
+      {unsigned && <input type="hidden" name="unsigned" value="1" />}
       <label>
         {copy.searchPlayers}
         <input name="search" defaultValue={search} maxLength={120} />
@@ -126,15 +131,15 @@ function PlayerDirectoryFilters({
         change={select}
       />
       <button type="submit">{copy.applyFilters}</button>
-      {reserve && <Link to="/manage/players">{copy.allDirectoryPlayers}</Link>}
+      {unsigned && <Link to="/manage/players">{copy.allDirectoryPlayers}</Link>}
     </Form>
   );
 }
 
-function BulkDraftLaunch() {
+function BulkDraftLaunch({ onCreated }: { onCreated: (player: ManagedPlayer) => void }) {
   return (
     <section className="league-panel management-panel">
-      <h2>{copy.draftPlayerBatch}</h2>
+      <h2>{copy.draftPlayers}</h2>
       <Form
         method="get"
         action="/manage/players/bulk"
@@ -152,26 +157,30 @@ function BulkDraftLaunch() {
           />
         </label>
         <button type="submit">{copy.reviewPlayerBatch}</button>
+        <EditorSection inline title={copy.draftPlayer} action={copy.draftSinglePlayer}>
+          <DraftPlayerForm onCreated={onCreated} />
+        </EditorSection>
       </Form>
     </section>
   );
 }
 
-function DraftPlayerForm({ onCreated }: { onCreated: () => void }) {
-  const changes = useUnsavedEdits();
+export function DraftPlayerForm({ onCreated }: { onCreated: (player: ManagedPlayer) => void }) {
+  const changes = useFormChanges();
   const form = useManagementWrite();
+  const editor = useEditorNavigation();
   const [created, setCreated] = useState<ManagedPlayer>();
   async function draft(fields: FormData) {
     const result = await form.write<ManagedPlayer>(path, 'POST', Object.fromEntries(fields));
     if (result.ok) {
       changes.mark('draft', false);
       setCreated(result.result);
-      onCreated();
+      onCreated(result.result);
+      editor?.saved();
     }
   }
   return (
     <>
-      <EditPrompt blocker={changes.blocker} />
       <FormPanel
         key={created?.id}
         title={copy.draftPlayer}
@@ -182,21 +191,7 @@ function DraftPlayerForm({ onCreated }: { onCreated: () => void }) {
         status={<SaveStatus {...form} />}
         submit={(fields) => void draft(fields)}
       >
-        <label>
-          {copy.role}
-          <select name="role">
-            <option value="batter">{copy.positionPlayer}</option>
-            <option value="pitcher">{copy.pitcher}</option>
-          </select>
-        </label>
-        <label>
-          {copy.firstName}
-          <input name="firstName" maxLength={120} />
-        </label>
-        <label>
-          {copy.lastName}
-          <input name="lastName" maxLength={120} />
-        </label>
+        <PlayerCreationFields />
       </FormPanel>
       {created && (
         <p role="status">

@@ -26,6 +26,70 @@ const nonDh = {
   rules: { ...exhibitionFixture.rules, designatedHitter: false },
 };
 
+it.each([true, false])(
+  'uses a dual-role reserve only once, whichever role enters first (DH %s)',
+  (dh) => {
+    const batter = { ...home.lineup[0], battingProfile: { contact: -1, power: -1 } };
+    const startingLineup = dh ? [batter, ...home.lineup.slice(1)] : [batter, ...lineup.slice(1)];
+    const skill = {
+      role: 'batter' as const,
+      position: '2B' as const,
+      bats: 'right' as const,
+      battingProfile: { contact: 1, power: 1 },
+      penaltyScale: 0.5,
+    };
+    const hitter: LineupPlayer = {
+      ...batter,
+      id: 'dual',
+      position: '2B',
+      trainedPitcher: true,
+      twoWay: skill,
+      battingProfile: skill.battingProfile,
+    };
+    const pitcher: AvailablePitcher = { ...arm, id: 'dual', twoWay: skill };
+    const fixture = {
+      ...exhibitionFixture,
+      rules: { ...exhibitionFixture.rules, designatedHitter: dh },
+      home: { ...home, lineup: startingLineup, available: { bench: [hitter], relief: [pitcher] } },
+    };
+    const rules = {
+      ...staff,
+      manager: { ...staff.manager, pinchHitThreshold: -10, defenseThreshold: 10 },
+    };
+    const make = () => createActiveClubs(fixture, rules, createScorecard(fixture, 3), true);
+    const offense = {
+      ...openingState,
+      inning: 8,
+      batting: 'home' as const,
+      runs: { away: 1, home: 0 },
+    };
+    const defense = { ...openingState, inning: 8, batting: 'away' as const };
+
+    const hitterFirst = make();
+    expect(
+      hitterFirst.prepare(offense, true).changes.map(({ incomingId }) => incomingId),
+    ).toContain('dual');
+    for (let i = 0; i < 3; i++) hitterFirst.settle('home', 0, true, false);
+    expect(
+      hitterFirst.prepare(defense, true).changes.map(({ incomingId }) => incomingId),
+    ).not.toContain('dual');
+    expect(hitterFirst.fixture().home.startingPitcher.id).not.toBe('dual');
+
+    const pitcherFirst = make();
+    for (let i = 0; i < 3; i++) pitcherFirst.settle('home', 0, true, false);
+    expect(
+      pitcherFirst.prepare(defense, true).changes.map(({ incomingId }) => incomingId),
+    ).toContain('dual');
+    expect(
+      pitcherFirst.prepare(offense, true).changes.map(({ incomingId }) => incomingId),
+    ).not.toContain('dual');
+    const card = pitcherFirst.fixture().home;
+    expect(card.startingPitcher.id).toBe('dual');
+    expect(new Set(card.lineup.map(({ id }) => id)).size).toBe(9);
+    expect(card.lineup.filter(({ id }) => id === 'dual')).toHaveLength(dh ? 0 : 1);
+  },
+);
+
 it('records both legs of a double switch and delays the new pitcher without advancing the batting cursor', () => {
   const slot = 4;
   const reserve = { ...lineup[slot], id: 'fresh-fielder' };
@@ -81,6 +145,58 @@ it('records both legs of a double switch and delays the new pitcher without adva
     ]),
   );
 });
+
+it('does not choose the incoming pitcher as the fielder in a double switch', () => {
+  const duplicate: LineupPlayer = { ...lineup[4], id: arm.id };
+  const fixture = {
+    ...nonDh,
+    home: { ...home, lineup, available: { bench: [duplicate], relief: [arm] } },
+  };
+  const clubs = createActiveClubs(fixture, staff, createScorecard(fixture, 3));
+  for (let i = 0; i < 3; i++) clubs.settle('home', 0, true, false);
+  const changes = clubs.prepare(
+    { ...openingState, inning: 7, nextBatter: { away: 0, home: 8 } },
+    true,
+  ).changes;
+  expect(changes).toMatchObject([{ incomingId: arm.id, position: 'P' }]);
+  expect(new Set(clubs.fixture().home.lineup.map(({ id }) => id)).size).toBe(9);
+});
+
+it.each(['PH', 'PR'] as const)(
+  'keeps the sole remaining relief pitcher available when considering a pitcher-slot %s',
+  (role) => {
+    const onlyArm = {
+      ...lineup[0],
+      id: arm.id,
+      position: 'DH' as const,
+      battingProfile: { contact: 1, power: 1 },
+      traits: { speed: 1 },
+    };
+    const fixture = {
+      ...nonDh,
+      home: { ...home, lineup, available: { bench: [onlyArm], relief: [arm] } },
+    };
+    const rules = {
+      ...staff,
+      manager: { ...staff.manager, pinchHitThreshold: -10, pinchRunThreshold: -10 },
+    };
+    const clubs = createActiveClubs(fixture, rules, createScorecard(fixture, 3), true);
+    const batting = {
+      ...openingState,
+      inning: 8,
+      batting: 'home' as const,
+      nextBatter: { away: 0, home: role === 'PH' ? 8 : 0 },
+      bases:
+        role === 'PR'
+          ? ([null, home.startingPitcher.id, null] as const)
+          : ([null, null, null] as const),
+      runs: { away: 1, home: 0 },
+    };
+    expect(clubs.prepare(batting, true).changes.map(({ incomingId }) => incomingId)).not.toContain(
+      arm.id,
+    );
+  },
+);
 
 it.each([true, false])(
   'prefers an available bench hitter for a late reliever only with a replacement arm (%s)',

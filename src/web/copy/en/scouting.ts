@@ -1,0 +1,20 @@
+export const scoutingCopy = {
+  heading: 'Grading',
+  trait: 'Trait',
+  rating: 'Rating',
+  pending: 'Awaiting the next scouting review.',
+  notScouted: 'Not scouted',
+  category: 'Contribution',
+  percentile: 'Percentile',
+  grade: 'Grade',
+  categories: {
+    total: 'Total',
+    batting: 'Batting',
+    fielding: 'Fielding',
+    pitching: 'Pitching',
+  },
+  insufficient: 'Insufficient data',
+  unavailable: 'Unavailable',
+  percentileValue: (value: number) => `${value}%`,
+  updated: (relativeTime: string) => `Updated ${relativeTime}`,
+} as const;

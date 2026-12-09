@@ -1,3 +1,6 @@
+import { scrubCopy } from '#copy/en/scrub';
+import { ScrubEntry } from './scrub-entry.tsx';
+import { ClassBadge } from './class-badge.tsx';
 import { IdentityMark } from '#components/portraits/appearance';
 import { Link } from 'react-router';
 import { leaguePath } from '#api/league-path';
@@ -9,12 +12,13 @@ import { LeagueStatus } from './league-labels.tsx';
 export function DirectoryLeagues({ leagues }: { leagues: readonly LeagueDirectoryEntry[] }) {
   return (
     <ul className="league-list league-division-grid league-directory-list">
-      {leagues.map(({ id, name, clubCount, season, accent, logoId }) => (
+      {leagues.map(({ id, name, clubCount, season, accent, color, logoId, classification }) => (
         <li className="league-panel league-directory-card" key={id} data-accent={accent}>
           <h2 className="portrait-identity">
-            <IdentityMark kind="league" identity={{ logoId, accent }} />
+            <IdentityMark kind="league" identity={{ logoId, accent, color }} />
             <Link to={leaguePath(id)}>{name}</Link>
           </h2>
+          <ClassBadge classification={classification} />
           <p>
             {copy.modes[season.mode]} · {copy.teamCount(clubCount)}
           </p>
@@ -29,6 +33,7 @@ export function DirectoryLeagues({ leagues }: { leagues: readonly LeagueDirector
           </p>
         </li>
       ))}
+      <ScrubEntry />
     </ul>
   );
 }
@@ -42,17 +47,18 @@ export function LeagueSwitcher({
   activeId: string;
   panel: string;
 }) {
-  if (leagues.length < 2) return null;
-
   return (
     <NavigationDropdown
       label={copy.switchLeague}
-      options={leagues.map(({ id, name }) => ({
-        id,
-        label: name,
-        to: leaguePath(id, panel),
-        current: id === activeId,
-      }))}
+      options={[
+        ...leagues.map(({ id, name }) => ({
+          id,
+          label: name,
+          to: leaguePath(id, panel),
+          current: id === activeId,
+        })),
+        { id: 'scrub', label: scrubCopy.title, to: '/scrub', current: activeId === 'scrub' },
+      ]}
     />
   );
 }
