@@ -8,8 +8,12 @@
 - Use shared, serializable TypeScript models for the game snapshots and events exchanged by server and client. Validate data at boundaries, keep private engine and database representations local, and derive displayed baseball outcomes from the server's recorded events.
 - Use `async` for I/O and orchestration that waits. Keep pure calculations synchronous. Keep database transactions short, batch long simulation runs to keep the server responsive, and make updates safe to retry where records could otherwise be duplicated.
 - Send league runtime writes through the SQLite worker queue. Save ordered events, the matching cursor and snapshot, and any final result in the same transaction. Wait for committed finals before advancing the slate. Apply bounded backpressure if write acknowledgements lag.
-- Run the project's type, lint, complexity, and test checks as they become available. Use deterministic fixtures for rules and scoring, integration tests for persistence and recovery, and browser tests for important user flows. Use an injected clock for automated pacing checks. Resolve complexity findings by clarifying responsibilities and control flow.
+- For adjustments and features, run focused type, lint, complexity, and test checks for the changed behavior. Reserve full checks, especially large simulation calibrations and comparisons, for slice wrap-up, cleanup, or an explicit request. Use deterministic fixtures for rules and scoring, integration tests for persistence and recovery, and browser tests for important user flows. Use an injected clock for automated pacing checks. Resolve complexity findings by clarifying responsibilities and control flow.
 - Use the [roadmap](IMPLEMENTATION_PLAN.md) for project scope. When present, `.slice-plans/` holds local-only breakdowns and context for the current work.
+
+## Browser test commands
+
+Use `bash scripts/test-browser.sh` for browser tests. Pass test paths and filters as arguments. For a reusable approval, invoke the script by its absolute path and request the prefix `["bash", "<absolute repo path>/scripts/test-browser.sh"]`. Keep Node and browser-cache setup inside the script, not in inline shell assignments. Do not add commands to the approved invocation.
 
 ## Source layout and imports
 
@@ -48,10 +52,13 @@ Keep reusable sampling and name generation under `src/shared/helpers/generation/
 - Verify key flows with keyboard interaction and at narrow and wide widths. Give charts and field views descriptive labels and a readable text equivalent for essential information. Keep visual rendering separate from the rules and scoring that produce the data.
 - Keep the site navigation distinct from league navigation. Put the current slate and season state on the league homepage, with dedicated destinations for detailed schedules, rosters, and stats. Add navigation links as destinations become usable. Reuse the league panels, active-link styles, and table patterns before adding feature-specific variants.
 - Use `TabBlock` for in-page categories such as schedule windows and batting or pitching leaders. Keep its accessible labels, arrow-key navigation, and contained panels consistent across screens.
+- Do not add descriptive text unless asked to
+- For admin/management pages, it is not necessary to be responsive for mobile or tablet. Admin pages should support desktop browser primarily
+- When creating pages or components check if there are existing versions, or layout components available, and re-use them where possible
 
 ## Baseball simulation modules
 
-- Work with a baseball expert sub-agent on every change involving baseball rules, scoring, or simulation. Ask the expert to review the intended behavior and edge cases before implementation, then verify the resulting logic and tests before calling it complete.
+- Work with a baseball expert sub-agent on every change involving adding or modifying baseball rules, scoring, or simulation. Ask the expert to review the intended behavior and edge cases before implementation, then verify the resulting logic and tests before calling it complete.
 - Give game flow, pitch selection and execution, batter decisions and contact, play resolution, and scoring distinct responsibilities. Game flow owns state and sequences the steps. Pitching produces a pitch, the batter module responds to it, play resolution determines what happens on the field, and scoring derives stats from the resulting events.
 - Give each module a small typed input and output. Pass the relevant game context, player traits, tuning values, and seeded randomness explicitly. Keep calculations independent of storage, wall-clock time, and mutable global state so each module can be exercised through its public interface with fixed fixtures and controlled random draws. Use focused functions or classes as the responsibility warrants.
 - Keep tunable probabilities, coefficients, and thresholds in named, typed profiles organized by simulation stage. Keep those profiles separate from baseball rules and player ratings. Let tests and calibration runs supply overrides without changing module code. Record the tuning profile for each started game so restoring it uses the same values after defaults change.
@@ -62,5 +69,9 @@ Keep reusable sampling and name generation under `src/shared/helpers/generation/
 ## Baseball simulation calibration
 
 - Tune simulation factors and weights to league-wide outcomes from the **2025 MLB regular season**. Check runs per game, strikeout and walk rates, home runs, and hit mix. Use **2019** as a separate reference for play before the universal designated hitter, particularly when evaluating leagues where pitchers bat.
-- Compare tuning changes with the same fixtures and seeds, then check the candidate profile with fresh seeds. Record the reference season, league rules, metrics, seeds, and observed effects when changing weights. Use the same simulation modules in live play, accelerated schedules, and calibration runs. Keep the rules and active profile consistent for equivalent games across viewing and scheduling modes.
+- During slice wrap-up, cleanup, or a requested calibration, compare tuning changes with the same fixtures and seeds, then check the candidate profile with fresh seeds. Record the reference season, league rules, metrics, seeds, and observed effects when changing weights. Use the same simulation modules in live play, accelerated schedules, and calibration runs. Keep the rules and active profile consistent for equivalent games across viewing and scheduling modes.
 - Use the [implementation plan](IMPLEMENTATION_PLAN.md) for the slice order and source references. Keep scoring, scheduling, and restart behavior covered as the simulation grows.
+
+## Documentation
+
+Write documentation in ASD-STE100 Simplified Technical English standard.
