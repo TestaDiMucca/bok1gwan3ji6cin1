@@ -1,4 +1,10 @@
 import {
+  catcherPitchMix,
+  catcherPitchTargets,
+  prepareCatcherDefense,
+  type CatcherGuidanceTuning,
+} from '#simulation/decisions/catchers/guidance';
+import {
   coachModifier,
   extendedBatter,
   extendedVelocity,
@@ -19,6 +25,7 @@ import {
   runtimePitcher,
 } from './runtime.ts';
 import { quirkStrength } from './quirks.ts';
+import { shakenPitcher } from './composure.ts';
 
 export function pitchContext(
   fixture: ExhibitionFixture,
@@ -26,6 +33,8 @@ export function pitchContext(
   state: GameState,
   extended?: ExtendedQuirkTuning,
   opening?: ExhibitionFixture,
+  shakenMagnitude?: number,
+  catcherTuning?: CatcherGuidanceTuning,
 ) {
   const switches = fixture.differentiation;
   const policy = fixture.differentiationPolicy;
@@ -41,28 +50,46 @@ export function pitchContext(
     pepTalk: switches?.modifiers && switches.quirks ? player.pepTalk : undefined,
     modifiers: switches?.modifiers ? player.modifiers : undefined,
   });
+  const atHome = <T extends Player>(player: T, home: boolean): T => {
+    const clean = strip(player);
+    const strength =
+      home && switches?.quirks && extended?.homesick ? quirkStrength(clean, 'homesick') : 0;
+    if (!strength || !policy) return clean;
+    return {
+      ...clean,
+      modifiers: [
+        ...(clean.modifiers ?? []),
+        {
+          kind: 'hot',
+          magnitude: policy.formStrength * strength,
+          remainingInnings: state.inning + 1,
+        },
+      ],
+    };
+  };
   const team = (club: ExhibitionTeam): ExhibitionTeam => ({
     ...club,
     modifiers: switches?.modifiers ? club.modifiers : undefined,
   });
   const batter = enabled
     ? runtimeBatter(
-        strip(augment(original, offense)),
+        atHome(augment(original, offense), state.batting === 'home'),
         team(offense),
         clock,
         Boolean(state.bases[1] || state.bases[2]),
         policy!,
       )
     : original;
+  const rawPitcher = shakenPitcher(defense.startingPitcher, shakenMagnitude);
   const basePitcher = enabled
     ? runtimePitcher(
-        strip(augment(defense.startingPitcher, defense)),
+        atHome(augment(rawPitcher, defense), state.batting === 'away'),
         team(defense),
         clock,
         policy!,
         Boolean(state.bases[1] || state.bases[2]),
       )
-    : defense.startingPitcher;
+    : rawPitcher;
   const pitcher =
     extended && switches?.quirks
       ? heroFielding(
@@ -74,7 +101,7 @@ export function pitchContext(
   const lineup = enabled
     ? offense.lineup.map((player) =>
         runtimeBatter(
-          strip(augment(player, offense)),
+          atHome(augment(player, offense), state.batting === 'home'),
           team(offense),
           clock,
           Boolean(state.bases[1] || state.bases[2]),
@@ -85,15 +112,18 @@ export function pitchContext(
   const activeBatter = applyExtendedBatter(batter, defense, state, fixture, opening, extended);
   return {
     offense: { ...offense, lineup: heroLineup(lineup, fixture, extended) },
-    defense: {
-      ...defense,
-      lineup: utilityDefense(
-        heroLineup(fieldersForContext(defense, enabled, switches?.quirks), fixture, extended),
-        fixture,
-        extended,
-      ),
-      startingPitcher: pitcher,
-    },
+    defense: prepareCatcherDefense(
+      {
+        ...defense,
+        lineup: utilityDefense(
+          heroLineup(fieldersForContext(defense, enabled, switches?.quirks), fixture, extended),
+          fixture,
+          extended,
+        ),
+        startingPitcher: pitcher,
+      },
+      catcherTuning,
+    ),
     batter: activeBatter,
     pitcher,
     velocity: enabled ? modifierEffect(pitcher, team(defense), clock, policy!).form * 8 : 0,
@@ -101,9 +131,18 @@ export function pitchContext(
     batting: (tuning: BatterTuning) =>
       enabled ? batterDecisionTuning(batter, team(offense), clock, tuning, policy!) : tuning,
     pitching: (tuning: PitchingTuning) =>
-      enabled ? pitcherDecisionTuning(pitcher, team(defense), clock, tuning, policy!) : tuning,
-    repertoire: (pitches: PitchRepertoire): PitchRepertoire =>
-      extendedRepertoire(pitches, pitcher, Boolean(switches?.quirks), extended),
+      catcherPitchTargets(
+        enabled ? pitcherDecisionTuning(pitcher, team(defense), clock, tuning, policy!) : tuning,
+        defense,
+        activeBatter,
+        catcherTuning,
+      ),
+    repertoire: (pitches: PitchRepertoire, pitching?: PitchingTuning): PitchRepertoire => {
+      const repertoire = extendedRepertoire(pitches, pitcher, Boolean(switches?.quirks), extended);
+      return pitching
+        ? catcherPitchMix(repertoire, pitching, defense, activeBatter, catcherTuning)
+        : repertoire;
+    },
   };
 }
 

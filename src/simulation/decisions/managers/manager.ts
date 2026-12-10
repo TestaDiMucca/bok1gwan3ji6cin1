@@ -4,12 +4,7 @@ import type { ManagerPolicy, StaffTuning } from '#simulation/models/manager-poli
 import type { GameState } from '#simulation/rules/game-flow';
 import { canCover } from '#simulation/rules/substitutions/position-eligibility';
 import { boundedRating } from '#simulation/decisions/pitch-contact/ratings';
-import {
-  mayReplacePitcher,
-  pitcherFatigue,
-  workloadBudget,
-  type Outing,
-} from '#simulation/decisions/workload';
+import { mayReplacePitcher, pitcherExposure, type Outing } from '#simulation/decisions/workload';
 
 export function chooseRelief(
   candidates: readonly AvailablePitcher[],
@@ -42,8 +37,7 @@ export function hookReason(
 ): SubstitutionReason | undefined {
   if (available === 0 || !mayReplacePitcher(outing)) return undefined;
   const policy = tuning.manager;
-  const fatigue =
-    pitcherFatigue(outing.pitches, workloadBudget(pitcher, tuning), tuning) * policy.fatigue;
+  const fatigue = pitcherExposure(pitcher, outing.pitches, tuning).fatigue * policy.fatigue;
   const poorCommand =
     outing.misses.length >= 8
       ? Math.max(0, outing.misses.filter(Boolean).length / outing.misses.length - 0.35)

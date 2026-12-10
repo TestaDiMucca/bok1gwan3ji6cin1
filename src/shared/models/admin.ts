@@ -27,6 +27,7 @@ export interface WorldAdministration {
   readonly maintenanceAvailable: boolean;
   readonly defaultSeed: number;
   readonly rounds: readonly SimulatableRound[];
+  readonly catchUpLeagues: readonly SimulatableRound[];
 }
 
 export interface WorldMaintenanceResult {

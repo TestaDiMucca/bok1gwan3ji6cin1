@@ -50,7 +50,7 @@ export function generateRegularSchedule(
 function validateDivisions(divisions: readonly LeagueDivision[]): string[] {
   const clubIds = divisions.flatMap(({ teams }) => teams.map(({ id }) => id));
   if (
-    divisions.length < 2 ||
+    divisions.length < 1 ||
     divisions.length > 4 ||
     divisions.some(({ teams }) => teams.length === 0) ||
     clubIds.length < 4 ||
@@ -60,7 +60,7 @@ function validateDivisions(divisions: readonly LeagueDivision[]): string[] {
     new Set(divisions.map(({ id }) => id)).size !== divisions.length
   ) {
     throw new Error(
-      'The regular season requires two to four nonempty divisions and an even total of four to twenty-four distinct clubs.',
+      'The regular season requires one to four nonempty divisions and an even total of four to twenty-four distinct clubs.',
     );
   }
   return clubIds;

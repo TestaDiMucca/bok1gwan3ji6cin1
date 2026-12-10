@@ -17,8 +17,9 @@ type Credits = ReturnType<typeof plateAppearanceCredits>;
 
 export type HalfScoringContext = Half & { readonly bases?: GamePosition['bases'] };
 
-function emptyBattingDetails() {
+function emptyBattingDetails(intentionalWalks: boolean) {
   return {
+    ...(intentionalWalks && { intentionalWalks: 0 }),
     plateAppearances: 0,
     hitByPitch: 0,
     sacrificeFlies: 0,
@@ -29,17 +30,26 @@ function emptyBattingDetails() {
   };
 }
 
-function teamDetails(team: ExhibitionFixture['away']) {
+function teamDetails(team: ExhibitionFixture['away'], intentionalWalks: boolean) {
   return {
-    batting: new Map(team.lineup.map(({ id }) => [id, emptyBattingDetails()])),
-    pitching: { earnedRuns: 0, hitBatters: 0 } as { earnedRuns: number; hitBatters: number; wildPitches?: number; balks?: number; pickoffs?: number },
+    batting: new Map(team.lineup.map(({ id }) => [id, emptyBattingDetails(intentionalWalks)])),
+    pitching: { earnedRuns: 0, hitBatters: 0 } as {
+      earnedRuns: number;
+      hitBatters: number;
+      wildPitches?: number;
+      balks?: number;
+      pickoffs?: number;
+    },
     risp: { hits: 0, atBats: 0 },
     leftOnBase: 0,
   };
 }
 
-export function createEnhancedScoring(fixture: ExhibitionFixture) {
-  const teams = { away: teamDetails(fixture.away), home: teamDetails(fixture.home) };
+export function createEnhancedScoring(fixture: ExhibitionFixture, intentionalWalks = false) {
+  const teams = {
+    away: teamDetails(fixture.away, intentionalWalks),
+    home: teamDetails(fixture.home, intentionalWalks),
+  };
   const earned = createEarnedRunTracker();
   let half: (Half & { leftOnBase: number }) | undefined;
 
@@ -63,6 +73,8 @@ export function createEnhancedScoring(fixture: ExhibitionFixture) {
     if (!batter) throw new Error(`Unknown batter ${play.batterId}.`);
 
     batter.plateAppearances++;
+    if (batter.intentionalWalks !== undefined && play.outcome === 'walk' && play.intentionalWalk)
+      batter.intentionalWalks++;
     batter.hitByPitch += credits.hitByPitch;
     batter.sacrificeFlies += credits.sacrificeFlies;
     batter.sacrificeBunts += credits.sacrificeBunts;
@@ -90,12 +102,16 @@ export function createEnhancedScoring(fixture: ExhibitionFixture) {
 
   function recordIncident(incident: IncidentDetail, scoredPlayerIds: readonly string[]) {
     const defense = teams[incident.batting === 'away' ? 'home' : 'away'];
-    const outs = incident.actions.filter((action) => action.type === 'out' && action.from !== 0).length;
+    const outs = incident.actions.filter(
+      (action) => action.type === 'out' && action.from !== 0,
+    ).length;
     halfAt(incident).leftOnBase -= outs + scoredPlayerIds.length;
     defense.pitching.earnedRuns += earned.recordIncident(incident, scoredPlayerIds);
-    if (incident.charge === 'wildPitch') defense.pitching.wildPitches = (defense.pitching.wildPitches ?? 0) + 1;
+    if (incident.charge === 'wildPitch')
+      defense.pitching.wildPitches = (defense.pitching.wildPitches ?? 0) + 1;
     if (incident.charge === 'balk') defense.pitching.balks = (defense.pitching.balks ?? 0) + 1;
-    if (incident.kind === 'pickoff' && outs) defense.pitching.pickoffs = (defense.pitching.pickoffs ?? 0) + outs;
+    if (incident.kind === 'pickoff' && outs)
+      defense.pitching.pickoffs = (defense.pitching.pickoffs ?? 0) + outs;
   }
 
   function finishHalf({ batting, inning }: HalfScoringContext) {
@@ -106,7 +122,7 @@ export function createEnhancedScoring(fixture: ExhibitionFixture) {
 
   function enterBatter(side: BattingSide, id: string) {
     const { batting } = teams[side];
-    if (!batting.has(id)) batting.set(id, emptyBattingDetails());
+    if (!batting.has(id)) batting.set(id, emptyBattingDetails(intentionalWalks));
   }
 
   return {

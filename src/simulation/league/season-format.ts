@@ -1,4 +1,4 @@
-import type { SeasonPreset } from '#models/league/league';
+import type { LeagueRules, SeasonPreset } from '#models/league/league';
 
 const formats = {
   full: { gamesPerClub: 162, semifinalGames: 3, finalGames: 5, interleagueEligible: true },
@@ -7,4 +7,14 @@ const formats = {
 
 export function seasonFormat(preset: SeasonPreset) {
   return formats[preset];
+}
+
+export function seasonPlayoffFormat(
+  preset: SeasonPreset,
+  rules: Pick<LeagueRules, 'playoffFormat'>,
+) {
+  const format = seasonFormat(preset);
+  return rules.playoffFormat === 'single-division-final-three'
+    ? { ...format, teams: 2 as const, finalGames: 3 }
+    : format;
 }

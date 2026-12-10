@@ -1,11 +1,13 @@
 import { leagueTuningProfiles, type LeagueTuningId } from './league-tuning.ts';
 
+// Selects the engine, scorer, and profile frozen into new seasons.
 export const currentSeasonEngine = {
-  engine: 8,
-  scorerVersion: 4,
-  tuningProfile: 'standard-v10',
+  engine: 9,
+  scorerVersion: 5,
+  tuningProfile: 'standard-v14',
 } as const;
 
+/** Selects an engine which determines the tuning profile for new games. */
 export function tuningForNewGame(engine: number, published: string): LeagueTuningId {
   if (!Object.hasOwn(leagueTuningProfiles, published))
     throw new Error('Unknown league tuning profile.');
@@ -15,5 +17,7 @@ export function tuningForNewGame(engine: number, published: string): LeagueTunin
     ['standard-v5', 'standard-v6', 'standard-v7', 'standard-v8'].includes(published)
   )
     return 'standard-v9';
+  if (engine === 9 && ['standard-v11', 'standard-v12', 'standard-v13'].includes(published))
+    return 'standard-v14';
   return published as LeagueTuningId;
 }

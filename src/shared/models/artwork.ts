@@ -2,7 +2,7 @@ import type { PortraitRecipe } from '#data/portraits/catalog';
 
 export type ArtworkKind = 'logo' | 'portrait';
 export const capStyles = ['1', '2'] as const;
-export const jerseyStyles = ['1', '2', '3'] as const;
+export const jerseyStyles = ['1', '2', '3', '4', '5', '6', '7'] as const;
 
 export interface ClubUniform {
   readonly capStyle?: (typeof capStyles)[number];

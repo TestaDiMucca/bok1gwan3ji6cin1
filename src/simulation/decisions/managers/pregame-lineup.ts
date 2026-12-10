@@ -67,10 +67,7 @@ function projectedBatting(
   policy: LineupPolicy,
   workload?: LineupWorkload,
 ): RatedBatter {
-  const contact = player.battingProfile?.contact ?? 0;
-  const power = player.battingProfile?.power ?? 0;
-  const onBase = 0.315 + contact * 0.042 + (player.traits?.reads ?? 0) * 0.016;
-  const slugging = 0.405 + power * 0.075 + contact * 0.034;
+  const { onBase, slugging } = battingProjection(player);
   const season = workload?.seasonBatting.get(player.id);
   if (
     !season ||
@@ -241,6 +238,7 @@ function choosePerformance(
   { policy, workload }: PregameContext,
   score: (player: LineupPlayer) => RatedBatter,
   postseason: number,
+  mayChange: (starter: LineupPlayer, reserve: LineupPlayer) => boolean = () => true,
 ): Adjustment | undefined {
   if (!policy.regulars || !workload) return undefined;
   let threshold = policy.regulars.performanceThreshold * postseason;
@@ -249,7 +247,9 @@ function choosePerformance(
     if (starter.position === 'P') continue;
     const position = starter.position;
     const starterValue = playerValue(starter, position, score(starter));
-    for (const reserve of eligibleReserves(bench, starter, position)) {
+    for (const reserve of eligibleReserves(bench, starter, position).filter((player) =>
+      mayChange(starter, player),
+    )) {
       const sample = workload.seasonBatting.get(reserve.id)?.plateAppearances ?? 0;
       if (
         sample < policy.minimumSeasonPA ||
@@ -381,4 +381,25 @@ function replaceAtSlot(
 
 function identity({ id, name }: LineupPlayer) {
   return { id, name };
+}
+
+/** Shared legal-card stages; legacy orchestration above remains unchanged. */
+export const pregameStages = {
+  chooseRest,
+  secondRest,
+  chooseDhRotation,
+  choosePerformance,
+  chooseMatchup,
+  playerValue,
+  eligibleReserves,
+  preservesCatcher,
+  replaceAtSlot,
+};
+
+export function battingProjection(player: LineupPlayer): RatedBatter {
+  const contact = player.battingProfile?.contact ?? 0;
+  const power = player.battingProfile?.power ?? 0;
+  const onBase = 0.315 + contact * 0.042 + (player.traits?.reads ?? 0) * 0.016;
+  const slugging = 0.405 + power * 0.075 + contact * 0.034;
+  return { onBase, slugging };
 }

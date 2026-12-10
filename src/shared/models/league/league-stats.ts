@@ -43,6 +43,7 @@ export interface DivisionStandings {
 }
 
 export interface SeasonBatting extends Omit<BattingLine, 'playerId'> {
+  readonly intentionalWalks?: number | null;
   readonly games: number;
   readonly homeRuns: number;
   readonly totalBases: number | null;
@@ -77,15 +78,21 @@ export interface PlayerSeasonStats {
   readonly pitching: SeasonPitching | null;
 }
 
-export type SeasonFielding = Omit<FieldingLine, 'playerId' | 'passedBalls'> & { readonly passedBalls?: number | null };
+export type SeasonFielding = Omit<FieldingLine, 'playerId' | 'passedBalls'> & {
+  readonly passedBalls?: number | null;
+};
 export type FieldingAvailability = 'recorded' | 'partial' | 'unavailable';
 
 export interface CareerBatting extends SeasonBatting {
+  readonly leftOnBase?: number | null;
+  readonly rispHits?: number | null;
+  readonly rispAtBats?: number | null;
   readonly doubles: number | null;
   readonly triples: number | null;
 }
 
 export interface CareerPitching extends SeasonPitching {
+  readonly gamesFinished?: number | null;
   readonly appearances: number;
   readonly homeRunsAllowed: number | null;
   readonly battersFaced: number | null;

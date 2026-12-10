@@ -2,8 +2,11 @@ import type { ClubStyle, LeagueRules } from '#models/league/league';
 import type { BatterProfile, PitcherProfile } from '#models/player-profile';
 import type { LeagueTuningId } from '#data/simulation/league-tuning';
 
+// Sets the default seed for a newly created league.
 export const defaultLeagueSeed = 2000;
+// Selects the tuning profile for a new league.
 export const defaultLeagueTuning = 'standard-v3' satisfies LeagueTuningId;
+// Sets the default game rules for a new league.
 export const defaultLeagueRules: LeagueRules = {
   regulationInnings: 9,
   designatedHitter: true,
@@ -11,6 +14,7 @@ export const defaultLeagueRules: LeagueRules = {
   postseasonAutomaticRunner: false,
 };
 
+// Maps club styles to the batting and pitching adjustments used during generation.
 export const clubStyles: Readonly<
   Record<ClubStyle, { batting: BatterProfile; pitching: PitcherProfile }>
 > = {

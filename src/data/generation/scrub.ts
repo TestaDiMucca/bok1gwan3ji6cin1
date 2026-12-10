@@ -1,4 +1,4 @@
-/** Initial scrub identities and rules. These do not create league or club records. */
+/** Sets Scrub's schedule, park, rules, and team identities without creating league records. */
 export const scrubDefaults = {
   schedule: { enabled: true, time: '18:00', lineupLeadMs: 3_600_000 },
   park: 'Scrub Park',

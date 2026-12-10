@@ -423,3 +423,65 @@ it.each([
     expect(scoring.decisions(final)?.savePitcherId).toBe(saved ? 'finisher' : undefined);
   },
 );
+
+it('charges the losing run from a retained inherited-count walk to its credited pitcher', () => {
+  const scorer = createPitchingDecisionScorer(exhibitionFixture);
+  const start = position('away', 1, { away: 0, home: 0 });
+  const walked = position('away', 1, { away: 0, home: 0 }, ['runner', null, null]);
+  scorer.record(
+    {
+      sequence: 1,
+      batting: 'away',
+      inning: 1,
+      batterId: 'runner',
+      pitcherId: 'relief',
+      pitch: { ...pitch, outcome: 'ball' },
+      play: {
+        inning: 1,
+        batting: 'away',
+        batterId: 'runner',
+        outcome: 'walk',
+        outsRecorded: 0,
+        scoredPlayerIds: [],
+        pitches: [],
+        runners: [],
+        defense: [],
+      },
+    },
+    start,
+    walked,
+    0,
+    homeStarter,
+  );
+  const after = position('away', 1, { away: 1, home: 0 }, [null, 'next', null]);
+  scorer.record(
+    {
+      sequence: 2,
+      batting: 'away',
+      inning: 1,
+      batterId: 'next',
+      pitcherId: 'relief',
+      pitch,
+      play: {
+        inning: 1,
+        batting: 'away',
+        batterId: 'next',
+        outcome: 'double',
+        outsRecorded: 0,
+        scoredPlayerIds: ['runner'],
+        pitches: [],
+        runners: [],
+        defense: [],
+      },
+    },
+    walked,
+    after,
+    1,
+  );
+  const final = result(
+    [pitcher(awayStarter, 27, true)],
+    [pitcher(homeStarter, 0, true, 1), pitcher('relief', 27)],
+  );
+  const decisions = scorer.decisions({ ...final, away: { ...final.away, runs: 1 } });
+  expect(decisions?.losingPitcherId).toBe(homeStarter);
+});

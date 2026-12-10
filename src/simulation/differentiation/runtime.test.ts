@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { differentiationPolicy as policy } from '#data/differentiation/policy';
 import { leagueTuningProfiles } from '#data/simulation/league-tuning';
+import { standardV11 } from '#data/simulation/profiles/slice1/standard-v11';
 import { exhibitionFixture } from '#fixtures/exhibition';
 import { playerQuirkCatalog } from '#data/differentiation/quirks';
 import { openingState } from '#simulation/rules/game-flow';
@@ -15,6 +16,59 @@ const quirk = (key: (typeof playerQuirkCatalog)[number]['key']) => ({
   ...original,
   quirks: [{ key, strength: 1 }],
   seasonAppearances: 0,
+});
+
+it('applies the homesick quirk as hot form only to the home side', () => {
+  const home = {
+    ...exhibitionFixture.home,
+    lineup: exhibitionFixture.home.lineup.map((player) => ({
+      ...player,
+      quirks: [{ key: 'homesick', strength: 1 }] as const,
+    })),
+    startingPitcher: {
+      ...exhibitionFixture.home.startingPitcher,
+      quirks: [{ key: 'homesick', strength: 1 }] as const,
+    },
+  };
+  const fixture = {
+    ...exhibitionFixture,
+    home,
+    differentiationPolicy: policy,
+    differentiation: { modifiers: false, quirks: true },
+  };
+  const enabled = standardV11.v3.extendedQuirks;
+  const legacyPitcher = pitchContext(fixture, home, openingState);
+  const homePitcher = pitchContext(fixture, home, openingState, enabled);
+  expect(homePitcher.pitcher.pitchingProfile!.command).toBeGreaterThan(
+    legacyPitcher.pitcher.pitchingProfile!.command!,
+  );
+  expect(homePitcher.velocity).toBeGreaterThan(legacyPitcher.velocity);
+  const hotPitcher = {
+    ...home.startingPitcher,
+    quirks: [],
+    modifiers: [{ kind: 'hot', magnitude: policy.formStrength, remainingInnings: 9 }] as const,
+  };
+  const hotFixture = {
+    ...fixture,
+    differentiation: { modifiers: true, quirks: true },
+    home: { ...home, startingPitcher: hotPitcher },
+  };
+  const hot = pitchContext(hotFixture, hotFixture.home, openingState, enabled);
+  expect(homePitcher.pitcher.pitchingProfile?.command).toBe(hot.pitcher.pitchingProfile?.command);
+  expect(homePitcher.velocity).toBe(hot.velocity);
+  const homeBattingState = { ...openingState, batting: 'home' as const };
+  const legacyBatter = pitchContext(fixture, fixture.away, homeBattingState);
+  const homeBatter = pitchContext(fixture, fixture.away, homeBattingState, enabled);
+  expect(homeBatter.batter.battingProfile!.contact).toBeGreaterThan(
+    legacyBatter.batter.battingProfile!.contact!,
+  );
+  const disabled = { ...fixture, differentiation: { modifiers: false, quirks: false } };
+  expect(pitchContext(disabled, home, openingState, enabled).pitcher).toEqual(
+    pitchContext(disabled, home, openingState).pitcher,
+  );
+  expect(pitchContext(fixture, fixture.away, openingState, enabled).batter).toEqual(
+    legacyPitcher.batter,
+  );
 });
 
 it('generates deterministic eligible catalog entries and rejects conflicting or invalid grants', () => {

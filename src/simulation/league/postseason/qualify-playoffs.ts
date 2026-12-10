@@ -42,8 +42,9 @@ export function qualifyPlayoffs(
   games: readonly RegularSeasonDecision[],
   seed: number,
   ranking: 'wins' | 'percentage' = 'percentage',
+  entrants: 2 | 4 = 4,
 ): PlayoffSeed[] {
-  return rankPlayoffRace(divisions, games, seed, ranking).slice(0, bracketSize);
+  return rankPlayoffRace(divisions, games, seed, ranking).slice(0, entrants);
 }
 
 export function rankPlayoffRace(
@@ -90,11 +91,11 @@ function buildClubs(
   games: readonly RegularSeasonDecision[],
 ): Club[] {
   if (
-    divisions.length < 2 ||
+    divisions.length < 1 ||
     divisions.length > bracketSize ||
     divisions.some(({ teams }) => teams.length === 0)
   ) {
-    throw new Error('Playoff qualification requires two to four nonempty divisions.');
+    throw new Error('Playoff qualification requires one to four nonempty divisions.');
   }
   const clubs = divisions.flatMap(({ id, teams }) =>
     teams.map((team): Club => ({ team, divisionId: id, games: [] })),

@@ -26,3 +26,17 @@ function hslHex(hue: number, saturation: number, lightness: number) {
   }
   return '#' + [0, 8, 4].map(channel).join('');
 }
+
+export function complementaryClubColor(primary: string) {
+  const channels = primary
+    .slice(1)
+    .match(/../g)
+    ?.map((part) => parseInt(part, 16) / 255) ?? [0, 0, 0];
+  const [r, g, b] = channels;
+  const max = Math.max(r, g, b),
+    min = Math.min(r, g, b),
+    delta = max - min;
+  if (delta < 0.05) return max > 0.5 ? '#000000' : '#ffffff';
+  const hue = max === r ? (g - b) / delta : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+  return hslHex((hue * 60 + 540) % 360, 62, 74);
+}

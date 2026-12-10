@@ -1,8 +1,51 @@
 import { expect, it } from 'vitest';
 import { standardV3 } from '#data/simulation/profiles/standard-v3';
 import { standardV10 } from '#data/simulation/profiles/slice1/standard-v10';
+import { standardV11 } from '#data/simulation/profiles/slice1/standard-v11';
+import { randomFor } from '#helpers/generation/selection';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import { playGame } from './game.ts';
+
+it('waives a delayed balk when an intentional fourth ball and steal advance everyone', () => {
+  const tuning = {
+    ...standardV11,
+    v3: {
+      ...standardV11.v3,
+      intentionalWalk: {
+        ...standardV11.v3.intentionalWalk,
+        minimumInning: 1,
+        maximumMargin: 100,
+        minimumAdvantage: -100,
+        probability: 1,
+      },
+      stealThird: { ...standardV11.v3.stealThird, attempt: 0.2, safe: 1 },
+      incidents: {
+        ...standardV11.v3.incidents,
+        balk: 0.1,
+        delayedBalkChance: 1,
+        pickoffAttempt: 0,
+        wildPitch: 0,
+        passedBall: 0,
+      },
+    },
+  };
+  let found = false;
+  for (let seed = 1; seed <= 300 && !found; seed++) {
+    const frames = playGame({ ...exhibitionFixture, seed }, exhibitionPitching, tuning, 9);
+    for (const { event } of frames) {
+      if (
+        event.pitch?.intentional &&
+        event.play?.outcome === 'walk' &&
+        event.runnerPlay?.outcome === 'stolenBase' &&
+        randomFor(seed, `${event.sequence}/pre/balk`)() < 0.1
+      ) {
+        found = true;
+        break;
+      }
+    }
+  }
+  expect(found).toBe(true);
+});
 
 it('records no wild-pitch charge when sampled loose-pitch advances are all declined', () => {
   const tuning = {

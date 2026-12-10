@@ -59,7 +59,7 @@ describe('fixed ten-club regular season', () => {
     }
     expect(generateRegularSchedule(divisions, 2001, 'short')).not.toEqual(games);
     expect(() => generateRegularSchedule([divisions[0]], 2000, 'full')).toThrow(
-      'two to four nonempty divisions',
+      'one to four nonempty divisions',
     );
   });
 

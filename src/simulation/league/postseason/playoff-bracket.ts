@@ -14,6 +14,17 @@ export function projectPlayoffs(
   games: readonly PlayoffGame[],
 ): { bracket: PlayoffBracket; nextGames: readonly PlayoffMatchup[] } {
   const bySeed = new Map(seeds.map((entry) => [entry.seed, entry]));
+  if (format.teams === 2) {
+    const final = readSeries('final', format.finalGames, games, bySeed.get(1), bySeed.get(2));
+    const bracket = {
+      seeds: [...seeds].sort((a, b) => a.seed - b.seed),
+      series: [final],
+      champion: final.winner?.team,
+    };
+    if (games.some(({ status }) => status?.state !== 'final')) return { bracket, nextGames: [] };
+    const next = nextMatchup(final);
+    return { bracket, nextGames: next ? [next] : [] };
+  }
   const first = readSeries(
     'semifinal-1',
     format.semifinalGames,

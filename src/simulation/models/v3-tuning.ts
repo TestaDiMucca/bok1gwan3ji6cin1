@@ -29,6 +29,14 @@ export interface IncidentTuning {
 }
 
 export interface V3Tuning {
+  readonly composure?: import('#simulation/differentiation/composure').ComposureTuning;
+  readonly intentionalWalk?: {
+    readonly minimumInning: number;
+    readonly maximumMargin: number;
+    readonly minimumAdvantage: number;
+    readonly probability: number;
+    readonly carefulBonus: number;
+  };
   readonly incidents?: IncidentTuning;
   readonly extendedQuirks?: import('#simulation/differentiation/extended/extended-quirks').ExtendedQuirkTuning;
   readonly forceRace?: ForceRaceTuning;

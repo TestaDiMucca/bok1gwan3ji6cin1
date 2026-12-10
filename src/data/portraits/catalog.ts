@@ -20,6 +20,7 @@ export const hairColors = {
   auburn: ['#8a5142', '#60322b'],
   chestnut: ['#65483c', '#402f29'],
   ash: ['#77746d', '#504d4b'],
+  silver: ['#b7b7b7', '#8c8c8c'],
   espresso: ['#43362f', '#302824'],
   black: ['#333137', '#232228'],
 } as const satisfies Record<string, TonalPair>;
@@ -48,6 +49,7 @@ export interface PortraitColors {
   readonly secondary: string;
 }
 
+// Sets the fallback portrait used when a player has no saved appearance.
 export const neutralPortrait: PortraitRecipe = {
   face: '1',
   eyes: '1',
@@ -62,6 +64,7 @@ export const neutralPortrait: PortraitRecipe = {
   hairColor: 'chestnut',
 };
 
+// Sets the fallback jersey colors when a team has no saved colors.
 export const neutralUniform: PortraitColors = { primary: '#58615f', secondary: '#e4d6bb' };
 
 type PieceSection = 'piece' | 'back' | 'front';
@@ -97,8 +100,28 @@ export function portraitOptions(catalog: PortraitCatalog, slot: PortraitSlot): s
   return optionalSlots.has(slot) ? ['none', ...ids] : ids;
 }
 
+/** Counts unique portrait combinations. */
+export function portraitOptionCounts(catalog: PortraitCatalog) {
+  const slots = Object.keys(portraitSlots) as PortraitSlot[];
+  const options = Object.fromEntries(
+    slots.map((slot) => [slot, portraitOptions(catalog, slot)]),
+  ) as Record<PortraitSlot, string[]>;
+  const totalAvailableOptions =
+    slots.reduce((total, slot) => total + options[slot].length, 0) +
+    Object.keys(skinTones).length +
+    Object.keys(hairColors).length;
+  const nonClothingCombinations =
+    slots
+      .filter((slot) => slot !== 'cap' && slot !== 'jersey')
+      .reduce((total, slot) => total * options[slot].length, 1) *
+    Object.keys(skinTones).length *
+    Object.keys(hairColors).length;
+  return { totalAvailableOptions, nonClothingCombinations };
+}
+
+/** Controls which portrait pieces are more common during random generation. */
 export const portraitWeights: Partial<Record<PortraitSlot, Readonly<Record<string, number>>>> = {
-  accessory: { none: 40, '3': 0.5, '7': 0.5, '8': 0.35 },
+  accessory: { none: 40, '3': 0.5, '7': 0.5, '8': 0.35, '11': 0.5, '12': 0.5 },
   eyes: { '9': 0.5, '10': 0.5, '11': 0.5 },
   mouth: { '13': 0.15 },
 };
@@ -137,10 +160,10 @@ export function portraitPieces(catalog: PortraitCatalog, recipe: PortraitRecipe)
     piece(catalog, 'hair', recipe.hair, 'back'),
     piece(catalog, 'necks', '1'),
     piece(catalog, 'faces', recipe.face),
-    piece(catalog, 'facial-hair', recipe.facialHair),
     piece(catalog, 'eyes', recipe.eyes),
     piece(catalog, 'noses', recipe.nose),
     piece(catalog, 'mouths', recipe.mouth),
+    piece(catalog, 'facial-hair', recipe.facialHair),
     piece(catalog, 'hair', recipe.hair, 'front'),
     piece(catalog, 'accessories', recipe.accessory),
     piece(catalog, 'caps', recipe.cap),

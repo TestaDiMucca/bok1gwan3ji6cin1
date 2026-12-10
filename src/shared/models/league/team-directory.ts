@@ -3,6 +3,7 @@ import type { LeagueTeamSummary } from './league.ts';
 export interface DirectoryTeam extends LeagueTeamSummary {
   readonly divisionPlace?: number;
   readonly tied?: boolean;
+  readonly pending?: boolean;
 }
 
 export interface DirectoryLeague {

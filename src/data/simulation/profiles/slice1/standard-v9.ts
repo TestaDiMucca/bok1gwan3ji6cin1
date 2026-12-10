@@ -3,6 +3,7 @@ import { standardV8 } from '../standard-v8.ts';
 import { contactPhysics, forceRace, pitchMatchup } from './matchup-tuning.ts';
 import { additionalTagUps } from './play-tuning.ts';
 
+/** Controls game probabilities and outcomes for games frozen to this profile. */
 export const standardV9 = {
   ...standardV8,
   differentiation: { modifiers: true, quirks: true },

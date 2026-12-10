@@ -15,34 +15,33 @@ function divisions(sizes: number[]): LeagueDivision[] {
   }));
 }
 
-it.each([
-  [1, 1, 1, 1],
-  [1, 2, 3],
-  [4, 3, 3],
-  [7, 5, 6, 6],
-])('schedules an even league with division sizes %s', (...sizes: number[]) => {
-  const groups = divisions(sizes);
-  const clubs = groups.flatMap(({ teams }) => teams.map(({ id }) => id));
-  for (const [preset, slates] of [
-    ['short', 6],
-    ['full', 162],
-  ] as const) {
-    const games = generateRegularSchedule(groups, 42, preset);
-    expect(games).toEqual(generateRegularSchedule(groups, 42, preset));
-    expect(games).toHaveLength((clubs.length * slates) / 2);
-    for (const id of clubs) {
-      const appearances = games.filter((game) => game.homeId === id || game.awayId === id);
-      expect(appearances).toHaveLength(slates);
-      expect(appearances.filter((game) => game.homeId === id)).toHaveLength(slates / 2);
-      expect(new Set(appearances.map(({ slate }) => slate)).size).toBe(slates);
-      if (preset === 'full')
-        expect(
-          new Set(appearances.map(({ homeId, awayId }) => (homeId === id ? awayId : homeId))).size,
-        ).toBe(clubs.length - 1);
+it.each([[4], [1, 1, 1, 1], [1, 2, 3], [4, 3, 3], [7, 5, 6, 6]])(
+  'schedules an even league with division sizes %s',
+  (...sizes: number[]) => {
+    const groups = divisions(sizes);
+    const clubs = groups.flatMap(({ teams }) => teams.map(({ id }) => id));
+    for (const [preset, slates] of [
+      ['short', 6],
+      ['full', 162],
+    ] as const) {
+      const games = generateRegularSchedule(groups, 42, preset);
+      expect(games).toEqual(generateRegularSchedule(groups, 42, preset));
+      expect(games).toHaveLength((clubs.length * slates) / 2);
+      for (const id of clubs) {
+        const appearances = games.filter((game) => game.homeId === id || game.awayId === id);
+        expect(appearances).toHaveLength(slates);
+        expect(appearances.filter((game) => game.homeId === id)).toHaveLength(slates / 2);
+        expect(new Set(appearances.map(({ slate }) => slate)).size).toBe(slates);
+        if (preset === 'full')
+          expect(
+            new Set(appearances.map(({ homeId, awayId }) => (homeId === id ? awayId : homeId)))
+              .size,
+          ).toBe(clubs.length - 1);
+      }
+      expect(games.every(({ homeId, awayId }) => homeId !== awayId)).toBe(true);
     }
-    expect(games.every(({ homeId, awayId }) => homeId !== awayId)).toBe(true);
-  }
-});
+  },
+);
 
 it('rejects empty, odd, and oversized leagues', () => {
   for (const sizes of [

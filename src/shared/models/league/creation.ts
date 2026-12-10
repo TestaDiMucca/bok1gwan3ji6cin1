@@ -1,3 +1,4 @@
+import type { ClubUniform } from '#models/artwork';
 import type { ClubStyle, LeagueAccent } from './league.ts';
 import type { LeagueClass } from './classification.ts';
 import type { PlayerDraft, SeasonDraft, ManagedTeam, WorldCity } from '#models/management';
@@ -26,7 +27,7 @@ export interface CreationTeam extends Pick<
   readonly cityRevision?: number;
   readonly logoId: string | null;
   readonly capStyle: '1' | '2';
-  readonly jerseyStyle: '1' | '2' | '3';
+  readonly jerseyStyle: NonNullable<ClubUniform['jerseyStyle']>;
   readonly managerId?: string;
   readonly managerRevision?: number;
   readonly generation: number;
@@ -44,6 +45,7 @@ export interface LeagueCreation {
   readonly color: string;
   readonly logoId: string | null;
   readonly portraitCaps: boolean;
+  readonly defaultLetterLogos?: boolean;
   readonly divisions: readonly { readonly id: string; readonly name: string }[];
   readonly teams: readonly CreationTeam[];
   readonly season: Omit<SeasonDraft, 'divisions'>;
@@ -60,6 +62,7 @@ export interface CreationListEntry {
   readonly revision: number;
   readonly name: string;
   readonly teamCount: number;
+  readonly classification: LeagueClass;
 }
 export interface CreationOptions {
   readonly partners: readonly (import('#models/management').CompatibleLeagueDraft & {

@@ -1,3 +1,5 @@
+import { standardV14 } from '#data/simulation/profiles/slice1/standard-v14';
+import { standardV13 } from '#data/simulation/profiles/slice1/standard-v13';
 import { differentiationV1 } from '#data/simulation/profiles/differentiation-v1';
 import { standardV1 } from '#data/simulation/profiles/standard-v1';
 import { standardV2 } from '#data/simulation/profiles/standard-v2';
@@ -7,9 +9,12 @@ import { standardV5 } from '#data/simulation/profiles/standard-v5';
 import { standardV6 } from '#data/simulation/profiles/standard-v6';
 import { standardV7 } from '#data/simulation/profiles/standard-v7';
 import { standardV10 } from '#data/simulation/profiles/slice1/standard-v10';
+import { standardV11 } from '#data/simulation/profiles/slice1/standard-v11';
+import { standardV12 } from '#data/simulation/profiles/slice1/standard-v12';
 import { standardV9 } from '#data/simulation/profiles/slice1/standard-v9';
 import { standardV8 } from '#data/simulation/profiles/standard-v8';
 
+// Maps frozen profile IDs to the gameplay settings used by those profiles.
 export const leagueTuningProfiles = {
   'differentiation-v1': differentiationV1,
   'standard-v1': standardV1,
@@ -22,5 +27,9 @@ export const leagueTuningProfiles = {
   'standard-v8': standardV8,
   'standard-v9': standardV9,
   'standard-v10': standardV10,
+  'standard-v11': standardV11,
+  'standard-v12': standardV12,
+  'standard-v13': standardV13,
+  'standard-v14': standardV14,
 } as const;
 export type LeagueTuningId = keyof typeof leagueTuningProfiles;

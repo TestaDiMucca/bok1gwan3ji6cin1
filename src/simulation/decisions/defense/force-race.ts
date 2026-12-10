@@ -1,3 +1,4 @@
+import { catcherPreparation } from '#simulation/decisions/catchers/guidance';
 import { baseCoordinates, startingFieldCoordinates } from '#helpers/field-layout';
 import type { Random } from '#helpers/random';
 import type { ExhibitionTeam, FieldingPosition, LineupPlayer } from '#models/exhibition';
@@ -75,8 +76,10 @@ export function resolveForceRace(
   const speed = (value: number | undefined) => 1 + tuning.speedEffect * boundedRating(value);
   const throwSpeed =
     tuning.throwSpeed * (1 + tuning.armEffect * boundedRating(player?.fieldingProfile?.arm));
+  const preparation = catcherPreparation(defense, fielder);
+  const reaction = preparation ? Math.max(0, tuning.reactionMs - preparation) : tuning.reactionMs;
   const arrival =
-    tuning.reactionMs +
+    reaction +
     (1000 * distance(startingFieldCoordinates[fielder], contact)) /
       (tuning.fieldingSpeed * speed(player?.traits?.speed));
   // The ball is assumed available when the fielder arrives; rolling-ball timing is not modeled here.
@@ -89,7 +92,7 @@ export function resolveForceRace(
   const visibleRunnerSecond = visibleArrival(runnerSecond, second, force);
   const fielding = {
     fielder,
-    reactionMs: tuning.reactionMs,
+    reactionMs: reaction,
     arrivalMs: arrival,
     possessionMs: possession,
     releaseMs: release,

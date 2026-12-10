@@ -1,16 +1,18 @@
 import { onLand } from '#helpers/world-map';
 import type { CityTier, LocaleWeights, RegionId } from '#models/world-enrichment';
 import { generationLocales, type GenerationLocale } from '#models/generation-locales';
+// Controls generated city counts, population tiers, and cultural mixing.
 export const cityGeneration = {
-  hostMinimum: 15,
-  hostMaximum: 20,
+  hostMinimum: 6,
+  hostMaximum: 10,
   townCount: 30,
-  moonPopulation: 10000,
-  lowerPopulation: 80000,
-  topPopulation: 250000,
+  moonPopulation: 4000,
+  lowerPopulation: 32000,
+  topPopulation: 100000,
   mixedShare: 0.05,
   globalMix: 0.75,
 } as const;
+// Controls which name-generation locales are common in each region.
 export const regionDefaults: Record<
   RegionId,
   { locales: Partial<Record<GenerationLocale, number>> }
@@ -26,6 +28,13 @@ export const regionDefaults: Record<
     locales: { vi: 6, 'en-IN': 4, 'en-NG': 3, it: 2, fr: 1 },
   },
   island: { locales: { 'yue-MO': 6, 'yue-HK': 3, 'pt-BR': 2, 'en-US': 1 } },
+};
+export const regionNames: Record<RegionId, string> = {
+  northWest: 'North-west',
+  southWest: 'South-west',
+  northEast: 'North-east',
+  southEast: 'South-east',
+  island: 'Southern reaches',
 };
 /** The three existing land polygons get complete, deterministic region coverage. */
 export function cityRegion(x: number, y: number): RegionId {
@@ -46,8 +55,12 @@ export function populationTier(population: number): CityTier {
         ? 'moonLevel'
         : 'hometownOnly';
 }
-export function defaultLocaleWeights(region: RegionId, mixed = false): LocaleWeights {
-  const regional = regionDefaults[region].locales;
+export function defaultLocaleWeights(
+  region: RegionId,
+  mixed = false,
+  override?: LocaleWeights,
+): LocaleWeights {
+  const regional = override?.weights ?? regionDefaults[region].locales;
   const total = Object.values(regional).reduce((sum, weight) => sum + weight, 0);
   return {
     version: 1,

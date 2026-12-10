@@ -22,12 +22,21 @@ export interface PlayerCardData extends PlayerAppearance {
   readonly positions: readonly string[];
   readonly team?: PlayerClub;
   readonly retired?: boolean;
+  readonly onInjuredList?: boolean;
 }
 export interface WorldPlayer extends PlayerCardData {
   readonly biography: PlayerBiography;
   readonly traits?: Player['traits'];
   readonly quirks?: Player['quirks'];
   readonly career?: PlayerCareerStats;
+  readonly debut?: {
+    readonly team: { readonly id: string; readonly name: string; readonly leagueId: string };
+    readonly season: {
+      readonly number: number;
+      readonly name: string;
+      readonly abbreviation: string;
+    };
+  };
 }
 export interface PlayerDirectory {
   readonly letter: string;

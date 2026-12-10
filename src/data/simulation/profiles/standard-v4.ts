@@ -1,6 +1,7 @@
 import type { SimulationTuning } from '#simulation/models/tuning';
 import { standardV3 } from './standard-v3.ts';
 
+/** Controls game probabilities and outcomes for games frozen to this profile. */
 export const standardV4: SimulationTuning = {
   ...standardV3,
   // 2019 MLB pitchers batted .128/.159/.163 with a 43.5% strikeout rate.

@@ -1,6 +1,7 @@
 import type { SimulationTuning } from '#simulation/models/tuning';
 import { standardV4 } from './standard-v4.ts';
 
+/** Controls game probabilities and outcomes for games frozen to this profile. */
 export const standardV5 = {
   ...standardV4,
   staff: {

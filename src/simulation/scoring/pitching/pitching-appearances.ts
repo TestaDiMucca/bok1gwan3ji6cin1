@@ -1,6 +1,7 @@
 import type { ExhibitionFixture } from '#models/exhibition';
 import type {
   BattingSide,
+  Count,
   GamePosition,
   IncidentDetail,
   PitchingAppearance,
@@ -9,6 +10,7 @@ import type {
   RunnerPlayEvent,
 } from '#models/game-result';
 import { createEarnedRunTracker } from './earned-runs.ts';
+import { inheritedWalkOwner } from './inherited-count.ts';
 import {
   emptyPitching,
   emptyPitchingDetails,
@@ -29,7 +31,9 @@ import type {
 
 type Bases = GamePosition['bases'];
 type Credits = ReturnType<typeof plateAppearanceCredits>;
-export type PitcherEntryContext = Pick<GamePosition, 'inning' | 'outs' | 'bases'>;
+export type PitcherEntryContext = Pick<GamePosition, 'inning' | 'outs' | 'bases'> & {
+  readonly count?: Count;
+};
 
 function pitchingAppearance(playerId: string, started: boolean) {
   return {
@@ -67,6 +71,7 @@ function clubPitching(starterId: string) {
     active: starterId,
     appearances: new Map([[starterId, pitchingAppearance(starterId, true)]]),
     half: undefined as DefensiveHalf | undefined,
+    inheritedWalk: undefined as string | undefined,
   };
 }
 
@@ -80,6 +85,8 @@ export function createPitchingAppearances({ away, home, rules }: ExhibitionFixtu
     const club = clubs[side];
     if (club.active === id) return;
     if (club.appearances.has(id)) throw new Error(`Pitcher ${id} cannot re-enter the game.`);
+    if (context?.count) halfAt(opposite(side), context.inning, context.bases);
+    club.inheritedWalk = inheritedWalkOwner(club.inheritedWalk, club.active, context?.count);
     club.active = id;
     club.appearances.set(id, pitchingAppearance(id, false));
     if (context && club.half?.inning === context.inning) {
@@ -90,6 +97,7 @@ export function createPitchingAppearances({ away, home, rules }: ExhibitionFixtu
   function halfAt(batting: BattingSide, inning: number, bases: Bases): DefensiveHalf {
     const club = clubs[opposite(batting)];
     if (club.half?.inning !== inning) {
+      club.inheritedWalk = undefined;
       const automaticRunner =
         rules.automaticRunner && inning > rules.regulationInnings
           ? (bases[1] ?? undefined)
@@ -137,11 +145,16 @@ export function createPitchingAppearances({ away, home, rules }: ExhibitionFixtu
     const club = clubs[fielding];
     const active = activeAppearance(fielding, pitcherId);
     const half = halfAt(play.batting, play.inning, context.basesBefore);
-    recordPitchingCredits(active, active.details, play, credits);
-    active.details.hitBatters += credits.hitByPitch;
+    const credited =
+      play.outcome === 'walk' && club.inheritedWalk
+        ? club.appearances.get(club.inheritedWalk)!
+        : active;
+    club.inheritedWalk = undefined;
+    recordPitchingCredits(credited, credited.details, play, credits);
+    credited.details.hitBatters += credits.hitByPitch;
 
     const { onBase, scored } = pitcherResponsibilityAfterPlay(half.responsibility, {
-      pitcherId: active.playerId,
+      pitcherId: credited.playerId,
       batterId: play.batterId,
       outcome: play.outcome,
       actions: play.actions,
@@ -156,7 +169,7 @@ export function createPitchingAppearances({ away, home, rules }: ExhibitionFixtu
       club.appearances.get(id)!.details.earnedRuns += creditEarnedRuns(
         shadow,
         id,
-        active,
+        credited,
         play,
         context,
         scored,

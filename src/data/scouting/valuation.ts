@@ -1,5 +1,5 @@
 import type { PlayerQuirkKey } from '#models/differentiation';
-/** Fixed house estimates. These values do not change game outcomes. */
+/** Controls player grades in scouting reports; it does not change game outcomes. */
 export const scoutingValuation = {
   version: 'simplified-war-v1',
   runsPerWin: 10,

@@ -1,4 +1,4 @@
-import { managerPersonalityTuning as policy } from '#data/simulation/manager-personalities';
+import { managerPersonalityTuning as policy } from '#data/simulation/managers/personalities';
 import { expect, it } from 'vitest';
 import { standardV7 } from '#data/simulation/profiles/standard-v7';
 import { standardLineupPolicy } from '#data/simulation/lineup-policy';

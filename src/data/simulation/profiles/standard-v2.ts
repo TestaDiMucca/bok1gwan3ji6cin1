@@ -1,6 +1,7 @@
 import type { SimulationTuning } from '#simulation/models/tuning';
 import { standardV1 } from './standard-v1.ts';
 
+/** Controls game probabilities and outcomes for games frozen to this profile. */
 export const standardV2: SimulationTuning = {
   ...standardV1,
   pitching: { ...standardV1.pitching, zoneRate: 0.49, threeBallZoneBoost: 0.09 },

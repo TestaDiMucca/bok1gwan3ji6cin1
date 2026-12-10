@@ -1,3 +1,4 @@
+import { singleDivisionInterleague } from '#simulation/league/scheduling/single-division-interleague';
 import { randomFor, sampleDistinct } from '#helpers/generation/selection';
 import type { LeagueDivision } from '#models/league/league';
 import {
@@ -30,10 +31,33 @@ export function generateInterleagueSchedule(
   leagues: readonly [InterleagueClubGroup, InterleagueClubGroup],
   seed: number,
 ): InterleagueGame[] {
-  const [small, large] = [...leagues].sort((a, b) => clubsIn(a).length - clubsIn(b).length);
+  const [small, large] = [...leagues].sort(
+    (a, b) => clubsIn(a).length - clubsIn(b).length || a.leagueId.localeCompare(b.leagueId),
+  );
   const smallIds = clubsIn(small);
   const largeIds = clubsIn(large);
   const allClubs = [...smallIds, ...largeIds];
+  const singleDivision =
+    small.divisions.length === 1 &&
+    large.divisions.length === 1 &&
+    smallIds.length === largeIds.length &&
+    smallIds.length >= 4 &&
+    smallIds.length <= 12 &&
+    smallIds.length % 2 === 0;
+  if (
+    singleDivision &&
+    small.leagueId !== large.leagueId &&
+    new Set(allClubs).size === allClubs.length
+  ) {
+    const schedule = singleDivisionInterleague([small, large], seed);
+    verifySchedule(schedule, allClubs, regularSeasonGameCount('full'));
+    const first = new Set(smallIds);
+    return schedule.map((game) => ({
+      ...game,
+      awayLeagueId: first.has(game.awayId) ? small.leagueId : large.leagueId,
+      homeLeagueId: first.has(game.homeId) ? small.leagueId : large.leagueId,
+    }));
+  }
   if (
     small.leagueId === large.leagueId ||
     smallIds.length !== 10 ||

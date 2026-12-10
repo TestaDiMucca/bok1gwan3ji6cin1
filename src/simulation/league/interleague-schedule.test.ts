@@ -88,3 +88,50 @@ describe('paired regular season', () => {
     );
   });
 });
+
+it.each([4, 6, 12])('schedules matching one-division leagues with %i clubs', (size) => {
+  const island = (id: string): InterleagueClubGroup => ({
+    leagueId: id,
+    divisions: [
+      {
+        id: `${id}-d`,
+        name: 'Isles',
+        teams: Array.from({ length: size }, (_, index) => ({
+          id: `${id}-${index}`,
+          name: `${id}-${index}`,
+          abbreviation: `${id}-${index}`,
+          location: 'City',
+        })),
+      },
+    ],
+  });
+  const first = island('first'),
+    second = island('second');
+  const games = generateInterleagueSchedule([first, second], 23);
+  expect(generateInterleagueSchedule([second, first], 23)).toEqual(games);
+  expect(games).toHaveLength(size * 162);
+  for (const team of [...first.divisions[0].teams, ...second.divisions[0].teams]) {
+    const appearances = games.filter((game) => game.homeId === team.id || game.awayId === team.id);
+    expect(appearances).toHaveLength(162);
+    expect(appearances.filter((game) => game.homeId === team.id)).toHaveLength(81);
+    expect(appearances.filter((game) => game.awayLeagueId !== game.homeLeagueId)).toHaveLength(36);
+    expect(new Set(appearances.map((game) => game.slate)).size).toBe(162);
+  }
+  expect(() =>
+    generateInterleagueSchedule(
+      [
+        first,
+        {
+          ...island('bad'),
+          divisions: [
+            {
+              ...island('bad').divisions[0],
+              teams: island('bad').divisions[0].teams.slice(0, size - 1),
+            },
+          ],
+        },
+      ],
+      23,
+    ),
+  ).toThrow();
+});

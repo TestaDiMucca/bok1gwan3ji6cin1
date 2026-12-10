@@ -10,12 +10,16 @@ interface QuirkDefinition {
 
 const entry = (
   key: PlayerQuirkKey,
+  /** List of game situations where this quirk is relevant. */
   hooks: readonly string[],
+  /** Controls what type of player can have this quirk. */
   role?: QuirkDefinition['role'],
+  /** Key for resolving conflicts with other quirks. */
   conflict?: string,
 ): QuirkDefinition => ({ key, hooks, role, conflict, strength: [0.35, 1] });
 
 export const playerQuirkCatalog: readonly QuirkDefinition[] = [
+  entry('homesick', ['form']),
   entry('superUtility', ['fielding'], 'batter'),
   entry('lifeOfParty', ['postgame']),
   entry('videoRoomHermit', ['matchup']),

@@ -137,3 +137,27 @@ describe('four-team playoff bracket', () => {
     expect(complete.nextGames).toEqual([]);
   });
 });
+
+it('runs a two-club final best of three and resumes until a champion is decided', () => {
+  const format = { ...seasonFormat('full'), teams: 2 as const, finalGames: 3 };
+  const opening = projectPlayoffs(seeds.slice(0, 2), format, []);
+  expect(opening.bracket.series).toHaveLength(1);
+  expect(opening.nextGames).toMatchObject([
+    { seriesId: 'final', gameNumber: 1, home: { id: 'club-1' }, away: { id: 'club-2' } },
+  ]);
+  const first = finish(schedule(opening.nextGames[0], 163), 2);
+  const middle = projectPlayoffs(seeds.slice(0, 2), format, [first]);
+  expect(middle.nextGames).toMatchObject([{ gameNumber: 2, home: { id: 'club-2' } }]);
+  const second = finish(schedule(middle.nextGames[0], 164), 1);
+  const deciding = projectPlayoffs(seeds.slice(0, 2), format, [first, second]);
+  expect(deciding.nextGames).toMatchObject([{ gameNumber: 3, home: { id: 'club-1' } }]);
+  const third = finish(schedule(deciding.nextGames[0], 165), 1);
+  const finished = projectPlayoffs(seeds.slice(0, 2), format, [first, second, third]);
+  expect(finished.bracket.champion?.id).toBe('club-1');
+  expect(finished.nextGames).toEqual([]);
+  const sweep = finish(schedule(middle.nextGames[0], 164), 2);
+  expect(projectPlayoffs(seeds.slice(0, 2), format, [first, sweep])).toMatchObject({
+    bracket: { champion: { id: 'club-2' } },
+    nextGames: [],
+  });
+});

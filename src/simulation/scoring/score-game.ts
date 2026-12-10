@@ -31,7 +31,7 @@ import {
 
 export type { PlateAppearanceScoringContext } from './plate-appearance-credits.ts';
 export type { PitcherEntryContext } from '#simulation/scoring/pitching/pitching-appearances';
-export type ScorerVersion = 1 | 2 | 3 | 4;
+export type ScorerVersion = 1 | 2 | 3 | 4 | 5;
 
 function battingLine(playerId: string) {
   return { playerId, atBats: 0, runs: 0, hits: 0, runsBattedIn: 0, walks: 0, strikeouts: 0 };
@@ -74,7 +74,7 @@ function snapshotLine({ innings, runs, hits, errors }: ScoreAccumulator): TeamLi
 export function createScorecard(fixture: ExhibitionFixture, version: ScorerVersion = 1) {
   const { regulationInnings: innings } = fixture.rules;
   const teams = { away: teamScore(fixture.away, innings), home: teamScore(fixture.home, innings) };
-  const enhanced = version >= 2 ? createEnhancedScoring(fixture) : undefined;
+  const enhanced = version >= 2 ? createEnhancedScoring(fixture, version >= 5) : undefined;
   const appearances = version >= 3 ? createPitchingAppearances(fixture) : undefined;
   const battingOrder =
     version >= 3
@@ -203,7 +203,7 @@ export function createScorecard(fixture: ExhibitionFixture, version: ScorerVersi
         ),
         pitching: { ...score.pitchingDetails, ...extras?.pitching },
         ...(extras && {
-          scoringVersion: version === 4 ? 4 : version === 3 ? 3 : 2,
+          scoringVersion: version >= 5 ? 5 : version === 4 ? 4 : version === 3 ? 3 : 2,
           risp: { ...extras.risp },
           leftOnBase: extras.leftOnBase,
         }),

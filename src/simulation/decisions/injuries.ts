@@ -8,11 +8,41 @@ export function createInjuryLog(
   seed: number,
   tuning?: InjuryTuning,
   register?: (injury: GameInjury) => void,
+  fatigueChance?: (side: BattingSide) => number,
 ) {
   const history: GameInjury[] = [];
   const injured = new Set<string>();
 
   function record(
+    event: GamePitchEvent,
+    endedHalf: boolean,
+    afterPlateAppearances: number,
+  ): GamePitchEvent {
+    const base = recordBase(event, endedHalf, afterPlateAppearances);
+    if (!tuning || !fatigueChance || !event.pitcherId || injured.has(event.pitcherId)) return base;
+    const side = event.batting === 'away' ? 'home' : 'away';
+    const random = randomFor(
+      seed,
+      `${event.sequence}/fatigue-injury-v1/${side}/${event.pitcherId}`,
+    );
+    if (random() >= fatigueChance(side)) return base;
+    const injury: GameInjury = {
+      side,
+      playerId: event.pitcherId,
+      role: 'pitcher',
+      sequence: event.sequence,
+      inning: event.inning,
+      batting: event.batting,
+      afterPlateAppearances,
+      gamesOut: randomInteger(random, ...tuning.pitcher.gamesOut),
+    };
+    injured.add(injury.playerId);
+    history.push(injury);
+    register?.(injury);
+    return { ...base, injuries: [...(base.injuries ?? []), injury] };
+  }
+
+  function recordBase(
     event: GamePitchEvent,
     endedHalf: boolean,
     afterPlateAppearances: number,

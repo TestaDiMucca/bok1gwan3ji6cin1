@@ -71,6 +71,7 @@ export interface Pitch {
 export interface PitchEvent extends Pitch {
   readonly outcome: PitchOutcome;
   readonly countBefore: Count;
+  readonly intentional?: boolean;
 }
 
 export interface PlateAppearanceEvent {
@@ -78,6 +79,7 @@ export interface PlateAppearanceEvent {
   readonly batting: BattingSide;
   readonly batterId: string;
   readonly outcome: PlayOutcome;
+  readonly intentionalWalk?: boolean;
   readonly outsRecorded: number;
   readonly scoredPlayerIds: readonly string[];
   readonly pitches: readonly PitchEvent[];
@@ -300,6 +302,7 @@ export interface GameLineScore {
 }
 
 export interface BatterBoxDetails {
+  readonly intentionalWalks?: number;
   readonly doubles: number;
   readonly triples: number;
   readonly homeRuns: number;
@@ -335,7 +338,7 @@ export interface TeamBoxScore extends TeamLineScore {
   readonly pitchingAppearances?: readonly PitchingAppearance[];
   readonly battingOrder?: readonly BattingAppearance[];
   readonly details?: {
-    readonly scoringVersion?: 2 | 3 | 4;
+    readonly scoringVersion?: 2 | 3 | 4 | 5;
     readonly batting: Readonly<Record<string, BatterBoxDetails>>;
     readonly pitching: Readonly<Partial<PitcherBoxDetails>>;
     readonly risp?: { readonly hits: number; readonly atBats: number };

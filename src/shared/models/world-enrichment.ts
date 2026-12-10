@@ -10,11 +10,18 @@ export interface WeightedInterest {
 }
 export interface InterestOption extends WeightedInterest {
   readonly name: string;
-  readonly rarity: 'veryCommon' | 'common' | 'rare' | 'imported';
+  // imported means the interest is not generated locally, may be user-defined, and is not guaranteed to be present in the world. It may be used for player generation, but will not be used for city generation.
+  readonly rarity: 'veryCommon' | 'common' | 'rare' | 'imported' | 'veryRare';
 }
 export interface LocaleWeights {
   readonly version: 1;
   readonly weights: Readonly<Record<GenerationLocale, number>>;
+}
+export interface WorldRegion {
+  readonly id: RegionId;
+  readonly name: string;
+  readonly localeWeights: LocaleWeights;
+  readonly revision: number;
 }
 export const landscapeKinds = [
   'towers',
@@ -35,6 +42,24 @@ export const landscapeKinds = [
   'forest2',
   'fields2',
   'shoreline2',
+  'towers3',
+  'buildings3',
+  'village3',
+  'cottages3',
+  'mountains3',
+  'plains3',
+  'forest3',
+  'fields3',
+  'shoreline3',
+  'towers4',
+  'buildings4',
+  'village4',
+  'cottages4',
+  'mountains4',
+  'plains4',
+  'forest4',
+  'fields4',
+  'shoreline4',
 ] as const;
 export type LandscapeKind = (typeof landscapeKinds)[number];
 export interface CityLandscape {
@@ -50,6 +75,7 @@ export interface WorldCity {
   readonly revision: number;
   readonly population: number;
   readonly region: RegionId;
+  readonly regionName?: string;
   readonly tier: CityTier;
   readonly hostOverride: CityTier | null;
   readonly hostTier: CityTier;

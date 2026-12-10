@@ -96,6 +96,9 @@ export type AvailablePitcher = GamePitcher & {
 };
 
 export interface ExhibitionTeam extends ClubUniform {
+  readonly managerStrategy?: import('#models/league/manager-strategy').FrozenManagerStrategy;
+  readonly managerAbsent?: boolean;
+  readonly intentionalWalkCareful?: number;
   readonly modifiers?: readonly TemporaryModifier[];
   readonly managerQuirks?: readonly ManagerQuirk[];
   readonly managerPersonalityPolicy?: ManagerPersonalityPolicy;

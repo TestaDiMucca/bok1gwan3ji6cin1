@@ -1,4 +1,5 @@
 import type { LeagueClass } from '#models/league/classification';
+import type { OffseasonSummary } from '#models/offseason';
 import type { ManagerIdentity } from '#models/league/manager';
 import type {
   LeagueAccent,
@@ -35,6 +36,7 @@ export interface NamePool {
 }
 
 export interface WorldSettings {
+  readonly regions?: readonly import('./world-enrichment.ts').WorldRegion[];
   readonly map?: import('./world-map.ts').WorldMapData | null;
   readonly abroadShare?: number;
   readonly originBackfill?: {
@@ -70,6 +72,7 @@ export interface SeasonDraft {
 }
 
 export interface ManagedLeague {
+  readonly offseason?: OffseasonSummary | null;
   readonly classification?: LeagueClass;
   readonly classLocked?: boolean;
   readonly motto?: string;
@@ -87,7 +90,8 @@ export interface ManagedLeague {
 }
 
 export interface CompatibleLeagueDraft {
-  readonly template: 'continental' | 'coastal';
+  readonly template: 'continental' | 'coastal' | 'isles';
+  readonly clubCount?: number;
   readonly revision: number;
   readonly mode: SchedulingMode;
   readonly openingDate: string;
@@ -95,6 +99,7 @@ export interface CompatibleLeagueDraft {
 }
 
 export interface ManagedTeam extends Required<ClubUniform> {
+  readonly defaultLetterLogos?: boolean;
   readonly setupOpen?: boolean;
   readonly classification?: LeagueClass;
   readonly motto?: string;

@@ -1,7 +1,7 @@
 import type { LeagueClass } from './classification.ts';
 export type { LeagueClass } from './classification.ts';
-import type { ManagerIdentity } from './manager.ts';
-import type { SeasonRecord } from './league-stats.ts';
+import type { TeamManager } from './manager.ts';
+import type { SeasonBatting, SeasonPitching, SeasonRecord } from './league-stats.ts';
 import type { ClubUniform } from '#models/artwork';
 import type { BattingSide, TeamLineScore } from '#models/game-result';
 import type { LineupPlayer, Player, Position, ThrowingHand } from '#models/exhibition';
@@ -41,7 +41,9 @@ export interface LeagueDivision {
 }
 
 export interface LeagueRules {
+  readonly monthlyCalendar?: 'recurring-v1';
   readonly playoffSeeding?: 'wins';
+  readonly playoffFormat?: 'single-division-final-three';
   readonly disengagementLimit?: 2;
   readonly emergencyPitchingMargin?: number;
   readonly regulationInnings: number;
@@ -66,6 +68,7 @@ export interface LeagueOverview {
   readonly accent?: LeagueAccent;
   readonly divisions: readonly LeagueDivision[];
   readonly upcoming?: LeagueSlate;
+  readonly previous?: LeagueSlate;
   readonly season: {
     readonly id: string;
     readonly number: number;
@@ -76,8 +79,10 @@ export interface LeagueOverview {
     readonly openingDate?: string;
     readonly calendarTimeZone?: string;
     readonly interleague?: boolean;
+    readonly interleagueCompanions?: readonly { readonly id: string; readonly name: string }[];
     readonly rules: LeagueRules;
     readonly schedulePublished: boolean;
+    readonly offseason?: boolean;
     readonly format: LeagueSeasonFormat;
     readonly progress?: LeagueProgress;
     readonly phase?: GamePhase;
@@ -106,6 +111,7 @@ interface NamedPlayer extends Player {
 }
 
 export interface LeagueBatter extends LineupPlayer {
+  readonly seasonStats?: SeasonBatting | null;
   readonly firstName: string;
   readonly lastName: string;
   readonly age?: number;
@@ -117,6 +123,7 @@ export interface LeagueBatter extends LineupPlayer {
 }
 
 export interface LeaguePitcher extends NamedPlayer {
+  readonly seasonStats?: SeasonPitching | null;
   readonly throws: ThrowingHand;
   readonly bats?: LineupPlayer['bats'];
   readonly battingProfile?: BatterProfile;
@@ -126,7 +133,7 @@ export interface LeaguePitcher extends NamedPlayer {
 }
 
 export interface LeagueTeamDetail {
-  readonly manager?: ManagerIdentity;
+  readonly manager?: TeamManager;
   readonly team: LeagueTeamSummary;
   readonly divisionName: string;
   readonly park: string;

@@ -2,6 +2,7 @@ import type { SimulationTuning } from '#simulation/models/tuning';
 import { standardRangeFielding } from '#data/simulation/range-fielding';
 import { standardV2 } from './standard-v2.ts';
 
+/** Controls game probabilities and outcomes for games frozen to this profile. */
 export const standardV3: SimulationTuning = {
   ...standardV2,
   fairBall: [

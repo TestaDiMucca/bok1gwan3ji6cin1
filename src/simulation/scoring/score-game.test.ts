@@ -20,6 +20,42 @@ const empty: Bases = [null, null, null];
 const [a, b, c, d, e] = exhibitionFixture.away.lineup.map(({ id }) => id);
 const groundBall: BattedBall = { x: 0.14, y: 0.3, kind: 'groundBall', launchAngle: 2 };
 
+it('records intentional walks only in scorer version 5', () => {
+  for (const version of [4, 5] as const) {
+    const score = createScorecard(exhibitionFixture, version);
+    score.record(
+      {
+        batting: 'away',
+        inning: 1,
+        batterId: a,
+        outcome: 'walk',
+        intentionalWalk: true,
+        outsRecorded: 0,
+        scoredPlayerIds: [],
+        pitches: [],
+        runners: [],
+        defense: [],
+      },
+      {
+        basesBefore: empty,
+        basesAfter: [a, null, null],
+        outsBefore: 0,
+        reconstruct: () => {
+          throw new Error('unexpected');
+        },
+      },
+    );
+    const box = score.boxScore();
+    expect(box.away.batting.find(({ playerId }) => playerId === a)).toMatchObject({
+      walks: 1,
+      atBats: 0,
+    });
+    expect(box.away.details?.batting[a].intentionalWalks).toBe(version === 5 ? 1 : undefined);
+    expect(box.away.details?.scoringVersion).toBe(version);
+    expect(box.away.details?.batting[b].intentionalWalks).toBe(version === 5 ? 0 : undefined);
+  }
+});
+
 function record(
   score: Box,
   batterId: string,
@@ -374,4 +410,116 @@ it('retains a clean-inning runner when the actual caught stealing originated fro
     { playerId: 'relief', outs: 1, runs: 1, details: { earnedRuns: 1 } },
   ]);
   expect(home.details?.pitching.earnedRuns).toBe(1);
+});
+
+it.each([
+  [0, 0],
+  [0, 1],
+  [0, 2],
+  [1, 0],
+  [1, 1],
+  [1, 2],
+  [2, 0],
+  [2, 1],
+  [2, 2],
+  [3, 0],
+  [3, 1],
+  [3, 2],
+] as const)(
+  'charges an inherited %i-%i walk according to Rule 9.16(h), leaving actual pitches with their pitcher',
+  (balls, strikes) => {
+    const score = createScorecard(exhibitionFixture, 5),
+      starter = exhibitionFixture.home.startingPitcher.id;
+    score.recordPitch('home', 'ball', starter);
+    score.enterPitcher('home', 'relief', {
+      inning: 1,
+      outs: 0,
+      bases: empty,
+      count: { balls, strikes },
+    });
+    score.recordPitch('home', 'ball', 'relief');
+    record(score, a, 'walk', { after: [a, null, null], pitcherId: 'relief' });
+    const lines = score.boxScore().home.pitchingAppearances!;
+    const owner = balls === 3 || (balls === 2 && strikes < 2) ? starter : 'relief';
+    expect(lines.find((line) => line.playerId === owner)).toMatchObject({
+      walks: 1,
+      details: { battersFaced: 1 },
+    });
+    expect(lines.find((line) => line.playerId !== owner)).toMatchObject({
+      walks: 0,
+      details: { battersFaced: 0 },
+    });
+    expect(lines.map((line) => line.pitches)).toEqual([1, 1]);
+  },
+);
+
+it('credits inherited two-strike strikeouts and outs to the actual reliever, not the replaced pitcher', () => {
+  const score = createScorecard(exhibitionFixture, 5),
+    starter = exhibitionFixture.home.startingPitcher.id;
+  score.enterPitcher('home', 'relief', {
+    inning: 1,
+    outs: 0,
+    bases: empty,
+    count: { balls: 3, strikes: 2 },
+  });
+  record(score, a, 'strikeout', { outsRecorded: 1, pitcherId: 'relief' });
+  expect(score.boxScore().home.pitchingAppearances).toMatchObject([
+    { playerId: starter, strikeouts: 0, outs: 0, details: { battersFaced: 0 } },
+    { playerId: 'relief', strikeouts: 1, outs: 1, details: { battersFaced: 1 } },
+  ]);
+});
+
+it('carries a retained walk through successive relievers and assigns its later run and earned run to the original owner', () => {
+  const score = createScorecard(exhibitionFixture, 5),
+    starter = exhibitionFixture.home.startingPitcher.id;
+  score.enterPitcher('home', 'relief-one', {
+    inning: 1,
+    outs: 0,
+    bases: empty,
+    count: { balls: 2, strikes: 0 },
+  });
+  score.enterPitcher('home', 'relief-two', {
+    inning: 1,
+    outs: 0,
+    bases: empty,
+    count: { balls: 3, strikes: 1 },
+  });
+  record(score, a, 'walk', { after: [a, null, null], pitcherId: 'relief-two' });
+  record(score, b, 'homeRun', { before: [a, null, null], scored: [a, b], pitcherId: 'relief-two' });
+  const lines = score.boxScore().home.pitchingAppearances!;
+  expect(lines.find((line) => line.playerId === starter)).toMatchObject({
+    walks: 1,
+    runs: 1,
+    details: { earnedRuns: 1, battersFaced: 1 },
+  });
+  expect(lines.find((line) => line.playerId === 'relief-two')).toMatchObject({
+    hits: 1,
+    walks: 0,
+    runs: 1,
+    details: { earnedRuns: 1, battersFaced: 1 },
+  });
+});
+
+it('keeps legacy no-count entry walk responsibility with the active pitcher', () => {
+  const score = createScorecard(exhibitionFixture, 5);
+  score.enterPitcher('home', 'relief', { inning: 1, outs: 0, bases: empty });
+  record(score, a, 'walk', { after: [a, null, null], pitcherId: 'relief' });
+  expect(
+    score.boxScore().home.pitchingAppearances?.find((line) => line.playerId === 'relief')?.walks,
+  ).toBe(1);
+});
+
+it('discards an unfinished inherited-count walk when the defensive half changes', () => {
+  const score = createScorecard(exhibitionFixture, 5);
+  score.enterPitcher('home', 'relief', {
+    inning: 1,
+    outs: 2,
+    bases: empty,
+    count: { balls: 2, strikes: 0 },
+  });
+  // A runner out can end the half before this plate appearance completes.
+  record(score, a, 'walk', { inning: 2, after: [a, null, null], pitcherId: 'relief' });
+  expect(
+    score.boxScore().home.pitchingAppearances?.find((line) => line.playerId === 'relief')?.walks,
+  ).toBe(1);
 });

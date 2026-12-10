@@ -11,6 +11,7 @@ export type PlayoffSeriesId = 'semifinal-1' | 'semifinal-2' | 'final';
 export type PlayoffRound = 'semifinal' | 'final';
 
 export interface PlayoffFormat {
+  readonly teams?: 2 | 4;
   readonly semifinalGames: number;
   readonly finalGames: number;
 }

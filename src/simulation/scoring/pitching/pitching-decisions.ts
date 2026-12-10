@@ -97,6 +97,7 @@ export function createPitchingDecisionScorer({ away, home, rules }: ExhibitionFi
     before: GamePosition,
     after: GamePosition,
     earnedRunsOnPlay = 0,
+    responsibleWalkPitcher?: string,
   ) {
     const pitcher = enterPitcher(event, before);
     const bases = replaceRunners(event, before.bases);
@@ -108,7 +109,16 @@ export function createPitchingDecisionScorer({ away, home, rules }: ExhibitionFi
     const allScored: string[] = [];
     const allOwners = new Map<string, string>();
     if (event.play)
-      recordAppearance(event.play, event, before, after, pitcher.id, bases, allScored, allOwners);
+      recordAppearance(
+        event.play,
+        event,
+        before,
+        after,
+        event.play.outcome === 'walk' ? (responsibleWalkPitcher ?? pitcher.id) : pitcher.id,
+        bases,
+        allScored,
+        allOwners,
+      );
     recordIncident(event, allScored, allOwners);
     const marginBefore = margin(before, event.batting);
     const marginAfter = margin(after, event.batting);

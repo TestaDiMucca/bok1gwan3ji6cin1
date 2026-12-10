@@ -199,3 +199,28 @@ it('ranks the full provisional wild card race with the same tiebreaks as qualifi
     rankPlayoffRace(groups, [], 2000, 'wins'),
   );
 });
+
+it('seeds one division winner followed by three wild cards', () => {
+  const groups = divisions(['a', 'b', 'c', 'd']);
+  const games = [
+    { homeId: 'a', awayId: 'b', winnerId: 'a', slate: 1, slot: 1 },
+    { homeId: 'c', awayId: 'd', winnerId: 'c', slate: 1, slot: 2 },
+    { homeId: 'a', awayId: 'c', winnerId: 'a', slate: 2, slot: 1 },
+    { homeId: 'b', awayId: 'd', winnerId: 'b', slate: 2, slot: 2 },
+  ];
+  const seeds = qualifyPlayoffs(groups, games, 42, 'wins');
+  expect(seeds.map(({ team }) => team.id)).toEqual(['a', 'b', 'c', 'd']);
+  expect(seeds.map(({ berth }) => berth)).toEqual(['division', 'wildCard', 'wildCard', 'wildCard']);
+});
+
+it('limits a four-club division to its top two when selected by the season', () => {
+  const groups = divisions(['a', 'b', 'c', 'd']);
+  const results = games(['a', 'b'], ['a', 'c'], ['b', 'c'], ['b', 'd']);
+  const seeds = qualifyPlayoffs(groups, results, 42, 'wins', 2);
+  expect(seeds.map(({ team }) => team.id)).toEqual(['a', 'b']);
+  expect(seeds.map(({ berth }) => berth)).toEqual(['division', 'wildCard']);
+  expect(qualifyPlayoffs(groups, results, 42, 'wins')).toHaveLength(4);
+  expect(
+    qualifyPlayoffs(divisions(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']), [], 42, 'wins'),
+  ).toHaveLength(4);
+});

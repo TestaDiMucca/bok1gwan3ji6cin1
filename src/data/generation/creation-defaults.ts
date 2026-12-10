@@ -11,6 +11,7 @@ export function emptyLeagueCreation(id: string, worldRevision: number): LeagueCr
     color: '#295444',
     logoId: null,
     portraitCaps: true,
+    defaultLetterLogos: false,
     seed: 2000,
     locale: 'en-US',
     worldRevision,

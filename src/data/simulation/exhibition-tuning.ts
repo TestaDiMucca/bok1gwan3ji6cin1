@@ -2,7 +2,7 @@ export { standardV1 as exhibitionTuning } from '#data/simulation/profiles/standa
 import { standardV9 } from '#data/simulation/profiles/slice1/standard-v9';
 import { standardV5 } from '#data/simulation/profiles/standard-v5';
 
-// The fixed demonstration game has no bench or bullpen and uses a steady command profile.
+// Sets the fixed demo tuning; it has no bench or bullpen and uses steady command.
 export const exhibitionCoverageTuning = {
   ...standardV5,
   advanced: { ...standardV5.advanced!, triplePlay: standardV9.advanced.triplePlay },

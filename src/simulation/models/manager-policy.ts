@@ -13,6 +13,7 @@ export interface ManagerPolicy {
 }
 
 export interface StaffTuning {
+  readonly fatigueConsequences?: FatigueConsequences;
   readonly budgets: Readonly<
     Record<'starter' | 'long' | 'short', readonly [neutral: number, spread: number]>
   >;
@@ -25,6 +26,14 @@ export interface StaffTuning {
   readonly maxRecentCost: number;
   readonly manager: ManagerPolicy;
   readonly substitutions?: SubstitutionPolicy;
+}
+
+export interface FatigueConsequences {
+  readonly version: 1;
+  readonly injuryChance: number;
+  readonly maximumInjuryChance: number;
+  readonly overloadSpan: number;
+  readonly workhorseReduction: number;
 }
 
 export interface SubstitutionPolicy {

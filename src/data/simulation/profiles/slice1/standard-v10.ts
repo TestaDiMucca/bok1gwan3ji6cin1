@@ -1,7 +1,7 @@
 import type { SimulationTuning } from '#simulation/models/tuning';
 import { standardV9 } from './standard-v9.ts';
 
-/** Provisional event rates; league-wide calibration is deferred to the slice wrap-up. */
+/** Controls rare event rates; league-wide calibration remains deferred to the slice wrap-up. */
 export const standardV10 = {
   ...standardV9,
   v3: {

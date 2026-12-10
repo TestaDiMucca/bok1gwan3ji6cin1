@@ -55,6 +55,64 @@ export function monthlyStartAt(
   return localHour(opening, day, 10 + 2 * (index - firstIndex), timeZone);
 }
 
+/** The first date is off; the last four dates remain reserved for the playoffs. */
+export function recurringMonthlyStartAt(
+  month: string,
+  timeZone: string,
+  slate: number,
+  regularSlates = 162,
+): number {
+  validateSlate(slate, regularSlates);
+  const opening = parseCalendarDate(`${month}-01`);
+  const next = new Date(opening);
+  next.setUTCMonth(next.getUTCMonth() + 1);
+  const regularDays = (next.getTime() - opening) / millisecondsPerDay - playoffDays - 1;
+  if (regularSlates > regularDays * 8)
+    throw new Error('The regular slates do not fit in the reserved monthly dates.');
+  if (slate > regularSlates) {
+    const index = slate - regularSlates - 1;
+    return localHour(
+      opening,
+      1 + regularDays + Math.floor(index / playoffStarts.length),
+      playoffStarts[index % playoffStarts.length],
+      timeZone,
+    );
+  }
+  const index = slate - 1;
+  const day = Math.floor((index * regularDays) / regularSlates);
+  const first = Math.ceil((day * regularSlates) / regularDays);
+  const last = Math.ceil(((day + 1) * regularSlates) / regularDays);
+  return localHour(opening, day + 1, (last - first > 7 ? 8 : 10) + 2 * (index - first), timeZone);
+}
+
+/** First seasons start next month; renewals may start in the current month on its off day. */
+export function recurringSeasonMonth(
+  now: number,
+  timeZone: string,
+  previousMonth?: string | null,
+): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    })
+      .formatToParts(now)
+      .map(({ type, value }) => [type, value]),
+  );
+  const current = `${parts.year}-${parts.month}`;
+  const following = (month: string) => {
+    const date = new Date(parseCalendarDate(`${month}-01`));
+    date.setUTCMonth(date.getUTCMonth() + 1);
+    return date.toISOString().slice(0, 7);
+  };
+  if (!previousMonth) return following(current);
+  const next = following(previousMonth);
+  const earliest = Number(parts.day) === 1 ? current : following(current);
+  return next > earliest ? next : earliest;
+}
+
 function validateSlate(slate: number, regularSlates: number): void {
   if (
     !Number.isSafeInteger(regularSlates) ||

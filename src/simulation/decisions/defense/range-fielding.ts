@@ -1,3 +1,4 @@
+import { catcherPreparation } from '#simulation/decisions/catchers/guidance';
 import { quirkStrength } from '#simulation/differentiation/quirks';
 import { baseCoordinates, startingFieldCoordinates } from '#helpers/field-layout';
 import type { Random } from '#helpers/random';
@@ -68,8 +69,10 @@ function approach(
   position: FieldingPosition,
   player: Player | undefined,
   tuning: RangeFieldingTuning,
+  preparation = 0,
 ) {
-  const reaction = tuning.reactionMs - tuning.readsEffectMs * boundedRating(player?.traits?.reads);
+  const baseline = tuning.reactionMs - tuning.readsEffectMs * boundedRating(player?.traits?.reads);
+  const reaction = preparation ? Math.max(0, baseline - preparation) : baseline;
   return {
     reaction,
     arrive: (point: FieldPoint) =>
@@ -143,10 +146,12 @@ function airRace(
 ) {
   const fielder = nearestPosition(contact, grassPositions);
   const player = playerAt(team, fielder);
-  const current = approach(fielder, player, tuning);
+  const preparation = catcherPreparation(team, fielder);
+  const current = approach(fielder, player, tuning, preparation);
   const arrival = current.arrive(contact);
   const currentMargin = opportunity - arrival;
-  const ordinaryMargin = opportunity - approach(fielder, undefined, tuning).arrive(contact);
+  const ordinaryMargin =
+    opportunity - approach(fielder, undefined, tuning, preparation).arrive(contact);
   const { air } = tuning;
   const actual = raceOdds(
     { margin: currentMargin, setup: currentMargin },
@@ -202,8 +207,9 @@ function groundRoute(
   fielder: FieldingPosition,
   tuning: RangeFieldingTuning,
   player?: Player,
+  preparation = 0,
 ) {
-  const current = approach(fielder, player, tuning);
+  const current = approach(fielder, player, tuning, preparation);
   const pickup = interception(contact, rollTime, current.arrive);
   const { ground } = tuning;
   const throwDistance = distance(pickup.point, baseCoordinates[1]);
@@ -242,8 +248,9 @@ function groundRace(
   const player = playerAt(context.defense, fielder);
   const predictedRunner =
     tuning.ground.runnerMs / (1 + tuning.speedEffect * boundedRating(context.batter.traits?.speed));
-  const current = groundRoute(contact, rollTime, fielder, tuning, player);
-  const ordinary = groundRoute(contact, rollTime, fielder, tuning);
+  const preparation = catcherPreparation(context.defense, fielder);
+  const current = groundRoute(contact, rollTime, fielder, tuning, player, preparation);
+  const ordinary = groundRoute(contact, rollTime, fielder, tuning, undefined, preparation);
   // Hold the batter's speed constant when judging the defense's ordinary effort.
   const ordinaryMargin = predictedRunner - ordinary.first;
   const neutralSetup = ordinary.ball - ordinary.fielder;

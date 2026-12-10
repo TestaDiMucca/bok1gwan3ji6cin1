@@ -46,6 +46,8 @@ export interface PitcherBattingTuning {
 }
 
 export interface SimulationTuning {
+  readonly catcher?: import('#simulation/decisions/catchers/guidance').CatcherGuidanceTuning;
+  readonly managerStrategy?: import('#models/league/manager-strategy').ManagerStrategyTuning;
   readonly gameModifiers?: import('#models/game-modifiers').GameModifierPolicy;
   readonly differentiation?: DifferentiationSwitches;
   readonly lineup?: LineupPolicy;

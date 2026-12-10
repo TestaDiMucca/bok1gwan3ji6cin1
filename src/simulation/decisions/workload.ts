@@ -1,6 +1,7 @@
 import type { AvailablePitcher, GamePitcher } from '#models/exhibition';
 import type { StaffTuning } from '#simulation/models/manager-policy';
 import { boundedRating } from '#simulation/decisions/pitch-contact/ratings';
+import { quirkStrength } from '#simulation/differentiation/quirks';
 
 export interface Outing {
   pitches: number;
@@ -22,12 +23,32 @@ export function workloadBudget(
     tuning.maxRecentCost,
     (pitcher.recentPitches ?? 0) * tuning.recentPitchCost,
   );
-  return center + boundedRating(pitcher.pitchingProfile?.stamina) * spread - recent;
+  const budget = center + boundedRating(pitcher.pitchingProfile?.stamina) * spread - recent;
+  return tuning.fatigueConsequences ? Math.max(1, budget) : budget;
 }
 
 export function pitcherFatigue(pitches: number, budget: number, tuning: StaffTuning): number {
   const x = Math.max(0, Math.min(1, (pitches / budget - tuning.fatigueStart) / tuning.fatigueSpan));
   return x * x * (3 - 2 * x);
+}
+
+/** The same individual fatigue drives hooks, scatter, and optional over-budget injury exposure. */
+export function pitcherExposure(
+  pitcher: GamePitcher & Partial<AvailablePitcher>,
+  pitches: number,
+  tuning: StaffTuning,
+) {
+  const budget = workloadBudget(pitcher, tuning);
+  const fatigue = pitcherFatigue(pitches, budget, tuning);
+  const policy = tuning.fatigueConsequences;
+  const overload = policy
+    ? Math.max(0, pitches - budget) / Math.max(1, budget * policy.overloadSpan)
+    : 0;
+  const injuryChance = policy
+    ? Math.min(policy.maximumInjuryChance, policy.injuryChance * fatigue * overload) *
+      (1 - policy.workhorseReduction * quirkStrength(pitcher, 'workhorse'))
+    : 0;
+  return { budget, fatigue, scatter: 1 + tuning.scatterIncrease * fatigue, injuryChance };
 }
 
 export function mayReplacePitcher(outing: Outing): boolean {

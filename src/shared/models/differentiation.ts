@@ -1,4 +1,5 @@
 export type PlayerQuirkKey =
+  | 'homesick'
   | 'superUtility'
   | 'lifeOfParty'
   | 'videoRoomHermit'

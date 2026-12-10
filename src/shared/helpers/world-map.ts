@@ -2,6 +2,7 @@ import type { MapPolygon } from '#models/world-map';
 
 export const mapWidth = 960;
 export const mapHeight = 480;
+export const cityGenerationEdgeBuffer = 5;
 
 export const land = [
   [
@@ -54,7 +55,7 @@ export const land = [
 // These polygons render on the map but do not accept city placement.
 export const decorativeLand: readonly (readonly (readonly [number, number])[])[] = [];
 
-function inside(polygon: readonly (readonly [number, number])[], x: number, y: number) {
+export function inside(polygon: readonly (readonly [number, number])[], x: number, y: number) {
   let result = false;
   for (
     let current = 0, previous = polygon.length - 1;
@@ -70,7 +71,13 @@ function inside(polygon: readonly (readonly [number, number])[], x: number, y: n
 
 export function onLand(x: number, y: number, polygons: readonly MapPolygon[] = land): boolean {
   return (
-    Number.isFinite(x) && Number.isFinite(y) && polygons.some((polygon) => inside(polygon, x, y))
+    Number.isFinite(x) &&
+    Number.isFinite(y) &&
+    x >= 0 &&
+    x <= mapWidth &&
+    y >= 0 &&
+    y <= mapHeight &&
+    polygons.some((polygon) => inside(polygon, x, y))
   );
 }
 
@@ -80,26 +87,40 @@ export function pointOnLand(
 ): { x: number; y: number } {
   if (polygons !== land) return pointOnCustomLand(random, polygons);
   for (let attempt = 0; attempt < 4096; attempt++) {
-    const x = Math.round(random() * mapWidth);
-    const y = Math.round(random() * mapHeight);
+    const x =
+      cityGenerationEdgeBuffer + Math.round(random() * (mapWidth - 2 * cityGenerationEdgeBuffer));
+    const y =
+      cityGenerationEdgeBuffer + Math.round(random() * (mapHeight - 2 * cityGenerationEdgeBuffer));
     if (onLand(x, y, polygons)) return { x, y };
   }
-  for (let y = 0; y <= mapHeight; y++) {
-    for (let x = 0; x <= mapWidth; x++) {
+  for (let y = cityGenerationEdgeBuffer; y <= mapHeight - cityGenerationEdgeBuffer; y++) {
+    for (let x = cityGenerationEdgeBuffer; x <= mapWidth - cityGenerationEdgeBuffer; x++) {
       if (onLand(x, y, polygons)) return { x, y };
     }
   }
-  throw new Error('The world map must contain at least one integer point on land.');
+  throw new Error(
+    'The world map must contain an integer point on land at least 5 pixels from its edges.',
+  );
 }
 
 function pointOnCustomLand(random: () => number, polygons: readonly MapPolygon[]) {
-  const bounds = polygons.map((polygon) => ({
-    polygon,
-    minX: Math.ceil(Math.min(...polygon.map(([x]) => x))),
-    maxX: Math.floor(Math.max(...polygon.map(([x]) => x))),
-    minY: Math.ceil(Math.min(...polygon.map(([, y]) => y))),
-    maxY: Math.floor(Math.max(...polygon.map(([, y]) => y))),
-  }));
+  const bounds = polygons
+    .map((polygon) => ({
+      polygon,
+      minX: Math.max(cityGenerationEdgeBuffer, Math.ceil(Math.min(...polygon.map(([x]) => x)))),
+      maxX: Math.min(
+        mapWidth - cityGenerationEdgeBuffer,
+        Math.floor(Math.max(...polygon.map(([x]) => x))),
+      ),
+      minY: Math.max(cityGenerationEdgeBuffer, Math.ceil(Math.min(...polygon.map(([, y]) => y)))),
+      maxY: Math.min(
+        mapHeight - cityGenerationEdgeBuffer,
+        Math.floor(Math.max(...polygon.map(([, y]) => y))),
+      ),
+    }))
+    .filter(({ minX, maxX, minY, maxY }) => minX <= maxX && minY <= maxY);
+  if (!bounds.length)
+    throw new Error('The world map must contain land at least 5 pixels from its edges.');
   for (let attempt = 0; attempt < 256; attempt++) {
     const box = bounds[Math.floor(random() * bounds.length)];
     const x = box.minX + Math.floor(random() * (box.maxX - box.minX + 1));
@@ -109,5 +130,7 @@ function pointOnCustomLand(random: () => number, polygons: readonly MapPolygon[]
   for (const box of bounds)
     for (let y = box.minY; y <= box.maxY; y++)
       for (let x = box.minX; x <= box.maxX; x++) if (onLand(x, y, [box.polygon])) return { x, y };
-  throw new Error('The world map must contain at least one integer point on land.');
+  throw new Error(
+    'The world map must contain an integer point on land at least 5 pixels from its edges.',
+  );
 }

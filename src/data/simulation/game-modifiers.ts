@@ -1,5 +1,5 @@
 import type { GameModifierPolicy } from '#models/game-modifiers';
-/** Rare game conditions; these do not change the ordinary game's tuning. */
+/** Controls rare conditions and their impact; ordinary game tuning stays unchanged. */
 export const gameModifierPolicy = {
   id: 'game-modifiers-v1',
   chance: 0.1,

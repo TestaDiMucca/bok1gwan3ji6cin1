@@ -1,6 +1,10 @@
 import type { ExhibitionFixture } from '#models/exhibition';
 import type { PitchingMatchup } from '#simulation/decisions/pitch-contact/pitching';
 
+/**
+ * Used for v1 simulation testing. May be deprecated now that generation is more robust.
+ */
+
 export const exhibitionFixture: ExhibitionFixture = {
   seed: 2000,
   park: 'Foundry Field',

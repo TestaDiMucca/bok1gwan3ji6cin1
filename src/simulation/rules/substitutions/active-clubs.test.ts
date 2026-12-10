@@ -321,3 +321,126 @@ it('replaces an injured non-DH pitcher on base and lets the relief pitcher defen
   );
   expect(clubs.fixture().away.startingPitcher.id).toBe(relief.id);
 });
+
+it('suppresses optional bench substitutions for a team without a manager', () => {
+  const away = exhibitionFixture.away;
+  const [runner, hitter] = away.lineup;
+  const fixture = {
+    ...exhibitionFixture,
+    away: {
+      ...away,
+      managerAbsent: true,
+      lineup: [
+        reserve(runner.id, runner, 0, -1),
+        reserve(hitter.id, hitter, -1, 0),
+        ...away.lineup.slice(2),
+      ],
+      available: {
+        bench: [reserve('fast', runner, 0, 1), reserve('strong', hitter, 1, 0)],
+        relief: [],
+      },
+    },
+  };
+  const clubs = createActiveClubs(fixture, standardV7.staff, createScorecard(fixture, 3));
+  const state = {
+    ...openingState,
+    inning: 8,
+    bases: [null, runner.id, null] as const,
+    nextBatter: { away: 1, home: 0 },
+  };
+  expect(clubs.prepare(state, true).changes).toEqual([]);
+});
+
+it('holds a managerless pitcher during an inning but permits a change at the next half inning', () => {
+  const home = exhibitionFixture.home;
+  const arm = {
+    ...home.startingPitcher,
+    id: 'reliever-test',
+    workloadRole: 'short' as const,
+    repertoire: [{ kind: 'fastball', velocity: 94 }] as const,
+  };
+  const fixture = {
+    ...exhibitionFixture,
+    home: { ...home, managerAbsent: true, available: { bench: [], relief: [arm] } },
+  };
+  const staff = {
+    ...standardV7.staff,
+    manager: { ...standardV7.staff.manager, hookThreshold: 0, preservation: 0 },
+  };
+  const clubs = createActiveClubs(fixture, staff, createScorecard(fixture, 3));
+  clubs.prepare(openingState, true);
+  for (let i = 0; i < 3; i++) clubs.settle('home', 0, true, false);
+  expect(clubs.prepare({ ...openingState, outs: 1 }, true).changes).toEqual([]);
+  clubs.settle('home', 0, true, true);
+  clubs.prepare({ ...openingState, batting: 'home' }, true);
+  expect(clubs.prepare({ ...openingState, inning: 2 }, true).changes).toMatchObject([
+    { incomingId: arm.id, position: 'P' },
+  ]);
+});
+
+it('follows a legal opener and later planned relief sequence without using protected or absent arms', async () => {
+  const { neutralManagerTraits } = await import('#models/league/manager');
+  const { managerStrategyTuning } = await import('#data/simulation/managers/strategy');
+  const { standardV8 } = await import('#data/simulation/profiles/standard-v8');
+  const { strategyPolicy } = await import('#simulation/decisions/managers/strategy/policy');
+  const home = exhibitionFixture.home;
+  const arm = (id: string) => ({
+    ...home.startingPitcher,
+    id,
+    name: id,
+    workloadRole: 'long' as const,
+    repertoire: [{ kind: 'fastball' as const, velocity: 90 }] as const,
+  });
+  const bulk = arm('bulk'),
+    finish = arm('finish'),
+    guarded = { ...arm('future-starter'), rotationProtected: true };
+  const strategy = {
+    managerId: 'test',
+    managerRevision: 0,
+    traits: neutralManagerTraits,
+    policy: strategyPolicy(standardV8.lineup, managerStrategyTuning),
+    plan: {
+      version: 1 as const,
+      baseline: 'test',
+      managerId: 'test',
+      managerRevision: 0,
+      completedGames: 0,
+      lineup: [],
+      rotation: [],
+      nextDue: [],
+      changedAt: {},
+    },
+    pitchingPlan: {
+      version: 1 as const,
+      kind: 'opener' as const,
+      reason: 'rest' as const,
+      dueId: 'resting',
+      starterId: home.startingPitcher.id,
+      openerBudget: 1,
+      reliefOrder: ['absent', guarded.id, bulk.id, finish.id],
+      rotationParticipants: [],
+    },
+  };
+  const fixture = {
+    ...exhibitionFixture,
+    home: {
+      ...home,
+      managerStrategy: strategy,
+      available: { bench: [], relief: [guarded, finish, bulk] },
+    },
+  };
+  const staff = {
+    ...standardV7.staff,
+    manager: { ...standardV7.staff.manager, hookThreshold: 0, preservation: 0 },
+  };
+  const clubs = createActiveClubs(fixture, staff, createScorecard(fixture, 3));
+  expect(clubs.prepare(openingState, true).changes).toEqual([]);
+  for (let i = 0; i < 3; i++) clubs.settle('home', 0, true, false);
+  expect(clubs.prepare(openingState, true).changes).toContainEqual(
+    expect.objectContaining({ incomingId: bulk.id, reason: 'workload' }),
+  );
+  for (let i = 0; i < 3; i++) clubs.settle('home', 0, true, false);
+  expect(clubs.prepare(openingState, true).changes).toContainEqual(
+    expect.objectContaining({ incomingId: finish.id, reason: 'workload' }),
+  );
+});

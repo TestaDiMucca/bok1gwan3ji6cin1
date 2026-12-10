@@ -1,6 +1,6 @@
 import type { TagUpTuning } from '#simulation/models/v3-tuning';
 
-/** Candidate values for the new behavior; older frozen games omit it. */
+/** Controls tag-up attempts and outs; older frozen games omit this behavior. */
 export const additionalTagUps: TagUpTuning = {
   minimumDepth: 0.62,
   attempt: 0.12,

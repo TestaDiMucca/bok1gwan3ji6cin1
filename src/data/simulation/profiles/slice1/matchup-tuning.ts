@@ -1,5 +1,6 @@
 import type { ContactPhysicsTuning, PitchMatchupTuning } from '#simulation/models/contact-physics';
 
+// Controls how pitch traits and batter coverage affect swing and contact rates.
 export const pitchMatchup: PitchMatchupTuning = {
   platoonContact: 0.012,
   coverageContact: 0.018,
@@ -10,6 +11,7 @@ export const pitchMatchup: PitchMatchupTuning = {
   referenceVelocity: { fastball: 93, slider: 85, curveball: 78, changeup: 84, knuckleball: 72 },
 };
 
+// Controls batted-ball speed, distance, and extra-base outcomes.
 export const contactPhysics: ContactPhysicsTuning = {
   referenceExitSpeed: 88,
   exitSpeedSpread: 18,
@@ -22,6 +24,7 @@ export const contactPhysics: ContactPhysicsTuning = {
   extraBaseRaceChance: 0.12,
 };
 
+// Controls timing and outcomes for force plays.
 export const forceRace = {
   reactionMs: 220,
   fieldingSpeed: 0.099,

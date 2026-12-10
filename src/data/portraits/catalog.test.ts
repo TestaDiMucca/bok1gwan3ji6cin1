@@ -3,6 +3,7 @@ import {
   generatePortrait,
   portraitPieces,
   portraitOptions,
+  portraitOptionCounts,
   readPortraitCatalog,
 } from './catalog.ts';
 
@@ -21,11 +22,16 @@ it('discovers added variants from their filenames and composes their separate pi
     'faces/1/piece.svg',
     'noses/1/piece.svg',
     'mouths/1/piece.svg',
+    'facial-hair/1/piece.svg',
     'accessories/1/piece.svg',
   ]);
   expect(portraitOptions(catalog, 'eyes')).toEqual(['1', '2', '10']);
   expect(portraitOptions(catalog, 'hair')).toEqual(['1', '2']);
   expect(portraitOptions(catalog, 'accessory')).toEqual(['none', '1']);
+  expect(portraitOptionCounts(catalog)).toMatchObject({
+    totalAvailableOptions: 29,
+    nonClothingCombinations: 1536,
+  });
 
   const recipe = generatePortrait(catalog, () => 0.99);
   expect(recipe).toMatchObject({ eyes: '10', hair: '2', accessory: '1', skinTone: 'warm' });
@@ -35,6 +41,7 @@ it('discovers added variants from their filenames and composes their separate pi
     'eyes/10/piece.svg',
     'noses/1/piece.svg',
     'mouths/1/piece.svg',
+    'facial-hair/1/piece.svg',
     'hair/2/front.svg',
     'accessories/1/piece.svg',
   ]);

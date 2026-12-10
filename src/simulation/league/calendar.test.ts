@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { monthlyStartAt, realTimeStartAt } from './calendar.ts';
+import {
+  monthlyStartAt,
+  realTimeStartAt,
+  recurringMonthlyStartAt,
+  recurringSeasonMonth,
+} from './calendar.ts';
 
 function iso(instant: number): string {
   return new Date(instant).toISOString();
@@ -65,4 +70,53 @@ describe('monthly calendar', () => {
     expect(() => monthlyStartAt('2027-02', 'UTC', 171)).toThrow('outside the season calendar');
     expect(() => monthlyStartAt('2027-02', 'UTC', 1, 200)).toThrow('do not fit');
   });
+});
+
+describe('recurring monthly calendar', () => {
+  it.each(['2027-02', '2028-02', '2027-04', '2027-01'])(
+    'keeps day one free and schedules every round in %s',
+    (month) => {
+      const starts = Array.from({ length: 162 }, (_, index) =>
+        recurringMonthlyStartAt(month, 'UTC', index + 1),
+      );
+      expect(starts).toEqual([...new Set(starts)].sort((a, b) => a - b));
+      expect(new Date(starts[0]).toISOString().slice(0, 10)).toBe(`${month}-02`);
+      const next = new Date(`${month}-01T00:00:00Z`);
+      next.setUTCMonth(next.getUTCMonth() + 1);
+      const finalRegular = new Date(next.getTime() - 5 * 86_400_000).toISOString().slice(0, 10);
+      expect(new Date(starts.at(-1)!).toISOString().slice(0, 10)).toBe(finalRegular);
+      const firstPlayoff = recurringMonthlyStartAt(month, 'UTC', 163);
+      expect(firstPlayoff).toBeGreaterThan(starts.at(-1)!);
+    },
+  );
+  it('chooses local calendar months and supports year rollover and a day-one renewal', () => {
+    expect(recurringSeasonMonth(Date.parse('2026-12-12T00:00:00Z'), 'UTC')).toBe('2027-01');
+    expect(recurringSeasonMonth(Date.parse('2027-02-01T09:00:00Z'), 'UTC', '2027-01')).toBe(
+      '2027-02',
+    );
+    expect(recurringSeasonMonth(Date.parse('2027-02-02T09:00:00Z'), 'UTC', '2027-01')).toBe(
+      '2027-03',
+    );
+    expect(recurringSeasonMonth(Date.parse('2027-02-01T02:00:00Z'), 'America/Los_Angeles')).toBe(
+      '2027-02',
+    );
+  });
+});
+
+it('keeps recurring rounds on local dates through daylight-saving changes', () => {
+  const zone = 'America/New_York';
+  const localDate = (time: number) =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: zone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(time);
+  const starts = Array.from({ length: 162 }, (_, index) =>
+    recurringMonthlyStartAt('2027-03', zone, index + 1),
+  );
+  expect(localDate(starts[0])).toBe('2027-03-02');
+  expect(localDate(starts.at(-1)!)).toBe('2027-03-27');
+  expect(localDate(recurringMonthlyStartAt('2027-03', zone, 163))).toBe('2027-03-28');
+  expect(starts).toEqual([...new Set(starts)].sort((a, b) => a - b));
 });

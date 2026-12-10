@@ -88,3 +88,51 @@ it('leaves engines outside the injury policy unchanged and reproduces an enabled
   const frozen = JSON.parse(JSON.stringify(tuning)) as typeof tuning;
   expect(JSON.stringify(frames(7, frozen))).toBe(JSON.stringify(frames(7, tuning)));
 });
+
+it('replaces a fatigue-injured pitcher during a plate appearance before three batters', () => {
+  const backup = {
+    ...exhibitionFixture.home.startingPitcher,
+    id: 'fresh-arm',
+    name: 'Fresh arm',
+    workloadRole: 'short' as const,
+    repertoire: exhibitionPitching.home,
+  };
+  const fixture = {
+    ...emergencyExhibitionFixture,
+    home: { ...emergencyExhibitionFixture.home, available: { bench: [], relief: [backup] } },
+  };
+  const tuning = {
+    ...standardV5,
+    staff: {
+      ...standardV5.staff,
+      budgets: { starter: [1, 0] as const, long: [1, 0] as const, short: [1, 0] as const },
+      manager: { ...standardV5.staff.manager, hookThreshold: 999 },
+      fatigueConsequences: {
+        version: 1 as const,
+        injuryChance: 1,
+        maximumInjuryChance: 1,
+        overloadSpan: 1,
+        workhorseReduction: 0,
+      },
+    },
+    injuries: { ...injuriesOf('pitcher'), pitcher: { chance: 0, gamesOut: [2, 2] as const } },
+  };
+  const game = playGame(fixture, exhibitionPitching, tuning, 7);
+  const first = game.next(),
+    second = game.next(),
+    third = game.next();
+  if (first.done || second.done || third.done) throw new Error('Expected pitch frames');
+  expect(first.value.event.injuries).toBeUndefined();
+  expect(second.value.event.injuries).toContainEqual(
+    expect.objectContaining({
+      playerId: fixture.home.startingPitcher.id,
+      role: 'pitcher',
+      afterPlateAppearances: 0,
+    }),
+  );
+  expect(third.value.event.substitutions).toContainEqual(
+    expect.objectContaining({ incomingId: backup.id, reason: 'injuredPitcher' }),
+  );
+  expect(third.value.event.pitcherId).toBe(backup.id);
+  game.return(undefined);
+});

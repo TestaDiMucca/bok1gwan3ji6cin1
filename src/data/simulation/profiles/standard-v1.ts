@@ -1,5 +1,6 @@
 import type { SimulationTuning } from '#simulation/models/tuning';
 
+/** Controls game probabilities and outcomes for games frozen to this profile. */
 export const standardV1: SimulationTuning = {
   pitching: {
     mix: { knuckleball: 0.8, fastball: 0.55, slider: 0.26, curveball: 0.24, changeup: 0.2 },
