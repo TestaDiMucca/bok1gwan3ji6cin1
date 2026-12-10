@@ -49,6 +49,7 @@ export function ManagementPage({
           <Link to="/manage/leagues" aria-current={leaguesActive ? 'page' : undefined}>
             {copy.leagues}
           </Link>
+          <NavLink to="/manage/teams">{copy.teams}</NavLink>
           <NavLink to="/manage/players">{copy.players}</NavLink>
           {session?.account.role === 'admin' && (
             <NavLink to="/manage/managers">{copy.managers}</NavLink>
@@ -98,6 +99,8 @@ export function FormPanel({
   submitDisabled = false,
   noValidate = false,
   status,
+  formRef,
+  hideActions = false,
 }: {
   title?: string;
   note?: string;
@@ -105,23 +108,26 @@ export function FormPanel({
   submit: (data: FormData) => void;
   change?: () => void;
   pending?: boolean;
-  action?: string;
+  action?: string | false;
   secondaryAction?: ReactNode;
   submitDisabled?: boolean;
   noValidate?: boolean;
   status?: ReactNode;
+  formRef?: React.RefObject<HTMLFormElement | null>;
+  hideActions?: boolean;
 }) {
   useEditorBusy(Boolean(pending));
   function handle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     event.stopPropagation();
-    if (!pending && !submitDisabled) submit(new FormData(event.currentTarget));
+    if (!hideActions && !pending && !submitDisabled) submit(new FormData(event.currentTarget));
   }
   return (
     <section className="league-panel management-panel">
       {title && <h2>{title}</h2>}
       {note && <p className="management-subtext">{note}</p>}
       <form
+        ref={formRef}
         noValidate={noValidate}
         onSubmit={handle}
         onChange={(event) => {
@@ -132,15 +138,53 @@ export function FormPanel({
         <fieldset disabled={pending} className="management-fields">
           {children}
         </fieldset>
-        <div className="management-actions">
-          <button className="management-primary" disabled={pending || submitDisabled}>
-            {action}
-          </button>
-          {secondaryAction}
-          {status}
-        </div>
+        {!hideActions ? (
+          <div className="management-actions">
+            {action !== false && (
+              <button className="management-primary" disabled={pending || submitDisabled}>
+                {action}
+              </button>
+            )}
+            {secondaryAction}
+            {status}
+          </div>
+        ) : (
+          status
+        )}
       </form>
     </section>
+  );
+}
+
+export function ManagementToolRow({
+  label,
+  description,
+  options,
+  onActivate,
+  pending,
+  disabled,
+  status,
+}: {
+  label: string;
+  description: string;
+  options?: ReactNode;
+  onActivate: () => void;
+  pending?: boolean;
+  disabled?: boolean;
+  status?: ReactNode;
+}) {
+  useEditorBusy(Boolean(pending));
+  return (
+    <li className="management-tool-row">
+      <button type="button" onClick={onActivate} disabled={pending || disabled}>
+        {label}
+      </button>
+      <div className="management-tool-options">{options}</div>
+      <div className="management-tool-description">
+        <p className="management-subtext">{description}</p>
+        {status}
+      </div>
+    </li>
   );
 }
 

@@ -12,6 +12,7 @@ export function ScrubCountdown() {
         <strong>{copy.nowPlaying}</strong> · <LeagueStatus state="live" />
       </p>
     );
+  if (value.missingPlayers > 0) return <p>{copy.noGamesScheduled}</p>;
   return (
     <p>
       {value.nextAt === undefined ? (

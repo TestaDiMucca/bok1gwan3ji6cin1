@@ -125,7 +125,9 @@ test('the league bracket reveals seeds, series scores and playoff game navigatio
 
 test('spectators can start the exhibition tournament and open a bracket game', async ({ page }) => {
   await page.goto('/exhibition');
-  await page.getByRole('link', { name: 'Exhibition tournament' }).click();
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Exhibition' }).hover();
+  await page.getByRole('menuitem', { name: 'Tournament', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Exhibition tournament' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Semifinals' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start tournament' })).toBeEnabled();
@@ -257,3 +259,15 @@ for (const width of [390, 1280]) {
     );
   });
 }
+
+test('a two-team league displays only its championship series', async ({ page }) => {
+  const final = { ...bracket.series[2], bestOf: 3 };
+  await page.route('**/api/league/playoffs', (route) =>
+    route.fulfill({ json: { seeds: seeds.slice(0, 2), series: [final] } }),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/league/playoffs');
+  await expect(page.getByRole('region', { name: 'Semifinals' })).toHaveCount(0);
+  await expect(page.getByRole('article', { name: 'Final' })).toContainText('Best of 3');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

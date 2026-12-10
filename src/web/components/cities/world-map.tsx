@@ -1,10 +1,14 @@
 import type { WorldMapData } from '#models/world-map';
-import type { MouseEvent, ReactNode } from 'react';
+import { useState, type MouseEvent, type ReactNode } from 'react';
 import { decorativeLand, land, mapHeight, mapWidth, onLand } from '#helpers/world-map';
 import type { WorldCity } from '#models/management';
 import { managementCopy as copy } from '#copy/en/management';
 import { cityCopy } from '#copy/en/cities';
-export function WorldMap({
+const markerRadius = { topLevel: 6, lowerLevel: 5, moonLevel: 4, hometownOnly: 3 } as const;
+
+export function WorldMap<
+  T extends Pick<WorldCity, 'id' | 'name' | 'x' | 'y' | 'hostTier' | 'tier'>,
+>({
   cities,
   map,
   selected,
@@ -13,16 +17,48 @@ export function WorldMap({
   invalid,
   children,
   previewPoint,
+  outlineLand,
+  tooltip,
 }: {
-  cities: readonly WorldCity[];
+  cities: readonly T[];
   map?: WorldMapData | null;
   selected?: string;
-  select: (city: WorldCity) => void;
+  select?: (city: T, anchor: { left: number; top: number }) => void;
   place?: (x: number, y: number, anchor: { left: number; top: number }) => void;
   invalid?: () => void;
   children?: ReactNode;
   previewPoint?: { x: number; y: number };
+  outlineLand?: boolean;
+  tooltip?: (city: T) => ReactNode;
 }) {
+  const [hoverTooltip, setHoverTooltip] = useState<{
+    cityId: string;
+    content: ReactNode;
+    left: number;
+    top: number;
+  }>();
+  function cityAnchor(city: T, marker: SVGGElement) {
+    const svg = marker.ownerSVGElement;
+    const frame = svg?.parentElement?.getBoundingClientRect();
+    const matrix = svg?.getScreenCTM();
+    if (!frame || !matrix || !frame.width || !frame.height) return;
+    const point = new DOMPoint(city.x, city.y).matrixTransform(matrix);
+    return {
+      left: ((point.x - frame.left) / frame.width) * 100,
+      top: ((point.y - frame.top) / frame.height) * 100,
+    };
+  }
+  function selectCity(city: T, marker: SVGGElement) {
+    const anchor = cityAnchor(city, marker);
+    if (anchor) select?.(city, anchor);
+  }
+  function showTooltip(city: T, marker: SVGGElement) {
+    if (!tooltip) return;
+    const content = tooltip(city);
+    const anchor = cityAnchor(city, marker);
+    if (content == null || !anchor) return;
+    setHoverTooltip({ cityId: city.id, content, ...anchor });
+  }
   function mapClick(event: MouseEvent<SVGSVGElement>) {
     const svg = event.currentTarget;
     const transform = svg.getScreenCTM()?.inverse();
@@ -73,23 +109,42 @@ export function WorldMap({
             ))}
           </>
         )}
+        {outlineLand &&
+          map?.land.map((polygon, index) => (
+            <polygon
+              key={`outline-${index}`}
+              points={polygon.map(([x, y]) => `${x},${y}`).join(' ')}
+              fill="none"
+              stroke="var(--destructive, currentColor)"
+              strokeWidth="4"
+              vectorEffect="non-scaling-stroke"
+              pointerEvents="none"
+            />
+          ))}
         {cities.map((city) => (
           <g
             key={city.id}
             className="world-map-marker"
-            data-small={city.hostTier === 'hometownOnly'}
-            tabIndex={0}
-            role="button"
-            aria-label={cityCopy.open(city.name)}
+            data-tier={city.tier}
+            tabIndex={select ? 0 : undefined}
+            role={select ? 'button' : undefined}
+            aria-label={select ? cityCopy.open(city.name) : undefined}
+            aria-describedby={
+              hoverTooltip?.cityId === city.id ? 'world-map-hover-tooltip' : undefined
+            }
+            onMouseEnter={(event) => showTooltip(city, event.currentTarget)}
+            onMouseLeave={() => setHoverTooltip(undefined)}
+            onFocus={(event) => showTooltip(city, event.currentTarget)}
+            onBlur={() => setHoverTooltip(undefined)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault();
-                select(city);
+                selectCity(city, event.currentTarget);
               }
             }}
             onClick={(event) => {
               event.stopPropagation();
-              select(city);
+              selectCity(city, event.currentTarget);
             }}
           >
             <circle className="world-map-hit" cx={city.x} cy={city.y} r={11} />
@@ -97,7 +152,7 @@ export function WorldMap({
               className="world-map-city"
               cx={city.x}
               cy={city.y}
-              r={city.hostTier === 'hometownOnly' ? 3 : 6}
+              r={markerRadius[city.tier]}
               data-selected={selected === city.id}
             ></circle>
             <text className="world-map-label" x={city.x + 10} y={city.y - 4}>
@@ -116,6 +171,19 @@ export function WorldMap({
         )}
       </svg>
       {children}
+      {hoverTooltip && (
+        <div
+          id="world-map-hover-tooltip"
+          className="world-map-hover-tooltip"
+          role="tooltip"
+          style={{
+            left: `clamp(0.5rem, calc(${hoverTooltip.left}% - 7rem), calc(100% - 14rem))`,
+            top: `min(calc(${hoverTooltip.top}% + 0.5rem), calc(100% - 5rem))`,
+          }}
+        >
+          {hoverTooltip.content}
+        </div>
+      )}
     </div>
   );
 }

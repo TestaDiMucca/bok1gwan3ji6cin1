@@ -41,14 +41,26 @@ test('exhibition navigation is available in the More dropdown', async ({ page })
     'Players',
     'Teams',
     'World',
+    'Stats',
   ]);
   await expect(navigation.getByRole('link', { name: 'Exhibition' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Exhibition tournament' })).toHaveCount(0);
 
   await navigation.getByRole('button', { name: 'More' }).click();
   await expect(page.getByRole('menuitem', { name: 'Exhibition' })).toHaveAttribute(
     'aria-current',
     'page',
   );
+  const exhibitionTrigger = page.getByRole('menuitem', { name: 'Exhibition' });
+  await exhibitionTrigger.hover();
+  const single = page.getByRole('menuitem', { name: 'Single', exact: true });
+  const tournament = page.getByRole('menuitem', { name: 'Tournament', exact: true });
+  await expect(single).toHaveAttribute('href', '/exhibition');
+  await expect(tournament).toHaveAttribute('href', '/exhibition/tournament');
+  await tournament.click();
+  await expect(page).toHaveURL('/exhibition/tournament');
+  await expect(page.getByRole('heading', { name: 'Exhibition tournament' })).toBeVisible();
+  await navigation.getByRole('button', { name: 'More' }).click();
   const worldsTrigger = page.locator('.ui-dropdown-world-trigger');
   await expect(worldsTrigger).toBeVisible();
   await expect(worldsTrigger).toHaveCSS('white-space', 'nowrap');

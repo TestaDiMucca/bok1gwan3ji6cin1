@@ -67,7 +67,6 @@ export function TeamSeasonStats({
           }),
         )}
       </StatTable>
-      <p className="league-rate-note">{copy.legacyEarnedRuns}</p>
     </section>
   );
 }

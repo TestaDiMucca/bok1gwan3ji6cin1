@@ -8,11 +8,13 @@ export function InterestSelect({
   change,
   name = 'interests',
   label = copy.interests,
+  maxSelected = 6,
 }: {
   value: readonly string[];
   change: (value: string[]) => void;
   name?: string;
   label?: string;
+  maxSelected?: number;
 }) {
   const read = useManagementRead<InterestOption[]>('/api/interests');
   if (!read.data)
@@ -35,7 +37,7 @@ export function InterestSelect({
       options={read.data.map(({ id }) => id)}
       selected={value}
       optionLabel={(id) => labels.get(id) ?? id}
-      disabledOption={(id) => value.length >= 3 && !value.includes(id)}
+      disabledOption={(id) => value.length >= maxSelected && !value.includes(id)}
       change={change}
     />
   );

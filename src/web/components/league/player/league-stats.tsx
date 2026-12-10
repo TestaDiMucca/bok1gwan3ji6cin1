@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router';
-import { leaguePath, playoffSchedulePath, teamPath } from '#api/league-path';
+import { playoffSchedulePath, teamPath } from '#api/league-path';
 import { leagueCopy as copy } from '#copy/en/league';
 import { playoffCopy } from '#copy/en/playoffs';
 import type { ClubStanding, DivisionStandings, TeamSeasonForm } from '#models/league/league-stats';
@@ -173,15 +173,11 @@ function StandingSeed({ seed }: { seed: ClubStanding['playoffSeed'] }) {
 }
 
 export function PlayerLink({ player }: { player: { id: string; name: string } }) {
-  const leagueId = useLeagueId();
   const [search] = useSearchParams();
   const season = search.get('season');
   return (
     <Link
-      to={leaguePath(
-        leagueId,
-        `/players/${encodeURIComponent(player.id)}${season ? `?season=${encodeURIComponent(season)}` : ''}`,
-      )}
+      to={`/player/${encodeURIComponent(player.id)}${season ? `?season=${encodeURIComponent(season)}` : ''}`}
     >
       {player.name}
     </Link>

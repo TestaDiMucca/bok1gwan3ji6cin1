@@ -1,13 +1,11 @@
 import { useLeagueDirectory } from '#hooks/use-league';
 import { Ballpark } from '#components/exhibition/field/ballpark';
 import { PageLayout, PageHeader } from '#components/layout/page';
-import { Link } from 'react-router';
 import { useEffect } from 'react';
 import type { SavedGameRoute } from '#api/exhibition';
 import { leaguePath, playoffSchedulePath } from '#api/league-path';
 import { leagueCopy } from '#copy/en/league';
 import { playoffCopy } from '#copy/en/playoffs';
-import { portraitCopy } from '#copy/en/portraits';
 import type { ToastNotice } from '#components/ui/inline-toast';
 import { BoxScore } from '#components/exhibition/box-score/box-score';
 import { GameViews } from '#components/exhibition/game-views';
@@ -113,13 +111,6 @@ function GameHeading({
         links && <Breadcrumb links={links} current={title} />
       )}
       <h1>{title}</h1>
-      {!game && (
-        <nav className="exhibition-entries">
-          <Link to="/exhibition/tournament">{playoffCopy.tournament}</Link>
-          <Link to="/exhibition/scenarios">{copy.playScenarios}</Link>
-          <Link to="/exhibition/portraits">{portraitCopy.title}</Link>
-        </nav>
-      )}
     </PageHeader>
   );
 }

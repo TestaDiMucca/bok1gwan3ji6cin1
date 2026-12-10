@@ -12,6 +12,7 @@ import {
   ScoutingReport,
 } from '#components/league/player/player-profile';
 import { PlayerCard } from '#components/players/player-card';
+import { InjuryStatus } from '#components/players/player-status';
 import { usePollingRead } from '#hooks/use-polling-read';
 import { playerCopy as copy } from '#copy/en/players';
 import { leagueCopy } from '#copy/en/league';
@@ -43,12 +44,19 @@ function PlayerContent({ player }: { player: WorldPlayer }) {
           links={[{ href: '/players', label: leagueCopy.players }]}
           current={player.name}
         />
-        <h1>{player.name}</h1>
+        <h1 className="player-name-heading">
+          {player.name}
+          {(player.onInjuredList || player.career?.onInjuredList) && <InjuryStatus />}
+        </h1>
         <PlayerCard player={player} />
         {player.career && player.team ? (
-          <PlayerBio player={player.career} />
+          <PlayerBio player={player.career} debut={player.debut} />
         ) : (
-          <PlayerProfileBio biography={player.biography} positions={player.positions} />
+          <PlayerProfileBio
+            biography={player.biography}
+            positions={player.positions}
+            debut={player.debut}
+          />
         )}
       </PageHeader>
       <div className="league-sections">

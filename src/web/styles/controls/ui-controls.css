@@ -42,6 +42,56 @@
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
+.ui-switch-field {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: var(--font-size-sm);
+  font-weight: 650;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ui-switch-track {
+  position: relative;
+  display: inline-block;
+  inline-size: 2.25rem;
+  block-size: 1.25rem;
+  flex: none;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--muted);
+  transition: background-color 120ms ease;
+  pointer-events: none;
+}
+.ui-switch-track::after {
+  position: absolute;
+  inset-block-start: 0.125rem;
+  inset-inline-start: 0.125rem;
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: 0 1px 2px var(--overlay-shadow);
+  content: '';
+  transition: transform 120ms ease;
+}
+.ui-switch-field[aria-checked='true'] .ui-switch-track {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+.ui-switch-field[aria-checked='true'] .ui-switch-track::after {
+  transform: translateX(1rem);
+}
+.ui-switch-field:focus-visible .ui-switch-track {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
 .ui-dropdown,
 .ui-tooltip {
   z-index: 10;
@@ -68,7 +118,8 @@
   outline: none;
   cursor: default;
 }
-.ui-dropdown-world-trigger {
+.ui-dropdown-world-trigger,
+.ui-dropdown-exhibition-trigger {
   grid-template-columns: 1rem 1fr auto;
   white-space: nowrap;
 }

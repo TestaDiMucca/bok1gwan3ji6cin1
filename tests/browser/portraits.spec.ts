@@ -1,9 +1,11 @@
 import { expect, test } from '@playwright/test';
 
 test('mixes portrait variants and palettes at all preview sizes', async ({ page }, info) => {
-  await page.goto('/exhibition');
-  await page.getByRole('link', { name: 'Portrait preview' }).click();
+  await page.goto('/exhibition/portraits');
   await expect(page.getByRole('heading', { name: 'Portrait preview' })).toBeVisible();
+  await expect(
+    page.getByText(/options available · [\d,]+ non-clothing combinations/),
+  ).toBeVisible();
   const art = page.getByRole('img', { name: 'Player portrait preview' });
   await expect(
     art.locator('[data-asset="faces/1/piece.svg"] [data-fill="skin"]').first(),
@@ -32,7 +34,7 @@ test('mixes portrait variants and palettes at all preview sizes', async ({ page 
   await page.getByRole('radio', { name: 'Deep umber' }).check();
   await page.getByRole('radio', { name: 'Blonde' }).check();
   await page.getByLabel('Primary').fill('#763842');
-  await page.getByLabel('Secondary').fill('#d5ab51');
+  await page.getByLabel('Secondary', { exact: true }).fill('#d5ab51');
 
   const layers = await art
     .locator('[data-asset]')
@@ -41,6 +43,7 @@ test('mixes portrait variants and palettes at all preview sizes', async ({ page 
   expect(layers.indexOf('faces/2/piece.svg')).toBeLessThan(layers.indexOf('hair/2/front.svg'));
   expect(layers.indexOf('hair/2/front.svg')).toBeLessThan(layers.indexOf('caps/1/piece.svg'));
   expect(layers).toContain('facial-hair/1/piece.svg');
+  expect(layers.indexOf('facial-hair/1/piece.svg')).toBe(layers.indexOf('mouths/2/piece.svg') + 1);
   expect(layers.at(-1)).toBe('caps/1/piece.svg');
   expect(layers.indexOf('accessories/1/piece.svg')).toBeLessThan(
     layers.indexOf('caps/1/piece.svg'),
@@ -231,4 +234,131 @@ test('new portrait pieces have clear labels and recolor with the palette', async
   await expect(
     art.locator('[data-asset="hair/17/front.svg"] [data-fill="hair"]').first(),
   ).toHaveCSS('fill', 'rgb(229, 197, 139)');
+});
+
+test('additional portrait pieces can be selected and recolored', async ({ page }, info) => {
+  await page.goto('/exhibition/portraits');
+  const art = page.getByRole('img', { name: 'Player portrait preview' });
+  const choices = [
+    ['Face', [['Boxy', '10']]],
+    [
+      'Eyes',
+      [
+        ['Puffy', '15'],
+        ['Eye bags', '16'],
+        ['Boxy', '17'],
+        ['Unibrow', '18'],
+        ['Joyous', '19'],
+        ['Glam', '20'],
+        ['Droopy', '21'],
+        ['Angular', '22'],
+        ['Sleek', '23'],
+      ],
+    ],
+    [
+      'Mouth',
+      [
+        ['Large smile', '14'],
+        ['Faint', '15'],
+      ],
+    ],
+    [
+      'Hairstyle',
+      [
+        ['Hair metal', '18'],
+        ['Ivy League', '19'],
+        ['Mullet', '20'],
+        ['Curtains', '21'],
+        ['Fade', '22'],
+        ['Crew cut', '23'],
+      ],
+    ],
+    [
+      'Facial hair',
+      [
+        ['Mutton chops', '11'],
+        ['Garibaldi', '12'],
+        ['Horseshoe', '13'],
+        ['Imperial', '14'],
+      ],
+    ],
+    [
+      'Accessory',
+      [
+        ['Cheek scar', '11'],
+        ['Large eye black', '12'],
+      ],
+    ],
+  ] as const;
+  const folders = {
+    Face: 'faces',
+    Eyes: 'eyes',
+    Mouth: 'mouths',
+    Hairstyle: 'hair',
+    'Facial hair': 'facial-hair',
+    Accessory: 'accessories',
+  } as const;
+  for (const [label, variants] of choices) {
+    const select = page.getByRole('combobox', { name: label, exact: true });
+    for (const [name, id] of variants) {
+      await select.selectOption({ label: name });
+      const file = label === 'Hairstyle' ? 'front.svg' : 'piece.svg';
+      await expect(
+        art.locator(`[data-asset="${folders[label]}/${id}/${file}"] > *`).first(),
+      ).toBeAttached();
+    }
+  }
+  await page
+    .getByRole('combobox', { name: 'Hairstyle', exact: true })
+    .selectOption({ label: 'Hair metal' });
+  await page.getByRole('radio', { name: 'Deep umber' }).check();
+  await page.getByRole('radio', { name: 'Blonde' }).check();
+  await expect(
+    art.locator('[data-asset="faces/10/piece.svg"] [data-fill="skin"]').first(),
+  ).toHaveCSS('fill', 'rgb(100, 63, 53)');
+  await expect(
+    art.locator('[data-asset="hair/18/front.svg"] [data-fill="hair"]').first(),
+  ).toHaveCSS('fill', 'rgb(229, 197, 139)');
+  await art.screenshot({ path: info.outputPath('new-portrait.png') });
+});
+
+test('new jersey styles use primary and secondary palette colors', async ({ page }) => {
+  await page.goto('/exhibition/portraits');
+  await page.getByLabel('Primary').fill('#763842');
+  await page.getByLabel('Secondary', { exact: true }).fill('#d5ab51');
+  const jersey = page.getByRole('combobox', { name: 'Jersey', exact: true });
+  const portrait = page.getByRole('img', { name: 'Player portrait preview' });
+  for (const [style, label] of [
+    ['4', 'Pinstripes'],
+    ['5', 'Center Stripe'],
+    ['6', 'Plain Secondary'],
+    ['7', 'Collar'],
+  ] as const) {
+    await jersey.selectOption({ label });
+    const piece = portrait.locator(`[data-asset="jerseys/${style}/piece.svg"]`);
+    await expect(piece).toBeVisible();
+    if (style === '4' || style === '5') {
+      await expect(
+        piece
+          .locator(style === '4' ? '[data-fill="primary"]' : '[data-fill="teamPrimary"]')
+          .first(),
+      ).toHaveCSS('fill', 'rgb(118, 56, 66)');
+      await expect(piece.locator('[data-fill="jerseyBase"]').first()).toBeVisible();
+    }
+    if (style === '4')
+      await expect(piece.locator('[data-stroke="teamPrimary"]').first()).toHaveCSS(
+        'stroke',
+        'rgb(118, 56, 66)',
+      );
+    if (style === '6' || style === '7')
+      await expect(piece.locator('[data-fill="secondary"]').first()).toHaveCSS(
+        'fill',
+        'rgb(213, 171, 81)',
+      );
+    if (style === '7')
+      await expect(piece.locator('[data-fill="primary"]').first()).toHaveCSS(
+        'fill',
+        'rgb(118, 56, 66)',
+      );
+  }
 });

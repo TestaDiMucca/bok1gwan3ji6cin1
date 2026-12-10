@@ -14,7 +14,7 @@ import { useLeagueId } from '#hooks/use-league-scope';
 import { usePollingRead } from '#hooks/use-polling-read';
 import '#styles/league.css';
 
-export function LeaguePlayoffsContent() {
+export function LeaguePlayoffsContent({ paused = false }: { paused?: boolean }) {
   const leagueId = useLeagueId();
   const { result, retry } = useLeaguePlayoffs();
   const [query] = useSearchParams();
@@ -29,7 +29,7 @@ export function LeaguePlayoffsContent() {
       {result.status === 'error' && <ReadError message={copy.error} retry={retry} />}
       {result.status === 'ready' &&
         (result.value ? (
-          <PlayoffBracket bracket={result.value} scope="league" />
+          <PlayoffBracket bracket={result.value} scope="league" paused={paused} />
         ) : (
           <section className="league-panel league-empty" aria-label={copy.bracket}>
             <p>{copy.waiting}</p>

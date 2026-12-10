@@ -1,5 +1,4 @@
 import { ClassBadge } from '#components/league/class-badge';
-import { managerCopy } from '#copy/en/manager';
 import { BreadcrumbPageHeader, PageLayout, PageHeader } from '#components/layout/page';
 import { IdentityMark } from '#components/portraits/appearance';
 import { Link, useLocation } from 'react-router';
@@ -10,6 +9,7 @@ import { LeagueNavigation } from '#components/league/league-navigation';
 import { TeamRecord } from '#components/league/league-labels';
 import { LeagueHome } from '#components/league/league-overview';
 import { LeagueRoster } from '#components/league/teams/league-roster';
+import { TeamManagerSection } from '#components/league/teams/team-manager-section';
 import { TeamGames } from '#components/league/league-schedule';
 import { LeagueTeams } from '#components/league/teams/league-teams';
 import { ReadError } from '#components/league/read-error';
@@ -123,7 +123,9 @@ function LeaguePanels({
       )}
       {route.kind === 'overview' && <LeagueHome league={league} />}
       {route.kind === 'teams' && <LeagueTeams divisions={league.divisions} />}
-      {route.kind === 'team' && <TeamContent teamId={route.teamId} mode={league.season.mode} />}
+      {route.kind === 'team' && (
+        <TeamContent teamId={route.teamId} mode={league.season.mode} standalone={false} />
+      )}
       {route.kind === 'player' && <PlayerContent playerId={route.playerId} league={league} />}
     </>
   );
@@ -168,7 +170,7 @@ function LeagueHeading({ league, route }: { league: LeagueOverview; route: Leagu
           {league.name}
           <ClassBadge classification={league.classification} />
         </h1>
-        {league.motto && <p>{league.motto}</p>}
+        {league.motto && <p className="entity-motto">{league.motto}</p>}
       </div>
       {result.status === 'ready' && result.value && (
         <LeagueSwitcher leagues={result.value} activeId={league.id} panel={panel} />
@@ -188,8 +190,15 @@ function LeagueHeading({ league, route }: { league: LeagueOverview; route: Leagu
   );
 }
 
-function TeamContent({ teamId, mode }: { teamId: string; mode: SchedulingMode }) {
-  const leagueId = useLeagueId();
+export function TeamContent({
+  teamId,
+  mode,
+  standalone,
+}: {
+  teamId: string;
+  mode: SchedulingMode;
+  standalone: boolean;
+}) {
   const { result, retry } = useLeagueTeam(teamId);
   const detail = result.status === 'ready' ? result.value : undefined;
   const name = detail?.team.name;
@@ -204,7 +213,13 @@ function TeamContent({ teamId, mode }: { teamId: string; mode: SchedulingMode })
     if (name) document.title = copy.pageTitle(name);
   }, [name]);
 
-  const header = <TeamPageHeader detail={detail ?? undefined} current={breadcrumbCurrent} />;
+  const header = (
+    <TeamPageHeader
+      detail={detail ?? undefined}
+      current={breadcrumbCurrent}
+      standalone={standalone}
+    />
+  );
   if (result.status === 'loading')
     return (
       <>
@@ -236,34 +251,47 @@ function TeamContent({ teamId, mode }: { teamId: string; mode: SchedulingMode })
       {header}
       <div className="league-sections">
         {detail.nextGames.length > 0 && (
-          <TeamGames teamId={detail.team.id} games={detail.nextGames} mode={mode} />
+          <TeamGames
+            teamId={detail.team.id}
+            games={detail.nextGames}
+            mode={mode}
+            seasonNumber={detail.team.seasonNumber}
+            showSchedule
+          />
         )}
         {detail.recentResults.length > 0 && (
-          <TeamGames teamId={detail.team.id} games={detail.recentResults} mode={mode} final />
-        )}
-        {(detail.nextGames.length > 0 || detail.recentResults.length > 0) && (
-          <Link
-            to={leaguePath(
-              leagueId,
-              `/schedule?team=${encodeURIComponent(detail.team.id)}${detail.team.seasonNumber ? `&season=${detail.team.seasonNumber}` : ''}`,
-            )}
-          >
-            {copy.fullTeamSchedule}
-          </Link>
+          <TeamGames
+            teamId={detail.team.id}
+            games={detail.recentResults}
+            mode={mode}
+            seasonNumber={detail.team.seasonNumber}
+            showSchedule={detail.nextGames.length === 0}
+            final
+          />
         )}
         <LeagueRoster detail={detail} />
+        {detail.manager && <TeamManagerSection manager={detail.manager} />}
       </div>
     </>
   );
 }
 
-function TeamPageHeader({ detail, current }: { detail?: LeagueTeamDetail; current: string }) {
+function TeamPageHeader({
+  detail,
+  current,
+  standalone,
+}: {
+  detail?: LeagueTeamDetail;
+  current: string;
+  standalone: boolean;
+}) {
+  const Heading = standalone ? 'h1' : 'h2';
   return (
     <PageHeader detail>
       {detail ? (
         <>
           <div className="team-heading-row">
-            <h2
+            <Heading
               className="management-club-name portrait-identity"
               style={
                 {
@@ -275,7 +303,7 @@ function TeamPageHeader({ detail, current }: { detail?: LeagueTeamDetail; curren
               <IdentityMark kind="club" identity={detail.team} />
               {detail.team.name} <ClassBadge classification={detail.team.classification} />{' '}
               <TeamRecord record={detail.team.record} />
-            </h2>
+            </Heading>
             <p className="team-venue">
               {detail.team.cityId ? (
                 <Link to={`/cities/${encodeURIComponent(detail.team.cityId)}`}>
@@ -288,18 +316,10 @@ function TeamPageHeader({ detail, current }: { detail?: LeagueTeamDetail; curren
               {detail.park}
             </p>
           </div>
-          {detail.team.motto && <p>{detail.team.motto}</p>}
-          {detail.manager && (
-            <p>
-              {managerCopy.role}{' '}
-              <Link to={`/managers/${encodeURIComponent(detail.manager.id)}`}>
-                {detail.manager.name}
-              </Link>
-            </p>
-          )}
+          {detail.team.motto && <p className="entity-motto">{detail.team.motto}</p>}
         </>
       ) : (
-        <h2>{current}</h2>
+        <Heading>{current}</Heading>
       )}
     </PageHeader>
   );

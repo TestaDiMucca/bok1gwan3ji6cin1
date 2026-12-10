@@ -1,3 +1,4 @@
+import { ArrowLeftRight } from 'lucide-react';
 import { IdentityMark } from '#components/portraits/appearance';
 import { Form, Link, useSearchParams } from 'react-router';
 import { useId, useState } from 'react';
@@ -16,24 +17,30 @@ import type {
   SchedulingMode,
 } from '#models/league/league';
 
-export function SlateGames({ games }: { games: readonly LeagueScheduledGame[] }) {
+export function SlateGames({
+  games,
+  paused = false,
+}: {
+  games: readonly LeagueScheduledGame[];
+  paused?: boolean;
+}) {
   return (
     <ul className="league-list slate-games">
       {games.map((game) => (
-        <Matchup key={game.id} game={game} />
+        <Matchup key={game.id} game={game} paused={paused} />
       ))}
     </ul>
   );
 }
 
-function Matchup({ game }: { game: LeagueScheduledGame }) {
+function Matchup({ game, paused }: { game: LeagueScheduledGame; paused: boolean }) {
   const leagueId = useLeagueId();
   const { id, status } = game;
   const [hovered, setHovered] = useState(false);
   const [pinned, setPinned] = useState(false);
   const detailId = useId();
   const expanded = Boolean(status && (hovered || pinned));
-  const { label, outs, accessibleStatus } = matchupHeader(status);
+  const { label, outs, accessibleStatus } = matchupHeader(status, paused);
 
   function dismiss() {
     setHovered(false);
@@ -62,7 +69,7 @@ function Matchup({ game }: { game: LeagueScheduledGame }) {
         </span>
         {status?.state === 'live' && (
           <span aria-hidden="true">
-            <LeagueStatus state="live" />
+            <LeagueStatus state={paused ? 'paused' : 'live'} />
           </span>
         )}
       </Link>
@@ -94,7 +101,7 @@ function Matchup({ game }: { game: LeagueScheduledGame }) {
   );
 }
 
-function matchupHeader(status: LeagueScheduledGame['status']) {
+function matchupHeader(status: LeagueScheduledGame['status'], paused: boolean) {
   const label =
     status?.state === 'live'
       ? copy.inning(status.batting, status.inning)
@@ -102,7 +109,7 @@ function matchupHeader(status: LeagueScheduledGame['status']) {
   const outs = status?.state === 'live' ? status.liveScorebug?.outs : undefined;
   const accessibleStatus =
     status?.state === 'live'
-      ? `${copy.progress.live} · ${label}${outs === undefined ? '' : ` · ${baseballCopy.outs(outs)}`}`
+      ? `${copy.progress[paused ? 'paused' : 'live']} · ${label}${outs === undefined ? '' : ` · ${baseballCopy.outs(outs)}`}`
       : label;
   return { label, outs, accessibleStatus };
 }
@@ -213,8 +220,10 @@ export function LeagueSchedule({
   page,
   teamId,
   mode,
+  paused = false,
 }: {
   page: LeagueScheduleWindow;
+  paused?: boolean;
   teamId?: string;
   mode: SchedulingMode;
 }) {
@@ -246,7 +255,7 @@ export function LeagueSchedule({
             </h3>
             {slate.status && slate.status !== 'live' && <LeagueStatus state={slate.status} />}
           </div>
-          <SlateGames games={slate.games} />
+          <SlateGames games={slate.games} paused={paused} />
         </section>
       ))}
       {totalPages > 1 && (
@@ -289,11 +298,15 @@ export function TeamGames({
   games,
   mode,
   final = false,
+  seasonNumber,
+  showSchedule = false,
 }: {
   teamId: string;
   games: readonly LeagueScheduledGame[];
   mode: SchedulingMode;
   final?: boolean;
+  seasonNumber?: number;
+  showSchedule?: boolean;
 }) {
   const leagueId = useLeagueId();
   return (
@@ -301,9 +314,22 @@ export function TeamGames({
       className="league-panel"
       aria-labelledby={final ? 'league-recent-game-title' : 'league-next-game-title'}
     >
-      <h3 id={final ? 'league-recent-game-title' : 'league-next-game-title'}>
-        {final ? copy.recentResults : copy.nextGames}
-      </h3>
+      <div className="league-panel-heading">
+        <h3 id={final ? 'league-recent-game-title' : 'league-next-game-title'}>
+          {final ? copy.recentResults : copy.nextGames}
+        </h3>
+        {showSchedule && (
+          <Link
+            className="league-action team-schedule-link"
+            to={leaguePath(
+              leagueId,
+              `/schedule?team=${encodeURIComponent(teamId)}${seasonNumber ? `&season=${seasonNumber}` : ''}`,
+            )}
+          >
+            {copy.fullTeamSchedule}
+          </Link>
+        )}
+      </div>
       <ul className="league-list next-games">
         {games.map((game) => {
           const { id, slate, home, away, status, interleague } = game;
@@ -359,6 +385,11 @@ function TeamLink({
     >
       {team.logoId && <IdentityMark kind="club" identity={team} />}
       {short ? team.abbreviation : team.name}
+      {interleague && (
+        <span className="interleague-mark" aria-hidden="true" title={copy.interleague}>
+          <ArrowLeftRight aria-hidden="true" size={14} />
+        </span>
+      )}
     </Link>
   );
 }

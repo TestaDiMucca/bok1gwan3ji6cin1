@@ -14,6 +14,11 @@
   gap: var(--space-layout);
   align-items: start;
 }
+.portrait-option-summary {
+  margin-block: var(--space-sm) 0;
+  color: var(--muted-foreground);
+  font-size: var(--font-size-xs);
+}
 .portrait-examples,
 .portrait-controls {
   display: grid;

@@ -3,8 +3,7 @@ import { expect, test } from '@playwright/test';
 test('each featured exhibition play can start independently and shows its fielding outcome', async ({
   page,
 }) => {
-  await page.goto('/exhibition');
-  await page.getByRole('link', { name: 'Play scenarios' }).click();
+  await page.goto('/exhibition/scenarios');
   await expect(page.getByRole('heading', { name: 'Play scenarios' })).toBeVisible();
 
   const featured = [

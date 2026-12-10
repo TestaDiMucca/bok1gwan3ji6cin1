@@ -141,14 +141,15 @@ function eventRunnerTracks(event: GameEvent, arrivals: readonly TouchArrival[]) 
 }
 
 function playedRunners(event: GameEvent): readonly RunnerMove[] {
-  const prior = event.runnerPlay
+  const steals = event.runnerPlay
     ? [event.runnerPlay, ...(event.runnerPlays ?? [])].map((play) => ({
         playerId: play.runnerId,
         from: play.from,
         to: play.to,
         result: play.outcome === 'caughtStealing' ? ('out' as const) : ('safe' as const),
       }))
-    : [...(event.play?.runners ?? [])];
+    : [];
+  const prior = mergeIncidentMoves(event.play?.runners ?? [], steals);
   if (event.incident)
     return mergeIncidentMoves(
       prior,

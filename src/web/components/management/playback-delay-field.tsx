@@ -11,13 +11,14 @@ export function PlaybackDelayField({
   global?: number;
 }) {
   const { min, max } = playbackLimits[field];
+  const step = field === 'leaguePitchMs' || field === 'exhibitionPitchMs' ? 0.1 : 1;
   return (
     <label>
       {copy.pacing[field]}
       <input
         name={field}
         type="number"
-        step={0.001}
+        step={step}
         min={min / 1000}
         max={max / 1000}
         defaultValue={value === null ? '' : Math.max(min, value) / 1000}

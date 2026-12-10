@@ -41,6 +41,15 @@ export function BattingNotes({ team, score }: { team: ExhibitionTeam; score: Tea
       .join(' · '),
   ]);
   lines.push(
+    [
+      copy.columns.intentionalWalks,
+      score.batting
+        .flatMap(({ playerId }) => {
+          const count = details?.[playerId]?.intentionalWalks;
+          return count ? [`${names.get(playerId) ?? playerId} ${count}`] : [];
+        })
+        .join(' · '),
+    ],
     [copy.notes.scoringPosition, risp?.atBats ? `${risp.hits}–${risp.atBats}` : undefined],
     [copy.notes.leftOnBase, score.details?.leftOnBase],
   );
@@ -57,10 +66,31 @@ export function PitchingNotes({ score, team }: { score: TeamBoxScore; team: Exhi
         [copy.notes.groundAirOuts, pairedCounts(details?.groundOuts, details?.airOuts)],
         [copy.notes.battersFaced, details?.battersFaced],
         [copy.notes.hitBatters, details?.hitBatters],
+        ...(['wildPitches', 'balks', 'pickoffs'] as const).map((stat): Note => [
+          copy.columns[stat],
+          pitchingIncident(team, score, stat),
+        ]),
         [copy.columns.passedBalls, passedBalls(team, score)],
       ]}
     />
   );
+}
+
+function pitchingIncident(
+  team: ExhibitionTeam,
+  score: TeamBoxScore,
+  stat: 'wildPitches' | 'balks' | 'pickoffs',
+) {
+  const names = new Map(gamePlayers(team).map((player) => [player.id, playerSurname(player)]));
+  const appearances = score.pitchingAppearances ?? [
+    { playerId: team.startingPitcher.id, details: score.details?.pitching },
+  ];
+  return appearances
+    .flatMap(({ playerId, details }) => {
+      const count = details?.[stat];
+      return count ? [`${names.get(playerId) ?? playerId} ${count}`] : [];
+    })
+    .join(' · ');
 }
 
 function passedBalls(team: ExhibitionTeam, score: TeamBoxScore) {

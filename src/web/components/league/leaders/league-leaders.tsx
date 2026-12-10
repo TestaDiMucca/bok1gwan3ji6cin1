@@ -98,9 +98,6 @@ export function LeagueLeaders({
   const categories = discipline === 'pitching' ? pitching : batting;
   return (
     <>
-      {!teamRows && discipline === 'pitching' && (
-        <p className="league-rate-note">{copy.legacyEarnedRuns}</p>
-      )}
       {!teamRows && (
         <p className="league-rate-note">
           {discipline === 'pitching' ? copy.pitchingQualification : copy.battingQualification}

@@ -1,14 +1,16 @@
 import { useId, useMemo } from 'react';
 import { randomFor, pick } from '#helpers/generation/selection';
-import { cityLandscapes } from '#data/generation/city-landscapes';
+import { cityLandscapes, landscapeVariants } from '#data/generation/city-landscapes';
 import type { CityTier, CityLandscape } from '#models/world-enrichment';
 import { LandscapeLayer } from './landscape-layer.tsx';
 export function automaticSkyline(cityId: string, tier: CityTier): CityLandscape {
   const base = pick(cityLandscapes[tier], randomFor(87121, `${cityId}/landscape`));
   const random = randomFor(87121, `${cityId}/landscape-variants`);
-  return Object.fromEntries(
-    Object.entries(base).map(([slot, kind]) => [slot, random() < 0.5 ? kind : `${kind}2`]),
-  ) as unknown as CityLandscape;
+  return {
+    back: pick(landscapeVariants[base.back], random),
+    mid: pick(landscapeVariants[base.mid], random),
+    front: pick(landscapeVariants[base.front], random),
+  };
 }
 export function CitySkyline({
   cityId,

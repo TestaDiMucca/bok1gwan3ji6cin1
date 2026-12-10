@@ -1,5 +1,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
 import { expect, it } from 'vitest';
 import { PlayerProfileBio, PlayerQuirks, ScoutingReport } from './player-profile.tsx';
 import type { ScoutingReport as Report } from '#models/scouting';
@@ -65,6 +66,27 @@ it('uses the shared bio order and all natural positions without an affiliation',
   expect(html).toContain('<dt>Position</dt><dd>SS / 2B / P</dd>');
   expect(html.indexOf('<dt>Position</dt>')).toBeLessThan(html.indexOf('<dt>Age</dt>'));
   expect(html).not.toContain('<dt>Team</dt>');
+});
+
+it('shows a saved Sun debut with a link to the team and season', () => {
+  const html = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      {},
+      createElement(PlayerProfileBio, {
+        biography: {},
+        positions: [],
+        debut: {
+          team: { id: 'team', name: 'Otters', leagueId: 'league' },
+          season: { number: 2, name: 'Summer Series', abbreviation: 'SUM' },
+        },
+      }),
+    ),
+  );
+  expect(html).toContain('<dt>Sun league debut</dt>');
+  expect(html).toContain('/teams/team?season=2&amp;league=league');
+  expect(html).toContain('Otters');
+  expect(html).toContain('Summer Series');
 });
 
 it('shows Not scouted without a comparison league while signed players can await review', () => {

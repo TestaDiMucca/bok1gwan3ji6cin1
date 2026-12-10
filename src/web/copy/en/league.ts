@@ -63,7 +63,11 @@ export const leagueCopy = {
   interleague: 'Interleague',
   firstPitch: 'Scheduled first pitch',
   openingDate: (date: string) => `Opens ${date}`,
+  openedDate: (date: string) => `Playing - Opened ${date}`,
   divisions: 'Divisions',
+  interleagueCompanions: 'Interleague companions',
+  previousSlate: (mode: SchedulingMode) =>
+    mode === 'constant' ? 'Previous round' : 'Previous game day',
   namedSeason: (number: number, name?: string) =>
     name ? `${number}: ${name}` : `Season ${number}`,
   constantPlay: 'Constant play',
@@ -78,7 +82,7 @@ export const leagueCopy = {
   rules: 'League rules',
   extraInningsRules: (regular: string, postseason: string) =>
     `Extra innings · Regular season: ${regular} · Postseason: ${postseason}`,
-  runnerPaused: 'League play paused. Check the server log for the affected game.',
+  runnerPaused: 'League play is paused.',
   progress: {
     scheduled: 'Scheduled',
     live: 'Live',
@@ -103,7 +107,11 @@ export const leagueCopy = {
   scoreColumns: { runs: 'R', hits: 'H', errors: 'E' },
 
   schedulePending: 'Schedule pending',
+  hotStove: 'Hot Stove',
+  hotStoveEmpty: 'No offseason activity yet.',
   schedulePublished: 'Schedule published',
+  currentSlateTitle: (mode: SchedulingMode) =>
+    mode === 'constant' ? 'Current round' : 'Current game day',
   upcomingSlate: (mode: SchedulingMode) =>
     mode === 'constant' ? 'Upcoming round' : 'Upcoming game day',
   viewSchedule: 'View schedule',
@@ -124,6 +132,7 @@ export const leagueCopy = {
   nextGames: 'Next five games',
   recentResults: 'Last five results',
   fullTeamSchedule: 'Full team schedule',
+  teamPending: 'pending',
   allTeams: 'All teams',
   result: (scored: number, allowed: number) =>
     `${scored > allowed ? 'W' : 'L'} ${scored}–${allowed}`,
@@ -151,6 +160,7 @@ export const leagueCopy = {
   bullpen: 'Bullpen',
   player: 'Player',
   playerStats: 'Player stats',
+  extraStats: 'Extra stats',
   careerStats: 'Career statistics',
   scoutingGrade: (grade: string) => `League-relative scouting grade: ${grade}`,
   careerTotals: 'Career totals',
@@ -173,6 +183,7 @@ export const leagueCopy = {
   },
   playerBio: 'Player bio',
   biography: {
+    debut: 'Sun league debut',
     team: 'Team',
     league: 'League',
     position: 'Position',
@@ -229,6 +240,7 @@ export const leagueCopy = {
     totalBases: ['TB', 'Total bases'],
     slugging: ['SLG', 'Slugging percentage'],
     walks: ['BB', 'Walks'],
+    intentionalWalks: ['IBB', 'Intentional walks'],
     strikeouts: ['SO', 'Strikeouts'],
     average: ['AVG', 'Batting average'],
     starts: ['GS', 'Games started'],
@@ -236,6 +248,13 @@ export const leagueCopy = {
     hitByPitch: ['HBP', 'Hit by pitch'],
     sacrificeFlies: ['SF', 'Sacrifice flies'],
     sacrificeBunts: ['SH', 'Sacrifice bunts'],
+    leftOnBase: ['LOB', 'Left on base'],
+    rispAverage: ['AVG w/ RISP', 'Batting average with runners in scoring position'],
+    gamesFinished: ['GF', 'Games finished'],
+    pitchesPerAppearance: ['P/PA', 'Pitches per plate appearance'],
+    strikePercentage: ['S%', 'Strike percentage'],
+    strikeoutsPerNine: ['K/9', 'Strikeouts per nine innings'],
+    walksPerNine: ['BB/9', 'Walks per nine innings'],
     groundedIntoDoublePlay: ['GIDP', 'Grounded into double play'],
     stolenBases: ['SB', 'Stolen bases'],
     caughtStealing: ['CS', 'Caught stealing'],

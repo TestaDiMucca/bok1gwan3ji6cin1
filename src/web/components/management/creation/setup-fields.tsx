@@ -67,6 +67,16 @@ export function CreationIdentity({
           {artworkCopy.caps}
         </span>
       </label>
+      <label>
+        <span>
+          <input
+            type="checkbox"
+            checked={value.defaultLetterLogos ?? false}
+            onChange={(event) => patch({ defaultLetterLogos: event.target.checked })}
+          />{' '}
+          {artworkCopy.defaultLetterLogos}
+        </span>
+      </label>
       <SelectField
         label={copy.locale}
         value={value.locale}
@@ -137,11 +147,11 @@ export function CreationFormat({
           </option>
         ))}
       </SelectField>
-      {season.mode !== 'constant' && (
+      {season.mode === 'real-time' && (
         <label>
-          {season.mode === 'monthly' ? copy.month : copy.openingDate}
+          {copy.openingDate}
           <input
-            type={season.mode === 'monthly' ? 'month' : 'date'}
+            type="date"
             value={season.openingDate}
             onChange={(event) => update({ openingDate: event.target.value })}
           />

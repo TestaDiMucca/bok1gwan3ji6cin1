@@ -11,6 +11,7 @@ export const scrubCopy = {
   lineupsReady: 'Lineups ready',
   lineupsIn: (seconds: number) => `Lineups in ${duration(seconds)}`,
   nextIn: (seconds: number) => `Next game in ${duration(seconds)}`,
+  noGamesScheduled: 'No games scheduled',
   settings: 'Scrub settings',
   enabled: 'Enabled',
   time: 'Daily time',

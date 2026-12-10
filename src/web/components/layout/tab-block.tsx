@@ -10,11 +10,15 @@ export function TabBlock<Key extends string>({
   selected,
   onSelect,
   controls,
+  trailingControls,
+  variant = 'segmented',
 }: {
   label: string;
+  variant?: 'segmented' | 'underline' | 'subtle';
   tabs: readonly Tab<Key>[];
   selected?: Key;
   controls?: ReactNode;
+  trailingControls?: ReactNode;
   onSelect: (id: Key) => void;
 }) {
   const prefix = useId();
@@ -73,11 +77,12 @@ export function TabBlock<Key extends string>({
   );
 
   return (
-    <div className="tab-block">
-      {controls ? (
+    <div className={`tab-block${variant === 'segmented' ? '' : ` tab-block-${variant}`}`}>
+      {controls || trailingControls ? (
         <FilterBar>
           {controls}
           {buttonsView}
+          {trailingControls}
         </FilterBar>
       ) : (
         buttonsView

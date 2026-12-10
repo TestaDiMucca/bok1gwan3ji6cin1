@@ -1,43 +1,89 @@
-import { worldCopy } from '#copy/en/worlds';
 import { UploadSettingsForm } from '#components/management/upload-settings';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ManagementPage, ReadStatus, SaveStatus } from '#components/management/forms';
+import { ManagementToolRow, ReadStatus, SaveStatus } from '#components/management/forms';
+import { CatchUpForm } from '#components/management/catch-up';
 import { InstantRoundForm } from '#components/management/instant-round';
 import { adminCopy as copy } from '#copy/en/admin';
 import { managementCopy as labels } from '#copy/en/management';
 import { useManagementRead, useManagementWrite } from '#hooks/use-management';
 import { type WorldAdministration, type WorldMaintenanceResult } from '#models/admin';
+import { Link } from 'react-router';
+import { exhibitionCopy } from '#copy/en/exhibition';
+import { portraitCopy } from '#copy/en/portraits';
 
 const path = '/api/manage/admin';
 type MaintenanceAction = keyof typeof copy.actions;
 
-export function AdminPage() {
+export function WorldMaintenance() {
   const read = useManagementRead<WorldAdministration>(path, true);
   return (
-    <ManagementPage
-      title={worldCopy.maintenance}
-      trail={[
-        { href: '/manage', label: labels.manage },
-        { href: '/manage/world', label: labels.world },
-      ]}
-    >
+    <>
       {(!read.data || read.error) && <ReadStatus error={read.error} retry={read.refresh} />}
       {read.data ? (
         <>
           <UploadSettingsForm settings={read.data.uploads} />
-          {read.data.maintenanceAvailable && (
-            <InstantRoundForm rounds={read.data.rounds} refresh={read.refresh} />
-          )}
-          <PlayerMaintenance />
-          <ClubColorMaintenance />
-          <SeasonMaintenance
-            available={read.data.maintenanceAvailable}
-            defaultSeed={read.data.defaultSeed}
-            refresh={read.refresh}
-          />
+          <section className="league-panel management-panel" aria-labelledby="admin-tools-title">
+            <h2 id="admin-tools-title">{copy.tools}</h2>
+            <ul className="management-tool-list">
+              <BackfillPanel />
+              <InstantRoundForm rounds={read.data.rounds} refresh={read.refresh} />
+              <CatchUpForm leagues={read.data.catchUpLeagues} refresh={read.refresh} />
+              <PlayerMaintenance />
+              <ClubColorMaintenance />
+              <SeasonMaintenance
+                available={read.data.maintenanceAvailable}
+                defaultSeed={read.data.defaultSeed}
+                refresh={read.refresh}
+              />
+            </ul>
+          </section>
+          <section
+            className="league-panel management-panel"
+            aria-labelledby="admin-other-tools-title"
+          >
+            <h2 id="admin-other-tools-title">{copy.otherTools}</h2>
+            <ul className="management-list">
+              <li>
+                <Link to="/exhibition/scenarios">{exhibitionCopy.playScenarios}</Link>
+              </li>
+              <li>
+                <Link to="/exhibition/portraits">{portraitCopy.title}</Link>
+              </li>
+            </ul>
+          </section>
         </>
       ) : null}
-    </ManagementPage>
+    </>
+  );
+}
+
+function BackfillPanel() {
+  const form = useManagementWrite();
+  const [updated, setUpdated] = useState<number>();
+  async function fill() {
+    if (!window.confirm(labels.backfillConfirm)) return;
+    setUpdated(undefined);
+    const result = await form.write<{ updated: number }>(
+      '/api/manage/players/defaults',
+      'POST',
+      {},
+    );
+    if (result.ok) setUpdated(result.result.updated);
+  }
+  return (
+    <ManagementToolRow
+      label={labels.backfill}
+      description={labels.backfillHelp}
+      onActivate={() => void fill()}
+      pending={form.pending}
+      status={
+        updated !== undefined ? (
+          <p role="status">{labels.backfilled(updated)}</p>
+        ) : (
+          <SaveStatus {...form} />
+        )
+      }
+    />
   );
 }
 
@@ -51,64 +97,80 @@ function ClubColorMaintenance() {
     if (result.ok) setUpdated(result.result.updated);
   }
   return (
-    <section className="league-panel management-panel">
-      <h2>{copy.clubColors}</h2>
-      <button type="button" disabled={form.pending} onClick={() => void regenerate()}>
-        {copy.regenerateClubColors}
-      </button>
-      <SaveStatus pending={form.pending} error={form.error} />
-      {updated !== undefined && <p role="status">{copy.updatedClubColors(updated)}</p>}
-    </section>
+    <ManagementToolRow
+      label={copy.clubColors}
+      description={copy.clubColorsHelp}
+      onActivate={() => void regenerate()}
+      pending={form.pending}
+      status={
+        updated !== undefined ? (
+          <p role="status">{copy.updatedClubColors(updated)}</p>
+        ) : (
+          <SaveStatus {...form} />
+        )
+      }
+    />
   );
 }
 
 function PlayerMaintenance() {
-  return (
-    <section className="league-panel management-panel">
-      <h2>{copy.playerTraits}</h2>
-      <PlayerMaintenanceAction
-        endpoint="traits"
-        label={copy.regenerateTraits}
-        help={copy.regenerateTraitsHelp}
-        done={copy.regeneratedTraits}
-      />
-      <PlayerMaintenanceAction
-        endpoint="secondary-positions"
-        label={copy.backfillPositions}
-        help={copy.backfillPositionsHelp}
-        done={copy.backfilledPositions}
-      />
-    </section>
-  );
-}
-
-function PlayerMaintenanceAction({
-  endpoint,
-  label,
-  help,
-  done,
-}: {
-  endpoint: string;
-  label: string;
-  help: string;
-  done: (updated: number) => string;
-}) {
   const form = useManagementWrite();
-  const [updated, setUpdated] = useState<number>();
-  async function regenerate() {
+  const [action, setAction] = useState<'traits' | 'secondary-positions'>('traits');
+  const [updated, setUpdated] = useState<{
+    action: 'traits' | 'secondary-positions';
+    count: number;
+  }>();
+  const details =
+    action === 'traits'
+      ? {
+          endpoint: 'traits',
+          help: copy.regenerateTraitsHelp,
+        }
+      : {
+          endpoint: 'secondary-positions',
+          help: copy.backfillPositionsHelp,
+        };
+  async function run() {
+    const selected = action;
     setUpdated(undefined);
-    const result = await form.write<{ updated: number }>(`${path}/${endpoint}`, 'POST', {});
-    if (result.ok) setUpdated(result.result.updated);
+    const result = await form.write<{ updated: number }>(`${path}/${details.endpoint}`, 'POST', {});
+    if (result.ok) setUpdated({ action: selected, count: result.result.updated });
   }
+  const status =
+    updated === undefined ? (
+      <SaveStatus {...form} />
+    ) : (
+      <p role="status">
+        {updated.action === 'traits'
+          ? copy.regeneratedTraits(updated.count)
+          : copy.backfilledPositions(updated.count)}
+      </p>
+    );
   return (
-    <div>
-      <p className="management-subtext">{help}</p>
-      <button type="button" disabled={form.pending} onClick={() => void regenerate()}>
-        {label}
-      </button>
-      <SaveStatus pending={form.pending} error={form.error} />
-      {updated !== undefined && <p role="status">{done(updated)}</p>}
-    </div>
+    <ManagementToolRow
+      label={copy.playerTraits}
+      description={details.help}
+      options={
+        <label>
+          {copy.playerTraitAction}
+          <select
+            value={action}
+            disabled={form.pending}
+            onChange={(event) =>
+              setAction(
+                event.target.value === 'secondary-positions' ? 'secondary-positions' : 'traits',
+              )
+            }
+          >
+            <option value="traits">{copy.regenerateTraits}</option>
+            <option value="secondary-positions">{copy.backfillPositions}</option>
+          </select>
+        </label>
+      }
+      onActivate={() => void run()}
+      pending={form.pending}
+      status={status}
+    />
   );
 }
 
@@ -121,6 +183,7 @@ function SeasonMaintenance({
   defaultSeed: number;
   refresh: () => void;
 }) {
+  const [action, setAction] = useState<MaintenanceAction>('reset');
   const [selected, select] = useState<MaintenanceAction>();
   const [backup, setBackup] = useState<string | null>();
   function finish(saved: string | null) {
@@ -129,39 +192,47 @@ function SeasonMaintenance({
     refresh();
   }
   return (
-    <section className="league-panel management-panel">
-      <h2>{copy.maintenance}</h2>
-      <p className="management-subtext">{available ? copy.backupHelp : copy.unavailable}</p>
-      {available && (
-        <ul className="management-list">
-          {(['reset', 'reseed'] as const).map((action) => (
-            <li key={action}>
-              <button
-                type="button"
-                onClick={() => {
-                  setBackup(undefined);
-                  select(action);
-                }}
-              >
-                {copy.actions[action].title}
-              </button>
-              <span className="management-subtext">{copy.actions[action].description}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {selected && (
-        <MaintenanceDialog
-          action={selected}
-          defaultSeed={defaultSeed}
-          dismiss={() => select(undefined)}
-          finish={finish}
-        />
-      )}
-      {backup !== undefined && (
-        <p role="status">{backup ? copy.completed(backup) : copy.resetWithoutBackup}</p>
-      )}
-    </section>
+    <ManagementToolRow
+      label={copy.maintenance}
+      description={available ? copy.actions[action].description : copy.unavailable}
+      options={
+        available ? (
+          <label>
+            {copy.maintenanceAction}
+            <select
+              value={action}
+              onChange={(event) => setAction(event.target.value === 'reseed' ? 'reseed' : 'reset')}
+            >
+              {(['reset', 'reseed'] as const).map((choice) => (
+                <option key={choice} value={choice}>
+                  {copy.actions[choice].title}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : undefined
+      }
+      onActivate={() => {
+        setBackup(undefined);
+        select(action);
+      }}
+      disabled={!available}
+      status={
+        <>
+          {selected && (
+            <MaintenanceDialog
+              action={selected}
+              defaultSeed={defaultSeed}
+              dismiss={() => select(undefined)}
+              finish={finish}
+            />
+          )}
+          {backup !== undefined && (
+            <p role="status">{backup ? copy.completed(backup) : copy.resetWithoutBackup}</p>
+          )}
+        </>
+      }
+    />
   );
 }
 
@@ -214,7 +285,7 @@ function MaintenanceDialog({
       ref={dialog}
       className="league-panel management-dialog"
       aria-labelledby="maintenance-title"
-      aria-describedby="maintenance-description"
+      aria-describedby="maintenance-description maintenance-backup-help"
       onCancel={(event) => {
         event.preventDefault();
         if (!form.pending) close();
@@ -222,6 +293,7 @@ function MaintenanceDialog({
     >
       <h2 id="maintenance-title">{title}</h2>
       <p id="maintenance-description">{description}</p>
+      <p id="maintenance-backup-help">{copy.backupHelp}</p>
       <form onSubmit={(event) => void submit(event)}>
         <fieldset className="management-fields" disabled={form.pending}>
           {action === 'reset' && (

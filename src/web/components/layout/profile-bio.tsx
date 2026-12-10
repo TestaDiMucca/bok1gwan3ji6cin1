@@ -6,10 +6,12 @@ export function ProfileBio({
   label,
   affiliation,
   fields,
+  compact = [],
 }: {
   label: string;
   affiliation: readonly BioField[];
   fields: readonly BioField[];
+  compact?: readonly string[];
 }) {
   return (
     <dl className="player-bio" aria-label={label}>
@@ -18,7 +20,7 @@ export function ProfileBio({
           {row
             .filter(([, value]) => value != null && value !== '')
             .map(([name, value]) => (
-              <div key={name}>
+              <div key={name} className={compact.includes(name) ? 'player-bio-compact' : undefined}>
                 <dt>{name}</dt>
                 <dd>{value}</dd>
               </div>

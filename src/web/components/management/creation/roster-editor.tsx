@@ -83,7 +83,7 @@ export function CreationRosterEditor({
           save({ ...team, managerId: manager?.id, managerRevision: manager?.revision });
         }}
       >
-        <option value="">{copy.incumbentManager}</option>
+        <option value="">{create.generatedManager}</option>
         {options.managers.map((manager) => (
           <option key={manager.id} value={manager.id}>
             {manager.name}

@@ -34,7 +34,7 @@ test('surname selection keeps focus, shows shared cards and opens a reloadable w
   await page.screenshot({ path: join(tmpdir(), 'player-directory-narrow.png'), fullPage: true });
   const name = await card.locator('.player-summary-name').innerText();
   await card.click();
-  await expect(page).toHaveURL(/\/players\/[^/?]+$/);
+  await expect(page).toHaveURL(/\/player\/[^/?]+$/);
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
@@ -179,7 +179,9 @@ test('recent results align opponents despite different name and decision lengths
       },
     }),
   );
-  await page.route(`**/api/league/teams/${team.id}*`, (route) => route.fulfill({ json: detail }));
+  await page.route(`**/api/leagues/continental/teams/${team.id}*`, (route) =>
+    route.fulfill({ json: detail }),
+  );
   await page.goto(`/league/teams/${team.id}`);
   const results = page.getByRole('region', { name: 'Last five results' });
   const opponents = results.locator('.next-games li > a:nth-child(2)');

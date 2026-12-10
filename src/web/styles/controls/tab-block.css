@@ -38,3 +38,42 @@
 .tab-block-panel {
   margin-top: var(--space-md);
 }
+
+.tab-block-underline > .tab-block-options {
+  width: 100%;
+  gap: var(--space-lg);
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+.tab-block-underline > .tab-block-options button {
+  padding: var(--space-sm) 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+.tab-block-underline > .tab-block-options button[aria-selected='true'] {
+  border-color: var(--primary);
+  background: transparent;
+}
+
+.tab-block-subtle > .tab-block-options {
+  gap: var(--space-xs);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.tab-block-subtle > .tab-block-options button {
+  min-block-size: 1.875rem;
+  padding: var(--space-xs) var(--space-sm);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+}
+.tab-block-subtle > .tab-block-options button[aria-selected='true'] {
+  border-color: transparent;
+  background: var(--muted);
+  font-weight: 650;
+}

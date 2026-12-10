@@ -11,6 +11,7 @@ import {
   generatePortrait,
   neutralPortrait,
   neutralUniform,
+  portraitOptionCounts,
   type PortraitColors,
   type PortraitRecipe,
 } from '#data/portraits/catalog';
@@ -22,6 +23,11 @@ const sizeControls = [
   { axis: 'width', min: 85, max: 115 },
   { axis: 'height', min: 90, max: 106 },
 ] as const;
+const optionCounts = portraitOptionCounts(portraitCatalog);
+const portraitSummary = copy.optionSummary(
+  optionCounts.totalAvailableOptions,
+  optionCounts.nonClothingCombinations.toLocaleString(),
+);
 
 export function PortraitPreviewPage() {
   const [recipe, setRecipe] = useState(neutralPortrait);
@@ -115,6 +121,7 @@ export function PortraitPreviewPage() {
           </div>
         </section>
       </div>
+      <p className="portrait-option-summary">{portraitSummary}</p>
     </PageLayout>
   );
 }

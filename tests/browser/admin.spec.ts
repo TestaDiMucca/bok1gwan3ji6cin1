@@ -15,7 +15,7 @@ test('admin can save pacing and confirm a backed-up reset and reseed while the h
   const db = openLeagueDatabase(directory);
   initializeLeague(db, { seed: 42, preset: 'short' });
   initializeLeague(db, { seed: 43, preset: 'short', league: 'coastal' });
-  db.exec('UPDATE seasons SET engine=5');
+  db.exec("UPDATE seasons SET engine=5, scorer_version=3, tuning_profile='standard-v5'");
   const recordedEngine = db.prepare(
     "SELECT inputs ->> '$.engine' AS engine FROM league_game_runs WHERE game_id='continental-1-regular-1-1'",
   );
@@ -28,18 +28,33 @@ test('admin can save pacing and confirm a backed-up reset and reseed while the h
   try {
     const url = await app.listen({ port: 0, host: '127.0.0.1' });
     await expect.poll(() => recordedEngine.get()?.engine).toBe(5);
-    await page.goto(`${url}/manage/world/settings`);
+    await page.goto(`${url}/admin`);
     await expect(page).toHaveURL(`${url}/sign-in`);
     await page.getByLabel('Username').fill('admin');
     await page.getByLabel('Password', { exact: true }).fill('beisbol');
     await page.getByRole('button', { name: 'Sign in' }).click();
     await page.getByLabel('New password').fill('admin reset browser password');
     await page.getByRole('button', { name: 'Save changes' }).click();
-    await expect(page).toHaveURL(`${url}/manage/world/settings`);
+    await expect(page).toHaveURL(`${url}/admin`);
+    const tools = page.getByRole('region', { name: 'Tools' });
+    const toolRows = tools.locator('.management-tool-row');
+    await expect(toolRows).toHaveCount(6);
+    expect(
+      await toolRows.first().evaluate((element) => getComputedStyle(element).gridTemplateColumns),
+    ).toMatch(/^\d+(?:\.\d+)?px \d+(?:\.\d+)?px \d+(?:\.\d+)?px$/);
+    const otherTools = page.getByRole('region', { name: 'Other tools' });
+    await expect(otherTools.getByRole('link', { name: 'Play scenarios' })).toHaveAttribute(
+      'href',
+      '/exhibition/scenarios',
+    );
+    await expect(otherTools.getByRole('link', { name: 'Portrait preview' })).toHaveAttribute(
+      'href',
+      '/exhibition/portraits',
+    );
 
     const player = db.prepare('SELECT id FROM club_roster ORDER BY id LIMIT 1').get()?.id;
     db.prepare("UPDATE players SET player=json_remove(player,'$.traits') WHERE id=?").run(player!);
-    await page.getByRole('button', { name: 'Regenerate all traits' }).click();
+    await page.getByRole('button', { name: 'Player traits', exact: true }).click();
     await expect(page.getByText('Regenerated traits for 1 player.')).toBeVisible();
     expect(
       db
@@ -56,7 +71,8 @@ test('admin can save pacing and confirm a backed-up reset and reseed while the h
     db.prepare(
       "UPDATE players SET player=json_remove(player,'$.secondaryPositions') WHERE id=?",
     ).run(legacy.id);
-    const backfill = page.getByRole('button', { name: 'Backfill secondary positions' });
+    await page.getByLabel('Player trait operation').selectOption('secondary-positions');
+    const backfill = page.getByRole('button', { name: 'Player traits', exact: true });
     await backfill.click();
     await expect(page.getByText('Added secondary positions for 1 player.')).toBeVisible();
     expect(
@@ -73,41 +89,33 @@ test('admin can save pacing and confirm a backed-up reset and reseed while the h
     const globalPlayback = page
       .locator('section')
       .filter({ has: page.getByRole('heading', { name: 'Playback settings', exact: true }) });
-    const overrides = page
-      .locator('section')
-      .filter({ has: page.getByRole('heading', { name: 'League playback overrides' }) });
     const pitchDelay = globalPlayback.getByLabel('League pitch delay (s)', { exact: true });
     await expect(pitchDelay).toHaveAttribute('min', '1');
+    await expect(pitchDelay).toHaveAttribute('step', '0.1');
+    await expect(
+      globalPlayback.getByLabel('Break between rounds (s)', { exact: true }),
+    ).toHaveAttribute('step', '1');
+    await expect(
+      globalPlayback.getByLabel('Exhibition pitch delay (s)', { exact: true }),
+    ).toHaveAttribute('step', '0.1');
+    await expect(globalPlayback.getByLabel('Pregame warmup (s)', { exact: true })).toHaveAttribute(
+      'step',
+      '1',
+    );
     await pitchDelay.fill('50');
-    await globalPlayback.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('button', { name: 'Save changes' }).click();
     await expect(globalPlayback.getByText('Saved.', { exact: true })).toBeVisible();
-    const playbackLeague = overrides.getByLabel('League to configure');
-    const overridePitch = overrides.getByLabel('League pitch delay (s)');
-    const overrideBreak = overrides.getByLabel('Break between rounds (s)');
-    await playbackLeague.selectOption('continental');
-    await expect(overridePitch).toHaveAttribute('placeholder', 'Global: 50');
-    await overridePitch.fill('45');
-    await overrideBreak.fill('19');
-    await expect(playbackLeague).toBeDisabled();
-    await overrides.getByRole('button', { name: 'Save changes' }).click();
-    await expect(overrides.getByText('Saved.', { exact: true })).toBeVisible();
     await page.reload();
     await expect(pitchDelay).toHaveValue('50');
-    await playbackLeague.selectOption('continental');
-    await expect(overridePitch).toHaveValue('45');
-    await expect(overrideBreak).toHaveValue('19');
-    await overridePitch.clear();
-    await overrides.getByRole('button', { name: 'Save changes' }).click();
-    await expect(overrides.getByText('Saved.', { exact: true })).toBeVisible();
-    await playbackLeague.selectOption('coastal');
-    await expect(overridePitch).toHaveValue('');
-    await expect(overrideBreak).toHaveValue('');
+    await expect(
+      page.getByRole('heading', { name: 'League playback overrides', exact: true }),
+    ).toHaveCount(0);
     expect(recordedEngine.get()?.engine).toBe(5);
-    await page.goto(`${url}/manage/world/settings`);
+    await page.goto(`${url}/admin`);
     await page
       .getByLabel('League round')
       .selectOption({ label: 'Continental Baseball League · Round 1' });
-    await page.getByRole('button', { name: 'Simulate round now' }).click();
+    await page.getByRole('button', { name: 'Force simulation', exact: true }).click();
     await expect(page.getByText('Round 1 finished. 5 games finalized.')).toBeVisible();
     await expect(page.getByLabel('League round')).toContainText('Round 2');
     expect(
@@ -118,22 +126,31 @@ test('admin can save pacing and confirm a backed-up reset and reseed while the h
       JOIN league_game_results r ON r.game_id=g.id WHERE c.season_id='continental-1'`,
         )
         .get()?.delay,
-    ).toBe(19_000);
+    ).toBe(60_000);
 
-    const reset = page.getByRole('button', { name: 'Reset current seasons', exact: true });
-    await reset.click();
+    const maintenance = page
+      .getByRole('region', { name: 'Tools' })
+      .locator('.management-tool-row')
+      .filter({ has: page.getByRole('button', { name: 'Season maintenance', exact: true }) });
+    await maintenance.getByLabel('Season maintenance operation').selectOption('reset');
+    const openMaintenance = maintenance.getByRole('button', {
+      name: 'Season maintenance',
+      exact: true,
+    });
+    await openMaintenance.click();
     const dialog = page.getByRole('dialog', { name: 'Reset current seasons' });
     await expect(dialog.getByRole('button', { name: 'Reset current seasons' })).toBeDisabled();
     await page.keyboard.press('Escape');
-    await expect(reset).toBeFocused();
-    await reset.click();
+    await expect(openMaintenance).toBeFocused();
+    await openMaintenance.click();
     await dialog.getByLabel('Type RESET to confirm').fill('RESET');
     await dialog.getByLabel('Skip the backup for this reset').check();
     await dialog.getByRole('button', { name: 'Reset current seasons' }).click();
     await expect(page.getByText('Current seasons reset. Backup skipped.')).toBeVisible();
     await expect.poll(() => recordedEngine.get()?.engine).toBe(currentSeasonEngine.engine);
 
-    await page.getByRole('button', { name: 'Reseed leagues', exact: true }).click();
+    await maintenance.getByLabel('Season maintenance operation').selectOption('reseed');
+    await openMaintenance.click();
     const reseed = page.getByRole('dialog', { name: 'Reseed leagues' });
     await reseed.getByLabel('Generation seed').fill('814');
     await reseed.getByLabel('Type RESEED to confirm').fill('RESEED');
@@ -276,16 +293,17 @@ test('commissioner can apply a new club palette and edit a capped or uncapped pl
     await expect(page).toHaveURL(/\/manage\/managers\//);
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Alex Park');
 
-    await page.goto(`${url}/manage/world/settings`);
+    await page.goto(`${url}/admin`);
     const uploads = page
       .locator('section')
       .filter({ has: page.getByRole('heading', { name: 'Uploads', exact: true }) });
     await expect(
       uploads.getByRole('checkbox', { name: 'Automatically clean up unused uploads' }),
     ).not.toBeChecked();
-    await expect(uploads).toContainText('MB used of 100 MB');
+    await expect(uploads.getByRole('progressbar', { name: 'Uploads' })).toBeVisible();
+    await expect(uploads).toContainText(/\d+\.\d{2} MB \/ 100\.00 MB/);
     page.once('dialog', (dialog) => void dialog.accept());
-    await page.getByRole('button', { name: 'Regenerate club colors' }).click();
+    await page.getByRole('button', { name: 'Club colors', exact: true }).click();
     await expect(page.getByText('Regenerated colors for 10 clubs.')).toBeVisible();
     expect(
       db.prepare('SELECT primary_color AS color FROM teams WHERE id=?').get(team)?.color,
@@ -327,7 +345,7 @@ test('league color, compatible creation and the site menu work together', async 
       'rgb(51, 102, 153)',
     );
     const logo =
-      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#aabbcc"/></svg>';
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" style="fill:#aabbcc;paint-order:stroke markers fill;font-size:66px"/></svg>';
     await identity
       .getByLabel('Upload SVG')
       .setInputFiles({ name: 'league.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(logo) });
@@ -341,7 +359,7 @@ test('league color, compatible creation and the site menu work together', async 
       .poll(() => db.prepare("SELECT color FROM leagues WHERE id='continental'").get()?.color)
       .toBe('#336699');
     await page.getByRole('button', { name: 'New compatible league' }).click();
-    await page.getByRole('button', { name: 'Create league', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Create league', exact: true })).toBeVisible();
     await expect(page.getByLabel('Template')).toHaveValue('coastal');
     await page.getByLabel('Name', { exact: true }).fill('Compatible Browser League');
     await page.getByRole('button', { name: 'Generate setup preview', exact: true }).click();

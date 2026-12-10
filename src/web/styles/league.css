@@ -76,19 +76,50 @@
   background: var(--card);
 }
 
+.team-manager > h2 {
+  margin: 0 0 var(--space-md);
+}
+.team-manager-layout {
+  display: grid;
+  grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr);
+  gap: var(--space-xl);
+  align-items: start;
+}
+.team-manager-identity {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-sm);
+  color: var(--foreground);
+}
+.team-manager-identity .player-portrait {
+  display: block;
+  inline-size: 4.5rem;
+  block-size: auto;
+}
+.team-manager-statistics {
+  min-inline-size: 0;
+}
+.team-manager-statistics h3 {
+  margin: 0 0 var(--space-sm);
+  font-size: var(--font-size-md);
+}
+.team-manager-statistics table {
+  inline-size: 100%;
+  min-inline-size: 23rem;
+}
+
+@media (max-width: 40rem) {
+  .team-manager-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-lg);
+  }
+}
+
 .player-name-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-sm);
-}
-.player-injury-chip {
-  border: 1px solid var(--accent-border);
-  border-radius: var(--radius-sm);
-  padding: var(--space-xs) var(--space-sm);
-  background: var(--accent);
-  color: var(--accent-foreground);
-  font: 650 var(--font-size-sm)/1.2 var(--font-sans);
 }
 
 .player-bio {
@@ -108,6 +139,9 @@
 .player-bio dd {
   margin: 0;
   font-weight: 650;
+}
+.player-bio-compact {
+  font-size: var(--font-size-sm);
 }
 .scouting-report {
   display: grid;
@@ -330,6 +364,17 @@
   gap: var(--space-sm) var(--space-lg);
   margin-bottom: var(--space-sm);
 }
+.league-page a.team-schedule-link {
+  margin: 0;
+  text-decoration: none;
+  font-size: var(--font-size-sm);
+  color: var(--primary-foreground);
+}
+.interleague-mark {
+  display: inline-flex;
+  margin-inline-start: 0.35em;
+  vertical-align: middle;
+}
 
 .league-slate-count {
   color: var(--muted-foreground);
@@ -457,7 +502,8 @@
   font-weight: 400;
   white-space: nowrap;
 }
-.league-status[data-state='live'] {
+.league-status[data-state='live'],
+.league-status[data-state='paused'] {
   vertical-align: middle;
   line-height: 1;
   display: inline-flex;
@@ -607,6 +653,17 @@
 .league-roster th,
 .league-roster td {
   padding-block: 0.2rem;
+}
+.league-roster-identity {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.1rem;
+}
+.league-roster-stats {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 .season-stats {
   font-variant-numeric: tabular-nums;
@@ -803,6 +860,10 @@
 
 .league-directory-card {
   position: relative;
+}
+.league-directory-list {
+  grid-auto-rows: 1fr;
+  align-items: stretch;
 }
 .league-directory-card > .league-class-badge {
   position: absolute;

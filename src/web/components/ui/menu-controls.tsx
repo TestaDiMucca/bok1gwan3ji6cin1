@@ -1,6 +1,7 @@
 import { useOverlayContainer } from './dialog.tsx';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as Tooltip from '@radix-ui/react-tooltip';
+import { Ellipsis } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import '#styles/controls/ui-controls.css';
@@ -46,7 +47,10 @@ export function NavigationDropdown({
 export function SiteMenu({
   label,
   exhibitionLabel,
+  exhibitionSingleLabel,
+  exhibitionTournamentLabel,
   exhibitionCurrent,
+  exhibitionTournamentCurrent,
   manageLabel,
   current,
   signOutLabel,
@@ -59,7 +63,10 @@ export function SiteMenu({
   worldLabel?: string;
   label: string;
   exhibitionLabel: string;
+  exhibitionSingleLabel: string;
+  exhibitionTournamentLabel: string;
   exhibitionCurrent?: 'page' | 'location';
+  exhibitionTournamentCurrent: boolean;
   manageLabel: string;
   current: boolean;
   signOutLabel?: string;
@@ -70,7 +77,7 @@ export function SiteMenu({
   return (
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger className="site-menu-trigger" aria-label={label}>
-        …
+        <Ellipsis size={20} aria-hidden="true" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal container={container}>
         <DropdownMenu.Content
@@ -79,16 +86,40 @@ export function SiteMenu({
           sideOffset={4}
           collisionPadding={8}
         >
-          <DropdownMenu.Item asChild>
-            <Link
-              className="ui-dropdown-item ui-dropdown-link"
-              to="/exhibition"
-              aria-current={exhibitionCurrent}
+          <DropdownMenu.Sub>
+            <DropdownMenu.SubTrigger
+              className="ui-dropdown-item ui-dropdown-exhibition-trigger"
+              aria-current={exhibitionCurrent === 'page' ? 'page' : exhibitionCurrent}
             >
               <span aria-hidden="true" />
-              {exhibitionLabel}
-            </Link>
-          </DropdownMenu.Item>
+              <span>{exhibitionLabel}</span>
+              <span aria-hidden="true">▸</span>
+            </DropdownMenu.SubTrigger>
+            <DropdownMenu.Portal container={container}>
+              <DropdownMenu.SubContent className="ui-dropdown" sideOffset={4}>
+                <DropdownMenu.Item asChild>
+                  <Link
+                    className="ui-dropdown-item ui-dropdown-link"
+                    to="/exhibition"
+                    aria-current={exhibitionCurrent === 'page' ? 'page' : undefined}
+                  >
+                    <span aria-hidden="true" />
+                    {exhibitionSingleLabel}
+                  </Link>
+                </DropdownMenu.Item>
+                <DropdownMenu.Item asChild>
+                  <Link
+                    className="ui-dropdown-item ui-dropdown-link"
+                    to="/exhibition/tournament"
+                    aria-current={exhibitionTournamentCurrent ? 'page' : undefined}
+                  >
+                    <span aria-hidden="true" />
+                    {exhibitionTournamentLabel}
+                  </Link>
+                </DropdownMenu.Item>
+              </DropdownMenu.SubContent>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Sub>
           <DropdownMenu.Item asChild>
             <Link
               className="ui-dropdown-item ui-dropdown-link"
@@ -219,14 +250,26 @@ export function TooltipScope({ children }: { children: ReactNode }) {
   return <Tooltip.Provider delayDuration={250}>{children}</Tooltip.Provider>;
 }
 
-export function FieldTooltip({ label, text }: { label: string; text: string }) {
+export function FieldTooltip({
+  label,
+  text,
+  children,
+  delayDuration,
+}: {
+  label: string;
+  text: string;
+  children?: ReactNode;
+  delayDuration?: number;
+}) {
   const container = useOverlayContainer();
   return (
-    <Tooltip.Root>
+    <Tooltip.Root delayDuration={delayDuration}>
       <Tooltip.Trigger asChild>
-        <span className="ui-tooltip-trigger" tabIndex={0}>
-          {label}
-        </span>
+        {children ?? (
+          <span className="ui-tooltip-trigger" tabIndex={0}>
+            {label}
+          </span>
+        )}
       </Tooltip.Trigger>
       <Tooltip.Portal container={container}>
         <Tooltip.Content className="ui-tooltip" sideOffset={5}>

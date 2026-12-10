@@ -40,6 +40,8 @@ const colors = {
   hair: '--portrait-hair',
   hairShade: '--portrait-hair-shade',
   primary: '--portrait-primary',
+  teamPrimary: '--portrait-team-primary',
+  jerseyBase: '--portrait-jersey-base',
   primaryShade: '--portrait-primary-shade',
   secondary: '--portrait-secondary',
   secondaryShade: '--portrait-secondary-shade',

@@ -32,9 +32,6 @@ const pitchingColumns = [
   'walks',
   'strikeouts',
   'homeRuns',
-  'wildPitches',
-  'balks',
-  'pickoffs',
   'era',
 ] as const;
 
@@ -187,12 +184,7 @@ function PitchingTable({ team, score, playerHref, season, appearance }: BoxTeamP
                       team={team}
                     />
                   </th>
-                  <PitchingCells
-                    line={line}
-                    details={line.details}
-                    season={totals}
-                    recordedIncidents={(score.details?.scoringVersion ?? 0) >= 4}
-                  />
+                  <PitchingCells line={line} details={line.details} season={totals} />
                 </tr>
               );
             })}
@@ -201,12 +193,7 @@ function PitchingTable({ team, score, playerHref, season, appearance }: BoxTeamP
             <tfoot>
               <tr>
                 <th scope="row">{copy.totals}</th>
-                <PitchingCells
-                  line={pitching}
-                  details={score.details?.pitching}
-                  total
-                  recordedIncidents={(score.details?.scoringVersion ?? 0) >= 4}
-                />
+                <PitchingCells line={pitching} details={score.details?.pitching} total />
               </tr>
             </tfoot>
           )}
@@ -249,13 +236,11 @@ function PitchingCells({
   details,
   season,
   total,
-  recordedIncidents,
 }: {
   line: PitchingLine;
   details?: Partial<PitcherBoxDetails>;
   season?: CareerPitching | null;
   total?: boolean;
-  recordedIncidents: boolean;
 }) {
   const earnedRuns = details?.earnedRuns ?? line.runs;
   const era = season === null ? null : earnedRunAverage(season ?? { ...line, earnedRuns });
@@ -270,26 +255,7 @@ function PitchingCells({
       <td>
         <StatValue value={details?.homeRunsAllowed} />
       </td>
-      <IncidentPitchingCells details={details} recorded={recordedIncidents} />
       <td>{!total && <StatValue value={era?.toFixed(2)} />}</td>
-    </>
-  );
-}
-
-function IncidentPitchingCells({
-  details,
-  recorded,
-}: {
-  details?: Partial<PitcherBoxDetails>;
-  recorded: boolean;
-}) {
-  return (
-    <>
-      {(['wildPitches', 'balks', 'pickoffs'] as const).map((key) => (
-        <td key={key}>
-          <StatValue value={details?.[key] ?? (recorded ? 0 : undefined)} />
-        </td>
-      ))}
     </>
   );
 }

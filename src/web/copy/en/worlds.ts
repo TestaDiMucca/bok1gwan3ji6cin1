@@ -6,6 +6,18 @@ export const worldCopy = {
   seed: 'Generation seed',
   mapUpload: 'World map SVG (optional)',
   mapPreview: 'Confirm world map',
+  mapInlinePreview: 'World map preview',
+  addCity: 'Add city',
+  cityName: 'City name',
+  cityRank: 'City rank',
+  fullCitySetup: 'Full setup',
+  removeCity: (name: string) => `Remove ${name}`,
+  citiesHelp: 'Select land on the map to add cities before creating the world.',
+  generateCities: 'Generate additional cities automatically',
+  duplicateCity: 'Choose a distinct city name and location.',
+  keyboardPlacement: 'Enter map coordinates',
+  coordinateX: 'Map X',
+  coordinateY: 'Map Y',
   mapPreviewHelp:
     'Outlined polygons are land where cities can be placed. Other shapes are decorative.',
   confirmMap: 'Create world',
@@ -20,6 +32,7 @@ export const worldCopy = {
     'This permanently removes ALL data in this world, including its leagues, people, artwork, and backups. Shared accounts and other worlds are preserved.',
   editors: 'World editors',
   saveEditors: 'Save editors',
+  savePartial: 'Some settings could not be saved. Review the errors above and try again.',
   selected: (count: number) => `${count} editors`,
   current: 'Current world',
   status: {
@@ -30,5 +43,4 @@ export const worldCopy = {
     deleting: 'Deleting',
   },
   abroad: 'Players generated abroad (%)',
-  maintenance: 'Maintenance',
 };

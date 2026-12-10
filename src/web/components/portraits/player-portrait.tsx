@@ -28,6 +28,7 @@ interface PortraitProps {
   readonly proportions?: PortraitProportions;
   readonly label?: string;
   readonly ageLines?: AgeOverlayStyle;
+  readonly jerseyColor?: string;
 }
 
 export function PlayerPortrait({
@@ -36,6 +37,7 @@ export function PlayerPortrait({
   proportions,
   label,
   ageLines,
+  jerseyColor,
 }: PortraitProps) {
   const [skin, skinShade] = skinTones[recipe.skinTone];
   const [hair, hairShade] = hairColors[recipe.hairColor];
@@ -45,6 +47,8 @@ export function PlayerPortrait({
     '--portrait-hair': hair,
     '--portrait-hair-shade': hairShade,
     '--portrait-primary': colors.primary,
+    '--portrait-team-primary': colors.primary,
+    '--portrait-jersey-base': '#f8f7f1',
     '--portrait-primary-shade':
       'color-mix(in srgb, var(--portrait-primary) 75%, var(--portrait-ink))',
     '--portrait-secondary': colors.secondary,
@@ -68,7 +72,26 @@ export function PlayerPortrait({
       <g transform={transform}>
         {portraitPieces(portraitCatalog, recipe).map((asset) => (
           <g key={asset}>
-            <g data-asset={asset}>{portraitAsset(asset)}</g>
+            <g
+              data-asset={asset}
+              style={
+                jerseyColor && asset.startsWith('jerseys/')
+                  ? ({
+                      '--portrait-primary': jerseyColor,
+                      '--portrait-primary-shade':
+                        'color-mix(in srgb, var(--portrait-primary) 75%, var(--portrait-ink))',
+                      '--portrait-jersey-base': jerseyColor,
+                      ...(recipe.jersey === '6' && {
+                        '--portrait-secondary': jerseyColor,
+                        '--portrait-secondary-shade':
+                          'color-mix(in srgb, var(--portrait-secondary) 73%, var(--portrait-ink))',
+                      }),
+                    } as CSSProperties)
+                  : undefined
+              }
+            >
+              {portraitAsset(asset)}
+            </g>
             {asset.startsWith('faces/') && <AgeOverlay style={ageLines} />}
           </g>
         ))}

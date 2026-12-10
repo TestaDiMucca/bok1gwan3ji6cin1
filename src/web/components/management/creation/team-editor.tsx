@@ -1,10 +1,11 @@
 import { creationCopy as create } from '#copy/en/creation';
 import { useState } from 'react';
+import { useDebouncedValue } from '#hooks/use-debounced-value';
 import type { CreationOptions, CreationTeam, LeagueCreation } from '#models/league/creation';
 import type { ManagedTeam } from '#models/management';
 import { ClubFields } from '#components/management/club-fields';
 import { UniformFields } from '#components/management/artwork/uniform-fields';
-import { LogoField } from '#components/management/artwork/logo-field';
+import { LogoField, suggestedClubColors } from '#components/management/artwork/logo-field';
 import { FormPanel } from '#components/management/forms';
 import { SelectField } from '#components/ui/controls';
 import { AccordionGroup, AccordionSection } from '#components/ui/accordion';
@@ -26,6 +27,8 @@ export function CreationTeamEditor({
   const editor = useEditorNavigation();
   const [logoId, setLogoId] = useState(team.logoId),
     [uploading, setUploading] = useState(false);
+  const [name, setName] = useState(team.name);
+  const debouncedName = useDebouncedValue(name);
   const [colors, setColors] = useState({
     primaryColor: team.primaryColor,
     secondaryColor: team.secondaryColor,
@@ -60,6 +63,7 @@ export function CreationTeamEditor({
     <FormPanel title={copy.clubSettings} action={editorCopy.done} submit={done} pending={uploading}>
       <ClubFields
         club={managed}
+        onNameChange={setName}
         cities={options.cities}
         colors={colors}
         changeColors={setColors}
@@ -85,10 +89,15 @@ export function CreationTeamEditor({
           <UniformFields uniform={managed} colors={colors} />
           <LogoField
             kind="club"
-            identity={{ ...colors, logoId }}
+            identity={{
+              ...colors,
+              logoId,
+              letterName: config.defaultLetterLogos && !logoId ? debouncedName : undefined,
+            }}
             busy={setUploading}
             change={(artwork) => {
               setLogoId(artwork?.id ?? null);
+              if (artwork) setColors(suggestedClubColors(artwork.colors));
               editor?.mark(true);
             }}
           />

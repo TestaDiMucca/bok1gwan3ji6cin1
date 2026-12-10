@@ -108,6 +108,7 @@ export function IdentityFields({
       <div className="management-dropdown-field">
         <span>{copy.interests}</span>
         <InterestSelect
+          maxSelected={4}
           value={interests}
           change={(next) => {
             setInterests(next);
@@ -159,7 +160,7 @@ export function RatingFields({
             <input
               name={`${group}.${rating}`}
               type="number"
-              step="0.01"
+              step={isTrait ? '0.01' : 'any'}
               min={min}
               max={max}
               defaultValue={isTrait ? traitScore(values?.[rating]) : values?.[rating]}

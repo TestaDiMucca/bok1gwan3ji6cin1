@@ -12,6 +12,7 @@ export function LeagueHome({ league }: { league: LeagueOverview }) {
   const leagueId = useLeagueId();
   const { divisions, season, upcoming } = league;
   const seasonTitle = copy.namedSeason(season.number, season.displayName);
+  const seasonStarted = hasStarted(season.progress, upcoming);
 
   return (
     <div className="league-sections">
@@ -26,7 +27,11 @@ export function LeagueHome({ league }: { league: LeagueOverview }) {
           </h2>
           {season.openingDate && (
             <p className="league-slate-count">
-              <time dateTime={season.openingDate}>{copy.openingDate(season.openingDate)}</time>
+              <time dateTime={season.openingDate}>
+                {seasonStarted
+                  ? copy.openedDate(season.openingDate)
+                  : copy.openingDate(season.openingDate)}
+              </time>
             </p>
           )}
         </div>
@@ -46,11 +51,68 @@ export function LeagueHome({ league }: { league: LeagueOverview }) {
         </section>
       )}
 
-      {upcoming && season.phase !== 'postseason' && (
+      <OverviewSlates league={league} />
+
+      <section aria-labelledby="league-divisions-title">
+        <h2 className="league-section-title" id="league-divisions-title">
+          {copy.divisions}
+        </h2>
+        <ul className="league-division-grid league-list">
+          {divisions.map((division) => (
+            <li key={division.id} className="league-panel league-division-link">
+              <Link to={leaguePath(leagueId, `/teams#${encodeURIComponent(division.id)}`)}>
+                {division.name}
+              </Link>
+              <span>{copy.teamCount(division.teams.length)}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <LeagueRulesPanel rules={season.rules} companions={season.interleagueCompanions ?? []} />
+    </div>
+  );
+}
+
+function OverviewSlates({ league }: { league: LeagueOverview }) {
+  const leagueId = useLeagueId();
+  const { previous, upcoming, season } = league;
+  const currentLive =
+    season.progress?.state === 'live' &&
+    upcoming?.games.some((game) => game.status?.state === 'live');
+  return (
+    <>
+      {previous && !currentLive && (
+        <section className="league-panel" aria-labelledby="league-previous-title">
+          <div className="league-panel-heading">
+            <div>
+              <h2 id="league-previous-title">{copy.previousSlate(season.mode)}</h2>
+              <p className="league-slate-count">
+                {copy.slateOf(season.mode, previous.number, previous.totalSlates)}
+              </p>
+            </div>
+            <Link
+              to={leaguePath(
+                leagueId,
+                `/schedule?slate=${previous.number}#slate-${previous.number}`,
+              )}
+            >
+              {copy.viewSchedule}
+            </Link>
+          </div>
+          <SlateGames games={previous.games} paused={season.progress?.state === 'paused'} />
+        </section>
+      )}
+
+      {upcoming && (currentLive || season.phase !== 'postseason') && (
         <section className="league-panel" aria-labelledby="league-upcoming-title">
           <div className="league-panel-heading">
             <div>
-              <h2 id="league-upcoming-title">{copy.upcomingSlate(season.mode)}</h2>
+              <h2 id="league-upcoming-title">
+                {currentLive
+                  ? copy.currentSlateTitle(season.mode)
+                  : copy.upcomingSlate(season.mode)}
+              </h2>
               <p className="league-slate-count">
                 {copy.slateOf(season.mode, upcoming.number, upcoming.totalSlates)}
                 {upcoming.status && upcoming.status !== 'live' && (
@@ -70,32 +132,32 @@ export function LeagueHome({ league }: { league: LeagueOverview }) {
               {copy.viewSchedule}
             </Link>
           </div>
-          <SlateGames games={upcoming.games} />
+          <SlateGames games={upcoming.games} paused={season.progress?.state === 'paused'} />
         </section>
       )}
-
-      <LeagueRulesPanel rules={season.rules} />
-
-      <section aria-labelledby="league-divisions-title">
-        <h2 className="league-section-title" id="league-divisions-title">
-          {copy.divisions}
-        </h2>
-        <ul className="league-division-grid league-list">
-          {divisions.map((division) => (
-            <li key={division.id} className="league-panel league-division-link">
-              <Link to={leaguePath(leagueId, `/teams#${encodeURIComponent(division.id)}`)}>
-                {division.name}
-              </Link>
-              <span>{copy.teamCount(division.teams.length)}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
+    </>
   );
 }
 
-function LeagueRulesPanel({ rules }: { rules: LeagueOverview['season']['rules'] }) {
+function hasStarted(
+  progress: LeagueOverview['season']['progress'],
+  upcoming: LeagueOverview['upcoming'],
+) {
+  return (
+    progress?.state === 'live' ||
+    progress?.state === 'break' ||
+    progress?.state === 'complete' ||
+    (progress?.state === 'paused' && (progress.slate > 1 || upcoming?.status === 'live'))
+  );
+}
+
+function LeagueRulesPanel({
+  rules,
+  companions,
+}: {
+  rules: LeagueOverview['season']['rules'];
+  companions: NonNullable<LeagueOverview['season']['interleagueCompanions']>;
+}) {
   return (
     <section className="league-panel" aria-labelledby="league-rules-title">
       <h2 id="league-rules-title">{copy.rules}</h2>
@@ -111,6 +173,17 @@ function LeagueRulesPanel({ rules }: { rules: LeagueOverview['season']['rules'] 
           )}
         </li>
         <li>{copy.emergencyPitchingRule(rules.emergencyPitchingMargin ?? 8)}</li>
+        {companions.length > 0 && (
+          <li>
+            {copy.interleagueCompanions}:{' '}
+            {companions.map((companion, index) => (
+              <span key={companion.id}>
+                {index > 0 ? ', ' : ''}
+                <Link to={leaguePath(companion.id)}>{companion.name}</Link>
+              </span>
+            ))}
+          </li>
+        )}
       </ul>
     </section>
   );

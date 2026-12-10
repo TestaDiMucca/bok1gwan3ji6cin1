@@ -2,15 +2,18 @@ import { worldApiPath } from '#api/world-scope';
 import { neutralPortrait, type PortraitColors } from '#data/portraits/catalog';
 import type { Player } from '#models/exhibition';
 import type { ClubUniform, PlayerAppearance } from '#models/artwork';
-import { lazy, Suspense } from 'react';
+import { createContext, lazy, Suspense, useContext } from 'react';
 import { SampleMark } from './sample-mark.tsx';
 
 const PlayerPortrait = lazy(() =>
   import('./player-portrait.tsx').then((module) => ({ default: module.PlayerPortrait })),
 );
+export const JerseyColorContext = createContext<string | undefined>(undefined);
+
 const placeholder = <svg className="player-portrait" width="112" height="128" aria-hidden="true" />;
 
 export interface ArtworkIdentity extends ClubUniform {
+  readonly letterName?: string;
   readonly primaryColor?: string;
   readonly secondaryColor?: string;
   readonly portraitCaps?: boolean;
@@ -22,10 +25,12 @@ export interface ArtworkIdentity extends ClubUniform {
 export function artworkUrl(
   id: string,
   { primaryColor, secondaryColor, portraitCaps, capStyle }: ArtworkIdentity = {},
+  jerseyColor?: string,
 ) {
   const query = new URLSearchParams();
   if (primaryColor) query.set('primary', primaryColor.slice(1));
   if (secondaryColor) query.set('secondary', secondaryColor.slice(1));
+  if (jerseyColor) query.set('jersey', jerseyColor.slice(1));
   if (portraitCaps === false) query.set('cap', 'off');
   else if (capStyle === '2') query.set('cap', 'contrast');
   return worldApiPath(`/api/artwork/${encodeURIComponent(id)}${query.size ? `?${query}` : ''}`);
@@ -51,6 +56,7 @@ export function PortraitAppearance({
   label?: string;
 }) {
   const { artwork, height, weight, ageLines } = player;
+  const jerseyColor = useContext(JerseyColorContext);
   if (artwork?.customId)
     return (
       <img
@@ -58,7 +64,7 @@ export function PortraitAppearance({
         width="112"
         height="128"
         alt={label ?? ''}
-        src={artworkUrl(artwork.customId, identity)}
+        src={artworkUrl(artwork.customId, identity, jerseyColor)}
       />
     );
   const base = artwork?.recipe ?? neutralPortrait;
@@ -77,6 +83,7 @@ export function PortraitAppearance({
         recipe={recipe}
         ageLines={ageLines}
         colors={colors}
+        jerseyColor={jerseyColor}
         proportions={playerProportions(height, weight)}
         label={label}
       />
@@ -129,6 +136,7 @@ export function IdentityMark({
       kind={kind}
       color={primaryColor ?? 'var(--muted-foreground)'}
       secondaryColor={identity.secondaryColor}
+      letterName={identity.letterName}
     />
   );
 }

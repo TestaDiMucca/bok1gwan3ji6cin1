@@ -2,6 +2,7 @@ import { DeleteAction } from '#components/management/editors/icon-action';
 import type { CreationListEntry, CreationOptions, CreationRecord } from '#models/league/creation';
 import type { ManagedLeague } from '#models/management';
 import { EditorSection } from '#components/management/editors/editor-section';
+import { ClassBadge } from '#components/league/class-badge';
 import { ReadStatus, SaveStatus } from '#components/management/forms';
 import { useManagementRead, useManagementWrite } from '#hooks/use-management';
 import { creationCopy as copy } from '#copy/en/creation';
@@ -25,7 +26,12 @@ export function LeagueCreationLaunch({
   }
   return (
     <>
-      <EditorSection title={managementCopy.createLeague} action={managementCopy.createLeague}>
+      <EditorSection
+        key={partnerId ?? 'new'}
+        title={managementCopy.createLeague}
+        action={managementCopy.createLeague}
+        initialOpen={Boolean(partnerId)}
+      >
         <CreationLoader
           onCreated={onCreated}
           saved={read.refresh}
@@ -47,7 +53,12 @@ export function LeagueCreationLaunch({
                     onClick={() => void remove(draft)}
                   />
                 }
-                summary={<p>{copy.teams(draft.teamCount)}</p>}
+                summary={
+                  <p className="portrait-identity">
+                    <ClassBadge classification={draft.classification} />
+                    <span>{copy.teamCount(draft.teamCount)}</span>
+                  </p>
+                }
               >
                 <SavedCreation id={draft.id} onCreated={onCreated} saved={read.refresh} />
               </EditorSection>

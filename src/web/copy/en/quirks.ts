@@ -4,6 +4,7 @@ import type { ManagerQuirkKey } from '#models/league/manager';
 export const quirkCopy = {
   label: 'Quirks',
   player: {
+    homesick: 'Homesick',
     superUtility: 'Super utility',
     lifeOfParty: 'Life of the Party',
     videoRoomHermit: 'Video room hermit',
@@ -31,6 +32,7 @@ export const quirkCopy = {
     loveForTheGame: 'Love for the Game',
   } satisfies Record<PlayerQuirkKey, string>,
   descriptions: {
+    homesick: 'Gets a hot-streak boost when playing at home.',
     superUtility:
       'Can catch and cover most positions allowed by their throwing hand, with a small fielding penalty.',
     lifeOfParty: 'Helps teammates recover from slumps after wins, but risks a postgame injury.',

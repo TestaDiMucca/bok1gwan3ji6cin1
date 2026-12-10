@@ -1,10 +1,11 @@
 import { EditorSection } from './editors/editor-section.tsx';
+import { PublicationActions } from '#components/management/publication/actions';
+import { publicationCopy } from '#copy/en/season-publication';
 import { EditorDrillIn, useEditorNavigation } from './editors/editor-dialog.tsx';
 import { AccordionGroup, AccordionSection } from '#components/ui/accordion';
 import { editorCopy } from '#copy/en/editors';
 import type { ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
-import { InlineToast, type ToastNotice } from '#components/ui/inline-toast';
+import { useState } from 'react';
 import { Link } from 'react-router';
 import { managementCopy as copy } from '#copy/en/management';
 import { useManagementRead, useManagementWrite } from '#hooks/use-management';
@@ -17,20 +18,6 @@ type SeasonFormData = {
   draft: { revision: number; draft: SeasonDraft };
   clubs: ManagedTeam[];
   cities: WorldCity[];
-};
-type Preview = {
-  games: number;
-  slates: number;
-  ready: boolean;
-  partner?: string;
-  partnerRevision: number | null;
-  preview: {
-    slate: number;
-    away: string;
-    home: string;
-    scheduledAt: number | null;
-    timeZone: string;
-  }[];
 };
 
 export function SeasonDraftForm({
@@ -52,19 +39,10 @@ export function SeasonDraftForm({
 }) {
   const { league, draft, clubs, cities } = data;
   const [dirty, setDirty] = useState(false);
-  const [preview, setPreview] = useState<Preview>();
   const form = useManagementWrite();
-  const calendar = useManagementWrite();
-  const [calendarNotice, setCalendarNotice] = useState<ToastNotice | null>(null);
-  const noticeSequence = useRef(0);
-  useEffect(() => {
-    if (calendar.error)
-      setCalendarNotice({ sequence: ++noticeSequence.current, message: calendar.error });
-    else setCalendarNotice(null);
-  }, [calendar.error]);
   const leagues = useManagementRead<ManagedLeague[]>('/api/manage/leagues');
   const path = `/api/manage/leagues/${league.id}`;
-  const busy = locked || form.pending || calendar.pending;
+  const busy = locked || form.pending;
   async function save(fields: FormData) {
     const updated = draftFromForm(draft.draft, clubs, fields);
     const result = await form.write(`${path}/draft`, 'PUT', {
@@ -78,23 +56,6 @@ export function SeasonDraftForm({
       return true;
     }
     return false;
-  }
-  async function calculate() {
-    setPreview(undefined);
-    const result = await calendar.write<Preview>(`${path}/preview`, 'GET', undefined);
-    if (result.ok) setPreview(result.result);
-  }
-  async function publish() {
-    if (!preview || !window.confirm(copy.publishConfirm)) return;
-    const result = await calendar.write<{ season: number }>(`${path}/publish`, 'POST', {
-      revision: draft.revision,
-      partnerRevision: preview.partnerRevision,
-    });
-    if (result.ok) {
-      setPreview(undefined);
-      onPublished(result.result.season);
-      refresh();
-    }
   }
   return (
     <>
@@ -122,7 +83,6 @@ export function SeasonDraftForm({
           save={save}
           change={() => {
             setDirty(true);
-            setPreview(undefined);
             changed(true);
           }}
           status={<SaveStatus {...form} />}
@@ -177,26 +137,14 @@ export function SeasonDraftForm({
         </DraftEditorForm>
       </EditorSection>
       <section className="league-panel management-panel">
-        <h2>{copy.preview}</h2>
-        <button type="button" disabled={busy || dirty} onClick={() => void calculate()}>
-          {copy.preview}
-        </button>{' '}
-        <button
-          type="button"
-          disabled={!league.canPublish || !preview?.ready || busy || dirty || publishingBlocked}
-          onClick={() => void publish()}
-        >
-          {copy.publish}
-        </button>
-        <SaveStatus {...calendar} />
-        <InlineToast
-          label={copy.scheduleError}
-          notice={calendarNotice}
-          durationMs={5000}
-          className="ui-notification-toast"
+        <h2>{publicationCopy.scheduling}</h2>
+        <PublicationActions
+          leagueId={league.id}
+          revision={draft.revision}
+          disabled={busy || dirty || publishingBlocked || league.archived}
+          refresh={refresh}
+          onPublished={onPublished}
         />
-        {!league.canPublish && <p>{league.archived ? copy.archived : copy.needsFinish}</p>}
-        {preview && <CalendarPreview value={preview} />}
       </section>
     </>
   );
@@ -252,13 +200,13 @@ function CalendarFields({
           <option value="monthly">{copy.monthly}</option>
         </select>
       </label>
-      {mode !== 'constant' && (
+      {mode === 'real-time' && (
         <label>
-          {mode === 'monthly' ? copy.month : copy.openingDate}
+          {copy.openingDate}
           <input
             key={mode}
             name="openingDate"
-            type={mode === 'monthly' ? 'month' : 'date'}
+            type="date"
             value={dates[mode]}
             onChange={(event) => {
               const value = event.target.value;
@@ -487,48 +435,6 @@ function draftFromForm(
       emergencyPitchingMargin: Number(fields.get('emergencyPitchingMargin')),
     },
   };
-}
-
-function CalendarPreview({ value }: { value: Preview }) {
-  return (
-    <>
-      <p>
-        {copy.calendarTotal(value.games, value.slates)}
-        {value.partner && ` · ${value.partner}`}
-      </p>
-      <div className="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              {[copy.slate, copy.away, copy.home, copy.firstPitch].map((title) => (
-                <th key={title} scope="col">
-                  {title}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {value.preview.map(({ slate, away, home, scheduledAt, timeZone }, index) => (
-              <tr key={index}>
-                <td>{slate}</td>
-                <td>{away}</td>
-                <td>{home}</td>
-                <td>
-                  {scheduledAt === null
-                    ? copy.constant
-                    : new Date(scheduledAt).toLocaleString(undefined, {
-                        timeZone,
-                        dateStyle: 'medium',
-                        timeStyle: 'short',
-                      }) + ` · ${timeZone}`}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </>
-  );
 }
 
 function DraftEditorForm({

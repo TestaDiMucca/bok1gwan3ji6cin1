@@ -1,6 +1,5 @@
-import { IdentityMark } from '#components/portraits/appearance';
+import { IdentityMark, JerseyColorContext } from '#components/portraits/appearance';
 import { useState } from 'react';
-import { leaguePath, seasonSuffix } from '#api/league-path';
 import { TabBlock } from '#components/layout/tab-block';
 import { scoreCopy as copy } from '#copy/en/exhibition';
 import type { ExhibitionSnapshot } from '#models/exhibition';
@@ -52,25 +51,22 @@ export function BoxScore({ exhibition, league, worldPlayers }: BoxScoreProps) {
           id,
           label: exhibition[id].name,
           content: (
-            <TeamBoxTables
-              team={exhibition[id]}
-              managerContext={league && { leagueId: exhibition[id].leagueId ?? league.leagueId }}
-              score={scores[id]}
-              season={exhibition.seasonBox}
-              showReserves={live}
-              appearance={live ? undefined : exhibition.playerAppearance}
-              playerHref={
-                worldPlayers
-                  ? (playerId) => `/players/${encodeURIComponent(playerId)}`
-                  : league &&
-                    ((playerId) =>
-                      leaguePath(
-                        exhibition[id].leagueId ?? league.leagueId,
-                        `/players/${encodeURIComponent(playerId)}${seasonSuffix(exhibition[id].seasonNumber)}`,
-                      ))
-              }
-              activeBatter={live && position.batting === id ? position.batterId : undefined}
-            />
+            <JerseyColorContext.Provider value={id === 'away' ? '#e4eeed' : undefined}>
+              <TeamBoxTables
+                team={exhibition[id]}
+                managerContext={league && { leagueId: exhibition[id].leagueId ?? league.leagueId }}
+                score={scores[id]}
+                season={exhibition.seasonBox}
+                showReserves={live}
+                appearance={live ? undefined : exhibition.playerAppearance}
+                playerHref={
+                  worldPlayers || league
+                    ? (playerId) => `/player/${encodeURIComponent(playerId)}`
+                    : undefined
+                }
+                activeBatter={live && position.batting === id ? position.batterId : undefined}
+              />
+            </JerseyColorContext.Provider>
           ),
         }))}
       />

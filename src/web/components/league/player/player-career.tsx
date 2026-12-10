@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { teamPath } from '#api/league-path';
 import { TabBlock } from '#components/layout/tab-block';
-import { SegmentedFilter } from '#components/ui/controls';
+import { SegmentedFilter, SwitchField } from '#components/ui/controls';
 import { leagueCopy as copy } from '#copy/en/league';
 import {
   battingAverage,
@@ -38,6 +38,7 @@ const battingColumns = [
   'homeRuns',
   'runsBattedIn',
   'walks',
+  'intentionalWalks',
   'strikeouts',
   'hitByPitch',
   'sacrificeBunts',
@@ -51,6 +52,33 @@ const battingColumns = [
   'slugging',
   'ops',
 ] as const;
+const extraBattingColumns = [
+  'team',
+  'games',
+  'plateAppearances',
+  'atBats',
+  'ops',
+  'leftOnBase',
+  'rispAverage',
+  'groundedIntoDoublePlay',
+  'sacrificeBunts',
+  'sacrificeFlies',
+  'totalBases',
+] as const;
+const extraPitchingColumns = [
+  'team',
+  'games',
+  'inningsPitched',
+  'era',
+  'whip',
+  'wildPitches',
+  'gamesFinished',
+  'pitchesPerAppearance',
+  'strikePercentage',
+  'strikeoutsPerNine',
+  'walksPerNine',
+] as const;
+
 const pitchingColumns = [
   'team',
   'games',
@@ -94,6 +122,7 @@ const fieldingColumns = [
 ] as const;
 
 export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
+  const [extra, setExtra] = useState(false);
   const [phase, selectPhase] = useState<GamePhase>('regular');
   const [category, selectCategory] = useState<Category>(
     player.position === 'P' ? 'pitching' : 'batting',
@@ -133,12 +162,17 @@ export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
             ]}
           />
         }
+        trailingControls={
+          selected !== 'fielding' && (
+            <SwitchField checked={extra} label={copy.extraStats} onChange={setExtra} />
+          )
+        }
         tabs={[
           {
             id: 'batting',
             label: copy.battingStats,
             disabled: !available.batting,
-            content: <BattingHistory rows={rows} total={total.batting} />,
+            content: <BattingHistory rows={rows} total={total.batting} extra={extra} />,
           },
           {
             id: 'fielding',
@@ -150,7 +184,7 @@ export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
             id: 'pitching',
             label: copy.pitchingStats,
             disabled: !available.pitching,
-            content: <PitchingHistory rows={rows} total={total} />,
+            content: <PitchingHistory rows={rows} total={total} extra={extra} />,
           },
         ]}
       />
@@ -162,20 +196,26 @@ export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
 function BattingHistory({
   rows,
   total,
+  extra,
 }: {
   rows: readonly CareerSeasonStats[];
   total: CareerTotals['batting'];
+  extra: boolean;
 }) {
   return (
     <section className="league-panel">
       <h3>{copy.battingStats}</h3>
-      <StatTable label={copy.battingStats} name={copy.seasonColumn} columns={battingColumns}>
+      <StatTable
+        label={copy.battingStats}
+        name={copy.seasonColumn}
+        columns={extra ? extraBattingColumns : battingColumns}
+      >
         {rows.flatMap((row) =>
           row.batting
             ? [
                 <tr key={`${row.seasonId}/${row.team.id}`}>
                   <SeasonCells row={row} />
-                  <BattingCells line={row.batting} />
+                  <BattingCells line={row.batting} extra={extra} />
                 </tr>,
               ]
             : [],
@@ -183,17 +223,30 @@ function BattingHistory({
         {total ? (
           <tr>
             <SeasonCells />
-            <BattingCells line={total} />
+            <BattingCells line={total} extra={extra} />
           </tr>
         ) : (
-          <EmptyRow columns={battingColumns.length} />
+          <EmptyRow columns={(extra ? extraBattingColumns : battingColumns).length} />
         )}
       </StatTable>
     </section>
   );
 }
 
-function BattingCells({ line: b }: { line: CareerBatting }) {
+function BattingCells({ line: b, extra }: { line: CareerBatting; extra: boolean }) {
+  if (extra)
+    return cells([
+      b.games,
+      b.plateAppearances,
+      b.atBats,
+      rate(onBasePlusSlugging(b, b.totalBases)),
+      b.leftOnBase,
+      rate(b.rispHits != null && b.rispAtBats ? b.rispHits / b.rispAtBats : null),
+      b.groundedIntoDoublePlay,
+      b.sacrificeBunts,
+      b.sacrificeFlies,
+      b.totalBases,
+    ]);
   return cells([
     b.games,
     b.plateAppearances,
@@ -205,6 +258,7 @@ function BattingCells({ line: b }: { line: CareerBatting }) {
     b.homeRuns,
     b.runsBattedIn,
     b.walks,
+    b.intentionalWalks,
     b.strikeouts,
     b.hitByPitch,
     b.sacrificeBunts,
@@ -223,20 +277,26 @@ function BattingCells({ line: b }: { line: CareerBatting }) {
 function PitchingHistory({
   rows,
   total,
+  extra,
 }: {
   rows: readonly CareerSeasonStats[];
   total: CareerTotals;
+  extra: boolean;
 }) {
   return (
     <section className="league-panel">
       <h3>{copy.pitchingStats}</h3>
-      <StatTable label={copy.pitchingStats} name={copy.seasonColumn} columns={pitchingColumns}>
+      <StatTable
+        label={copy.pitchingStats}
+        name={copy.seasonColumn}
+        columns={extra ? extraPitchingColumns : pitchingColumns}
+      >
         {rows.flatMap((row) =>
           row.pitching
             ? [
                 <tr key={`${row.seasonId}/${row.team.id}`}>
                   <SeasonCells row={row} />
-                  <PitchingCells line={row.pitching} record={row.pitchingRecord} />
+                  <PitchingCells line={row.pitching} record={row.pitchingRecord} extra={extra} />
                 </tr>,
               ]
             : [],
@@ -244,10 +304,10 @@ function PitchingHistory({
         {total.pitching ? (
           <tr>
             <SeasonCells />
-            <PitchingCells line={total.pitching} record={total.pitchingRecord} />
+            <PitchingCells line={total.pitching} record={total.pitchingRecord} extra={extra} />
           </tr>
         ) : (
-          <EmptyRow columns={pitchingColumns.length} />
+          <EmptyRow columns={(extra ? extraPitchingColumns : pitchingColumns).length} />
         )}
       </StatTable>
     </section>
@@ -257,10 +317,25 @@ function PitchingHistory({
 function PitchingCells({
   line: p,
   record,
+  extra,
 }: {
+  extra: boolean;
   line: NonNullable<CareerTotals['pitching']>;
   record?: CareerTotals['pitchingRecord'];
 }) {
+  if (extra)
+    return cells([
+      p.appearances,
+      formatInnings(p.outs),
+      earnedRunAverage(p)?.toFixed(2),
+      whip(p)?.toFixed(2),
+      p.wildPitches,
+      p.gamesFinished,
+      p.battersFaced ? (p.pitches / p.battersFaced).toFixed(2) : null,
+      p.strikes != null && p.pitches ? `${((100 * p.strikes) / p.pitches).toFixed(1)}%` : null,
+      p.outs ? ((27 * p.strikeouts) / p.outs).toFixed(2) : null,
+      p.outs ? ((27 * p.walks) / p.outs).toFixed(2) : null,
+    ]);
   return cells([
     p.appearances,
     p.starts,

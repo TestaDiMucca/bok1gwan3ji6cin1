@@ -37,8 +37,10 @@ export const baseballCopy = {
   outs: (outs: number) => `${outs} ${outs === 1 ? 'out' : 'outs'}`,
   multiRunHomer: (runs: number) => (runs === 4 ? 'Grand slam' : `${runs}R home run`),
   pitchSpeed: (velocity: number) => `${velocity} mph`,
+  intentionalBall: 'Intentional Ball',
+  intentionalWalk: 'Intentional walk',
   pitchDescription: (pitch: PitchEvent) =>
-    `${pitchLabels[pitch.kind]} · ${baseballCopy.pitchSpeed(pitch.velocity)} · ${pitchOutcomeLabels[pitch.outcome]}`,
+    `${pitchLabels[pitch.kind]} · ${baseballCopy.pitchSpeed(pitch.velocity)} · ${pitch.intentional ? baseballCopy.intentionalBall : pitchOutcomeLabels[pitch.outcome]}`,
 } as const;
 
 export const playLabels: Record<PlayOutcome, string> = {
@@ -69,7 +71,14 @@ export function advanceLabel(base: keyof typeof baseNames) {
   return base === 4 ? 'Runner scores' : `Runner advances to ${baseNames[base]}`;
 }
 
-export function playLabel({ outcome, actions, defense, contact }: PlateAppearanceEvent): string {
+export function playLabel({
+  outcome,
+  actions,
+  defense,
+  contact,
+  intentionalWalk,
+}: PlateAppearanceEvent): string {
+  if (outcome === 'walk' && intentionalWalk) return baseballCopy.intentionalWalk;
   if (outcome === 'infieldFly' && contact?.infieldFlyDropped) return baseballCopy.droppedInfieldFly;
   if (outcome !== 'fieldersChoice') return playLabels[outcome];
   const force = actions?.find((action) => action.type === 'out' && action.kind === 'force');
@@ -113,7 +122,20 @@ export function fieldPlayLabel(event: GameEvent): string | undefined {
 }
 
 export function incidentLabel(incident: IncidentDetail): string {
-  if (incident.kind === 'pickoff') return incident.actions.some((action) => action.type === 'out') ? 'Runner picked off' : 'Pickoff attempt';
-  if (incident.kind === 'uncaughtThirdStrike') return incident.batterReached ? 'Uncaught third strike · batter reaches' : 'Uncaught third strike';
-  return ({ pickoffError: 'Pickoff throwing error', balk: 'Balk', wildPitch: 'Wild pitch', passedBall: 'Passed ball' } as const)[incident.kind];
+  if (incident.kind === 'pickoff')
+    return incident.actions.some((action) => action.type === 'out')
+      ? 'Runner picked off'
+      : 'Pickoff attempt';
+  if (incident.kind === 'uncaughtThirdStrike')
+    return incident.batterReached
+      ? 'Uncaught third strike · batter reaches'
+      : 'Uncaught third strike';
+  return (
+    {
+      pickoffError: 'Pickoff throwing error',
+      balk: 'Balk',
+      wildPitch: 'Wild pitch',
+      passedBall: 'Passed ball',
+    } as const
+  )[incident.kind];
 }

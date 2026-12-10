@@ -8,6 +8,14 @@ import type {
 } from '#models/league/league';
 import { PlayerLink } from '#components/league/player/league-stats';
 import { displayPositions } from '#components/players/position-display';
+import {
+  battingAverage,
+  earnedRunAverage,
+  formatInnings,
+  onBasePlusSlugging,
+  whip,
+} from '#helpers/statistics/stat-rates';
+import { rate } from '#components/league/player/league-stats';
 
 export function LeagueRoster({ detail }: { detail: LeagueTeamDetail }) {
   return (
@@ -95,7 +103,20 @@ function PositionPlayers({
               <th scope="row">
                 <span className="portrait-identity roster-portrait">
                   <PlayerThumbnail player={player} identity={identity} />
-                  <PlayerLink player={player} />
+                  <span className="league-roster-identity">
+                    <PlayerLink player={player} />
+                    <span className="league-roster-stats">
+                      {copy.statsColumns.atBats[0]} {player.seasonStats?.atBats ?? '–'} ·{' '}
+                      {copy.statsColumns.average[0]}{' '}
+                      {rate(player.seasonStats ? battingAverage(player.seasonStats) : null)} ·{' '}
+                      {copy.statsColumns.ops[0]}{' '}
+                      {rate(
+                        player.seasonStats
+                          ? onBasePlusSlugging(player.seasonStats, player.seasonStats.totalBases)
+                          : null,
+                      )}
+                    </span>
+                  </span>
                 </span>
               </th>
               <td>
@@ -142,7 +163,17 @@ function Pitchers({
               <th scope="row">
                 <span className="portrait-identity roster-portrait">
                   <PlayerThumbnail player={player} identity={identity} />
-                  <PlayerLink player={player} />
+                  <span className="league-roster-identity">
+                    <PlayerLink player={player} />
+                    <span className="league-roster-stats">
+                      {copy.statsColumns.inningsPitched[0]}{' '}
+                      {player.seasonStats ? formatInnings(player.seasonStats.outs) : '–'} ·{' '}
+                      {copy.statsColumns.era[0]}{' '}
+                      {rate(player.seasonStats ? earnedRunAverage(player.seasonStats) : null)} ·{' '}
+                      {copy.statsColumns.whip[0]}{' '}
+                      {rate(player.seasonStats ? whip(player.seasonStats) : null)}
+                    </span>
+                  </span>
                 </span>
               </th>
               <td>{copy.handedness[player.throws]}</td>

@@ -94,6 +94,7 @@ export function CreationComposer({
         accent: value.accent,
         logoId: value.logoId,
         portraitCaps: value.portraitCaps,
+        defaultLetterLogos: value.defaultLetterLogos,
         season: value.season,
       });
   }
@@ -227,6 +228,7 @@ export function CreationComposer({
         >
           <option value="continental">{managementCopy.continental}</option>
           <option value="coastal">{managementCopy.coastal}</option>
+          <option value="isles">{managementCopy.isles}</option>
           <option value="empty">{managementCopy.empty}</option>
         </SelectField>
         <button type="button" disabled={childDirty} onClick={() => void generate()}>
@@ -273,7 +275,22 @@ export function CreationComposer({
         <ul className="management-list">
           {value.teams.map((team) => (
             <li key={team.id}>
-              <span>{team.name || copy.editTeam}</span>
+              <span className="creation-team-identity">
+                <span>
+                  {team.name || copy.editTeam}
+                  {team.abbreviation && (
+                    <span className="management-subtext"> ({team.abbreviation})</span>
+                  )}
+                </span>
+                <span className="management-subtext">
+                  {copy.teamPlacement(
+                    options.cities.find((city) => city.id === team.cityId)?.name ??
+                      copy.unassignedCity,
+                    value.divisions.find((division) => division.id === team.divisionId)?.name ??
+                      copy.unassignedDivision,
+                  )}
+                </span>
+              </span>
               <EditorDrillIn id={`setup-team-${team.id}`} title={copy.editTeam}>
                 <CreationTeamEditor team={team} config={value} options={options} save={teamSaved} />
               </EditorDrillIn>

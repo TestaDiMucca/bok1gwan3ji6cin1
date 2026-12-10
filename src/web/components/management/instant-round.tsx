@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { adminCopy as copy } from '#copy/en/admin';
 import { useManagementWrite } from '#hooks/use-management';
 import type { SimulatableRound } from '#models/admin';
-import { FormPanel, SaveStatus } from './forms.tsx';
+import { ManagementToolRow, SaveStatus } from './forms.tsx';
 
 export function InstantRoundForm({
   rounds,
@@ -13,8 +13,9 @@ export function InstantRoundForm({
 }) {
   const form = useManagementWrite();
   const [result, setResult] = useState<{ slate: number; finalized: number }>();
-  async function simulate(fields: FormData) {
-    const round = rounds.find(({ leagueId }) => leagueId === fields.get('league'));
+  const [selectedLeague, setSelectedLeague] = useState(rounds[0]?.leagueId ?? '');
+  const round = rounds.find(({ leagueId }) => leagueId === selectedLeague);
+  async function simulate() {
     if (!round) return;
     setResult(undefined);
     const response = await form.write<{ slate: number; finalized: number }>(
@@ -30,33 +31,32 @@ export function InstantRoundForm({
   ) : (
     <SaveStatus {...form} />
   );
-  if (!rounds.length)
-    return (
-      <section className="league-panel management-panel">
-        <h2>{copy.simulateRound}</h2>
-        <p className="management-subtext">{copy.noRounds}</p>
-        {status}
-      </section>
-    );
   return (
-    <FormPanel
-      title={copy.simulateRound}
-      note={copy.roundHelp}
-      action={copy.simulateRound}
+    <ManagementToolRow
+      label={copy.forceSimulation}
+      description={rounds.length ? copy.roundHelp : copy.noRounds}
+      options={
+        rounds.length ? (
+          <label>
+            {copy.roundLabel}
+            <select
+              value={selectedLeague}
+              disabled={form.pending}
+              onChange={(event) => setSelectedLeague(event.target.value)}
+            >
+              {rounds.map(({ leagueId, leagueName, slate }) => (
+                <option key={leagueId} value={leagueId}>
+                  {copy.roundOption(leagueName, slate)}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : undefined
+      }
+      onActivate={() => void simulate()}
       pending={form.pending}
+      disabled={!round}
       status={status}
-      submit={(fields) => void simulate(fields)}
-    >
-      <label>
-        {copy.roundLabel}
-        <select name="league" required>
-          {rounds.map(({ leagueId, leagueName, slate }) => (
-            <option key={leagueId} value={leagueId}>
-              {copy.roundOption(leagueName, slate)}
-            </option>
-          ))}
-        </select>
-      </label>
-    </FormPanel>
+    />
   );
 }

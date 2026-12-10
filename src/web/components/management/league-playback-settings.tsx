@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useWorldSaveSection } from './worlds/world-save.tsx';
 import { FormPanel, ReadStatus, SaveStatus } from '#components/management/forms';
 import { PlaybackDelayField } from '#components/management/playback-delay-field';
 import { SelectField } from '#components/ui/controls';
@@ -33,12 +34,20 @@ export function LeaguePlaybackSettings({
 }) {
   const form = useManagementWrite();
   const editor = useEditorNavigation();
+  const ref = useRef<HTMLFormElement>(null);
   const [selected, select] = useState('');
   const [lastSave, setLastSave] = useState<string>();
   const [reset, setReset] = useState(0);
   const league = leagueId
     ? leagues.find(({ id }) => id === leagueId)
     : (leagues.find(({ id }) => selected === id) ?? leagues[0]);
+  const worldSave = useWorldSaveSection('leaguePlayback', {
+    validate: () => !refreshing && !form.pending && Boolean(ref.current?.reportValidity()),
+    prepare: () => {
+      const fields = new FormData(ref.current!);
+      return () => save(fields);
+    },
+  });
   if (!league)
     return (
       <section className="league-panel management-panel">
@@ -66,6 +75,7 @@ export function LeaguePlaybackSettings({
       refresh();
       editor?.saved();
     }
+    return result.ok;
   }
 
   function discard() {
@@ -78,10 +88,12 @@ export function LeaguePlaybackSettings({
   return (
     <FormPanel
       title={copy.leaguePlayback}
+      formRef={ref}
+      hideActions={Boolean(worldSave)}
       submit={(fields) => void save(fields)}
       change={() => changed(true)}
       status={lastSave === id && <SaveStatus {...form} />}
-      pending={form.pending || refreshing}
+      pending={form.pending || refreshing || worldSave?.pending}
     >
       {!leagueId && (
         <SelectField

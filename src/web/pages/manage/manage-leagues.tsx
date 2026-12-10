@@ -1,4 +1,5 @@
 import { LeaguePlaybackEditor } from '#components/management/league-playback-settings';
+import { OffseasonControls } from '#components/management/editors/offseason-controls';
 import { ScrubEntry } from '#components/league/scrub-entry';
 import { LeagueCreationLaunch } from '#components/management/creation/launch';
 import { EditorSection } from '#components/management/editors/editor-section';
@@ -47,11 +48,14 @@ export function ManageLeaguesPage() {
             {read.data.map(({ name, id, archived, season, classification, motto }) => (
               <li key={id}>
                 <Link to={`/manage/leagues/${id}`}>{name}</Link>{' '}
+                {!archived && !season && <span className="league-draft-badge">{copy.draft}</span>}
                 <ClassBadge classification={classification} />
-                {motto && <p>{motto}</p>}
-                <span className="management-subtext">
-                  {archived ? copy.archived : season ? `${copy.season} ${season}` : copy.draft}
-                </span>
+                {motto && <p className="entity-motto">{motto}</p>}
+                {(archived || season) && (
+                  <span className="management-subtext">
+                    {archived ? copy.archived : `${copy.season} ${season}`}
+                  </span>
+                )}
               </li>
             ))}
             <ScrubEntry management />
@@ -121,7 +125,7 @@ function LeagueEditor({ id }: { id: string }) {
                   <IdentityMark kind="league" identity={data.league} />
                   {data.league.name} <ClassBadge classification={data.league.classification} />
                 </p>
-                {data.league.motto && <p>{data.league.motto}</p>}
+                {data.league.motto && <p className="entity-motto">{data.league.motto}</p>}
               </>
             }
           >
@@ -134,6 +138,7 @@ function LeagueEditor({ id }: { id: string }) {
             />
           </EditorSection>
           {!data.league.archived && <LeaguePlaybackEditor leagueId={id} />}
+          {!data.league.archived && <OffseasonControls leagueId={id} refresh={read.refresh} />}
           <SeasonDraftForm
             key={`draft:${data.draft.revision}`}
             data={data}
@@ -236,7 +241,7 @@ function LeagueIdentity({
         <input name="name" defaultValue={league.name} required />
       </label>
       <ClassBadge classification={league.classification} />
-      {league.motto && <p>{league.motto}</p>}
+      {league.motto && <p className="entity-motto">{league.motto}</p>}
       <ClassificationField value={league.classification} locked={league.classLocked} />
       <MottoField value={league.motto} />
       <label>

@@ -71,6 +71,89 @@ test('the league home links to a deep roster page shared by spectators', async (
   );
 });
 
+test('league home shows previous games and companion leagues before the rules', async ({
+  page,
+}) => {
+  let includePrevious = true;
+  await page.route('**/api/league', async (route) => {
+    const response = await route.fetch();
+    const league = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...league,
+        previous: includePrevious ? { ...league.upcoming, number: 1 } : undefined,
+        upcoming: { ...league.upcoming, number: 2 },
+        season: {
+          ...league.season,
+          interleagueCompanions: includePrevious
+            ? [{ id: 'coastal', name: 'Coastal Baseball League' }]
+            : undefined,
+        },
+      },
+    });
+  });
+  await page.goto('/league');
+
+  const previous = page.locator('#league-previous-title');
+  const upcoming = page.locator('#league-upcoming-title');
+  const divisions = page.locator('#league-divisions-title');
+  const rules = page.locator('#league-rules-title');
+  await expect(previous).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Coastal Baseball League' })).toBeVisible();
+  expect((await previous.boundingBox())!.y).toBeLessThan((await upcoming.boundingBox())!.y);
+  expect((await divisions.boundingBox())!.y).toBeLessThan((await rules.boundingBox())!.y);
+
+  includePrevious = false;
+  await page.reload();
+  await expect(previous).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Coastal Baseball League' })).toHaveCount(0);
+});
+
+test('Scrub uses the same card height as the other leagues', async ({ page }) => {
+  await page.goto('/leagues');
+  const cards = page.locator('.league-directory-list > .league-directory-card');
+  const scrub = cards.filter({ has: page.locator('a[href="/scrub"]') });
+  const league = cards.filter({ hasNot: page.locator('a[href="/scrub"]') }).first();
+  await expect(scrub).toBeVisible();
+  await expect(league).toBeVisible();
+  expect((await scrub.boundingBox())!.height).toBeCloseTo((await league.boundingBox())!.height, 0);
+});
+
+test('opening dates show when play has started', async ({ page }) => {
+  let state: 'scheduled' | 'live' = 'scheduled';
+  await page.route('**/api/league', async (route) => {
+    const response = await route.fetch();
+    const league = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...league,
+        season: {
+          ...league.season,
+          openingDate: '2026-07-12',
+          progress: { ...league.season.progress, state },
+        },
+      },
+    });
+  });
+  await page.goto('/league');
+  await expect(page.getByText('Opens 2026-07-12', { exact: true })).toBeVisible();
+  state = 'live';
+  await page.reload();
+  await expect(page.getByText('Playing - Opened 2026-07-12', { exact: true })).toBeVisible();
+});
+
+test('team rosters show current season batting and pitching lines', async ({ page }) => {
+  await page.goto('/league/teams/north-1');
+  await expect(
+    page.getByRole('region', { name: 'Batting order' }).locator('.league-roster-stats').first(),
+  ).toHaveText(/^AB \d+ · AVG (?:–|\.\d{3}) · OPS (?:–|\.\d{3})$/);
+  await expect(
+    page.getByRole('region', { name: 'Starting rotation' }).locator('.league-roster-stats').first(),
+  ).toHaveText(/^IP \d+\.\d · ERA (?:–|\.\d{3}) · WHIP (?:–|\.\d{3})$/);
+});
+
 test('team venue links the city and roster positions collapse the outfield', async ({
   page,
   request,
@@ -157,8 +240,8 @@ test('the schedule opens a specific slate and links to its teams', async ({ page
   await expect(page.getByRole('region', { name: 'Round 1 of 6' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Round 3 of 6' })).toBeVisible();
   for (const { away, home } of slate.games) {
-    await expect(slateRegion.locator(`a[href="/league/teams/${away.id}"]`)).toBeVisible();
-    await expect(slateRegion.locator(`a[href="/league/teams/${home.id}"]`)).toBeVisible();
+    await expect(slateRegion.locator(`a[href^="/teams/${away.id}"]`)).toBeVisible();
+    await expect(slateRegion.locator(`a[href^="/teams/${home.id}"]`)).toBeVisible();
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
@@ -348,7 +431,7 @@ test('a live schedule score links to the game viewer and its final box score', a
   await expect(firstBatter.first()).toHaveText(archivedAtBats);
   await expect(firstBatter.nth(6)).toHaveText('.320');
   const profile = page.locator(
-    `a[href$="/players/${unavailableBatterId}"], a[href*="/players/${unavailableBatterId}?"]`,
+    `a[href$="/player/${unavailableBatterId}"], a[href*="/player/${unavailableBatterId}?"]`,
   );
   const unavailableBatter = batting.locator('tbody tr').filter({ has: profile });
   await expect(
@@ -702,20 +785,111 @@ test('a generated quirk appears on the player page', async ({ page }) => {
   await expect(quirks.getByRole('list')).toContainText('Love for the Game');
 });
 
-test('player heading shows the injured-list chip only while injured', async ({ page }) => {
+test('player heading shows the injured-list icon only while injured', async ({ page }) => {
   let injured = true;
-  await page.route('**/api/league/players/north-1-b1/career*', async (route) => {
+  await page.route('**/api/players/north-1-b1', async (route) => {
     const response = await route.fetch();
     const player = await response.json();
     await route.fulfill({ response, json: { ...player, onInjuredList: injured } });
   });
-  await page.goto('/league/players/north-1-b1');
-  const heading = page.locator('h2.player-name-heading');
-  await expect(heading.locator('.player-injury-chip')).toHaveText('Injured List');
+  await page.goto('/player/north-1-b1');
+  const heading = page.locator('h1.player-name-heading');
+  await expect(heading.getByRole('img', { name: 'Injured List' })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   injured = false;
   await page.reload();
   await expect(heading).toBeVisible();
-  await expect(heading.locator('.player-injury-chip')).toHaveCount(0);
+  await expect(heading.getByRole('img', { name: 'Injured List' })).toHaveCount(0);
+});
+
+test('paused league shows paused pills on live games on the home and schedule views', async ({
+  page,
+}) => {
+  await page.route('**/api/league', async (route) => {
+    const response = await route.fetch();
+    const league = await response.json();
+    league.season.progress.state = 'paused';
+    await route.fulfill({ response, json: league });
+  });
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const path of ['/league', '/league/schedule']) {
+      await page.goto(path);
+      const game = page
+        .locator('.slate-matchup .slate-card-header')
+        .filter({ has: page.locator('[data-state="paused"]') })
+        .first();
+      await expect(game).toBeVisible();
+      await expect(game).toHaveAttribute('aria-label', /^Paused · (TOP|BOT) \d+/);
+      await expect(game.locator('[data-state="paused"] svg')).toBeVisible();
+      await expect(page.locator('.slate-card-header [data-state="live"]')).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+    }
+  }
+});
+
+test('game manager previews use gray jerseys only for the away club', async ({ page }) => {
+  await page.goto('/league/schedule');
+  await page
+    .getByRole('link', { name: /^Live · (TOP|BOT) \d+ · / })
+    .first()
+    .click();
+  await expect(page.locator('.game-controls').getByRole('status')).toHaveText('Final', {
+    timeout: 25000,
+  });
+  const tabs = page.getByRole('tablist', { name: 'Team box scores' });
+  const teams = tabs.getByRole('tab');
+  await teams.first().click();
+  const away = page.locator('[role="tabpanel"]:visible .manager-box a[href*="/managers/"]').first();
+  await expect(away).toBeVisible();
+  await away.hover();
+  const tooltip = page.locator('.player-preview-tooltip');
+  const jersey = tooltip.locator('[data-asset^="jerseys/"] [data-fill="primary"]').first();
+  await expect(jersey).toHaveCSS('fill', 'rgb(228, 238, 237)');
+  await teams.nth(1).click();
+  const home = page.locator('[role="tabpanel"]:visible .manager-box a[href*="/managers/"]').first();
+  await expect(home).toBeVisible();
+  await home.hover();
+  await expect(
+    page
+      .locator('.player-preview-tooltip')
+      .locator('[data-asset^="jerseys/"] [data-fill="primary"]')
+      .first(),
+  ).not.toHaveCSS('fill', 'rgb(228, 238, 237)');
+});
+
+test('the overview shows only the current round while a game is live', async ({ page }) => {
+  await page.route('**/api/league', async (route) => {
+    const response = await route.fetch();
+    const league = await response.json();
+    const upcoming = league.upcoming;
+    const score = { runs: 0, hits: 0, errors: 0, innings: [] };
+    await route.fulfill({
+      response,
+      json: {
+        ...league,
+        previous: { ...upcoming, number: 1 },
+        upcoming: {
+          ...upcoming,
+          number: 2,
+          games: upcoming.games.map((game: object, index: number) =>
+            index === 0
+              ? {
+                  ...game,
+                  status: { state: 'live', inning: 1, batting: 'away', away: score, home: score },
+                }
+              : game,
+          ),
+        },
+        season: { ...league.season, progress: { state: 'live', slate: 2 } },
+      },
+    });
+  });
+  await page.goto('/league');
+  await expect(page.getByRole('region', { name: 'Current round' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Previous round' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Upcoming round' })).toHaveCount(0);
 });

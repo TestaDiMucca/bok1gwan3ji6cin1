@@ -70,6 +70,24 @@ describe('field timelines', () => {
     });
     expect(result.runners.map(({ move }) => move.playerId)).toEqual(['lead', 'follower']);
   });
+  it('shows the batter reaching first alongside a steal on ball four', () => {
+    const event = fieldedPlay('walk', [], [{ playerId: 'batter', from: 0, to: 1, result: 'safe' }]);
+    const result = playTimeline({
+      ...event,
+      runnerPlay: {
+        inning: 1,
+        batting: 'away',
+        runnerId: 'runner',
+        from: 2,
+        to: 3,
+        outcome: 'stolenBase',
+        thrown: false,
+        defense: [],
+        afterPlateAppearances: 0,
+      },
+    });
+    expect(result.runners.map(({ move }) => move.playerId)).toEqual(['batter', 'runner']);
+  });
   it('shows a pre-pitch pickoff throw and runner return without a pitch to home', () => {
     const incident = {
       kind: 'pickoff' as const,

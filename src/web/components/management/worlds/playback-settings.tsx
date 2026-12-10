@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useWorldSaveSection } from './world-save.tsx';
 import { FormPanel, ReadStatus, SaveStatus } from '#components/management/forms';
-import { LeaguePlaybackSettings } from '#components/management/league-playback-settings';
 import { PlaybackDelayField } from '#components/management/playback-delay-field';
 import { adminCopy as copy } from '#copy/en/admin';
 import { useManagementRead, useManagementWrite } from '#hooks/use-management';
@@ -14,33 +14,17 @@ import {
 const path = '/api/manage/admin';
 const pacingFields = Object.keys(playbackLimits) as (keyof PlaybackPacing)[];
 
-export function WorldPlaybackSettings({
-  mark,
-  dirty,
-}: {
-  mark: (id: string, dirty: boolean) => void;
-  dirty: Readonly<Record<string, boolean>>;
-}) {
+export function WorldPlaybackSettings({ mark }: { mark: (id: string, dirty: boolean) => void }) {
   const read = useManagementRead<WorldAdministration>(path, true);
   return (
     <>
       {(!read.data || read.error) && <ReadStatus error={read.error} retry={read.refresh} />}
       {read.data && (
-        <>
-          <PlaybackForm
-            settings={read.data.settings}
-            changed={(value) => mark('globalPlayback', value)}
-            refresh={read.refresh}
-          />
-          <LeaguePlaybackSettings
-            leagues={read.data.leagues}
-            global={read.data.settings}
-            refresh={read.refresh}
-            refreshing={read.refreshing || Boolean(read.error)}
-            dirty={Boolean(dirty.leaguePlayback)}
-            changed={(value) => mark('leaguePlayback', value)}
-          />
-        </>
+        <PlaybackForm
+          settings={read.data.settings}
+          changed={(value) => mark('globalPlayback', value)}
+          refresh={read.refresh}
+        />
       )}
     </>
   );
@@ -56,6 +40,7 @@ function PlaybackForm({
   refresh: () => void;
 }) {
   const form = useManagementWrite();
+  const ref = useRef<HTMLFormElement>(null);
   const [revision, setRevision] = useState(settings.revision);
 
   async function save(fields: FormData) {
@@ -71,16 +56,26 @@ function PlaybackForm({
       changed(false);
       refresh();
     }
+    return response.ok;
   }
+  const worldSave = useWorldSaveSection('globalPlayback', {
+    validate: () => !form.pending && Boolean(ref.current?.reportValidity()),
+    prepare: () => {
+      const fields = new FormData(ref.current!);
+      return () => save(fields);
+    },
+  });
 
   return (
     <FormPanel
       title={copy.playback}
+      formRef={ref}
+      hideActions={Boolean(worldSave)}
       note={copy.playbackHelp}
       submit={(fields) => void save(fields)}
       change={() => changed(true)}
       status={<SaveStatus {...form} />}
-      pending={form.pending}
+      pending={form.pending || worldSave?.pending}
     >
       {pacingFields.map((key) => (
         <PlaybackDelayField key={key} field={key} value={settings[key]} />

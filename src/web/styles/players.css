@@ -32,6 +32,21 @@
   width: 4.5rem;
   flex-shrink: 0;
 }
+.player-card-status {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: flex;
+  gap: var(--space-xs);
+}
+.player-status-icon {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
 .player-card-portrait > .player-portrait {
   width: 4.5rem;
   height: auto;

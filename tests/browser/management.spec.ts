@@ -99,7 +99,7 @@ test('admin, editor, and spectator sessions have separate access and disabling r
   await point(200, 180);
   const mapActions = page.getByRole('group', { name: 'Map location actions' });
   await expect(mapActions.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
-  await mapActions.getByRole('button', { name: 'New city' }).click();
+  await mapActions.getByRole('button', { name: 'Full setup' }).click();
   const cityForm = page
     .locator('section')
     .filter({ has: page.getByLabel('Population', { exact: true }) });
@@ -254,7 +254,8 @@ test('admin, editor, and spectator sessions have separate access and disabling r
   await mode.selectOption('real-time');
   await draft.getByLabel('Opening date').fill('2031-04-05');
   await mode.selectOption('monthly');
-  await draft.getByLabel('Season month').fill('2031-06');
+  await expect(draft.getByLabel('Season month')).toHaveCount(0);
+  await expect(draft.getByLabel('Opening date')).toHaveCount(0);
   await mode.selectOption('real-time');
   await expect(draft.getByLabel('Opening date')).toHaveValue('2031-04-05');
   await expect(draft.getByRole('button', { name: 'Add club' })).toBeDisabled();
@@ -361,11 +362,13 @@ test('admin, editor, and spectator sessions have separate access and disabling r
     .locator('section')
     .filter({ has: editor.getByRole('heading', { name: 'World player directory' }) });
   await expect(directory.getByText(/^[PC] · /).first()).toBeVisible();
-  await editor.getByRole('button', { name: 'Draft single player', exact: true }).click();
+  await editor.getByRole('spinbutton', { name: 'Number of players' }).fill('1');
+  await editor.getByRole('button', { name: 'Draft bulk', exact: true }).click();
   await editor.getByLabel('First name', { exact: true }).fill('River');
   await editor.getByLabel('Surname', { exact: true }).fill('Testplayer');
-  await editor.getByRole('dialog').getByRole('button', { name: 'Draft player' }).click();
-  await editor.getByRole('status').getByRole('link', { name: 'River Testplayer' }).click();
+  await editor.getByRole('dialog').getByRole('button', { name: 'Add batch to world pool' }).click();
+  await editor.getByRole('status').getByRole('link', { name: 'View world player pool' }).click();
+  await editor.getByRole('link', { name: 'River Testplayer' }).click();
   await expect(editor.getByRole('heading', { name: 'River Testplayer' })).toBeVisible();
   await expect(
     editor.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Players' }),
@@ -427,8 +430,7 @@ test('admin, editor, and spectator sessions have separate access and disabling r
     .click();
   await editor.getByRole('spinbutton', { name: 'Number of players' }).fill('2');
   await editor.getByRole('button', { name: 'Draft bulk' }).click();
-  await expect(editor).toHaveURL('/manage/players/bulk?count=2');
-  await editor.getByRole('button', { name: 'Draft bulk', exact: true }).click();
+  await expect(editor).toHaveURL(/\/manage\/players/);
   const first = editor.getByRole('group', { name: 'Player 1 · Position player', exact: true });
   await first.getByLabel('First name').fill('Batch');
   await first.getByLabel('Surname').fill('Prospect');

@@ -21,6 +21,8 @@ import { LeaguePlayoffsContent } from '#pages/playoffs';
 export type ScheduleRoute = {
   kind: 'schedule';
   playoffs: boolean;
+  hotStove: boolean;
+  explicitView: boolean;
   page: string | null;
   slate: string | null;
   team: string | null;
@@ -57,6 +59,8 @@ export function LeagueScheduleView({
           mode={league.season.mode}
           switchingSeason={switchingSeason}
           playoffActive={league.season.phase === 'postseason'}
+          offseason={Boolean(league.season.offseason)}
+          paused={league.season.progress?.state === 'paused'}
         />
       ) : (
         <p>{copy.schedulePending}</p>
@@ -65,18 +69,22 @@ export function LeagueScheduleView({
   );
 }
 
-type ScheduleTab = ScheduleView | 'playoffs';
+type ScheduleTab = ScheduleView | 'playoffs' | 'hot-stove';
 
 function ScheduleTabs({
   route,
   mode,
   playoffActive,
   switchingSeason,
+  offseason,
+  paused,
 }: {
   route: ScheduleRoute;
   mode: SchedulingMode;
   playoffActive: boolean;
   switchingSeason: boolean;
+  offseason: boolean;
+  paused: boolean;
 }) {
   const schedulePath = leaguePath(useLeagueId(), '/schedule');
   const { view, page, slate } = route;
@@ -84,9 +92,22 @@ function ScheduleTabs({
   const [currentQuery] = useSearchParams();
   const season = currentQuery.get('season');
   const current = season ? `${schedulePath}?season=${encodeURIComponent(season)}` : schedulePath;
-  const { result, retry } = useLeagueSchedule(view, page, slate, route.team, !route.playoffs);
+  const hotStove = offseason && (route.hotStove || (!route.explicitView && !route.playoffs));
+  const { result, retry } = useLeagueSchedule(
+    view,
+    page,
+    slate,
+    route.team,
+    !route.playoffs && !hotStove,
+  );
   const data = result.status === 'ready' ? result.value : null;
-  const selected: ScheduleTab = route.playoffs ? 'playoffs' : slate && data ? data.view : view;
+  const selected: ScheduleTab = hotStove
+    ? 'hot-stove'
+    : route.playoffs
+      ? 'playoffs'
+      : slate && data
+        ? data.view
+        : view;
   const ready = Boolean(data);
   useEffect(() => {
     if (ready && window.location.hash && slate)
@@ -95,7 +116,9 @@ function ScheduleTabs({
 
   function select(next: ScheduleTab) {
     if (next === selected) return;
-    const search = new URLSearchParams(next === 'playoffs' ? { panel: next } : { view: next });
+    const search = new URLSearchParams(
+      next === 'playoffs' || next === 'hot-stove' ? { panel: next } : { view: next },
+    );
     if (route.team) search.set('team', route.team);
     if (season) search.set('season', season);
     void navigate(`${schedulePath}?${search}`);
@@ -112,6 +135,7 @@ function ScheduleTabs({
       selected={selected}
       team={route.team}
       mode={mode}
+      paused={paused}
     />
   );
   const tabs = scheduleViews.map((id) => ({
@@ -125,14 +149,27 @@ function ScheduleTabs({
       selected={selected}
       onSelect={select}
       controls={<SeasonSelection />}
-      tabs={
-        playoffActive || route.playoffs
+      tabs={[
+        ...(offseason
           ? [
-              ...tabs,
-              { id: 'playoffs', label: playoffCopy.title, content: <LeaguePlayoffsContent /> },
+              {
+                id: 'hot-stove' as const,
+                label: copy.hotStove,
+                content: <p>{copy.hotStoveEmpty}</p>,
+              },
             ]
-          : tabs
-      }
+          : []),
+        ...tabs,
+        ...(playoffActive || route.playoffs
+          ? [
+              {
+                id: 'playoffs' as const,
+                label: playoffCopy.title,
+                content: <LeaguePlayoffsContent paused={paused} />,
+              },
+            ]
+          : []),
+      ]}
     />
   );
 }
@@ -145,12 +182,14 @@ function SchedulePanelData({
   selected,
   team,
   mode,
+  paused,
 }: {
   data: Parameters<typeof LeagueSchedule>[0]['page'] | null;
   state: 'error' | 'ready' | 'loading';
   retry: () => void;
   current: string;
   selected: ScheduleTab;
+  paused: boolean;
   team: string | null;
   mode: SchedulingMode;
 }) {
@@ -162,6 +201,6 @@ function SchedulePanelData({
       </p>
     );
   if (data?.view === selected)
-    return <LeagueSchedule page={data} teamId={team ?? undefined} mode={mode} />;
+    return <LeagueSchedule page={data} teamId={team ?? undefined} mode={mode} paused={paused} />;
   return <p role="status">{copy.loadingSchedule}</p>;
 }

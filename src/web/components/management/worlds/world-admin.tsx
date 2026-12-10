@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AccountSummary } from '#models/management';
 import type { WorldSummary } from '#models/world';
 import { CreateWorld } from './create-world.tsx';
@@ -7,13 +7,20 @@ import { MultiSelectDropdown } from '#components/ui/menu-controls';
 import { useManagementRead, useManagementWrite } from '#hooks/use-management';
 import { worldBasePath } from '#api/world-scope';
 import { worldCopy as copy } from '#copy/en/worlds';
+import { useWorldSaveSection } from './world-save.tsx';
 interface Installation {
   worlds: WorldSummary[];
   accounts: AccountSummary[];
   grants: { worldId: string; accountId: string }[];
 }
 const path = '/api/installation';
-export function InstallationPanel({ currentOnly = false }: { currentOnly?: boolean }) {
+export function InstallationPanel({
+  currentOnly = false,
+  beforeCreate,
+}: {
+  currentOnly?: boolean;
+  beforeCreate?: ReactNode;
+}) {
   const read = useManagementRead<Installation>(path);
   const [remove, selectRemove] = useState<WorldSummary>();
   if (!read.data) return <ReadStatus error={read.error} retry={read.refresh} />;
@@ -22,6 +29,7 @@ export function InstallationPanel({ currentOnly = false }: { currentOnly?: boole
   const worlds = currentOnly ? data.worlds.filter(({ id }) => id === current) : [];
   return (
     <>
+      {!currentOnly && data.worlds.some((world) => world.id === current) && beforeCreate}
       {!currentOnly && <CreateWorld refresh={read.refresh} />}
       {currentOnly && !worlds.length && <p>{copy.none}</p>}
       {worlds.map((world) => (
@@ -70,12 +78,29 @@ function WorldRow({
 }) {
   const form = useManagementWrite();
   const [selected, setSelected] = useState(editors);
+  const worldSave = useWorldSaveSection('editors', {
+    validate: () => !form.pending,
+    prepare: () => {
+      const values = [...selected];
+      return () => saveEditors(values);
+    },
+  });
   const choices = accounts.filter(({ role }) => role === 'editor');
   const canPause = world.status === 'running' || world.status === 'pausing';
   function action(kind: 'pause' | 'resume') {
     void form.write(`${path}/worlds/${world.id}/${kind}`, 'POST', {}).then((result) => {
       if (result.ok) refresh();
     });
+  }
+  async function saveEditors(values: string[]) {
+    const result = await form.write(`${path}/worlds/${world.id}/editors`, 'PUT', {
+      editors: values,
+    });
+    if (result.ok) {
+      worldSave?.mark('editors', false);
+      refresh();
+    }
+    return result.ok;
   }
   return (
     <section className="league-panel management-panel">
@@ -86,7 +111,7 @@ function WorldRow({
           <a href={`/worlds/${world.id}/manage/world`}>{copy.open}</a>
         </p>
       )}
-      <div className="management-actions">
+      <div className="management-actions world-installation-actions">
         <button
           type="button"
           disabled={form.pending}
@@ -102,23 +127,27 @@ function WorldRow({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            void form
-              .write(`${path}/worlds/${world.id}/editors`, 'PUT', { editors: selected })
-              .then((result) => {
-                if (result.ok) refresh();
-              });
+            void saveEditors(selected);
           }}
         >
-          <MultiSelectDropdown
-            label={copy.editors}
-            name="editors"
-            summary={copy.selected(selected.length)}
-            options={choices.map(({ id }) => id)}
-            selected={selected}
-            optionLabel={(id) => choices.find((account) => account.id === id)?.username ?? id}
-            change={setSelected}
-          />
-          <button disabled={form.pending}>{copy.saveEditors}</button>
+          <fieldset
+            className="world-editors-fieldset"
+            disabled={form.pending || worldSave?.pending}
+          >
+            <MultiSelectDropdown
+              label={copy.editors}
+              name="editors"
+              summary={copy.selected(selected.length)}
+              options={choices.map(({ id }) => id)}
+              selected={selected}
+              optionLabel={(id) => choices.find((account) => account.id === id)?.username ?? id}
+              change={(values) => {
+                setSelected(values);
+                worldSave?.mark('editors', true);
+              }}
+            />
+          </fieldset>
+          {!worldSave && <button disabled={form.pending}>{copy.saveEditors}</button>}
         </form>
       )}
       <SaveStatus {...form} />

@@ -1,5 +1,8 @@
 export const adminCopy = {
+  tools: 'Tools',
+  otherTools: 'Other tools',
   clubColors: 'Club colors',
+  clubColorsHelp: 'Generate new primary and secondary colors for every club.',
   regenerateClubColors: 'Regenerate club colors',
   confirmClubColors: 'Replace the current colors of every club?',
   updatedClubColors: (count: number) => `Regenerated colors for ${count} clubs.`,
@@ -18,7 +21,14 @@ export const adminCopy = {
     roundPauseMs: 'Break between rounds (s)',
     exhibitionPitchMs: 'Exhibition pitch delay (s)',
   },
+  forceSimulation: 'Force simulation',
   simulateRound: 'Simulate round now',
+  catchUp: 'Catch up league',
+  catchUpHelp:
+    'Move a pending monthly season to this month and simulate games scheduled through now.',
+  noCatchUp: 'No monthly leagues are available for catch-up.',
+  caughtUp: (games: number) =>
+    `Catch-up complete. ${games} ${games === 1 ? 'game' : 'games'} finalized.`,
   roundHelp:
     'Finish the selected round immediately, then resume normal pacing. Available for constant-play leagues.',
   roundOption: (name: string, round: number) => `${name} · Round ${round}`,
@@ -27,11 +37,13 @@ export const adminCopy = {
   simulated: (round: number, games: number) =>
     `Round ${round} finished. ${games} ${games === 1 ? 'game' : 'games'} finalized.`,
   maintenance: 'Season maintenance',
+  maintenanceAction: 'Season maintenance operation',
   backupHelp: 'By default, maintenance saves a SQLite backup in the host’s backups directory.',
   skipBackup: 'Skip the backup for this reset',
   resetWithoutBackup: 'Current seasons reset. Backup skipped.',
   unavailable: 'Season maintenance requires a persistent world database.',
   playerTraits: 'Player traits',
+  playerTraitAction: 'Player trait operation',
   regenerateTraits: 'Regenerate all traits',
   regenerateTraitsHelp:
     'Generate ratings for players whose traits are all neutral or missing. Players with existing non-neutral ratings keep their ratings.',

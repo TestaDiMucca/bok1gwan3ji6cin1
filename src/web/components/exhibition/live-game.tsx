@@ -1,8 +1,13 @@
 import type { PlayerAppearance } from '#models/artwork';
 import { PlayerPreview } from '#components/players/player-preview';
 import { gamePlayerCard } from '#components/players/game-player-card';
-import { PortraitAppearance } from '#components/portraits/appearance';
-import { baseballCopy, incidentLabel, playLabel, runnerPlayLabel } from '#copy/en/baseball/baseball';
+import { JerseyColorContext, PortraitAppearance } from '#components/portraits/appearance';
+import {
+  baseballCopy,
+  incidentLabel,
+  playLabel,
+  runnerPlayLabel,
+} from '#copy/en/baseball/baseball';
 import { exhibitionCopy as copy } from '#copy/en/exhibition';
 import { gamePitcher, gamePlayers } from '#helpers/game-players';
 import type { ExhibitionSnapshot, ExhibitionTeam } from '#models/exhibition';
@@ -22,7 +27,9 @@ export function LiveGame({ exhibition, worldPlayers }: LiveGameProps) {
   const batter = gamePlayers(exhibition[batting]).find(({ id }) => id === batterId);
   const defense = batting === 'away' ? home : away;
   const pitcher = gamePitcher(defense, position.fielders?.P);
-  const latestPitch = latest?.pitch ? baseballCopy.pitchDescription(latest.pitch) : copy.firstPitchComing;
+  const latestPitch = latest?.pitch
+    ? baseballCopy.pitchDescription(latest.pitch)
+    : copy.firstPitchComing;
 
   return (
     <div className="live-board">
@@ -30,21 +37,25 @@ export function LiveGame({ exhibition, worldPlayers }: LiveGameProps) {
       <dl className="live-matchup">
         <div>
           <dt>{copy.atBat}</dt>
-          <MatchupPlayer
-            worldPlayers={worldPlayers}
-            player={batter}
-            team={exhibition[batting]}
-            appearance={exhibition.playerAppearance?.[batterId]}
-          />
+          <JerseyColorContext.Provider value={batting === 'away' ? '#e4eeed' : undefined}>
+            <MatchupPlayer
+              worldPlayers={worldPlayers}
+              player={batter}
+              team={exhibition[batting]}
+              appearance={exhibition.playerAppearance?.[batterId]}
+            />
+          </JerseyColorContext.Provider>
         </div>
         <div>
           <dt>{copy.pitching}</dt>
-          <MatchupPlayer
-            worldPlayers={worldPlayers}
-            player={pitcher}
-            team={defense}
-            appearance={exhibition.playerAppearance?.[pitcher.id]}
-          />
+          <JerseyColorContext.Provider value={batting === 'home' ? '#e4eeed' : undefined}>
+            <MatchupPlayer
+              worldPlayers={worldPlayers}
+              player={pitcher}
+              team={defense}
+              appearance={exhibition.playerAppearance?.[pitcher.id]}
+            />
+          </JerseyColorContext.Provider>
         </div>
         <div className="latest-pitch">
           <dt>{copy.latestPitch}</dt>
@@ -76,7 +87,7 @@ function MatchupPlayer({
       <PlayerPreview
         player={card}
         href={
-          worldPlayers || team.leagueId ? `/players/${encodeURIComponent(player.id)}` : undefined
+          worldPlayers || team.leagueId ? `/player/${encodeURIComponent(player.id)}` : undefined
         }
       />
     </dd>
@@ -113,7 +124,7 @@ export function RecentPlays({ exhibition }: Pick<LiveGameProps, 'exhibition'>) {
               <li key={sequence}>
                 <InningTag batting={batting} inning={inning} />{' '}
                 {substitutions && <SubstitutionLog changes={substitutions} names={players} />}
-                {incident && <>{incidentLabel(incident)}{' '}</>}
+                {incident && <>{incidentLabel(incident)} </>}
                 {(runnerPlay || play) && (
                   <>
                     {players.get(runnerPlay?.runnerId ?? batterId)} ·{' '}
@@ -127,7 +138,10 @@ export function RecentPlays({ exhibition }: Pick<LiveGameProps, 'exhibition'>) {
                           fielders,
                         )}
                     {runnerPlays?.map((extra) => (
-                      <span key={extra.runnerId}> · {players.get(extra.runnerId) ?? extra.runnerId} · {runnerPlayLabel(extra)}</span>
+                      <span key={extra.runnerId}>
+                        {' '}
+                        · {players.get(extra.runnerId) ?? extra.runnerId} · {runnerPlayLabel(extra)}
+                      </span>
                     ))}
                   </>
                 )}

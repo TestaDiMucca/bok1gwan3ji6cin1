@@ -2,16 +2,22 @@ import { useState } from 'react';
 import { SelectField } from '#components/ui/controls';
 import { InterestSelect } from './interest-select.tsx';
 import { cityCopy as copy } from '#copy/en/cities';
-import { managementCopy } from '#copy/en/management';
 import {
   regionForCoordinates,
   defaultLocaleWeights,
   populationTier,
 } from '#data/generation/city-regions';
-import { cityTiers, type WorldCity, type WeightedInterest } from '#models/world-enrichment';
+import {
+  cityTiers,
+  type WorldCity,
+  type WorldRegion,
+  type WeightedInterest,
+} from '#models/world-enrichment';
 import type { InterestOption } from '#models/world-enrichment';
-import { generationLocales } from '#models/generation-locales';
 import { useManagementRead } from '#hooks/use-management';
+import { DemographicSliders } from './demographics/demographic-sliders.tsx';
+import { FieldTooltip, TooltipScope } from '#components/ui/menu-controls';
+import { Star } from 'lucide-react';
 
 function cityFieldDefaults(city?: WorldCity, point?: { x: number; y: number }) {
   const coordinates = point ?? city;
@@ -19,18 +25,20 @@ function cityFieldDefaults(city?: WorldCity, point?: { x: number; y: number }) {
     region: coordinates
       ? regionForCoordinates(coordinates.x, coordinates.y)
       : ('northWest' as const),
-    initialPopulation: city?.population ?? 250000,
+    initialPopulation: city?.population ?? 100000,
   };
 }
 
 export function CityFields({
   city,
   point,
+  regions,
   changed,
   populationChanged,
 }: {
   city?: WorldCity;
   point?: { x: number; y: number };
+  regions: readonly WorldRegion[];
   changed: () => void;
   populationChanged?: (value: number) => void;
 }) {
@@ -39,11 +47,16 @@ export function CityFields({
   const { region, initialPopulation } = cityFieldDefaults(city, point);
   const [population, setPopulation] = useState(initialPopulation);
   const [inherited, setInherited] = useState(city?.localeInherited ?? true);
-  const [weights, setWeights] = useState(city?.localeWeights ?? defaultLocaleWeights(region));
+  const regional = regions.find((item) => item.id === region)!;
+  const [weights, setWeights] = useState(
+    city?.localeWeights ?? defaultLocaleWeights(region, false, regional.localeWeights),
+  );
   const [scene, setScene] = useState<readonly WeightedInterest[]>(
     city?.scene ?? [{ id: 'music', weight: 1 }],
   );
-  const effective = inherited ? defaultLocaleWeights(region, city?.mixed) : weights;
+  const effective = inherited
+    ? defaultLocaleWeights(region, city?.mixed, regional.localeWeights)
+    : weights;
   return (
     <>
       <label>
@@ -64,7 +77,7 @@ export function CityFields({
       </label>
       <p className="management-subtext">
         {copy.classifications[populationTier(population)]} ·{' '}
-        {copy.tiers[populationTier(population)]} · {copy.regions[region]}
+        {copy.tiers[populationTier(population)]} · {regional.name}
       </p>
       <SelectField
         label={copy.override}
@@ -117,7 +130,18 @@ export function CityFields({
         <input type="hidden" name="scene" value={JSON.stringify(scene)} />
       </fieldset>
       <fieldset className="management-wide">
-        <legend>{copy.localeMix}</legend>
+        <legend>
+          {copy.localeMix}{' '}
+          {city?.mixed && (
+            <TooltipScope>
+              <FieldTooltip label={copy.mixed} text={copy.mixedHelp}>
+                <span tabIndex={0} aria-label={copy.mixed}>
+                  <Star size={15} fill="currentColor" aria-hidden="true" />
+                </span>
+              </FieldTooltip>
+            </TooltipScope>
+          )}
+        </legend>
         <label className="management-inline">
           <input
             name="localeInherited"
@@ -128,30 +152,7 @@ export function CityFields({
           {copy.inherited}
         </label>
         <p className="management-subtext">{copy.localeHelp}</p>
-        <div className="city-locale-fields">
-          {generationLocales.map((locale) => (
-            <label key={locale}>
-              {managementCopy.generationLocales[locale]}
-              <input
-                type="number"
-                min={0}
-                step="any"
-                required
-                disabled={inherited}
-                value={Number(effective.weights[locale].toFixed(4))}
-                onChange={(event) =>
-                  setWeights({
-                    version: 1,
-                    weights: {
-                      ...weights.weights,
-                      [locale]: Number(event.target.valueAsNumber.toFixed(4)),
-                    },
-                  })
-                }
-              />
-            </label>
-          ))}
-        </div>
+        <DemographicSliders value={effective} disabled={inherited} change={setWeights} />
         <input type="hidden" name="localeWeights" value={JSON.stringify(effective)} />
       </fieldset>
     </>

@@ -5,6 +5,7 @@ import type { PlayerCardData } from '#models/player-directory';
 import { TeamIdentity } from './team-identity.tsx';
 import { displayPositions } from './position-display.tsx';
 import '#styles/players.css';
+import { InjuryStatus } from './player-status.tsx';
 
 export function PlayerCard({ player }: { player: PlayerCardData }) {
   const positions = displayPositions(player.positions);
@@ -14,6 +15,11 @@ export function PlayerCard({ player }: { player: PlayerCardData }) {
     <div className="player-summary-card">
       <div className="player-card-portrait">
         <PortraitAppearance player={player} identity={player.team ?? { portraitCaps: false }} />
+        {player.onInjuredList && (
+          <div className="player-card-status">
+            <InjuryStatus />
+          </div>
+        )}
         {player.positions.length > 0 && (
           <span
             className="player-summary-positions player-position-capsule"
@@ -33,7 +39,7 @@ export function PlayerCard({ player }: { player: PlayerCardData }) {
 }
 export function PlayerCardLink({ player }: { player: PlayerCardData }) {
   return (
-    <Link className="player-card-link" to={`/players/${encodeURIComponent(player.id)}`}>
+    <Link className="player-card-link" to={`/player/${encodeURIComponent(player.id)}`}>
       <PlayerCard player={player} />
     </Link>
   );

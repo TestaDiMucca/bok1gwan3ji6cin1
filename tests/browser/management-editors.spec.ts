@@ -8,8 +8,9 @@ import { initializeLeague } from '#server/league/repository';
 import { openLeagueDatabase } from '#server/storage/database';
 import { hashPassword } from '#server/management/passwords';
 import { draftPlayer } from '#server/management/players/player-directory';
+import { complementaryClubColor } from '#data/generation/club-colors';
 
-async function fixture(page: Page) {
+async function fixture(page: Page, preciseRatings = false) {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-editor-'));
   const db = openLeagueDatabase(directory);
   initializeLeague(db, { seed: 81, preset: 'short', mode: 'real-time', openingDate: '2099-01-01' });
@@ -19,6 +20,10 @@ async function fixture(page: Page) {
     "INSERT INTO accounts(id,username,password_hash,role,must_change) VALUES('admin','admin',?,'admin',0)",
   ).run(await hashPassword(password));
   const unsigned = draftPlayer(db, { role: 'batter', firstName: 'Unsigned', lastName: 'Reserve' });
+  if (preciseRatings)
+    db.prepare(
+      "UPDATE players SET player=json_set(player,'$.battingProfile.contact',0.135,'$.battingProfile.power',-0.1875) WHERE id=?",
+    ).run(unsigned.id);
   db.close();
   const app = buildApp({
     dataDirectory: directory,
@@ -39,6 +44,124 @@ async function fixture(page: Page) {
     },
   };
 }
+
+test('manage teams lists editable clubs and opens the team editor', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page
+      .getByRole('navigation', { name: 'Manage' })
+      .getByRole('link', { name: 'Teams' })
+      .click();
+    await expect(page).toHaveURL(`${world.url}/manage/teams`);
+    await expect(page.getByRole('heading', { name: 'Teams', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Continental Baseball League' })).toBeVisible();
+    const club = page.locator('a[href="/manage/teams/north-1"]');
+    await club.focus();
+    await club.press('Enter');
+    await expect(page).toHaveURL(`${world.url}/manage/teams/north-1`);
+    await expect(page.getByRole('button', { name: 'Edit Club identity' })).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: 'Manage' }).getByRole('link', { name: 'Teams' }),
+    ).toHaveAttribute('aria-current', 'page');
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Edit Club identity' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+  } finally {
+    await world.close();
+  }
+});
+
+test('team identity accepts an Inkscape-style logo', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.goto(`${world.url}/manage/teams/north-1`);
+    await page.getByRole('button', { name: 'Edit Club identity' }).click();
+    const identity = page.getByRole('dialog', { name: 'Club identity' });
+    await identity.getByRole('button', { name: 'Artwork', exact: true }).click();
+    const logo =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M1 1h8v8z" style="fill:#5432ae;font-family:Silom;paint-order:stroke markers fill;stroke-dasharray:none"/></svg>';
+    await identity.getByLabel('Upload SVG').setInputFiles({
+      name: 'inkscape.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from(logo),
+    });
+    await expect(identity.locator('img.portrait-sample-mark')).toHaveAttribute(
+      'src',
+      /^\/api\/artwork\//,
+    );
+    await expect(identity.getByLabel('Primary color')).toHaveValue('#5432ae');
+    await expect(identity.getByLabel('Secondary color')).toHaveValue(
+      complementaryClubColor('#5432ae'),
+    );
+    await identity.getByRole('button', { name: 'Save changes' }).click();
+    await expect(identity).not.toBeVisible();
+    await page.reload();
+    await page.getByRole('button', { name: 'Edit Club identity' }).click();
+    await expect(
+      page.getByRole('dialog', { name: 'Club identity' }).locator('img.portrait-sample-mark'),
+    ).toHaveAttribute('src', /^\/api\/artwork\//);
+  } finally {
+    await world.close();
+  }
+});
+
+test('team schedule link is in the next games card', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.goto(`${world.url}/teams/north-1`);
+    const games = page.getByRole('region', { name: 'Next five games' });
+    const link = games.getByRole('link', { name: 'Full team schedule' });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute('href', /schedule\?team=north-1/);
+    const colors = await link.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { color: style.color, background: style.backgroundColor };
+    });
+    expect(colors.color).not.toBe(colors.background);
+    await expect(page.getByRole('button', { name: 'More' }).locator('svg')).toBeVisible();
+  } finally {
+    await world.close();
+  }
+});
+
+test('manage players filters by team and unsigned players', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.goto(`${world.url}/manage/players`);
+    const team = page.getByRole('combobox', { name: 'Team', exact: true });
+    await expect(team.locator('option[value="team:north-1"]')).toHaveCount(1);
+    await team.selectOption('unsigned');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect(page.getByRole('link', { name: 'Unsigned Reserve' })).toBeVisible();
+    await team.selectOption('team:north-1');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect(page.getByRole('link', { name: 'Unsigned Reserve' })).toHaveCount(0);
+    await expect(page.locator('a[href^="/manage/teams/north-1/players/"]').first()).toBeVisible();
+    const result = await (
+      await page.request.get(`${world.url}/api/manage/players?team=team%3Anorth-1`)
+    ).json();
+    expect(result.entries.length).toBeGreaterThan(0);
+    expect(
+      result.entries.every(
+        (player: { club: { id: string }; stats?: unknown }) =>
+          player.club.id === 'north-1' && !('stats' in player),
+      ),
+    ).toBe(true);
+    const detail = await (await page.request.get(`${world.url}/api/manage/teams/north-1`)).json();
+    expect(detail).not.toHaveProperty('stats');
+    await page.reload();
+    await expect(team).toHaveValue('team:north-1');
+    await team.selectOption('');
+    await page.getByLabel('Player name').fill('Unsigned Reserve');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect(page.getByRole('link', { name: 'Unsigned Reserve' })).toBeVisible();
+  } finally {
+    await world.close();
+  }
+});
 
 test('dialog traps focus, restores it, protects dirty values and retains failed saves', async ({
   page,
@@ -206,4 +329,124 @@ test('Live badge stays vertically centered with its season line', async ({ page 
     return { badge: badge.y + badge.height / 2, line: line.y + line.height / 2 };
   });
   expect(Math.abs(centers.badge - centers.line)).toBeLessThan(3);
+});
+
+test('saves precise player ratings untouched and capitalizes club abbreviations on blur', async ({
+  page,
+}) => {
+  const world = await fixture(page, true);
+  try {
+    await page.goto(`${world.url}/manage/players/${world.unsigned.id}`);
+    await page.getByRole('button', { name: 'Edit Player details' }).click();
+    const player = page.getByRole('dialog', { name: 'Player details' });
+    await player.getByRole('button', { name: 'Skills and traits', exact: true }).click();
+    await expect(player.getByRole('spinbutton', { name: 'Contact', exact: true })).toHaveValue(
+      '0.135',
+    );
+    await expect(player.getByRole('spinbutton', { name: 'Power', exact: true })).toHaveValue(
+      '-0.1875',
+    );
+    await player.getByLabel('Nickname').fill('Precise');
+    const save = page.waitForResponse(
+      (response) =>
+        response.url().includes(`/manage/players/${world.unsigned.id}`) &&
+        response.request().method() === 'PUT',
+    );
+    await player.getByRole('button', { name: 'Save changes', exact: true }).click();
+    expect((await save).ok()).toBe(true);
+    await expect(player).not.toBeVisible();
+    const saved = await (
+      await page.request.get(`${world.url}/api/manage/players/${world.unsigned.id}`)
+    ).json();
+    expect(saved.player.profile.battingProfile).toMatchObject({ contact: 0.135, power: -0.1875 });
+    await page.goto(`${world.url}/manage/teams/north-1`);
+    await page.getByRole('button', { name: 'Edit Club identity' }).click();
+    const club = page.getByRole('dialog', { name: 'Club identity' });
+    const abbreviation = club.getByLabel('Abbreviation');
+    await abbreviation.fill('abc3');
+    await abbreviation.blur();
+    await expect(abbreviation).toHaveValue('ABC3');
+  } finally {
+    await world.close();
+  }
+});
+
+test('assigns and edits a team manager without changing the published assignment', async ({
+  page,
+}) => {
+  const world = await fixture(page);
+  try {
+    await page.goto(`${world.url}/manage/teams/north-1`);
+    const before = await (await page.request.get(`${world.url}/api/manage/teams/north-1`)).json();
+    expect(before.currentManager).toBeTruthy();
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      const manager = page
+        .locator('section')
+        .filter({ has: page.getByRole('heading', { name: 'Manager', exact: true }) });
+      await expect(manager).toContainText(before.currentManager.name);
+      await expect(manager).toBeVisible();
+    }
+    await page.getByRole('button', { name: 'Edit Manager', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Manager' });
+    const selector = dialog.getByRole('combobox', { name: 'Next season', exact: true });
+    const options = await selector
+      .locator('option')
+      .evaluateAll((values: HTMLOptionElement[]) =>
+        values.map(({ value, text }) => ({ value, text })),
+      );
+    const alternate = options.find(({ value }) => value && value !== before.currentManager.id)!;
+    expect(alternate).toBeTruthy();
+    await selector.selectOption(alternate.value);
+    await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(dialog).not.toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit Manager', exact: true })).toBeEnabled();
+    const staged = await (await page.request.get(`${world.url}/api/manage/teams/north-1`)).json();
+    expect(staged.currentManager.id).toBe(before.currentManager.id);
+    expect(staged.draftManager).toBe(alternate.value);
+    await page.getByRole('button', { name: 'Edit Manager', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Edit manager', exact: true }).click();
+    const screen = dialog.locator('.editor-screen:not([hidden])');
+    await screen.getByLabel('Name', { exact: true }).fill('Edited Team Manager');
+    await screen.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(dialog.getByRole('combobox', { name: 'Next season', exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close editor' }).click();
+    await expect(
+      page
+        .locator('section')
+        .filter({ has: page.getByRole('heading', { name: 'Manager', exact: true }) }),
+    ).toContainText('Edited Team Manager');
+  } finally {
+    await world.close();
+  }
+});
+
+test('team jersey styles save and restore with team colors', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.goto(`${world.url}/manage/teams/north-1`);
+    for (const [style, label] of [
+      ['4', 'Pinstripes'],
+      ['5', 'Center Stripe'],
+      ['6', 'Plain Secondary'],
+      ['7', 'Collar'],
+    ] as const) {
+      await page.getByRole('button', { name: 'Edit Club identity' }).click();
+      const editor = page.getByRole('dialog', { name: 'Club identity' });
+      await editor.getByRole('button', { name: 'Artwork', exact: true }).click();
+      await editor.getByRole('combobox', { name: 'Jersey style' }).selectOption({ label });
+      await expect(
+        editor
+          .getByRole('img', { name: 'Club uniform preview' })
+          .locator(`[data-asset="jerseys/${style}/piece.svg"]`),
+      ).toBeVisible();
+      await editor.getByRole('button', { name: 'Save changes', exact: true }).click();
+      await expect(editor).not.toBeVisible();
+      await page.reload();
+      const team = await (await page.request.get(`${world.url}/api/manage/teams/north-1`)).json();
+      expect(team.team.jerseyStyle).toBe(style);
+    }
+  } finally {
+    await world.close();
+  }
 });

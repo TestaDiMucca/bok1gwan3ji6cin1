@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pencil } from 'lucide-react';
 import { editorCopy as copy } from '#copy/en/editors';
 import { EditorDialog } from './editor-dialog.tsx';
+import { IconButton } from '#components/ui/icon-button';
 
 export function EditorSection({
   title,
@@ -12,6 +13,8 @@ export function EditorSection({
   onClose,
   inline = false,
   actions,
+  iconOnly = false,
+  initialOpen = false,
 }: {
   title: string;
   summary?: ReactNode;
@@ -21,8 +24,10 @@ export function EditorSection({
   onClose?: () => void;
   inline?: boolean;
   actions?: ReactNode;
+  iconOnly?: boolean;
+  initialOpen?: boolean;
 }) {
-  const [content, setContent] = useState(false);
+  const [content, setContent] = useState(initialOpen);
   const trigger = useRef<HTMLButtonElement>(null);
   const restorePending = useRef(false);
   useEffect(() => {
@@ -39,18 +44,27 @@ export function EditorSection({
       <div className="editor-summary-heading">
         {!inline && <h2>{title}</h2>}
         <span className="editor-row-actions">
-          <button
-            className="management-icon-button"
-            title={action === copy.edit ? copy.editSection(title) : action}
-            ref={trigger}
-            type="button"
-            disabled={disabled}
-            aria-haspopup="dialog"
-            aria-label={action === copy.edit ? copy.editSection(title) : action}
-            onClick={() => setContent(true)}
-          >
-            {action === copy.edit ? <Pencil size={16} aria-hidden="true" /> : action}
-          </button>
+          {action === copy.edit || iconOnly ? (
+            <IconButton
+              label={action === copy.edit ? copy.editSection(title) : action}
+              icon={<Pencil size={16} aria-hidden="true" />}
+              ref={trigger}
+              disabled={disabled}
+              aria-haspopup="dialog"
+              onClick={() => setContent(true)}
+            />
+          ) : (
+            <button
+              className="management-icon-button"
+              ref={trigger}
+              type="button"
+              disabled={disabled}
+              aria-haspopup="dialog"
+              onClick={() => setContent(true)}
+            >
+              {action}
+            </button>
+          )}
           {actions}
         </span>
       </div>

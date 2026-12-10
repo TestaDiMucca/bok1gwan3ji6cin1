@@ -40,7 +40,16 @@ test('admin creates, switches, pauses and deletes a cities-only world and genera
     await create.getByLabel('World name').fill('New Universe');
     await create.getByLabel('Generation seed').fill('92');
     await create.getByRole('button', { name: 'Create world', exact: true }).click();
+    const confirmation = page.getByRole('dialog', { name: 'Confirm world map' });
+    await expect(
+      confirmation.getByRole('checkbox', {
+        name: 'Generate additional cities automatically',
+      }),
+    ).toBeChecked();
+    await confirmation.getByRole('button', { name: 'Create world', exact: true }).click();
     await expect(page).toHaveURL(/\/worlds\/[a-f0-9-]+\/manage\/world$/);
+    await expect(page.locator('.site-world-label')).toContainText('New Universe');
+    await expect(page.locator('.site-world-label svg')).toBeVisible();
     const id = new URL(page.url()).pathname.split('/')[2];
     const prefix = `${world.url}/api/worlds/${id}`;
     expect(await (await page.request.get(`${prefix}/leagues`)).json()).toEqual([]);
@@ -106,6 +115,23 @@ test('admin creates, switches, pauses and deletes a cities-only world and genera
     await expect(page).toHaveURL(`${world.url}/worlds/default/manage`);
     expect((await page.request.get(`${prefix}/world`)).status()).toBe(404);
     await expect(page.getByRole('heading', { name: 'New Universe', exact: true })).toHaveCount(0);
+    await page.goto(`${world.url}/admin`);
+    await page.getByRole('button', { name: 'Create world', exact: true }).click();
+    const createAnother = page.getByRole('dialog');
+    await createAnother.getByLabel('World name').fill('Quiet Universe');
+    await createAnother.getByLabel('Generation seed').fill('93');
+    await createAnother.getByRole('button', { name: 'Create world', exact: true }).click();
+    const quietConfirmation = page.getByRole('dialog', { name: 'Confirm world map' });
+    await quietConfirmation
+      .getByRole('checkbox', { name: 'Generate additional cities automatically' })
+      .uncheck();
+    await quietConfirmation.getByRole('button', { name: 'Create world', exact: true }).click();
+    await expect(page).toHaveURL(/\/worlds\/[a-f0-9-]+\/manage\/world$/);
+    const quietId = new URL(page.url()).pathname.split('/')[2];
+    const quietWorld = await (
+      await page.request.get(`${world.url}/api/worlds/${quietId}/world`)
+    ).json();
+    expect(quietWorld.cities).toEqual([]);
   } finally {
     await page.close();
     await world.app.close();

@@ -5,6 +5,8 @@ import { IdentityMark } from '#components/portraits/appearance';
 import { leagueCopy as copy } from '#copy/en/league';
 import type { DirectoryLeague, DirectoryTeam } from '#models/league/team-directory';
 import '#styles/league.css';
+import { Hourglass } from 'lucide-react';
+import { FieldTooltip, TooltipScope } from '#components/ui/menu-controls';
 
 export function TeamDirectory({ leagues }: { leagues: readonly DirectoryLeague[] }) {
   return (
@@ -51,6 +53,15 @@ function TeamCard({ team, leagueId }: { team: DirectoryTeam; leagueId: string })
       <div className="team-directory-card-heading">
         <IdentityMark kind="club" identity={team} />
         <strong>{team.name}</strong>
+        {team.pending && (
+          <TooltipScope>
+            <FieldTooltip label={copy.teamPending} text={copy.teamPending}>
+              <span role="img" aria-label={copy.teamPending}>
+                <Hourglass size={16} aria-hidden="true" />
+              </span>
+            </FieldTooltip>
+          </TooltipScope>
+        )}
         <span
           className="team-color-swatches"
           role="img"

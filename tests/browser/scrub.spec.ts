@@ -127,7 +127,7 @@ test('keeps Scrub last in both league lists, runs without watchers, and exposes 
     await expect(page.getByRole('heading', { name: 'Box score', exact: true })).toBeVisible();
     await expect(page.getByText(/^Next game in /)).toHaveCount(0);
     await expect(page.getByText(/^Lineups in /)).toHaveCount(0);
-    await expect(page.locator('.live-matchup a[href^="/players/"]').first()).toBeVisible();
+    await expect(page.locator('.live-matchup a[href^="/player/"]').first()).toBeVisible();
     await expect(page.getByRole('combobox', { name: /season/i })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Scrub settings', exact: true })).toHaveCount(0);
     const leagueTabs = page.getByRole('navigation', { name: 'League', exact: true });
@@ -212,7 +212,7 @@ test('retains the latest final box and world player links through reload, and re
     await expect(card.locator('.league-status[data-state="live"]')).toHaveCount(0);
     await page.goto(`${world.url}/scrub`);
     await expect(page.getByRole('heading', { name: 'Box score', exact: true })).toBeVisible();
-    await expect(page.locator('.scorecard a[href^="/players/"]').first()).toBeVisible();
+    await expect(page.locator('.scorecard a[href^="/player/"]').first()).toBeVisible();
     await expect(page.getByText(/^Next game in /).first()).toBeVisible();
     await expect(page.getByText(/^Lineups in /).first()).toBeVisible();
     await page.reload();
@@ -248,6 +248,28 @@ test('shows one permanent Scrub entry in an empty world even when future games a
   } finally {
     await page.goto(`${world.url}/manage`);
     await expect(page.getByRole('heading', { name: 'Manage', exact: true })).toBeVisible();
+    await page.close();
+    await world.close();
+  }
+});
+
+test('shows no scheduled games in the league directory when Scrub lacks eligible players', async ({
+  page,
+}) => {
+  const world = await fixture();
+  try {
+    await page.route('**/api/scrub', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, missingPlayers: 1 } });
+    });
+    await page.goto(`${world.url}/leagues`);
+    const scrub = page
+      .locator('.league-directory-list > li')
+      .filter({ has: page.getByRole('link', { name: 'Scrub League', exact: true }) });
+    await expect(scrub).toContainText('No games scheduled');
+    await expect(scrub).not.toContainText('Next game in');
+  } finally {
     await page.close();
     await world.close();
   }

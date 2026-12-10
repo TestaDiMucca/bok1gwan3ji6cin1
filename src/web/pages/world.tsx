@@ -1,9 +1,14 @@
+import { MapCityPopover } from '#components/management/worlds/map-city-popover';
 import { WorldPlaybackSettings } from '#components/management/worlds/playback-settings';
+import { RegionSettings } from '#components/management/worlds/region-settings';
+import { WorldSaveProvider, useWorldSaveSection } from '#components/management/worlds/world-save';
+import { AccordionGroup, AccordionSection } from '#components/ui/accordion';
 import { InstallationPanel } from '#components/management/worlds/world-admin';
 import { worldCopy } from '#copy/en/worlds';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { WorldMap } from '#components/cities/world-map';
+import { IdentityMark } from '#components/portraits/appearance';
 import { cityCopy } from '#copy/en/cities';
 import '#styles/cities.css';
 import {
@@ -17,10 +22,19 @@ import { SelectField } from '#components/ui/controls';
 import { managementCopy as copy } from '#copy/en/management';
 import { useManagementRead, useManagementWrite, useUnsavedEdits } from '#hooks/use-management';
 import type { WorldCity, WorldSettings } from '#models/management';
+import { regionIds, type RegionId, type WorldRegion } from '#models/world-enrichment';
 
 type WorldData = WorldSettings & {
   cities: WorldCity[];
-  clubs: { id: string; name: string; cityId: string; leagueId: string; color: string }[];
+  clubs: {
+    id: string;
+    name: string;
+    cityId: string;
+    leagueId: string;
+    color: string;
+    logoId: string | null;
+    secondaryColor: string;
+  }[];
 };
 
 export function WorldPage({ editing = false }: { editing?: boolean }) {
@@ -43,65 +57,101 @@ export function WorldPage({ editing = false }: { editing?: boolean }) {
 }
 
 function WorldView({ world }: { world: WorldData }) {
-  const [selected, setSelected] = useState('');
+  const [region, setRegion] = useState<RegionId | ''>('');
+  const [hasClubs, setHasClubs] = useState(false);
   const navigate = useNavigate();
-  const cities = selected ? world.cities.filter(({ id }) => id === selected) : world.cities;
+  const cityIdsWithClubs = new Set(world.clubs.map(({ cityId }) => cityId));
+  const clubsByCity = new Map<string, WorldData['clubs']>();
+  for (const club of world.clubs) {
+    const clubs = clubsByCity.get(club.cityId) ?? [];
+    clubs.push(club);
+    clubsByCity.set(club.cityId, clubs);
+  }
+  const cities = world.cities.filter(
+    (city) => (!region || city.region === region) && (!hasClubs || cityIdsWithClubs.has(city.id)),
+  );
   return (
     <section className="league-panel" aria-label={copy.geography}>
-      <WorldMap
-        cities={world.cities}
-        map={world.map}
-        selected={selected}
-        select={({ id }) => void navigate(`/cities/${encodeURIComponent(id)}`)}
+      <RegionFilter
+        regions={world.regions}
+        value={region}
+        change={setRegion}
+        hasClubs={hasClubs}
+        changeHasClubs={setHasClubs}
       />
-      <SelectField
-        label={copy.city}
-        value={selected}
-        onChange={(event) => setSelected(event.target.value)}
-      >
-        <option value="">{copy.world}</option>
-        {world.cities.map(({ id, name }) => (
-          <option key={id} value={id}>
-            {name}
-          </option>
-        ))}
-      </SelectField>
-      <ul className="world-city-list">
-        {cities.map((city) => (
-          <li key={city.id}>
-            <Link to={`/cities/${encodeURIComponent(city.id)}`}>{city.name}</Link>
-            <span>{city.population.toLocaleString('en')}</span>
-            <span>{cityCopy.tiers[city.hostTier]}</span>
-            <span>
-              {cityCopy.clubCount(world.clubs.filter(({ cityId }) => cityId === city.id).length)}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <WorldMap
+        cities={cities}
+        map={world.map}
+        select={({ id }) => void navigate(`/cities/${encodeURIComponent(id)}`)}
+        tooltip={(city) => {
+          const clubs = clubsByCity.get(city.id);
+          if (!clubs?.length) return null;
+          return (
+            <ul className="world-map-hover-teams" aria-label={cityCopy.teamsInCity}>
+              {clubs.map((club) => (
+                <li key={club.id}>
+                  <IdentityMark
+                    kind="club"
+                    identity={{
+                      logoId: club.logoId,
+                      primaryColor: club.color,
+                      secondaryColor: club.secondaryColor,
+                    }}
+                  />
+                  <span>{club.name}</span>
+                </li>
+              ))}
+            </ul>
+          );
+        }}
+      />
+      <AccordionGroup>
+        <AccordionSection title={cityCopy.cityList}>
+          <ul className="world-city-list">
+            {cities.map((city) => (
+              <li key={city.id}>
+                <Link to={`/cities/${encodeURIComponent(city.id)}`}>{city.name}</Link>
+                <span>{city.population.toLocaleString('en')}</span>
+                <span>{cityCopy.tiers[city.hostTier]}</span>
+                <span>
+                  {cityCopy.clubCount(
+                    world.clubs.filter(({ cityId }) => cityId === city.id).length,
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </AccordionSection>
+      </AccordionGroup>
     </section>
   );
 }
 
 function WorldEditor({ world, refresh }: { world: WorldData; refresh: () => void }) {
+  const [region, setRegion] = useState<RegionId | ''>('');
+  const cities = region ? world.cities.filter((city) => city.region === region) : world.cities;
   const [mapAction, setMapAction] = useState<{
     x: number;
     y: number;
     left: number;
     top: number;
-    moving: boolean;
+    city?: WorldCity;
   }>();
   const [placementInvalid, setPlacementInvalid] = useState(false);
   const changes = useUnsavedEdits();
   const navigate = useNavigate();
-  function select(id: string) {
-    void navigate(`/manage/world/cities/${encodeURIComponent(id)}`);
+  function select(city: WorldCity, anchor: { left: number; top: number }) {
+    setPlacementInvalid(false);
+    setMapAction({ x: city.x, y: city.y, ...anchor, city });
   }
   function chooseMapPoint(x: number, y: number, anchor: { left: number; top: number }) {
     setPlacementInvalid(false);
-    setMapAction({ x, y, ...anchor, moving: false });
+    setMapAction({ x, y, ...anchor });
   }
   function startNewCity() {
-    if (mapAction) void navigate(`/manage/world/cities/new?x=${mapAction.x}&y=${mapAction.y}`);
+    if (mapAction?.city)
+      void navigate(`/manage/world/cities/${encodeURIComponent(mapAction.city.id)}`);
+    else if (mapAction) void navigate(`/manage/world/cities/new?x=${mapAction.x}&y=${mapAction.y}`);
   }
   function moveCity(id: string) {
     if (id && mapAction)
@@ -110,7 +160,7 @@ function WorldEditor({ world, refresh }: { world: WorldData; refresh: () => void
       );
   }
   return (
-    <>
+    <WorldSaveProvider mark={changes.mark} dirty={changes.dirty}>
       <EditPrompt blocker={changes.blocker} />
       <InstallationPanel currentOnly />
       <WorldSettingsForm
@@ -121,77 +171,101 @@ function WorldEditor({ world, refresh }: { world: WorldData; refresh: () => void
       />
       <section className="league-panel management-panel">
         <h2>{copy.geography}</h2>
-        <details>
-          <summary>{copy.svgContract}</summary>
-          <p className="management-subtext">{copy.svgHelp}</p>
-        </details>
+        <RegionFilter regions={world.regions} value={region} change={setRegion} />
         <WorldMap
-          cities={world.cities}
+          cities={cities}
           map={world.map}
-          select={({ id }) => select(id)}
+          select={select}
           invalid={() => setPlacementInvalid(true)}
           place={chooseMapPoint}
+          previewPoint={mapAction}
         >
           {mapAction && (
-            <div
-              className="world-map-popover"
-              style={{
-                left: `clamp(0.5rem, calc(${mapAction.left}% - 8rem), calc(100% - 16rem))`,
-                top: `min(calc(${mapAction.top}% + 0.5rem), calc(100% - 9rem))`,
+            <MapCityPopover
+              key={`${mapAction.city?.id ?? 'new'}:${mapAction.x},${mapAction.y}`}
+              point={mapAction}
+              cities={world.cities}
+              city={mapAction.city}
+              close={() => setMapAction(undefined)}
+              fullSetup={startNewCity}
+              move={moveCity}
+              created={() => {
+                setMapAction(undefined);
+                refresh();
               }}
-              role="group"
-              aria-label={copy.mapActions}
-            >
-              <button type="button" onClick={startNewCity}>
-                {copy.newCity}
-              </button>
-              {mapAction.moving ? (
-                <SelectField
-                  label={copy.moveCityHere}
-                  value=""
-                  onChange={(event) => moveCity(event.target.value)}
-                >
-                  <option value="">{copy.city}</option>
-                  {world.cities.map(({ id, name }) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-                </SelectField>
-              ) : (
-                <button type="button" onClick={() => setMapAction({ ...mapAction, moving: true })}>
-                  {copy.moveCityHere}
-                </button>
-              )}
-              <button type="button" onClick={() => setMapAction(undefined)}>
-                {cityCopy.cancel}
-              </button>
-            </div>
+            />
           )}
         </WorldMap>
-        <ul className="world-city-list">
-          {world.cities.map((city) => (
-            <li key={city.id}>
-              <Link to={`/manage/world/cities/${encodeURIComponent(city.id)}`}>{city.name}</Link>
-              <span>{city.population.toLocaleString('en')}</span>
-              <span>{cityCopy.tiers[city.hostTier]}</span>
-              <span>
-                {cityCopy.clubCount(world.clubs.filter(({ cityId }) => cityId === city.id).length)}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <AccordionGroup>
+          <AccordionSection title={cityCopy.cityList}>
+            <ul className="world-city-list">
+              {cities.map((city) => (
+                <li key={city.id}>
+                  <Link to={`/manage/world/cities/${encodeURIComponent(city.id)}`}>
+                    {city.name}
+                  </Link>
+                  <span>{city.population.toLocaleString('en')}</span>
+                  <span>{cityCopy.tiers[city.hostTier]}</span>
+                  <span>
+                    {cityCopy.clubCount(
+                      world.clubs.filter(({ cityId }) => cityId === city.id).length,
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </AccordionSection>
+        </AccordionGroup>
         {placementInvalid && (
           <p role="status" className="management-subtext">
             {copy.placementInvalid}
           </p>
         )}
       </section>
-      <WorldPlaybackSettings mark={changes.mark} dirty={changes.dirty} />
-      <p>
-        <Link to="/manage/world/settings">{worldCopy.maintenance}</Link>
-      </p>
-    </>
+      <RegionSettings regions={world.regions ?? []} refresh={refresh} />
+      <WorldPlaybackSettings mark={changes.mark} />
+    </WorldSaveProvider>
+  );
+}
+
+function RegionFilter({
+  regions,
+  value,
+  change,
+  hasClubs,
+  changeHasClubs,
+}: {
+  regions?: readonly WorldRegion[];
+  value: RegionId | '';
+  change: (value: RegionId | '') => void;
+  hasClubs?: boolean;
+  changeHasClubs?: (value: boolean) => void;
+}) {
+  return (
+    <div className="world-region-filter">
+      <SelectField
+        label={cityCopy.region}
+        value={value}
+        onChange={(event) => change(event.target.value as RegionId | '')}
+      >
+        <option value="">{cityCopy.allRegions}</option>
+        {regionIds.map((id) => (
+          <option key={id} value={id}>
+            {regions?.find((region) => region.id === id)?.name ?? cityCopy.regions[id]}
+          </option>
+        ))}
+      </SelectField>
+      {changeHasClubs && (
+        <label>
+          <input
+            type="checkbox"
+            checked={hasClubs}
+            onChange={(event) => changeHasClubs(event.target.checked)}
+          />
+          {cityCopy.hasClubs}
+        </label>
+      )}
+    </div>
   );
 }
 
@@ -205,6 +279,7 @@ function WorldSettingsForm({
   refresh: () => void;
 }) {
   const form = useManagementWrite();
+  const ref = useRef<HTMLFormElement>(null);
   async function submit(data: FormData) {
     const result = await form.write('/api/manage/world', 'PUT', {
       name: data.get('name'),
@@ -215,13 +290,23 @@ function WorldSettingsForm({
       changed(false);
       refresh();
     }
+    return result.ok;
   }
+  const worldSave = useWorldSaveSection('world', {
+    validate: () => !form.pending && Boolean(ref.current?.reportValidity()),
+    prepare: () => {
+      const data = new FormData(ref.current!);
+      return () => submit(data);
+    },
+  });
   return (
     <FormPanel
       title={cityCopy.worldSettings}
+      formRef={ref}
+      hideActions
       submit={(data) => void submit(data)}
       change={() => changed(true)}
-      pending={form.pending}
+      pending={form.pending || worldSave?.pending}
       status={<SaveStatus {...form} />}
     >
       <label>

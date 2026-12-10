@@ -11,13 +11,21 @@ import type { PlayerBiography, PlayerCareerStats } from '#models/league/league-s
 import { playerTraitKeys, type PlayerTraits } from '#models/player-profile';
 import { displayPositions } from '#components/players/position-display';
 import { ScoutingPerformance } from './scouting-performance.tsx';
+import type { WorldPlayer } from '#models/player-directory';
 
-export function PlayerBio({ player }: { player: PlayerCareerStats }) {
+export function PlayerBio({
+  player,
+  debut,
+}: {
+  player: PlayerCareerStats;
+  debut?: WorldPlayer['debut'];
+}) {
   const { position, biography = {} } = player;
   const labels = copy.biography;
   return (
     <PlayerProfileBio
       biography={biography}
+      debut={debut}
       positions={[position, ...(biography.secondaryPositions ?? []), biography.twoWayPosition]}
       affiliation={[
         [
@@ -39,10 +47,12 @@ export function PlayerProfileBio({
   biography,
   positions,
   affiliation = [],
+  debut,
 }: {
   biography: PlayerBiography;
   positions: readonly (string | undefined)[];
   affiliation?: readonly (readonly [string, ReactNode])[];
+  debut?: WorldPlayer['debut'];
 }) {
   const { nickname, hometown, age, height, weight, interests, bats, throws } = biography;
   const labels = copy.biography;
@@ -51,6 +61,22 @@ export function PlayerProfileBio({
     [labels.battingHand, bats && labels.hand[bats]],
     [labels.throwingHand, throws && labels.hand[throws]],
     [labels.nickname, nickname],
+  ] as const;
+  const debutField = [
+    labels.debut,
+    debut && (
+      <>
+        <Link
+          to={teamPath({ ...debut.team, seasonNumber: debut.season.number }, debut.team.leagueId)}
+        >
+          {debut.team.name}
+        </Link>
+        {' · '}
+        {debut.season.name}
+      </>
+    ),
+  ] as const;
+  const details = [
     [
       labels.hometown,
       biography.hometownId ? (
@@ -64,7 +90,14 @@ export function PlayerProfileBio({
     [labels.weight, weight && labels.kilograms(weight)],
     [labels.interests, interests?.join(' · ')],
   ] as const;
-  return <ProfileBio label={copy.playerBio} affiliation={affiliation} fields={fields} />;
+  return (
+    <ProfileBio
+      label={copy.playerBio}
+      affiliation={[...affiliation, debutField]}
+      fields={[...fields, ...details]}
+      compact={[labels.debut]}
+    />
+  );
 }
 
 const center = { x: 170, y: 111 };

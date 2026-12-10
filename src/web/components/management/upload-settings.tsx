@@ -16,17 +16,24 @@ export function UploadSettingsForm({ settings }: { settings: UploadSettings }) {
     });
     if (result.ok) setCurrent(result.result);
   }
-  const format = (value: number) =>
-    (value / megabyte).toLocaleString(undefined, { maximumFractionDigits: 6 });
+  const format = (value: number) => (value / megabyte).toFixed(2);
   return (
     <FormPanel
       title={copy.uploads}
       action={copy.saveUploads}
-      note={copy.usage(format(current.bytesUsed), format(current.quotaBytes))}
       submit={(fields) => void submit(fields)}
       status={<SaveStatus {...form} />}
       pending={form.pending}
     >
+      <label className="upload-usage management-wide">
+        {copy.usage(format(current.bytesUsed), format(current.quotaBytes))}
+        <progress
+          id="upload-usage-progress"
+          aria-label={copy.uploads}
+          max={Math.max(current.quotaBytes, 1)}
+          value={Math.min(current.bytesUsed, current.quotaBytes)}
+        />
+      </label>
       <label>
         {copy.quota}
         <input

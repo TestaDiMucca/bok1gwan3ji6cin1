@@ -11,10 +11,13 @@ export function teamPath(
   leagueId: string | undefined,
   interleague = false,
 ) {
-  return leaguePath(
-    interleague ? (team.leagueId ?? leagueId) : leagueId,
-    `/teams/${encodeURIComponent(team.id)}${seasonSuffix(team.seasonNumber)}`,
-  );
+  const league = interleague ? (team.leagueId ?? leagueId) : (leagueId ?? team.leagueId);
+  const query = new URLSearchParams();
+  if (team.seasonNumber) {
+    query.set('season', String(team.seasonNumber));
+    if (league) query.set('league', league);
+  }
+  return `/teams/${encodeURIComponent(team.id)}${query.size ? `?${query}` : ''}`;
 }
 
 export function seasonSuffix(season?: number | null) {

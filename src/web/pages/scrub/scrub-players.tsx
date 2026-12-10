@@ -59,7 +59,7 @@ export function ScrubPlayers({
                   </span>
                   <PlayerPreview
                     player={gamePlayerCard(player, team)}
-                    href={`/players/${encodeURIComponent(player.id)}`}
+                    href={`/player/${encodeURIComponent(player.id)}`}
                   />
                   <span>{'position' in player ? player.position : 'P'}</span>
                 </span>

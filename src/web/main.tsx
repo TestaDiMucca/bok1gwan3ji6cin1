@@ -1,3 +1,4 @@
+import { StatsPage } from '#pages/statistics/stats';
 import { ScrubPage } from '#pages/scrub/scrub';
 import { ManageScrubPage } from '#pages/scrub/manage-scrub';
 import { CityPage } from '#pages/directory/city';
@@ -7,7 +8,15 @@ import { ManageManagerPage } from '#pages/manage/manage-manager';
 import { ManageManagersPage } from '#pages/manage/manage-managers';
 import { ManagerPage } from '#pages/directory/manager';
 import { lazy, StrictMode, Suspense, useEffect } from 'react';
-import { createBrowserRouter, Route, RouterProvider, Routes, useLocation } from 'react-router';
+import {
+  createBrowserRouter,
+  Navigate,
+  Route,
+  RouterProvider,
+  Routes,
+  useLocation,
+  useParams,
+} from 'react-router';
 import { createRoot } from 'react-dom/client';
 import type { SavedGameRoute } from '#api/exhibition';
 import { RequireEditor, SessionProvider } from '#components/management/session';
@@ -15,15 +24,14 @@ import { SignInPage } from '#pages/sign-in';
 import { ManageCityPage } from '#pages/manage/manage-city';
 import { WorldPage } from '#pages/world';
 import { AccountsPage, ManageHome, InstallationAdminPage } from '#pages/manage/manage';
-import { AdminPage } from '#pages/admin';
-import { ManageTeamPage } from '#pages/manage/manage-teams';
+import { ManageTeamPage, ManageTeamsPage } from '#pages/manage/manage-teams';
 import { SiteHeader } from '#components/navigation/site-header';
 import { exhibitionCopy } from '#copy/en/exhibition';
 import { leagueCopy } from '#copy/en/league';
 import { LeagueScope } from '#hooks/use-league-scope';
 import { ExhibitionPage } from '#pages/exhibition';
 import { HomePage } from '#pages/home';
-import { TeamsPage } from '#pages/directory/teams';
+import { TeamPage, TeamsPage } from '#pages/directory/teams';
 import { PlayersPage } from '#pages/directory/players';
 import { LeaguePage, type LeagueRoute } from '#pages/league/league';
 import { LeagueDirectoryPage } from '#pages/league/league-directory';
@@ -56,11 +64,6 @@ const ManagePlayersPage = lazy(() =>
 const ManagePlayerPage = lazy(() =>
   import('#pages/manage/manage-player').then(({ ManagePlayerPage }) => ({
     default: ManagePlayerPage,
-  })),
-);
-const ManagePlayerBatchPage = lazy(() =>
-  import('#pages/manage/manage-player-batch').then(({ ManagePlayerBatchPage }) => ({
-    default: ManagePlayerBatchPage,
   })),
 );
 
@@ -109,12 +112,19 @@ function App() {
       <SiteHeader exhibition={inExhibition} directory={directory} home={home} />
       <Suspense fallback={<p role="status">{leagueCopy.loading}</p>}>
         <Routes>
+          <Route path="/stats" element={<StatsPage />} />
           <Route path="/scrub" element={<ScrubPage />} />
           <Route path="/scrub/players" element={<ScrubPage />} />
           <Route path="/teams" element={<TeamsPage />} />
+          <Route path="/teams/:id" element={<TeamPage />} />
           <Route path="/managers/:id" element={<ManagerPage />} />
           <Route path="/players" element={<PlayersPage />} />
-          <Route path="/players/:id" element={<WorldPlayerPage />} />
+          <Route path="/player/:id" element={<WorldPlayerPage />} />
+          <Route path="/players/:id" element={<ProfileRedirect kind="player" />} />
+          <Route path="/league/teams/:id" element={<ProfileRedirect kind="team" />} />
+          <Route path="/leagues/:league/teams/:id" element={<ProfileRedirect kind="team" />} />
+          <Route path="/league/players/:id" element={<ProfileRedirect kind="player" />} />
+          <Route path="/leagues/:league/players/:id" element={<ProfileRedirect kind="player" />} />
           <Route path="/cities/:id" element={<CityPage />} />
           <Route path="/exhibition/portraits" element={<PortraitPreviewPage />} />
           <Route path="/world" element={<WorldPage />} />
@@ -124,7 +134,7 @@ function App() {
             <Route path="/manage/world" element={<WorldPage editing />} />
             <Route path="/manage/world/cities/:id" element={<ManageCityPage />} />
             <Route path="/admin" element={<InstallationAdminPage />} />
-            <Route path="/manage/world/settings" element={<AdminPage />} />
+            <Route path="/manage/world/settings" element={<Navigate to="/admin" replace />} />
             <Route path="/manage/managers" element={<ManageManagersPage />} />
             <Route path="/manage/managers/:id" element={<ManageManagerPage />} />
             <Route path="/admin/accounts" element={<AccountsPage />} />
@@ -134,8 +144,12 @@ function App() {
             <Route path="/manage/leagues" element={<ManageLeaguesPage />} />
             <Route path="/manage/leagues/:id" element={<ManageLeaguePage />} />
             <Route path="/manage/players" element={<ManagePlayersPage />} />
-            <Route path="/manage/players/bulk" element={<ManagePlayerBatchPage />} />
+            <Route
+              path="/manage/players/bulk"
+              element={<Navigate to="/manage/players" replace />}
+            />
             <Route path="/manage/players/:player" element={<ManagePlayerPage />} />
+            <Route path="/manage/teams" element={<ManageTeamsPage />} />
             <Route path="/manage/teams/:id" element={<ManageTeamPage />} />
             <Route path="/manage/teams/:id/players/:player" element={<ManagePlayerPage />} />
           </Route>
@@ -143,6 +157,20 @@ function App() {
         </Routes>
       </Suspense>
     </LeagueScope.Provider>
+  );
+}
+
+function ProfileRedirect({ kind }: { kind: 'team' | 'player' }) {
+  const { id = '', league } = useParams();
+  const { search, hash } = useLocation();
+  const query = new URLSearchParams(search);
+  if (kind === 'team' && league && query.has('season')) query.set('league', league);
+  const suffix = query.size ? `?${query}` : '';
+  return (
+    <Navigate
+      replace
+      to={`/${kind === 'team' ? 'teams' : 'player'}/${encodeURIComponent(id)}${suffix}${hash}`}
+    />
   );
 }
 
@@ -185,19 +213,7 @@ function gameRoute(path: string, leagueId?: string): SavedGameRoute | undefined 
 
 function leagueRoute(path: string, search: string): LeagueRoute {
   if (path === '/league/schedule' || path === '/league/playoffs') {
-    const query = new URLSearchParams(search);
-    const view = query.get('view');
-    const page = query.get('page');
-    const slate = query.get('slate');
-    const olderPage = view === null && slate === null && page !== null;
-    return {
-      kind: 'schedule',
-      playoffs: path === '/league/playoffs' || query.get('panel') === 'playoffs',
-      page: olderPage ? null : page,
-      slate: olderPage ? String((Number(page) - 1) * slatesPerPage + 1) : slate,
-      team: query.get('team'),
-      view: view === 'past' || view === 'upcoming' ? view : 'current',
-    };
+    return scheduleRoute(path, search);
   }
   if (path === '/league/standings') return { kind: 'standings' };
   if (path === '/league/leaders') return { kind: 'leaders' };
@@ -207,4 +223,22 @@ function leagueRoute(path: string, search: string): LeagueRoute {
   const match = /^\/league\/teams\/([^/]+)$/.exec(path);
   if (match) return { kind: 'team', teamId: match[1] };
   return { kind: 'overview' };
+}
+
+function scheduleRoute(path: string, search: string): LeagueRoute {
+  const query = new URLSearchParams(search);
+  const view = query.get('view');
+  const page = query.get('page');
+  const slate = query.get('slate');
+  const olderPage = view === null && slate === null && page !== null;
+  return {
+    kind: 'schedule',
+    playoffs: path === '/league/playoffs' || query.get('panel') === 'playoffs',
+    hotStove: query.get('panel') === 'hot-stove',
+    explicitView: ['view', 'page', 'slate', 'team', 'panel'].some((key) => query.has(key)),
+    page: olderPage ? null : page,
+    slate: olderPage ? String((Number(page) - 1) * slatesPerPage + 1) : slate,
+    team: query.get('team'),
+    view: view === 'past' || view === 'upcoming' ? view : 'current',
+  };
 }

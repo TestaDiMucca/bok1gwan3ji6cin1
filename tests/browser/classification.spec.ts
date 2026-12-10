@@ -41,17 +41,28 @@ test('edits class and mottos through normal forms and shows accessible icons at 
     await identity.getByLabel('Motto', { exact: true }).fill('Ready together');
     await identity.getByRole('button', { name: 'Save changes', exact: true }).click();
     await expect(identity).toHaveCount(0);
-    await expect(page.getByText('Ready together', { exact: true })).toBeVisible();
+    const leagueMotto = page.locator('.entity-motto').filter({ hasText: 'Ready together' });
+    await expect(leagueMotto).toBeVisible();
+    await expect(leagueMotto).toHaveCSS('color', 'rgb(74, 98, 84)');
     await page.goto(`${url}/manage/teams/${teamId}`);
     await page.getByRole('button', { name: 'Edit Club identity' }).click();
     const club = page.getByRole('dialog', { name: 'Club identity', exact: true });
     await club.getByLabel('Motto', { exact: true }).fill('Play every out');
     await club.getByRole('button', { name: 'Save changes', exact: true }).click();
     await expect(club).toHaveCount(0);
-    await expect(page.getByText('Play every out', { exact: true })).toBeVisible();
+    const teamMotto = page.locator('.entity-motto').filter({ hasText: 'Play every out' });
+    await expect(teamMotto).toBeVisible();
+    await expect(teamMotto).toHaveCSS('color', 'rgb(74, 98, 84)');
+    await page.goto(`${url}/leagues/continental`);
+    await expect(page.locator('.entity-motto').filter({ hasText: 'Ready together' })).toHaveCSS(
+      'color',
+      'rgb(74, 98, 84)',
+    );
     await page.goto(`${url}/leagues/continental/teams/${teamId}`);
-    await expect(page.getByText('Ready together', { exact: true })).toBeVisible();
-    await expect(page.getByText('Play every out', { exact: true })).toBeVisible();
+    await expect(page.locator('.entity-motto').filter({ hasText: 'Play every out' })).toHaveCSS(
+      'color',
+      'rgb(74, 98, 84)',
+    );
     const badge = page.locator('.league-class-badge').first();
     await expect(badge).toHaveText('Earth');
     await expect(badge.locator('svg')).toHaveAttribute('aria-hidden', 'true');

@@ -95,3 +95,29 @@ it('formats passed balls as pitching notes and hides zero or unavailable counts'
   expect(render(0)).not.toContain('<dt>PB</dt>');
   expect(render()).not.toContain('<dt>PB</dt>');
 });
+
+it('shows pitching incidents by pitcher and omits zero or unavailable counts', () => {
+  const team = exhibitionFixture.away;
+  const score = createScorecard(exhibitionFixture, 4).boxScore().away;
+  const lines = [team.startingPitcher, team.lineup[1]].map(({ id }, index) => ({
+    ...score.pitching,
+    playerId: id,
+    started: index === 0,
+    details: {
+      strikes: 0,
+      battersFaced: 0,
+      homeRunsAllowed: 0,
+      groundOuts: 0,
+      airOuts: 0,
+      wildPitches: index + 1,
+      balks: index,
+      pickoffs: 0,
+    },
+  }));
+  const markup = renderToStaticMarkup(
+    createElement(PitchingNotes, { team, score: { ...score, pitchingAppearances: lines } }),
+  );
+  expect(markup).toContain('<dt>WP</dt><dd>Reyes 1 · Park 2</dd>');
+  expect(markup).toContain('<dt>BK</dt><dd>Park 1</dd>');
+  expect(markup).not.toContain('<dt>PK</dt>');
+});

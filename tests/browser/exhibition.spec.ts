@@ -3,6 +3,111 @@ import { exhibitionFixture } from '#fixtures/exhibition';
 import type { ExhibitionSnapshot, ExhibitionUpdate } from '#models/exhibition';
 import type { BattingSide, GamePitchEvent, GamePosition, TeamBoxScore } from '#models/game-result';
 
+test('shows intentional balls and batting IBB notes at narrow and wide widths', async ({
+  page,
+}) => {
+  const batter = exhibitionFixture.away.lineup[0];
+  const pitch = {
+    kind: 'fastball',
+    velocity: 90,
+    x: 1.6,
+    y: 0,
+    outcome: 'ball',
+    intentional: true,
+    countBefore: { balls: 0, strikes: 0 },
+  } as const;
+  const event: GamePitchEvent = {
+    sequence: 1,
+    inning: 7,
+    batting: 'away',
+    batterId: batter.id,
+    pitch,
+  };
+  const score: TeamBoxScore = {
+    innings: [],
+    runs: 0,
+    hits: 0,
+    errors: 0,
+    fairContacts: 0,
+    groundBalls: 0,
+    batting: [
+      {
+        playerId: batter.id,
+        atBats: 0,
+        runs: 0,
+        hits: 0,
+        runsBattedIn: 0,
+        walks: 1,
+        strikeouts: 0,
+      },
+    ],
+    pitching: { outs: 0, hits: 0, runs: 0, walks: 0, strikeouts: 0, pitches: 0 },
+    details: {
+      scoringVersion: 5,
+      batting: {
+        [batter.id]: { doubles: 0, triples: 0, homeRuns: 0, totalBases: 0, intentionalWalks: 1 },
+      },
+      pitching: {},
+    },
+  };
+  const boxes = { away: score, home: { ...score, batting: [], details: undefined } };
+  const snapshot: ExhibitionSnapshot = {
+    ...exhibitionFixture,
+    away: {
+      ...exhibitionFixture.away,
+      primaryColor: '#123456',
+      secondaryColor: '#224466',
+      jerseyStyle: '1',
+    },
+    home: {
+      ...exhibitionFixture.home,
+      primaryColor: '#aa4400',
+      secondaryColor: '#224466',
+      jerseyStyle: '1',
+    },
+    status: 'playing',
+    boxScore: boxes,
+    lineScore: boxes,
+    latest: event,
+    lastBallInPlay: null,
+    recentPlays: [],
+    atBat: { batterId: batter.id, pitches: [pitch] },
+    position: {
+      inning: 7,
+      batting: 'away',
+      batterId: batter.id,
+      outs: 0,
+      count: { balls: 1, strikes: 0 },
+      bases: [null, null, null],
+      runs: { away: 0, home: 0 },
+    },
+  };
+  await page.route('**/api/exhibition*', (route) =>
+    route.fulfill({ json: { snapshot, cursor: 1, events: [] } }),
+  );
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/exhibition');
+    await expect(page.getByRole('list', { name: 'Pitches this at-bat' })).toContainText(
+      'Intentional Ball',
+    );
+    const matchup = page.locator('.live-matchup > div');
+    await expect(
+      matchup.nth(0).locator('[data-asset="jerseys/1/piece.svg"] [data-fill="primary"]').first(),
+    ).toHaveCSS('fill', 'rgb(228, 238, 237)');
+    await expect(
+      matchup.nth(0).locator('[data-asset="caps/1/piece.svg"] [data-fill="primary"]').first(),
+    ).toHaveCSS('fill', 'rgb(18, 52, 86)');
+    await expect(
+      matchup.nth(1).locator('[data-asset="jerseys/1/piece.svg"] [data-fill="primary"]').first(),
+    ).toHaveCSS('fill', 'rgb(170, 68, 0)');
+    await expect(page.locator('.game-box-notes dt').filter({ hasText: 'IBB' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+  }
+});
+
 test('the strike zone follows the latest pitch and substitutions announce who left and entered', async ({
   page,
 }) => {

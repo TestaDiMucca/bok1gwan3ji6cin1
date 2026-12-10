@@ -38,6 +38,7 @@ export function ManagerForm({
       portrait,
       ageLines,
       quirks,
+      traits: manager.traits,
     });
     if (result.ok) {
       changes.mark('manager', false);

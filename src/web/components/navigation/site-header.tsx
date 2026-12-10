@@ -1,3 +1,5 @@
+import { Baseball } from 'lucide-react';
+import { statsCopy } from '#copy/en/statistics';
 import { useCallback, useEffect } from 'react';
 import { usePollingRead } from '#hooks/use-polling-read';
 import { worldBasePath } from '#api/world-scope';
@@ -9,6 +11,7 @@ import { useEditorSession } from '#components/management/session';
 import { SiteMenu } from '#components/ui/menu-controls';
 import { useManagementWrite } from '#hooks/use-management';
 import { leagueCopy as copy } from '#copy/en/league';
+import { exhibitionCopy } from '#copy/en/exhibition';
 import '#styles/controls/site-header.css';
 
 export function SiteHeader({
@@ -28,6 +31,10 @@ export function SiteHeader({
   }, []);
   const worlds = usePollingRead(readWorlds, 30000, true);
   const currentWorld = worldBasePath().split('/')[2] ?? 'default';
+  const currentWorldName =
+    worlds.result.status === 'ready'
+      ? worlds.result.value?.find(({ id }) => id === currentWorld)?.name
+      : undefined;
   useEffect(() => {
     if (worlds.result.status !== 'ready' || !worlds.result.value) return;
     if (worlds.result.value.some(({ id }) => id === currentWorld)) return;
@@ -52,9 +59,12 @@ export function SiteHeader({
       </a>
       <header className="site-header">
         <div className="site-header-inner">
-          <Link className="site-wordmark" to="/" aria-current={home ? 'page' : undefined}>
-            {copy.brand}
-          </Link>
+          <div className="site-branding">
+            <Link className="site-wordmark" to="/" aria-current={home ? 'page' : undefined}>
+              {copy.brand}
+            </Link>
+            <CurrentWorldLabel name={currentWorldName} />
+          </div>
           <nav aria-label={copy.mainNavigation}>
             <Link
               className="site-utility"
@@ -66,23 +76,30 @@ export function SiteHeader({
             <Link
               className="site-utility"
               to="/players"
-              aria-current={pathname === '/players' ? 'page' : undefined}
+              aria-current={pageCurrent(pathname, '/players')}
             >
               {copy.players}
             </Link>
             <Link
               className="site-utility"
               to="/teams"
-              aria-current={pathname === '/teams' ? 'page' : undefined}
+              aria-current={pageCurrent(pathname, '/teams')}
             >
               {copy.teams}
             </Link>
             <Link
               className="site-utility"
               to="/world"
-              aria-current={pathname === '/world' ? 'page' : undefined}
+              aria-current={pageCurrent(pathname, '/world')}
             >
               {managementCopy.world}
+            </Link>
+            <Link
+              className="site-utility"
+              to="/stats"
+              aria-current={pageCurrent(pathname, '/stats')}
+            >
+              {statsCopy.title}
             </Link>
             <SiteMenu
               label={copy.moreMenu}
@@ -98,7 +115,10 @@ export function SiteHeader({
                   : undefined
               }
               exhibitionLabel={copy.exhibition}
+              exhibitionSingleLabel={exhibitionCopy.single}
+              exhibitionTournamentLabel={exhibitionCopy.tournament}
               exhibitionCurrent={exhibition}
+              exhibitionTournamentCurrent={pathname === '/exhibition/tournament'}
               manageLabel={managementCopy.manage}
               current={managing}
               pending={form.pending}
@@ -111,4 +131,18 @@ export function SiteHeader({
       </header>
     </>
   );
+}
+
+function CurrentWorldLabel({ name }: { name: string | undefined }) {
+  if (!name) return null;
+  return (
+    <span className="site-world-label">
+      <Baseball size={14} aria-hidden="true" />
+      <span>{name}</span>
+    </span>
+  );
+}
+
+function pageCurrent(pathname: string, destination: string) {
+  return pathname === destination ? ('page' as const) : undefined;
 }

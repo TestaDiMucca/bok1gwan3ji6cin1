@@ -1,4 +1,5 @@
 import { InstallationPanel } from '#components/management/worlds/world-admin';
+import { WorldMaintenance } from '#pages/admin';
 import { Link } from 'react-router';
 import {
   EditPrompt,
@@ -39,10 +40,7 @@ export function ManageHome() {
 export function InstallationAdminPage() {
   return (
     <ManagementPage title={copy.admin} trail={[{ href: '/manage', label: copy.manage }]}>
-      <p>
-        <Link to="/admin/accounts">{copy.accounts}</Link>
-      </p>
-      <InstallationPanel />
+      <InstallationPanel beforeCreate={<WorldMaintenance />} />
     </ManagementPage>
   );
 }

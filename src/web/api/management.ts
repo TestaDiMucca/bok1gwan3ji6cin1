@@ -1,6 +1,14 @@
 import { worldFetch } from './world-scope.ts';
 import type { EditorSession } from '#models/management';
 
+export class ManagementRequestError extends Error {
+  readonly details: unknown;
+  constructor(message: string, details: unknown) {
+    super(message);
+    this.details = details;
+  }
+}
+
 export async function managementRequest<T>(
   path: string,
   options?: { method?: string; body?: unknown; csrf?: string; signal?: AbortSignal },
@@ -18,7 +26,7 @@ export async function managementRequest<T>(
   });
   if (!response.ok) {
     const value = (await response.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(value?.error ?? `Request failed (${response.status}).`);
+    throw new ManagementRequestError(value?.error ?? `Request failed (${response.status}).`, value);
   }
   return response.status === 204 ? (undefined as T) : response.json();
 }

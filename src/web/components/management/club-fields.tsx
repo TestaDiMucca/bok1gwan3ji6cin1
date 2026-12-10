@@ -41,6 +41,7 @@ export function ClubFields({
   changeColors,
   division,
   focusName,
+  onNameChange,
   classification = club?.classification,
 }: {
   classification?: LeagueClass;
@@ -49,6 +50,7 @@ export function ClubFields({
   city?: string;
   division?: ReactNode;
   focusName?: boolean;
+  onNameChange?: (name: string) => void;
   colors?: ClubColors;
   changeColors?: (colors: ClubColors) => void;
 }) {
@@ -77,13 +79,22 @@ export function ClubFields({
     <>
       <label>
         {copy.name}
-        <input name="name" defaultValue={club?.name} autoFocus={focusName} required />
+        <input
+          name="name"
+          defaultValue={club?.name}
+          autoFocus={focusName}
+          onChange={(event) => onNameChange?.(event.currentTarget.value)}
+          required
+        />
       </label>
       <label>
         {copy.abbreviation}
         <input
           name="abbreviation"
           defaultValue={club?.abbreviation}
+          onBlur={(event) => {
+            event.currentTarget.value = event.currentTarget.value.toUpperCase();
+          }}
           minLength={2}
           maxLength={8}
           required

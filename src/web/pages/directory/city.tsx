@@ -46,7 +46,7 @@ function CityContent({ data, page }: { data: CityDetail; page: number }) {
         <div className="city-title-card">
           <h1>{city.name}</h1>
           <p>
-            {copy.classifications[city.tier]} · {copy.regions[city.region]}
+            {copy.classifications[city.tier]} · {city.regionName ?? copy.regions[city.region]}
           </p>
           <dl className="city-stat-line">
             <div>
@@ -105,7 +105,7 @@ function CityContent({ data, page }: { data: CityDetail; page: number }) {
             <ul className="city-team-list">
               {teams.map((team) => (
                 <li key={team.id}>
-                  <Link to={`/leagues/${team.leagueId}/teams/${team.id}`}>
+                  <Link to={`/teams/${encodeURIComponent(team.id)}`}>
                     <TeamIdentity team={team} />
                   </Link>
                 </li>

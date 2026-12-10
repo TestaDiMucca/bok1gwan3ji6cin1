@@ -84,6 +84,10 @@ test('saves and resumes one setup across wizard/direct presentation, preserves n
       .getByRole('button', { name: 'Edit staff' })
       .first()
       .click();
+    await expect(dialog.getByRole('combobox', { name: 'Manager', exact: true })).toHaveValue('');
+    await expect(
+      dialog.getByRole('combobox', { name: 'Manager', exact: true }).locator('option').first(),
+    ).toHaveText('Generate a manager on completion');
     await dialog
       .getByRole('listitem')
       .first()
@@ -103,6 +107,11 @@ test('saves and resumes one setup across wizard/direct presentation, preserves n
     expect(original.teams[0].players[0].profile.firstName).toBe('Staged');
     expect(counts(world.db)).toEqual(before);
     await page.reload();
+    const savedDraft = page
+      .locator('.editor-summary')
+      .filter({ has: page.getByRole('heading', { name: 'Resumable League', exact: true }) });
+    await expect(savedDraft.getByText('Sun', { exact: true })).toBeVisible();
+    await expect(savedDraft.getByText('10 teams', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Resume', exact: true }).click();
     await expect(dialog.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(
       'Resumable League',
@@ -128,6 +137,14 @@ test('saves and resumes one setup across wizard/direct presentation, preserves n
     ).toBe(0);
     await page.getByRole('button', { name: 'Preview calendar', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Publish season', exact: true })).toBeEnabled();
+    await page.goto(`${world.url}/manage/leagues`);
+    const draftLeague = page
+      .locator('.management-list > li')
+      .filter({ has: page.getByRole('link', { name: 'Resumable League', exact: true }) });
+    const draftBadge = draftLeague.locator('.league-draft-badge');
+    await expect(draftBadge).toHaveText('Draft');
+    await expect(draftBadge).toHaveCSS('border-radius', '999px');
+    await expect(draftLeague).toContainText(/Resumable League\s+Draft/);
   } finally {
     await world.close();
   }
@@ -217,6 +234,125 @@ test('cancels a narrow-screen preview without records and explicitly deletes inc
     await expect(page.getByRole('button', { name: 'Resume', exact: true })).toHaveCount(0);
     expect(counts(world.db)).toEqual(before);
     expect(world.db.prepare('SELECT count(*) AS n FROM league_creation_drafts').get()?.n).toBe(0);
+  } finally {
+    await world.close();
+  }
+});
+
+test('shows each setup team’s current city and division', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.getByRole('button', { name: 'Create league', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Generate setup preview', exact: true }).click();
+    const row = dialog.getByRole('region', { name: 'Teams and cities' }).locator('li').first();
+    await row.getByRole('button', { name: 'Edit Club setup' }).click();
+    const editor = dialog.locator('.editor-screen:not([hidden])');
+    const city = editor.getByLabel('City', { exact: true });
+    const division = editor.getByRole('combobox', { name: 'Division', exact: true });
+    const cityName = await city.evaluate(
+      (node: HTMLSelectElement) => node.selectedOptions[0]?.text,
+    );
+    const divisionName = await division.evaluate(
+      (node: HTMLSelectElement) => node.selectedOptions[0]?.text,
+    );
+    const abbreviation = await editor.getByLabel('Abbreviation', { exact: true }).inputValue();
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(row.locator('.creation-team-identity > .management-subtext')).toHaveText(
+      `${cityName} · ${divisionName}`,
+    );
+    await expect(row.locator('.creation-team-identity > span').first()).toContainText(
+      `(${abbreviation})`,
+    );
+    await row.getByRole('button', { name: 'Edit Club setup' }).click();
+    const cityOptions = await city
+      .locator('option:not([disabled])')
+      .evaluateAll((options: HTMLOptionElement[]) =>
+        options.map(({ value, text }) => ({ value, text })),
+      );
+    const currentCity = await city.inputValue();
+    const nextCity = cityOptions.find(({ value }) => value !== currentCity)!;
+    const divisionOptions = await division
+      .locator('option')
+      .evaluateAll((options: HTMLOptionElement[]) =>
+        options.map(({ value, text }) => ({ value, text })),
+      );
+    const currentDivision = await division.inputValue();
+    const nextDivision = divisionOptions.find(({ value }) => value !== currentDivision)!;
+    await city.selectOption(nextCity.value);
+    await division.selectOption(nextDivision.value);
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(row.locator('.creation-team-identity > .management-subtext')).toHaveText(
+      `${nextCity.text} · ${nextDivision.text}`,
+    );
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(row.locator('.creation-team-identity > .management-subtext')).toBeVisible();
+    }
+  } finally {
+    await world.close();
+  }
+});
+
+test('monthly setup does not ask for a season month', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.getByRole('button', { name: 'Create league', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Monthly League');
+    await dialog.getByRole('combobox', { name: 'Scheduling mode' }).selectOption('monthly');
+    await expect(dialog.getByLabel('Season month')).toHaveCount(0);
+    await expect(dialog.getByLabel('Opening date')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Generate setup preview' }).click();
+    await expect(
+      dialog.getByRole('region', { name: 'Teams and cities' }).locator('li'),
+    ).toHaveCount(10);
+    await dialog.getByRole('button', { name: 'Complete setup' }).click();
+    await expect(dialog).not.toBeVisible();
+    await page.getByRole('button', { name: 'Preview calendar' }).click();
+    await expect(page.getByRole('button', { name: 'Publish season' })).toBeEnabled();
+  } finally {
+    await world.close();
+  }
+});
+
+test('letter logos follow a team name in the creation editor', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.getByRole('button', { name: 'Create league', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Default letter logos').check();
+    await dialog.getByRole('button', { name: 'Generate setup preview', exact: true }).click();
+    const teams = dialog.getByRole('region', { name: 'Teams and cities', exact: true });
+    await teams.locator('li').first().getByRole('button', { name: 'Edit Club setup' }).click();
+    const editor = dialog.locator('.editor-screen:not([hidden])');
+    await editor.getByLabel('Name', { exact: true }).fill('Albatrosses');
+    await editor.getByText('Artwork', { exact: true }).click();
+    const mark = editor.locator('.portrait-editor-logo svg path');
+    await expect(mark).toHaveCount(1);
+    const first = await mark.getAttribute('d');
+    await editor.getByLabel('Name', { exact: true }).fill('Zebras');
+    await expect.poll(() => mark.getAttribute('d')).not.toBe(first);
+  } finally {
+    await world.close();
+  }
+});
+
+test('creates the Isles setup with four teams in one division', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.getByRole('button', { name: 'Create league', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('combobox', { name: 'Template' }).selectOption('isles');
+    await dialog.getByRole('button', { name: 'Generate setup preview', exact: true }).click();
+    await expect(
+      dialog.getByRole('region', { name: 'Teams and cities' }).locator('li'),
+    ).toHaveCount(4);
+    const divisionRows = dialog
+      .getByRole('region', { name: 'Format and divisions' })
+      .locator('.editor-row');
+    await expect(divisionRows).toHaveCount(1);
+    await expect(divisionRows.first()).toContainText('Isles');
   } finally {
     await world.close();
   }

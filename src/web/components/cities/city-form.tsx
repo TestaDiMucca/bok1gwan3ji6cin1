@@ -3,21 +3,24 @@ import { FormPanel, SaveStatus } from '#components/management/forms';
 import { useManagementWrite } from '#hooks/use-management';
 import { managementCopy as copy } from '#copy/en/management';
 import type { WorldCity } from '#models/management';
+import type { WorldRegion } from '#models/world-enrichment';
 import { CityFields } from './city-fields.tsx';
 import { SkylineEditor } from './skyline-editor.tsx';
 export function CityForm({
   city,
   point,
+  regions,
   changed,
   saved,
 }: {
   city?: WorldCity;
   point?: { x: number; y: number };
+  regions: readonly WorldRegion[];
   changed: (dirty: boolean) => void;
   saved: (id: string) => void;
 }) {
   const form = useManagementWrite();
-  const [population, setPopulation] = useState(city?.population ?? 250000);
+  const [population, setPopulation] = useState(city?.population ?? 100000);
   const path = '/api/manage/world/cities';
   const coordinates = point ?? city;
   return (
@@ -39,6 +42,7 @@ export function CityForm({
       <CityFields
         city={city}
         point={point}
+        regions={regions}
         changed={() => changed(true)}
         populationChanged={setPopulation}
       />

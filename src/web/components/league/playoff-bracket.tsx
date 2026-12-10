@@ -19,7 +19,15 @@ export type BracketScope = 'league' | 'tournament';
 
 const roundTitles = { semifinal: copy.semifinals, final: copy.championship };
 
-export function PlayoffBracket({ bracket, scope }: { bracket: Bracket; scope: BracketScope }) {
+export function PlayoffBracket({
+  bracket,
+  scope,
+  paused = false,
+}: {
+  bracket: Bracket;
+  scope: BracketScope;
+  paused?: boolean;
+}) {
   const { series, champion } = bracket;
   return (
     <div className="playoff-bracket">
@@ -29,15 +37,20 @@ export function PlayoffBracket({ bracket, scope }: { bracket: Bracket; scope: Br
           <strong>{champion.name}</strong>
         </section>
       )}
-      <div className="playoff-rounds">
-        {(['semifinal', 'final'] as const).map((round) => (
-          <RoundColumn
-            key={round}
-            round={round}
-            series={series.filter((entry) => entry.round === round)}
-            scope={scope}
-          />
-        ))}
+      <div
+        className={series.length === 1 ? 'playoff-rounds playoff-rounds-single' : 'playoff-rounds'}
+      >
+        {(['semifinal', 'final'] as const)
+          .filter((round) => series.some((entry) => entry.round === round))
+          .map((round) => (
+            <RoundColumn
+              key={round}
+              round={round}
+              series={series.filter((entry) => entry.round === round)}
+              scope={scope}
+              paused={paused}
+            />
+          ))}
       </div>
     </div>
   );
@@ -47,8 +60,10 @@ function RoundColumn({
   round,
   series,
   scope,
+  paused,
 }: {
   round: PlayoffRound;
+  paused: boolean;
   series: readonly PlayoffSeries[];
   scope: BracketScope;
 }) {
@@ -57,13 +72,21 @@ function RoundColumn({
     <section className="playoff-round" data-round={round} aria-labelledby={heading}>
       <h3 id={heading}>{roundTitles[round]}</h3>
       {series.map((entry) => (
-        <SeriesCard key={entry.id} series={entry} scope={scope} />
+        <SeriesCard key={entry.id} series={entry} scope={scope} paused={paused} />
       ))}
     </section>
   );
 }
 
-function SeriesCard({ series, scope }: { series: PlayoffSeries; scope: BracketScope }) {
+function SeriesCard({
+  series,
+  scope,
+  paused,
+}: {
+  series: PlayoffSeries;
+  scope: BracketScope;
+  paused: boolean;
+}) {
   const heading = useId();
   const { higher, lower, winner, wins, games } = series;
   return (
@@ -79,7 +102,7 @@ function SeriesCard({ series, scope }: { series: PlayoffSeries; scope: BracketSc
       {games.length > 0 ? (
         <ol className="league-list playoff-games">
           {games.map((game) => (
-            <GameRow key={game.id} game={game} scope={scope} />
+            <GameRow key={game.id} game={game} scope={scope} paused={paused} />
           ))}
         </ol>
       ) : (
@@ -134,10 +157,18 @@ function SeedRow({
   );
 }
 
-function GameRow({ game, scope }: { game: PlayoffGame; scope: BracketScope }) {
+function GameRow({
+  game,
+  scope,
+  paused,
+}: {
+  game: PlayoffGame;
+  scope: BracketScope;
+  paused: boolean;
+}) {
   const leagueId = useLeagueId();
   const { id, gameNumber, away, home, status } = game;
-  const state = status?.state ?? 'scheduled';
+  const state = status?.state === 'live' && paused ? 'paused' : (status?.state ?? 'scheduled');
   const matchup = status
     ? `${away.name} ${status.away.runs} – ${home.name} ${status.home.runs}`
     : leagueCopy.matchup(away.name, home.name);

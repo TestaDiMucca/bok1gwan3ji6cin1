@@ -2,7 +2,7 @@ import { quirkCopy } from '#copy/en/quirks';
 import { useCallback } from 'react';
 import { Link, useParams } from 'react-router';
 import { readManager } from '#api/league';
-import { leaguePath } from '#api/league-path';
+import { leaguePath, teamPath } from '#api/league-path';
 import { ProfileBio } from '#components/layout/profile-bio';
 import { leagueCopy } from '#copy/en/league';
 import { PageHeader, PageLayout } from '#components/layout/page';
@@ -17,10 +17,11 @@ const fields = [
   'games',
   'wins',
   'losses',
-  'openingChanges',
-  'tacticalMoves',
+  'winningPercentage',
+  'lineupChanges',
+  'rotationChanges',
   'substitutions',
-  'mandatoryChanges',
+  'tacticalMoves',
 ] as const;
 const phases = ['regular', 'postseason'] as const;
 
@@ -52,12 +53,7 @@ function ManagerContent({ manager }: { manager: ManagerProfile }) {
                 ? [
                     [
                       leagueCopy.biography.team,
-                      <Link
-                        to={leaguePath(
-                          manager.league.id,
-                          `/teams/${encodeURIComponent(manager.team.id)}`,
-                        )}
-                      >
+                      <Link to={teamPath(manager.team, manager.league.id)}>
                         {manager.team.name}
                       </Link>,
                     ],
@@ -103,14 +99,11 @@ function ManagerRecords({ assignments }: { assignments: ManagerProfile['assignme
             <tr key={phase}>
               <th scope="row">{copy[phase]}</th>
               {fields.map((field) => (
-                <td key={field}>
-                  {assignments.reduce((sum, record) => sum + record[phase][field], 0)}
-                </td>
+                <td key={field}>{careerValue(assignments, phase, field)}</td>
               ))}
             </tr>
           ))}
         </RecordTable>
-        <p>{copy.recordsSinceTracking}</p>
       </section>
       <section className="league-panel">
         <h2 className="league-section-title">{copy.assignments}</h2>
@@ -120,12 +113,7 @@ function ManagerRecords({ assignments }: { assignments: ManagerProfile['assignme
               <tr key={`${leagueId}/${season}/${clubId}/${phase}`}>
                 <th scope="row">{season}</th>
                 <td>
-                  <Link
-                    to={leaguePath(
-                      leagueId,
-                      `/teams/${encodeURIComponent(clubId)}?season=${season}`,
-                    )}
-                  >
+                  <Link to={teamPath({ id: clubId, seasonNumber: season }, leagueId)}>
                     {clubName}
                   </Link>
                 </td>
@@ -141,7 +129,34 @@ function ManagerRecords({ assignments }: { assignments: ManagerProfile['assignme
 }
 
 function RecordCells({ record }: { record: ManagerRecord }) {
-  return fields.map((field) => <td key={field}>{record[field]}</td>);
+  return fields.map((field) => <td key={field}>{recordValue(record, field)}</td>);
+}
+
+function careerValue(
+  assignments: ManagerProfile['assignments'],
+  phase: (typeof phases)[number],
+  field: (typeof fields)[number],
+) {
+  const records = assignments.map((assignment) => assignment[phase]);
+  const available = records.filter((record) => record.available !== false);
+  if (!available.length) return '–';
+  if (field === 'winningPercentage') {
+    const wins = available.reduce((sum, record) => sum + record.wins, 0);
+    const losses = available.reduce((sum, record) => sum + record.losses, 0);
+    return formatWinningPercentage(wins, losses);
+  }
+  return available.reduce((sum, record) => sum + record[field], 0);
+}
+
+function recordValue(record: ManagerRecord, field: (typeof fields)[number]) {
+  if (record.available === false) return '–';
+  if (field === 'winningPercentage') return formatWinningPercentage(record.wins, record.losses);
+  return record[field];
+}
+
+function formatWinningPercentage(wins: number, losses: number) {
+  const decisions = wins + losses;
+  return decisions ? (wins / decisions).toFixed(3).replace(/^0/, '') : '–';
 }
 
 function RecordTable({

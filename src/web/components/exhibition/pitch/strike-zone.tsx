@@ -63,7 +63,11 @@ export function StrikeZone({ atBat, batterName, throws }: StrikeZoneProps) {
                 <span>
                   {pitchLabels[pitch.kind]} · {baseballCopy.pitchSpeed(pitch.velocity)}
                   <br />
-                  <strong>{pitchOutcomeLabels[pitch.outcome]}</strong>
+                  <strong>
+                    {pitch.intentional
+                      ? baseballCopy.intentionalBall
+                      : pitchOutcomeLabels[pitch.outcome]}
+                  </strong>
                 </span>
               </li>
             ))}

@@ -8,6 +8,7 @@ import { onLand, pointOnLand } from '#helpers/world-map';
 import { randomFor } from '#helpers/generation/selection';
 import type { WorldMapData } from '#models/world-map';
 import type { WorldCity } from '#models/management';
+import type { WorldRegion } from '#models/world-enrichment';
 import '#styles/cities.css';
 
 function queryPoint(query: URLSearchParams, map?: WorldMapData | null) {
@@ -22,7 +23,9 @@ export function ManageCityPage() {
   const read = useManagementRead<{ city?: WorldCity }>(
     id === 'new' ? '/api/manage/world' : `/api/manage/world/cities/${encodeURIComponent(id)}`,
   );
-  const mapRead = useManagementRead<{ map?: WorldMapData | null }>('/api/manage/world');
+  const mapRead = useManagementRead<{ map?: WorldMapData | null; regions: WorldRegion[] }>(
+    '/api/manage/world',
+  );
   return (
     <ManagementPage
       title={read.data?.city?.name ?? copy.addCity}
@@ -34,6 +37,7 @@ export function ManageCityPage() {
           city={read.data.city}
           initialPoint={queryPoint(query, mapRead.data.map)}
           map={mapRead.data.map}
+          regions={mapRead.data.regions}
           refresh={read.refresh}
         />
       ) : (
@@ -51,11 +55,13 @@ export function ManageCityPage() {
 function CityEditor({
   city,
   map,
+  regions,
   initialPoint,
   refresh,
 }: {
   city?: WorldCity;
   map?: WorldMapData | null;
+  regions: WorldRegion[];
   initialPoint?: { x: number; y: number };
   refresh: () => void;
 }) {
@@ -92,6 +98,7 @@ function CityEditor({
       <CityForm
         city={city}
         point={point}
+        regions={regions}
         changed={(dirty) => changes.mark('city', dirty)}
         saved={(id) => {
           changes.mark('city', false);

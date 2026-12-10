@@ -1,0 +1,163 @@
+.stats-filters {
+  display: grid;
+  gap: var(--space-xs);
+  margin-block-end: var(--space-md);
+}
+.stats-page .stats-filters .ui-filter-bar {
+  margin: 0;
+}
+.stats-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  white-space: nowrap;
+}
+.stats-table thead button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-xs);
+  color: inherit;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.stats-table [data-sorted] {
+  background: var(--muted);
+}
+.stats-affiliations {
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+}
+.stats-pagination {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-md);
+  margin-block-start: var(--space-md);
+}
+.stats-pagination-controls {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-md);
+}
+.stats-pagination-controls > button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.stats-page-size {
+  grid-column: 3;
+  justify-self: end;
+  align-self: center;
+}
+/* Keep scope pickers recognizable without repeating their visible labels. */
+.stats-filters .ui-filter-bar {
+  gap: var(--space-sm);
+  align-items: center;
+}
+.stats-filters select[name='league'] {
+  max-inline-size: 15rem;
+}
+.stats-filters select[name='season'] {
+  max-inline-size: 12rem;
+}
+.stats-filters select[name='team'] {
+  max-inline-size: 11rem;
+}
+.stats-filters .ui-multi-select {
+  inline-size: 10rem;
+}
+.stats-filters select {
+  text-overflow: ellipsis;
+}
+.stats-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.stats-page > .tab-block-underline > .tab-block-panel {
+  margin-block-start: var(--space-sm);
+}
+
+.stats-table-scroll {
+  position: relative;
+  isolation: isolate;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  overflow-x: auto;
+}
+.stats-table-scroll:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.stats-page .stats-table .stats-name-column {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--background);
+  box-shadow: 1px 0 var(--border);
+  text-align: start;
+}
+.stats-page .stats-table thead .stats-name-column {
+  z-index: 2;
+}
+.stats-name-column > a,
+.stats-player-name > a {
+  display: block;
+  max-inline-size: min(16rem, 55vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stats-player-name {
+  display: inline-flex;
+  max-inline-size: min(22rem, 75vw);
+  align-items: baseline;
+  gap: var(--space-xs);
+}
+.stats-player-name > a {
+  flex: 0 1 auto;
+}
+.stats-player-position {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+}
+
+@media (max-width: 40rem) {
+  .stats-pagination {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: var(--space-sm);
+  }
+  .stats-pagination-controls {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .stats-page-size {
+    grid-column: 2;
+    grid-row: 2;
+  }
+}
+
+.stats-affiliation-list,
+.stats-affiliation {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.stats-affiliation-list {
+  gap: var(--space-sm);
+}
+.stats-league-mark {
+  display: inline-flex;
+  align-items: center;
+}
+.stats-league-mark .portrait-sample-mark {
+  width: 1rem;
+  height: 1rem;
+}

@@ -7,6 +7,7 @@ import { buildApp } from '#server/app';
 import { openLeagueDatabase } from '#server/storage/database';
 import { initializeLeague } from '#server/league/repository';
 import { hashPassword } from '#server/management/passwords';
+import { placeOnInjuredList } from '#server/league/workload/injured-list';
 
 async function fixture(page: Page) {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-ui-consistency-'));
@@ -37,6 +38,191 @@ async function fixture(page: Page) {
     },
   };
 }
+test('world management groups cities and puts maintenance before world creation', async ({
+  page,
+}) => {
+  const world = await fixture(page);
+  try {
+    await page.goto(`${world.url}/manage/world`);
+    const cities = page.getByRole('button', { name: 'Cities', exact: true });
+    await expect(cities).toHaveAttribute('aria-expanded', 'false');
+    await cities.click();
+    await expect(cities).toHaveAttribute('aria-expanded', 'true');
+    const editRegion = page.getByRole('button', { name: 'Edit North-west' });
+    await expect(editRegion.locator('svg')).toBeVisible();
+    await page.goto(`${world.url}/manage/players`);
+    await expect(page.getByRole('heading', { name: 'Fill blank player fields' })).toHaveCount(0);
+    await page.goto(`${world.url}/admin`);
+    const maintenance = page.getByRole('heading', { name: 'Fill blank player fields' });
+    await expect(maintenance).toBeVisible();
+    const create = page.getByRole('button', { name: 'Create world', exact: true });
+    expect((await maintenance.boundingBox())!.y).toBeLessThan((await create.boundingBox())!.y);
+  } finally {
+    await world.close();
+  }
+});
+
+test('world settings share one save action across world and global playback settings', async ({
+  page,
+}) => {
+  const world = await fixture(page);
+  try {
+    const session = await (await page.request.get(`${world.url}/api/manage/session`)).json();
+    const account = await page.request.post(`${world.url}/api/manage/accounts`, {
+      headers: { origin: world.url, 'x-csrf-token': session.csrf },
+      data: { username: 'world-editor', role: 'editor', password: 'editor test password' },
+    });
+    expect(account.status()).toBe(201);
+    await page.goto(`${world.url}/manage/world`);
+    const settings = page
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: 'World settings', exact: true }) });
+    const global = page
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: 'Playback settings', exact: true }) });
+    const save = page.getByRole('button', { name: 'Save changes', exact: true });
+    await expect(save).toHaveCount(1);
+    await expect(page.getByRole('heading', { name: 'League playback overrides' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Maintenance', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Save editors' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'World editors' }).click();
+    await expect(page.getByRole('menuitemcheckbox', { name: 'world-editor' })).toHaveAttribute(
+      'data-state',
+      'checked',
+    );
+    await page.getByRole('menuitemcheckbox', { name: 'world-editor' }).click();
+    await page.keyboard.press('Escape');
+    await settings.getByLabel('Name', { exact: true }).fill('Unified World');
+    await global.getByLabel('League pitch delay (s)', { exact: true }).fill('41');
+    await save.click();
+    await expect(page.locator('.world-save-actions').getByRole('status')).toHaveText('Saved.');
+    await expect(save).toBeDisabled();
+    await page.reload();
+    await page.getByRole('button', { name: 'World editors' }).click();
+    await expect(page.getByRole('menuitemcheckbox', { name: 'world-editor' })).toHaveAttribute(
+      'data-state',
+      'unchecked',
+    );
+    await page.keyboard.press('Escape');
+    await expect(settings.getByLabel('Name', { exact: true })).toHaveValue('Unified World');
+    await expect(global.getByLabel('League pitch delay (s)', { exact: true })).toHaveValue('41');
+    await settings.getByLabel('Name', { exact: true }).fill('Not Saved');
+    await global.getByLabel('League pitch delay (s)', { exact: true }).fill('0.5');
+    await save.click();
+    expect(world.db.prepare('SELECT name FROM world_settings').get()?.name).toBe('Unified World');
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+  } finally {
+    await world.close();
+  }
+});
+
+test('player cards and headings show an injured status icon', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    placeOnInjuredList(world.db, 'north-1-b1', 3);
+    await page.route('**/api/players/north-1-b1', async (route) => {
+      const response = await route.fetch();
+      const player = await response.json();
+      await route.fulfill({
+        response,
+        json: {
+          ...player,
+          debut: {
+            team: { id: 'north-1', name: 'Debut Team', leagueId: 'continental' },
+            season: { number: 1, name: 'First Season', abbreviation: 'FS' },
+          },
+        },
+      });
+    });
+    await page.goto(`${world.url}/player/north-1-b1`);
+    await expect(page.locator('h1').getByRole('img', { name: 'Injured List' })).toBeVisible();
+    await expect(
+      page.locator('.player-card-status').getByRole('img', { name: 'Injured List' }),
+    ).toBeVisible();
+    const data = await (await page.request.get(`${world.url}/api/players/north-1-b1/card`)).json();
+    expect(data.onInjuredList).toBe(true);
+    const bio = page.getByLabel('Player bio');
+    await expect(bio.locator('.player-bio-row').first().locator('dt')).toHaveText([
+      'Team',
+      'League',
+      'Sun league debut',
+    ]);
+    await expect(bio.locator('.player-bio-compact')).toContainText('Debut Team');
+  } finally {
+    await world.close();
+  }
+});
+
+test('bulk drafting opens directly and preserves edits after a failed save', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.goto(`${world.url}/manage/players`);
+    await page.getByRole('spinbutton', { name: 'Number of players' }).fill('2');
+    await page.getByRole('button', { name: 'Draft bulk' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Draft bulk' });
+    const first = dialog.getByRole('group', { name: 'Player 1 · Position player' });
+    await first.getByLabel('First name').fill('Review');
+    await first.getByLabel('Surname').fill('Prospect');
+    await page.route(
+      '**/api/manage/players/bulk',
+      (route) => route.fulfill({ status: 409, json: { error: 'Try again.' } }),
+      { times: 1 },
+    );
+    await dialog.getByRole('button', { name: 'Add batch to world pool' }).click();
+    await expect(dialog.getByRole('alert')).toHaveText('Try again.');
+    await expect(first.getByLabel('First name')).toHaveValue('Review');
+    await dialog.getByRole('button', { name: 'Add batch to world pool' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('status')).toContainText('Added 2 players');
+    await expect(page).toHaveURL(`${world.url}/manage/players`);
+  } finally {
+    await world.close();
+  }
+});
+
+test('schedule defaults to Hot Stove only after the current season has a champion', async ({
+  page,
+}) => {
+  const world = await fixture(page);
+  try {
+    await page.goto(`${world.url}/leagues/continental/schedule`);
+    await expect(page.getByRole('tab', { name: 'Hot Stove' })).toHaveCount(0);
+    world.db
+      .prepare(
+        "INSERT INTO season_playoffs(season_id,seeds,champion_team_id) VALUES('continental-1','[]','north-1')",
+      )
+      .run();
+    await page.reload();
+    const hotStove = page.getByRole('tab', { name: 'Hot Stove' });
+    await expect(hotStove).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByText('No offseason activity yet.')).toBeVisible();
+    await page.getByRole('tab', { name: 'Past', exact: true }).click();
+    await expect(page.getByRole('tab', { name: 'Past', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await hotStove.click();
+    await expect(page).toHaveURL(/panel=hot-stove/);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+    world.db
+      .prepare("UPDATE season_playoffs SET champion_team_id=NULL WHERE season_id='continental-1'")
+      .run();
+    await page.reload();
+    await expect(hotStove).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'Current', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  } finally {
+    await world.close();
+  }
+});
 test('manager creation exposes portrait and personality options in one modal and commits them together', async ({
   page,
 }) => {
@@ -85,14 +271,15 @@ test('manager creation exposes portrait and personality options in one modal and
     await expect(page.getByRole('heading', { name: 'Draft players', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Draft player', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Draft bulk', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Draft single player', exact: true }).click();
+    await page.getByRole('spinbutton', { name: 'Number of players' }).fill('1');
+    await page.getByRole('button', { name: 'Draft bulk', exact: true }).click();
     await expect(dialog).toBeVisible();
     await dialog.getByLabel('First name', { exact: true }).fill('Modal');
     await dialog.getByLabel('Surname', { exact: true }).fill('Player');
-    await dialog.getByRole('button', { name: 'Draft player', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Add batch to world pool', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(
-      page.getByRole('status').getByRole('link', { name: 'Modal Player', exact: true }),
+      page.getByRole('status').getByText('Added 1 player to the world pool.'),
     ).toBeVisible();
   } finally {
     await world.close();
@@ -119,13 +306,13 @@ test('world creation verifies its map in a child screen, retains values on Back,
     });
     await dialog.getByRole('button', { name: 'Create world', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(1);
-    await expect(dialog.getByRole('img', { name: 'Confirm world map', exact: true })).toBeVisible();
+    await expect(dialog.getByRole('img', { name: 'World map', exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(dialog.getByLabel('World name')).toHaveValue('Modal Map World');
     await expect(dialog.getByLabel('Generation seed')).toHaveValue('14');
     await page.setViewportSize({ width: 390, height: 844 });
     await dialog.getByRole('button', { name: 'Create world', exact: true }).click();
-    await expect(dialog.getByRole('img', { name: 'Confirm world map', exact: true })).toBeVisible();
+    await expect(dialog.getByRole('img', { name: 'World map', exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Create world', exact: true }).click();
     await expect(page).toHaveURL(/\/worlds\/[a-f0-9-]+\/manage\/world$/);
     await expect(page.getByRole('button', { name: 'Pause world', exact: true })).toBeVisible();

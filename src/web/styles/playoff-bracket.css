@@ -1,4 +1,8 @@
 .playoff-bracket,
+.playoff-rounds-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .playoff-round {
   display: grid;
   gap: var(--space-lg);

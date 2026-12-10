@@ -80,15 +80,18 @@ test('directory switches context and keeps cross-league links and team-local tim
   await expect(page).toHaveURL('/leagues/coastal/schedule');
   const card = page.getByRole('region', { name: 'Game day 1 of 1' });
   await expect(card.getByText('Interleague', { exact: true })).toBeVisible();
+  await expect(card.locator('.interleague-mark')).toHaveCount(2);
+  await expect(card.locator('.interleague-mark').first()).toBeVisible();
+  await expect(card.locator('.interleague-mark').nth(1)).toBeVisible();
   await expect(card.locator('time')).toHaveAttribute('datetime', '2026-03-10T20:00:00.000Z');
   await expect(card.locator('time')).toContainText('1:00 PM PDT');
   await expect(card.getByRole('link', { name: away.name, exact: true })).toHaveAttribute(
     'href',
-    `/leagues/${continental.id}/teams/${away.id}`,
+    `/teams/${away.id}`,
   );
   await expect(card.getByRole('link', { name: home.name, exact: true })).toHaveAttribute(
     'href',
-    `/leagues/coastal/teams/${home.id}`,
+    `/teams/${home.id}`,
   );
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
@@ -128,8 +131,9 @@ test('both real league schedules open the same played interleague fixture', asyn
   initializeInterleague(database, { seed: 2000, preset: 'full' });
   const fixture = database
     .prepare(
-      `SELECT id, slate FROM scheduled_games
-    WHERE away_season_id IS NOT NULL ORDER BY slate, id LIMIT 1`,
+      `SELECT g.id,g.slate,g.home_team_id AS homeId,s.league_id AS leagueId
+    FROM scheduled_games g JOIN seasons s ON s.id=g.season_id
+    WHERE g.away_season_id IS NOT NULL ORDER BY g.slate,g.id LIMIT 1`,
     )
     .get()!;
   database.close();
@@ -155,6 +159,10 @@ test('both real league schedules open the same played interleague fixture', asyn
       ).toHaveAttribute('href', `/leagues/${league}/schedule?season=1`);
     }
     expect(titles[1]).toBe(titles[0]);
+    await page.goto(
+      `${url}/leagues/${fixture.leagueId}/schedule?slate=${fixture.slate}&team=${fixture.homeId}`,
+    );
+    await expect(page.locator('.interleague-mark').first()).toBeVisible();
   } finally {
     await app.close();
     rmSync(directory, { recursive: true, force: true });
