@@ -9,11 +9,14 @@
 - Use `async` for I/O and orchestration that waits. Keep pure calculations synchronous. Keep database transactions short, batch long simulation runs to keep the server responsive, and make updates safe to retry where records could otherwise be duplicated.
 - Send league runtime writes through the SQLite worker queue. Save ordered events, the matching cursor and snapshot, and any final result in the same transaction. Wait for committed finals before advancing the slate. Apply bounded backpressure if write acknowledgements lag.
 - For adjustments and features, run focused type, lint, complexity, and test checks for the changed behavior. Reserve full checks, especially large simulation calibrations and comparisons, for slice wrap-up, cleanup, or an explicit request. Use deterministic fixtures for rules and scoring, integration tests for persistence and recovery, and browser tests for important user flows. Use an injected clock for automated pacing checks. Resolve complexity findings by clarifying responsibilities and control flow.
-- Use the [roadmap](IMPLEMENTATION_PLAN.md) for project scope. When present, `.slice-plans/` holds local-only breakdowns and context for the current work.
+- Use the [roadmap](IMPLEMENTATION_PLAN.md) for project scope. When present, `.slice-plans/` holds local-only breakdowns and context for the current work. After a slice work package is complete, mark it complete with a ✅
+- If a particular routine task takes a lot of time or repeats, suggest a way to automate or if a script can be made
 
-## Browser test commands
+## Focused check commands
 
-Use `bash scripts/test-browser.sh` for browser tests. Pass test paths and filters as arguments. For a reusable approval, invoke the script by its absolute path and request the prefix `["bash", "<absolute repo path>/scripts/test-browser.sh"]`. Keep Node and browser-cache setup inside the script, not in inline shell assignments. Do not add commands to the approved invocation.
+Use `bash scripts/check.sh` for focused type, lint, unit, and browser checks. With no arguments, the script prompts for the check, file paths, and an optional test-name filter. Use an interactive terminal and send answers through standard input when a stable command signature helps with approval. The script also accepts arguments: `types`, `lint FILE...`, `test FILE... [-t FILTER]`, and `browser FILE... [-g FILTER]`.
+
+For a reusable approval, invoke `bash` with the absolute path to `scripts/check.sh` and request the prefix `["bash", "<absolute repo path>/scripts/check.sh"]`. Keep Node and browser-cache setup inside the scripts. Do not prepend environment assignments or add shell commands to the approved invocation. Browser tests may still need permission to start local servers. Use `npm run check` and full simulation calibration only for slice wrap-up, cleanup, or an explicit request.
 
 ## Source layout and imports
 
@@ -53,6 +56,8 @@ Keep reusable sampling and name generation under `src/shared/helpers/generation/
 - Keep the site navigation distinct from league navigation. Put the current slate and season state on the league homepage, with dedicated destinations for detailed schedules, rosters, and stats. Add navigation links as destinations become usable. Reuse the league panels, active-link styles, and table patterns before adding feature-specific variants.
 - Use `TabBlock` for in-page categories such as schedule windows and batting or pitching leaders. Keep its accessible labels, arrow-key navigation, and contained panels consistent across screens.
 - Do not add descriptive text unless asked to
+- Try to avoid layout shift
+- Status updates (e.g. "Saved", "Deleted") should be done in toasts, and not inline
 - For admin/management pages, it is not necessary to be responsive for mobile or tablet. Admin pages should support desktop browser primarily
 - When creating pages or components check if there are existing versions, or layout components available, and re-use them where possible
 

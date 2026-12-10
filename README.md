@@ -18,23 +18,26 @@ Open the [league directory](http://127.0.0.1:5173/leagues) or [exhibition](http:
 
 ## Checks
 
-```sh
-npm run check
-npx playwright install chromium
-npm run test:e2e
-```
-
-For repeated browser runs in Codex, use the same runner with different test arguments:
+Use the focused check launcher for changes. Run it without arguments to select a check and enter file paths and an optional test-name filter:
 
 ```sh
-bash scripts/test-browser.sh
-bash scripts/test-browser.sh tests/browser/manager-editor.spec.ts
-bash scripts/test-browser.sh tests/browser/management.spec.ts -g 'admin, editor'
+bash scripts/check.sh
 ```
 
-The runner selects an installed Node 24 through nvm when required. It uses the existing browser cache at `/private/tmp/baseball-playwright` when that directory exists. An explicit `PLAYWRIGHT_BROWSERS_PATH` takes precedence. It passes test arguments to `npm run test:e2e` and keeps the build step.
+The same checks accept arguments:
 
-Use this runner for Codex browser tests. When Codex asks for approval, save the rule for `bash` followed by this script's absolute path. Test filenames and filters can then change without changing the approved prefix. The local browser servers still need permission to run outside the sandbox.
+```sh
+bash scripts/check.sh types
+bash scripts/check.sh lint src/web/components/league/league-overview.tsx
+bash scripts/check.sh test src/server/statistics/reader.test.ts -t 'combines transferred credits'
+bash scripts/check.sh browser tests/browser/league.spec.ts -g 'current round'
+```
+
+Enter one file path per line in the interactive menu. Submit an empty line to finish the list. File paths must be relative to the repository. The test and browser checks require at least one test file. The browser check keeps the build step and needs an installed Playwright browser. Run `npx playwright install chromium` to install it.
+
+The launcher selects a compatible Node version with nvm when necessary. Browser checks use `/private/tmp/baseball-playwright` when that cache exists, unless `PLAYWRIGHT_BROWSERS_PATH` is set. The launcher prints the command before it runs. For a reusable Codex approval, use `bash` followed by the absolute path to `scripts/check.sh`. Local browser servers may still need permission outside the sandbox.
+
+Reserve `npm run check` and full simulation calibration for slice wrap-up, cleanup, or an explicit request.
 
 ## World storage
 
