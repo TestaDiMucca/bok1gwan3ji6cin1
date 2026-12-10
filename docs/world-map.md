@@ -1,8 +1,8 @@
 # Replace the world map
 
-In **Manage**, select an optional SVG when you create a world. Review the outlined land polygons in the confirmation dialog, then create the world. The map is saved with the world. Existing worlds keep their maps.
+In **Manage**, select an optional SVG when you create a world. The form checks the file and shows a preview. Review the outlined land polygons in the confirmation dialog, then create the world. The map is saved with the world. Existing worlds keep their maps.
 
-Use a self-contained SVG with `viewBox="0 0 960 480"` and one top-level `<g id="land">` or Inkscape layer named `land`. Put one polygon or closed straight-line path in that group for each landmass. Each land outline must be simple, contain at least three distinct points, stay inside the view box, and contain an integer coordinate. Do not transform the SVG root, the land group, or land polygons. The file limit is 256 KB.
+Use a self-contained SVG with `viewBox="0 0 960 480"` and one top-level `<g id="land">` or Inkscape layer named `land`. Put polygons or closed straight-line paths in that group. A path can contain separate closed outlines, as in an Inkscape trace. Each outline must be simple, contain at least three distinct points, and contain an integer coordinate inside the view box. Land outside the view box does not accept cities. Generated cities stay at least 5 pixels from each map edge. A map can contain up to 64 outlines with up to 3,000 points each. Do not transform the SVG root, the land group, or land outlines. The file limit is 256 KB.
 
 Other supported shapes can decorate the map, including over land. They do not affect city placement. Use basic shapes, solid colors, and optional transforms; do not use scripts, external references, images, or embedded stylesheets. The importer validates and reconstructs the SVG. Land outlines determine where the application creates and places cities. A decorative lake drawn over land is still available for city placement.
 
@@ -12,9 +12,9 @@ The ignored `examples/world-map.svg` file shows land, decorative islands, mounta
 
 1. Open **File → Document Properties**. Set the page to 960 by 480 pixels and the view box to `0 0 960 480`.
 2. Create a top-level layer named `land`. Do not move, scale, or rotate the layer.
-3. Use the Bezier tool in straight-line mode. Click to place each corner and click the first point to close the outline. Make one closed outline for each landmass. Keep the outlines within the page, and do not make them cross themselves. Do not transform the land outlines. Curves, holes, and multiple closed parts in one path are not supported for land.
+3. Use the Bezier tool in straight-line mode, or trace an image to make closed straight-line outlines. Do not make the outlines cross themselves. Do not transform the land outlines. Curves and holes are not supported for land. Separate islands can share one path.
 4. Add other top-level layers for the ocean and decoration. Put the ocean below the land layer. Put mountains, lakes, forests, and other details above it. Use solid colors and basic SVG shapes. Decorative paths can use curves. Do not use images, scripts, external references, filters, or gradients.
-5. Save as **Inkscape SVG** to preserve the `land` layer name. In **Manage**, choose **Create world**, select the SVG, and submit the form. Check that the red outlines in the confirmation dialog follow every landmass before you create the world.
+5. Save as **Inkscape SVG** to preserve the `land` layer name. In **Manage**, choose **Create world** and select the SVG. Check the preview and confirm that the red outlines follow every landmass before you create the world.
 
 Inkscape can add editor metadata and extra style properties. The importer discards metadata and unsupported style properties. It rejects unsupported land geometry and maps that use references or unsafe content. The confirmation preview shows the reconstructed map. To use Plain SVG instead, set the land group's SVG ID to `land` in the XML editor before saving; a layer label alone may not survive that format.
 

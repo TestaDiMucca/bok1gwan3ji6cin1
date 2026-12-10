@@ -31,7 +31,7 @@ Add an entry by slot and variant ID in `portraitWeights` when a piece should app
 - Match the neutral face before changing silhouettes. Eye centers sit near **(44, 55)** and **(69, 55)**, the nose tip near **(57, 69)**, and the mouth center near **(56, 78)**. Keep the collar transition near **y = 100–110** and use the same shoulder footprint across uniforms.
 - Use simple fills, a shade, and selective outlines. Put fallback colors in `fill` and `stroke` as hex values or `none` so the files open on their own. Add `data-fill` or `data-stroke` with a matching color key to make the renderer apply the selected palette. Basic inline fill, stroke, and opacity styles from Inkscape are supported. Keep paint on the shapes or their groups.
 - Use groups, paths, circles, ellipses, rectangles, polygons, polylines, or lines. The renderer accepts basic geometry, transforms, opacity, fill rules, and stroke width, linecap, and linejoin. Convert text, clones, and complex effects to independent paths before saving. Avoid clipping masks, gradients, external references, and embedded images. Check that the background stays transparent and the pieces read at small sizes.
-- Use `back.svg` for strands behind the head and `front.svg` for fringe or other strands crossing it. The renderer draws the jersey, rear hair, neck, face, facial hair, eyes, nose, mouth, front hair, accessories, and cap in that order. Test long hair with the cap, glasses, and both faces.
+- Use `back.svg` for strands behind the head and `front.svg` for fringe or other strands crossing it. The renderer draws the jersey, rear hair, neck, face, eyes, nose, mouth, facial hair, front hair, accessories, and cap in that order. Test long hair with the cap, glasses, and both faces.
 
 | Area                 | Color keys                                               |
 | -------------------- | -------------------------------------------------------- |
@@ -63,6 +63,8 @@ Inside the cap group, tag the bill with `data-fill="bill"` or `data-fill="billSh
 ```
 
 In Inkscape, create the group, set its `data-uniform` attribute in the XML Editor, then set the paint tags on the individual shapes. Save as **Plain SVG** and keep art self-contained with basic shapes, groups, and solid paint. Outline text and unlink clones before export.
+
+League and club logos can also use Inkscape SVG. The importer removes editor metadata and unsupported style properties. It keeps supported paint order and dash settings. Check the preview, because removed styles can change the artwork.
 
 The server validates and reconstructs uploads from supported shapes and attributes before serving the artwork. The importer rejects scripts, event attributes, document types, external references, links, and embedded images. Editor metadata can be discarded. Initial limits are 1 MB per SVG and 100 MB for the world, with no pixel-dimension cap. Upload from the league, club, or player editor and save the record to apply the artwork. Admins set the world quota and can enable daily cleanup. Cleanup starts disabled. Each successful daily run deletes only assets flagged on an earlier run and still unused.
 

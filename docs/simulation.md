@@ -10,10 +10,10 @@ Constant play starts the next round after the current one finishes. Use a fresh 
 
 ```sh
 BASEBALL_DATA_DIR=.baseball-data/real-time npm run setup:league -- --mode real-time --opening-date 2027-04-01
-BASEBALL_DATA_DIR=.baseball-data/monthly npm run setup:league -- --interleague --mode monthly --month 2027-04
+BASEBALL_DATA_DIR=.baseball-data/monthly npm run setup:league -- --interleague --mode monthly
 ```
 
-New real-time games start at 1 p.m. in the host timezone. Every club in a new season snapshots the same host timezone. Existing published calendars and their later playoff starts retain their saved timezone values. Cities and worlds have no separate timezone setting. Monthly mode reserves the final four calendar days for playoffs. `--interleague` provisions both full leagues together. Short leagues play independently.
+New real-time games start at 1 p.m. in the host timezone. Every club in a new season snapshots the same host timezone. Existing published calendars and their later playoff starts retain their saved timezone values. Cities and worlds have no separate timezone setting. Monthly mode starts its first season next month. The first day is an off day. The final four days are for playoffs. After the market closes, the next season publishes when all clubs are ready. Roster repair can need commissioner action. `--interleague` provisions both full leagues together. Short leagues play independently.
 
 ## Reset or advance a world
 
@@ -47,7 +47,13 @@ Use the existing decision points first. Pitch target and execution already have 
 
 `standard-v9` can generate ground-ball triple plays, tag-ups from first or second, caught foul popups, and infield-fly declarations. A dropped infield fly keeps the runners in place. The game records these plays for scoring and replay. These options are absent from older frozen games. New exhibition games use the `standard-v5` baseline with these options. Named scenarios keep their own tuning.
 
-New seasons use engine 8, scorer 4, and `standard-v10`. They use a two-disengagement limit and record pickoffs, balks, wild pitches, passed balls, and supported simultaneous steals. The initial incident rates are provisional. Full calibration is deferred to the slice wrap-up. Uncaught third strikes are disabled pending runner timing work. Existing seasons keep their engine and scorer. Started games keep their frozen inputs.
+Engine 8, scorer 4, and `standard-v10` use a two-disengagement limit and record pickoffs, balks, wild pitches, passed balls, and supported simultaneous steals. The initial incident rates are provisional. Full calibration is deferred to the slice wrap-up. Uncaught third strikes are disabled pending runner timing work. Existing seasons keep their engine and scorer. Started games keep their frozen inputs.
+
+New seasons use engine 9, scorer 5, and `standard-v12`. Managers can call for four intentional pitches before an eligible plate appearance. These pitches cannot be hit or become wild pitches or passed balls. The decision rates are provisional. Older seasons keep their engine and scorer.
+
+The `standard-v11` profile lets the Homesick quirk add a hot-form effect when a player is on the home team. The effect follows the player's quirk strength and the normal form limits. It does not change the saved hot-streak state. A started game keeps its frozen tuning.
+
+The `standard-v12` profile adds composure checks. After a played game, a player with composure above 8 on the 10-point scale has a 25% chance to end a cold streak. When a pitcher with composure below 3 has more than two runs charged in one inning, each scoring event can make the pitcher shaken. The initial chance is 25%. Shaken form uses a 0.09 cold modifier until the game ends. These values are provisional. The scorecard assigns runs to the responsible pitcher. A new game in an engine 9 season that used `standard-v11` freezes `standard-v12`; a started game keeps its frozen profile.
 
 Some emergency-role and manager coefficients are still inline. Move them into typed tuning when a feature first needs to adjust them, preserving the exact old value for missing fields. Recorded defensive touches and coverage are part of checkpoint replay. When a fielding change affects an out or a credited touch, verify the actual play and the clean-play reconstruction used to score earned runs.
 
