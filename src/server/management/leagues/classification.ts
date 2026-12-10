@@ -1,3 +1,4 @@
+import { rebaseCityBudget } from '#server/offseason/finance/city-budget';
 import type { DatabaseSync } from 'node:sqlite';
 import { cityCanHost, leagueClasses, type LeagueClass } from '#models/league/classification';
 import { readCity } from '#server/management/world/world';
@@ -30,6 +31,20 @@ export function changeClassification(db: DatabaseSync, id: string, next: LeagueC
     const city = readCity(db, String(row.city_id));
     if (!city || !cityCanHost(next, city.hostTier))
       invalid('A current host city cannot host this classification.');
+  }
+  for (const team of db
+    .prepare(
+      'SELECT t.id,t.city_id FROM teams t JOIN divisions d ON d.id=t.division_id WHERE d.league_id=?',
+    )
+    .all(id)) {
+    const city = readCity(db, String(team.city_id));
+    if (city)
+      rebaseCityBudget(
+        db,
+        String(team.id),
+        { classification: league.classification as LeagueClass, city },
+        { classification: next, city },
+      );
   }
   db.prepare('UPDATE seasons SET classification=? WHERE league_id=?').run(next, id);
 }

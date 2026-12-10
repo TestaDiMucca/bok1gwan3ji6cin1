@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { currentSeasonEngine } from '#data/simulation/season-engine';
+import { tuningForNewGame } from '#data/simulation/season-engine';
 import type { GameEvent } from '#models/game-result';
 import { createPlayback, type FrozenGame } from '#server/games/playback';
 import { openLeagueDatabase } from '#server/storage/database';
@@ -23,7 +23,7 @@ it('takes compatible tuning on the next freeze and retains the previous inputs a
   try {
     using database = openLeagueDatabase(directory);
     initializeLeague(database, { seed: 24, preset: 'short' });
-    database.exec("UPDATE seasons SET tuning_profile='standard-v6'");
+    database.exec("UPDATE seasons SET engine=7,scorer_version=3,tuning_profile='standard-v6'");
     const game = database
       .prepare(
         'SELECT id,away_team_id AS away,home_team_id AS home FROM scheduled_games ORDER BY slate,slot LIMIT 1',
@@ -92,7 +92,7 @@ it('takes compatible tuning on the next freeze and retains the previous inputs a
       .get(away.team.id, away.team.id)!;
     const input = JSON.parse(readStoredGame(database, String(next.id))!.inputs) as FrozenGame;
     expect(input.engine).toBe(frozen.engine);
-    expect(input.tuningProfile).toBe(currentSeasonEngine.tuningProfile);
+    expect(input.tuningProfile).toBe(tuningForNewGame(frozen.engine, 'standard-v6'));
     expect(input.tuning.staff?.substitutions).toBeDefined();
     expect(input.tuning.injuries).toMatchObject({ version: 1 });
     expect(readSeason(database)?.tuningProfile).toBe('standard-v6');

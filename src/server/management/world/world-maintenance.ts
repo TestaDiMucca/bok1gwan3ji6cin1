@@ -1,4 +1,6 @@
 import { captureReseededBranding } from '#server/league/history/season-branding';
+import { resetContractCredits } from '#server/offseason/finance/maintenance';
+import { resetOffseason } from '#server/offseason/windows/maintenance';
 import { captureBranding, restoreBranding } from '#server/management/artwork/preserve-artwork';
 import type { DatabaseSync } from 'node:sqlite';
 import { currentSeasonEngine } from '#data/simulation/season-engine';
@@ -20,9 +22,27 @@ export function resetCurrentSeasons(db: DatabaseSync, now: number) {
   const games = `SELECT id FROM scheduled_games WHERE season_id IN (${placeholders}) OR away_season_id IN (${placeholders})`;
   const { engine, scorerVersion, tuningProfile } = currentSeasonEngine;
   return inTransaction(db, () => {
+    db.exec(
+      "UPDATE season_publication_requests SET state='cancelled',revision=revision+1 WHERE state IN ('queued','failed','catching-up'); UPDATE season_publication_targets SET active=0 WHERE request_id IN (SELECT id FROM season_publication_requests WHERE state='cancelled'); DELETE FROM league_catch_up;",
+    );
+    db.prepare(`DELETE FROM manager_strategy_receipts WHERE game_id IN (${games})`).run(
+      ...ids,
+      ...ids,
+    );
+    resetContractCredits(db, ids);
+    resetOffseason(db, ids, now);
     db.prepare(
       `DELETE FROM scouting_evaluations WHERE league_id IN (SELECT league_id FROM seasons WHERE id IN (${placeholders}))`,
     ).run(...ids);
+    for (const table of [
+      'stats_player_totals',
+      'stats_team_totals',
+      'stats_positions',
+      'manager_stats',
+      'manager_working_plans',
+    ])
+      db.prepare(`DELETE FROM ${table} WHERE season_id IN (${placeholders})`).run(...ids);
+    db.exec('UPDATE stats_progress SET revision=revision+1 WHERE singleton=1');
     db.prepare(`DELETE FROM scouting_refreshes WHERE season_id IN (${placeholders})`).run(...ids);
     db.prepare(`DELETE FROM notable_plays WHERE game_id IN (${games})`).run(...ids, ...ids);
     db.prepare(`DELETE FROM notable_game_tracking WHERE game_id IN (${games})`).run(...ids, ...ids);
@@ -51,6 +71,25 @@ export function reseedLeagues(db: DatabaseSync, seed: number, preset: SeasonPres
   return inTransaction(db, () => {
     const branding = captureBranding(db);
     db.exec(`
+      DELETE FROM season_publication_requests;
+      DELETE FROM league_publication_holds;
+      DELETE FROM offseason_ticks;
+      DELETE FROM offseason_windows;
+      DELETE FROM club_market_policies;
+      UPDATE offseason_clock SET active_tick=NULL,next_due=NULL;
+      DELETE FROM contract_operations;
+      DELETE FROM contract_closures;
+      DELETE FROM offseason_player_snapshots;
+      DELETE FROM player_workload_carry;
+      DELETE FROM offseason_transactions;
+      DELETE FROM offseason_offers;
+      DELETE FROM offseason_valuations;
+      DELETE FROM player_market_preferences;
+      DELETE FROM released_salary_obligations;
+      DELETE FROM contract_season_credits;
+      DELETE FROM player_contracts;
+      DELETE FROM club_season_ordinals;
+      DELETE FROM club_budgets;
       DELETE FROM player_injuries;
       DELETE FROM scouting_evaluations;
       DELETE FROM scouting_refreshes;

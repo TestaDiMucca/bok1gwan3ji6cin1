@@ -1,10 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { LeagueRules } from '#models/league/league';
 import type { PlayoffMatchup } from '#models/league/playoffs';
-import type { WriteStatement } from '#server/storage/write-queue';
+import type { WriteOperation, WriteStatement } from '#server/storage/write-queue';
 import { projectPlayoffs } from '#simulation/league/postseason/playoff-bracket';
 import { qualifyPlayoffs } from '#simulation/league/postseason/qualify-playoffs';
-import { seasonFormat } from '#simulation/league/season-format';
+import { seasonPlayoffFormat } from '#simulation/league/season-format';
 import { readRegularSeasonDecisions, readStoredPlayoffs } from './playoff-repository.ts';
 import { readDivisions, type readSeason } from '#server/league/repository';
 import { readPlayoffGames, regularScheduleLength } from './schedule-repository.ts';
@@ -14,20 +14,24 @@ export function nextPostseasonWrites(
   database: DatabaseSync,
   season: NonNullable<ReturnType<typeof readSeason>>,
   slate: number,
-): WriteStatement[] {
+  now = Date.now(),
+): WriteOperation[] {
   const stored = readStoredPlayoffs(database, season.id);
-  if (stored?.championId) return [];
+  if (stored?.championId) return [{ contractSeasonId: season.id, now }];
+  const rules = JSON.parse(season.rules) as LeagueRules;
+  const format = seasonPlayoffFormat(season.preset, rules);
   const seeds =
     stored?.seeds ??
     qualifyPlayoffs(
       readDivisions(database, season.leagueId, season.id),
       readRegularSeasonDecisions(database, season.id),
       season.seed,
-      (JSON.parse(season.rules) as LeagueRules).playoffSeeding ?? 'percentage',
+      rules.playoffSeeding ?? 'percentage',
+      'teams' in format && format.teams === 2 ? 2 : 4,
     );
   const { bracket, nextGames } = projectPlayoffs(
     seeds,
-    seasonFormat(season.preset),
+    format,
     readPlayoffGames(database, season.id),
   );
 
@@ -38,6 +42,7 @@ export function nextPostseasonWrites(
         values: [bracket.champion.id, season.id],
         expectChanges: 1,
       },
+      { contractSeasonId: season.id, now },
     ];
   if (nextGames.length === 0) throw new Error(`No eligible postseason games for slate ${slate}.`);
   const regularSlates = regularScheduleLength(database, season.id);

@@ -26,6 +26,7 @@ export interface LeagueSeedOptions {
   readonly league?: LeaguePreset;
   readonly mode?: SchedulingMode;
   readonly openingDate?: string;
+  readonly monthlyCalendar?: 'recurring-v1';
   readonly calendarTimeZone?: string;
   readonly originFor?: (id: string) => PlayerOrigin | undefined;
 }
@@ -44,6 +45,7 @@ export function generateLeague({
   league: leagueId = 'continental',
   mode = 'constant',
   openingDate,
+  monthlyCalendar,
   calendarTimeZone = hostTimeZone(),
   quirkRatings = true,
   originFor,
@@ -102,7 +104,11 @@ export function generateLeague({
       mode,
       openingDate,
       calendarTimeZone,
-      rules: { ...defaultLeagueRules, regularSeasonAutomaticRunner: !coastal },
+      rules: {
+        ...defaultLeagueRules,
+        regularSeasonAutomaticRunner: !coastal,
+        ...(monthlyCalendar && { monthlyCalendar }),
+      },
       schedulePublished: false,
       format: seasonFormat(preset),
     },

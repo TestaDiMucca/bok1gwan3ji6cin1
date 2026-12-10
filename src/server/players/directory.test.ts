@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest';
 import { openLeagueDatabase } from '#server/storage/database';
 import { initializeLeague } from '#server/league/repository';
-import { readPlayerCard, readPlayerDirectory, readWorldPlayer } from './directory.ts';
+import { readDebut, readPlayerCard, readPlayerDirectory, readWorldPlayer } from './directory.ts';
+import { playerDebutSchema } from '#server/storage/schema/player-debut-schema';
+import { placeOnInjuredList } from '#server/league/workload/injured-list';
 
 it('browses signed, unsigned and retired people by surname with stable paginated world links', () => {
   using db = openLeagueDatabase();
@@ -70,4 +72,167 @@ it('browses signed, unsigned and retired people by surname with stable paginated
     biography: {},
   });
   expect(readWorldPlayer(db, 'missing')).toBeUndefined();
+});
+
+it('includes current injured-list status in player directory and card data', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 71, preset: 'short' });
+  const id = 'north-1-b1';
+  placeOnInjuredList(db, id, 3);
+  expect(readPlayerCard(db, id)?.onInjuredList).toBe(true);
+  expect(readWorldPlayer(db, id)?.onInjuredList).toBe(true);
+  const entries = Array.from(
+    { length: 10 },
+    (_, index) => readPlayerDirectory(db, 'all', index + 1).entries,
+  ).flat();
+  expect(entries.find((player) => player.id === id)?.onInjuredList).toBe(true);
+});
+
+it('records only evidenced Sun game appearances and keeps the earliest debut', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 71, preset: 'short' });
+  const games = db
+    .prepare('SELECT id,home_team_id AS team FROM scheduled_games ORDER BY slate,slot LIMIT 2')
+    .all();
+  const team = String(games[0].team);
+  const players = db
+    .prepare("SELECT id FROM club_roster WHERE team_id=? AND role='batter' ORDER BY slot LIMIT 3")
+    .all(team)
+    .map(({ id }) => String(id));
+  const [batter, unused, runner] = players;
+  const insertRun = db.prepare(
+    "INSERT INTO league_game_runs(game_id,inputs,snapshot,cursor,status,inning,batting,away_runs,home_runs,away_hits,home_hits,away_errors,home_errors) VALUES (?,'{}','{}',0,'final',1,'home',0,0,0,0,0,0)",
+  );
+  const insertResult = db.prepare(
+    "INSERT INTO league_game_results(game_id,completed_at,box_score,home_runs_by_batter,counts_stats) VALUES (?,?,?,'{}',?)",
+  );
+  const box = {
+    home: {
+      batting: [
+        { playerId: batter, walks: 1 },
+        { playerId: unused, walks: 0, atBats: 0, runs: 0 },
+      ],
+      battingOrder: [{ playerId: runner, roles: ['PR'] }],
+    },
+  };
+  insertRun.run(games[0].id);
+  const incomplete = String(
+    db
+      .prepare(
+        "SELECT id FROM club_roster WHERE team_id=? AND role='batter' ORDER BY slot LIMIT 1 OFFSET 3",
+      )
+      .get(team)!.id,
+  );
+  db.prepare('INSERT INTO league_game_events(game_id,sequence,event) VALUES (?,1,?)').run(
+    games[0].id,
+    JSON.stringify({ batting: 'home', batterId: incomplete, pitch: { outcome: 'ball' } }),
+  );
+  insertResult.run(games[0].id, 10, JSON.stringify(box), 1);
+  expect(readDebut(db, batter)).toMatchObject({ team: { id: team }, season: { number: 1 } });
+  expect(readDebut(db, runner)).toMatchObject({ team: { id: team } });
+  expect(readDebut(db, unused)).toBeUndefined();
+  expect(readDebut(db, incomplete)).toMatchObject({ team: { id: team } });
+  expect(db.prepare('SELECT count(*) AS n FROM player_sun_debuts').get()?.n).toBe(3);
+});
+
+it('does not create debuts for lower divisions or games that do not count', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 71, preset: 'short' });
+  const game = db.prepare('SELECT id,home_team_id AS team FROM scheduled_games LIMIT 1').get()!;
+  const player = String(
+    db
+      .prepare("SELECT id FROM club_roster WHERE team_id=? AND role='batter' LIMIT 1")
+      .get(game.team)!.id,
+  );
+  db.prepare(
+    "INSERT INTO league_game_runs(game_id,inputs,snapshot,cursor,status,inning,batting,away_runs,home_runs,away_hits,home_hits,away_errors,home_errors) VALUES (?,'{}','{}',0,'final',1,'home',0,0,0,0,0,0)",
+  ).run(game.id);
+  const box = JSON.stringify({ home: { fielding: [{ playerId: player }] } });
+  db.prepare("UPDATE seasons SET classification='earth'").run();
+  db.prepare(
+    "INSERT INTO league_game_results(game_id,completed_at,box_score,home_runs_by_batter,counts_stats) VALUES (?,0,?,'{}',1)",
+  ).run(game.id, box);
+  expect(readDebut(db, player)).toBeUndefined();
+  db.prepare('DELETE FROM league_game_results WHERE game_id=?').run(game.id);
+  db.prepare("UPDATE seasons SET classification='sun'").run();
+  db.prepare(
+    "INSERT INTO league_game_results(game_id,completed_at,box_score,home_runs_by_batter,counts_stats) VALUES (?,0,?,'{}',0)",
+  ).run(game.id, box);
+  expect(readDebut(db, player)).toBeUndefined();
+});
+
+it('keeps the earlier scheduled game when results arrive out of order', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 71, preset: 'short' });
+  const first = db
+    .prepare('SELECT id,home_team_id AS team FROM scheduled_games ORDER BY slate,slot LIMIT 1')
+    .get()!;
+  const games = db
+    .prepare('SELECT id FROM scheduled_games WHERE home_team_id=? ORDER BY slate LIMIT 2')
+    .all(first.team);
+  const player = String(
+    db
+      .prepare("SELECT id FROM club_roster WHERE team_id=? AND role='batter' LIMIT 1")
+      .get(first.team)!.id,
+  );
+  const run = db.prepare(
+    "INSERT INTO league_game_runs(game_id,inputs,snapshot,cursor,status,inning,batting,away_runs,home_runs,away_hits,home_hits,away_errors,home_errors) VALUES (?,'{}','{}',0,'final',1,'home',0,0,0,0,0,0)",
+  );
+  const result = db.prepare(
+    "INSERT INTO league_game_results(game_id,completed_at,box_score,home_runs_by_batter) VALUES (?,0,?,'{}')",
+  );
+  const box = JSON.stringify({ home: { fielding: [{ playerId: player, outs: 0 }] } });
+  for (const game of [...games].reverse()) {
+    run.run(game.id);
+    result.run(game.id, box);
+  }
+  expect(
+    db.prepare('SELECT game_id FROM player_sun_debuts WHERE player_id=?').get(player)?.game_id,
+  ).toBe(games[0].id);
+});
+
+it('uses each interleague side’s classification and backfills evidenced historic games', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 71, preset: 'short' });
+  initializeLeague(db, { seed: 72, preset: 'short', league: 'coastal' });
+  const game = db
+    .prepare(
+      'SELECT id,home_team_id AS team FROM scheduled_games WHERE season_id=? ORDER BY slate LIMIT 1',
+    )
+    .get('continental-1')!;
+  const awayTeam = String(
+    db.prepare("SELECT id FROM teams WHERE id LIKE 'coastal-%' LIMIT 1").get()?.id ??
+      db
+        .prepare("SELECT c.team_id AS id FROM season_clubs c WHERE c.season_id='coastal-1' LIMIT 1")
+        .get()!.id,
+  );
+  const homePlayer = String(
+    db
+      .prepare("SELECT id FROM club_roster WHERE team_id=? AND role='batter' LIMIT 1")
+      .get(game.team)!.id,
+  );
+  const awayPlayer = String(
+    db
+      .prepare("SELECT id FROM club_roster WHERE team_id=? AND role='pitcher' LIMIT 1")
+      .get(awayTeam)!.id,
+  );
+  db.prepare("UPDATE seasons SET classification='earth' WHERE id='coastal-1'").run();
+  db.prepare("UPDATE scheduled_games SET away_team_id=?,away_season_id='coastal-1' WHERE id=?").run(
+    awayTeam,
+    game.id,
+  );
+  db.prepare(
+    "INSERT INTO league_game_runs(game_id,inputs,snapshot,cursor,status,inning,batting,away_runs,home_runs,away_hits,home_hits,away_errors,home_errors) VALUES (?,'{}','{}',0,'final',1,'home',0,0,0,0,0,0)",
+  ).run(game.id);
+  const box = JSON.stringify({
+    home: { fielding: [{ playerId: homePlayer, outs: 0 }] },
+    away: { pitchingAppearances: [{ playerId: awayPlayer, pitches: 1, outs: 0 }] },
+  });
+  db.exec('DROP TRIGGER record_sun_debut; DROP TABLE player_sun_debuts');
+  db.prepare(
+    "INSERT INTO league_game_results(game_id,completed_at,box_score,home_runs_by_batter) VALUES (?,0,?,'{}')",
+  ).run(game.id, box);
+  db.exec(playerDebutSchema);
+  expect(readDebut(db, homePlayer)).toMatchObject({ team: { id: game.team } });
+  expect(readDebut(db, awayPlayer)).toBeUndefined();
 });

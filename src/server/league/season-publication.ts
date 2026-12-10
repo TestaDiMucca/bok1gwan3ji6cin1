@@ -1,17 +1,36 @@
 import { hostTimeZone } from '#server/worlds/host-time-zone';
+import { syncClubSeasons } from '#server/offseason/finance/ordinals';
+import { closeExcludedClubFinance } from '#server/offseason/finance/maintenance';
+import { markOffseasonPublished } from '#server/offseason/windows/maintenance';
 import { freezeSeasonManagers } from '#server/league/managers/assignments';
 import { freezeSeasonBranding } from '#server/league/history/season-branding';
 import type { DatabaseSync } from 'node:sqlite';
 import type { LeagueDivision } from '#models/league/league';
 import type { LeagueSeedOptions } from '#server/seeding/league';
-import { monthlyStartAt, realTimeStartAt } from '#simulation/league/calendar';
+import {
+  monthlyStartAt,
+  realTimeStartAt,
+  recurringMonthlyStartAt,
+  recurringSeasonMonth,
+} from '#simulation/league/calendar';
 import { generateInterleagueSchedule } from '#simulation/league/interleague-schedule';
 import { generateRegularSchedule } from '#simulation/league/regular-schedule';
 import type { StoredSeason } from './repository.ts';
 
-export function worldCalendarOptions(options: LeagueSeedOptions): LeagueSeedOptions {
+export function worldCalendarOptions(
+  options: LeagueSeedOptions,
+  now = Date.now(),
+): LeagueSeedOptions {
   // Explicit options inject a clock zone for deterministic fixtures. Production uses the host.
-  return { ...options, calendarTimeZone: options.calendarTimeZone ?? hostTimeZone() };
+  const calendarTimeZone = options.calendarTimeZone ?? hostTimeZone();
+  if (options.mode === 'monthly')
+    return {
+      ...options,
+      calendarTimeZone,
+      openingDate: options.openingDate ?? recurringSeasonMonth(now, calendarTimeZone),
+      monthlyCalendar: 'recurring-v1',
+    };
+  return { ...options, calendarTimeZone };
 }
 
 export function validateCalendarOptions({
@@ -24,8 +43,8 @@ export function validateCalendarOptions({
     if (openingDate) throw new Error('An opening date requires a real-time or monthly calendar.');
     return;
   }
-  if (!openingDate)
-    throw new Error('Set an opening date for real-time play or a month for monthly play.');
+  if (!openingDate && mode === 'monthly') return;
+  if (!openingDate) throw new Error('Set an opening date for real-time play.');
   if (mode === 'real-time') realTimeStartAt(openingDate, 1, calendarTimeZone);
   else monthlyStartAt(openingDate, calendarTimeZone, 1);
 }
@@ -40,7 +59,10 @@ export function calendarGameStart(
   if (!season.openingDate) throw new Error(`No opening date for ${season.id}.`);
   if (season.mode === 'real-time')
     return realTimeStartAt(season.openingDate, slate, timeZone, regularSlates);
-  return monthlyStartAt(season.openingDate, season.calendarTimeZone, slate, regularSlates);
+  const rules = JSON.parse(season.rules) as { monthlyCalendar?: string };
+  return rules.monthlyCalendar === 'recurring-v1'
+    ? recurringMonthlyStartAt(season.openingDate, season.calendarTimeZone, slate, regularSlates)
+    : monthlyStartAt(season.openingDate, season.calendarTimeZone, slate, regularSlates);
 }
 
 export function publishRegularSchedule(
@@ -48,6 +70,7 @@ export function publishRegularSchedule(
   season: StoredSeason,
   divisions: readonly LeagueDivision[],
 ): void {
+  closeExcludedClubFinance(database, season.leagueId, season.id, season.publishedAt ?? 0);
   const games = generateRegularSchedule(divisions, season.seed, season.preset);
   const hosts = venueZones(divisions);
   const total = games.at(-1)?.slate ?? 0;
@@ -67,8 +90,7 @@ export function publishRegularSchedule(
       null,
     );
   }
-  freezeSeasonBranding(database, season.id);
-  freezeSeasonManagers(database, season.id);
+  freezeSeasonPublication(database, season);
   database.prepare('UPDATE seasons SET schedule_published = 1 WHERE id = ?').run(season.id);
 }
 
@@ -85,6 +107,8 @@ export function publishInterleague(
     seasons.some(({ preset }) => preset !== 'full')
   )
     throw new Error('Interleague seasons require matching full calendars.');
+  for (const season of seasons)
+    closeExcludedClubFinance(database, season.leagueId, season.id, season.publishedAt ?? 0);
 
   const games = generateInterleagueSchedule(
     [
@@ -128,12 +152,17 @@ export function publishInterleague(
   const link = database.prepare(
     'UPDATE seasons SET partner_season_id = ?, schedule_published = 1 WHERE id = ?',
   );
-  freezeSeasonBranding(database, first.id);
-  freezeSeasonBranding(database, second.id);
-  freezeSeasonManagers(database, first.id);
-  freezeSeasonManagers(database, second.id);
+  for (const season of seasons) freezeSeasonPublication(database, season);
   link.run(second.id, first.id);
   link.run(first.id, second.id);
+}
+
+function freezeSeasonPublication(database: DatabaseSync, season: StoredSeason) {
+  freezeSeasonBranding(database, season.id);
+  freezeSeasonManagers(database, season.id);
+  if (database.prepare("SELECT 1 FROM sqlite_schema WHERE name='club_season_ordinals'").get())
+    syncClubSeasons(database);
+  markOffseasonPublished(database, season.leagueId, season.id);
 }
 
 function prepareFixtureInsert(database: DatabaseSync) {

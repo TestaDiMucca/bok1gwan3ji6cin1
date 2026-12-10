@@ -42,6 +42,7 @@
   "scripts": {
     "predev": "node scripts/dev-help.mjs",
     "dev": "concurrently --kill-others --names api,web --prefix-colors cyan,magenta npm:dev:api \"node scripts/wait-for-dev-api.mjs && npm run dev:web\"",
+    "dev:maintenance": "BASEBALL_MAINTENANCE=1 npm run dev",
     "dev:api": "node --conditions=source --watch src/server/index.ts --api-only",
     "dev:web": "vite",
     "dev:reseed": "node --conditions=source src/server/seeding/reseed.ts",

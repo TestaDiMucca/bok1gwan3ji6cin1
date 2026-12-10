@@ -1,4 +1,6 @@
+import { defaultLetterLogo } from '#server/management/artwork/letter-logo';
 import { randomUUID } from 'node:crypto';
+import { initializeTeamFinance } from '#server/offseason/finance/bootstrap';
 import type { DatabaseSync } from 'node:sqlite';
 import type { CreationTeam, LeagueCreation } from '#models/league/creation';
 import { cityCanHost } from '#models/league/classification';
@@ -25,12 +27,12 @@ function validateSetup(db: DatabaseSync, config: LeagueCreation) {
     (division) => config.teams.filter((team) => team.divisionId === division.id).length,
   );
   if (
-    sizes.length < 2 ||
+    sizes.length < 1 ||
     sizes.some((size) => size < 1 || size > 12) ||
     config.teams.length < 4 ||
     config.teams.length % 2 !== 0
   )
-    invalid('Use two to four nonempty divisions and an even total of 4 to 24 clubs.');
+    invalid('Use one to four nonempty divisions and an even total of 4 to 24 clubs.');
   const usedPeople = new Set<string>(),
     usedManagers = new Set<string>(),
     abbreviations = new Set<string>();
@@ -88,14 +90,17 @@ function validatePartner(db: DatabaseSync, config: LeagueCreation, sizes: number
   if (!partner || partner.revision !== config.partnerRevision)
     conflict('The partner draft changed. Refresh its choices before completing setup.');
   const size = partner.template === 'coastal' ? 6 : 5;
+  const matchingDivisions =
+    partner.template === 'isles'
+      ? sizes.length === 1 && sizes[0] === partner.clubCount
+      : sizes.length === 2 && sizes.every((count) => count === size);
   if (
-    sizes.length !== 2 ||
-    sizes.some((count) => count !== size) ||
+    !matchingDivisions ||
     config.season.preset !== 'full' ||
     config.season.mode !== partner.mode ||
-    config.season.openingDate !== partner.openingDate
+    (config.season.mode !== 'monthly' && config.season.openingDate !== partner.openingDate)
   )
-    invalid('Pair full 10- and 12-club leagues on matching calendars.');
+    invalid('Pair compatible full leagues on matching calendars.');
 }
 
 function storeTeam(
@@ -107,7 +112,9 @@ function storeTeam(
 ) {
   const id = randomUUID();
   const city = readCity(db, team.cityId)!;
-  const logo = artworkSelection(db, 'logo', team.logoId, null);
+  const logo =
+    artworkSelection(db, 'logo', team.logoId, null) ??
+    (config.defaultLetterLogos ? defaultLetterLogo(db, team.name) : null);
   db.prepare(
     `INSERT INTO teams(id,division_id,ordinal,name,location,abbreviation,park,style,time_zone,city_id,primary_color,secondary_color,motto,logo_id,cap_style,jersey_style)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -129,7 +136,7 @@ function storeTeam(
     team.capStyle,
     team.jerseyStyle,
   );
-  createClubManagers(db, id, config.seed, config.locale);
+  const generatedManagerId = createClubManagers(db, id, config.seed, config.locale);
   for (const player of team.players) {
     if (player.kind === 'existing') {
       const source = unsignedPlayer(db, player.playerId);
@@ -160,7 +167,8 @@ function storeTeam(
     }
   }
   validateActiveRoster(db, id);
-  return { id, cityId: city.id, managerId: team.managerId };
+  initializeTeamFinance(db, id);
+  return { id, cityId: city.id, managerId: team.managerId ?? generatedManagerId };
 }
 
 /** Setup, claims, children and the completion receipt commit together. Publication is separate. */
@@ -182,7 +190,7 @@ export function completeCreation(db: DatabaseSync, draftId: string, input: unkno
     const id = randomUUID();
     const logo = artworkSelection(db, 'logo', config.logoId, null);
     db.prepare(
-      'INSERT INTO leagues(id,name,accent,color,classification,motto,logo_id,portrait_caps) VALUES(?,?,?,?,?,?,?,?)',
+      'INSERT INTO leagues(id,name,accent,color,classification,motto,logo_id,portrait_caps,letter_logos) VALUES(?,?,?,?,?,?,?,?,?)',
     ).run(
       id,
       config.name,
@@ -192,6 +200,7 @@ export function completeCreation(db: DatabaseSync, draftId: string, input: unkno
       config.motto,
       logo,
       Number(config.portraitCaps),
+      Number(config.defaultLetterLogos ?? false),
     );
     const divisions = config.divisions.map((division, index) => {
       const divisionId = randomUUID();

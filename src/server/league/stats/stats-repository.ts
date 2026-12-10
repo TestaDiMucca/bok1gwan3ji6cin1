@@ -10,6 +10,7 @@ import type { PlayoffSeed } from '#models/league/playoffs';
 import type { Position } from '#models/exhibition';
 import type { PlayerTraits } from '#models/player-profile';
 import { displayPlayerName } from '#server/players/display-name';
+import { recordedSeasonPlayers } from './career/season-players.ts';
 
 interface RecordRow {
   teamId: string;
@@ -82,6 +83,7 @@ const gameSides = `
 const ownSides = `JOIN sides s ON g.seasonId = CASE s.side WHEN 'home' THEN g.homeSeasonId ELSE g.awaySeasonId END`;
 
 const battingExtras = [
+  'intentionalWalks',
   'plateAppearances',
   'hitByPitch',
   'sacrificeFlies',
@@ -111,6 +113,7 @@ const battingQuery = (singlePlayer: boolean) => `${gameSides}, lines AS (
          CASE WHEN legacy THEN 0 ELSE details ->> '$.sacrificeFlies' END AS sacrificeFlies,
          CASE WHEN legacy THEN 0 ELSE details ->> '$.sacrificeBunts' END AS sacrificeBunts,
          details ->> '$.groundedIntoDoublePlay' AS groundedIntoDoublePlay,
+         details ->> '$.intentionalWalks' AS intentionalWalks,
          details ->> '$.stolenBases' AS stolenBases, details ->> '$.caughtStealing' AS caughtStealing
   FROM lines
 )
@@ -207,19 +210,26 @@ export function readPlayerStats(
            p.player ->> '$.position' AS position, ${singlePlayer ? "p.player -> '$.traits'" : 'NULL'} AS traits,
            p.role, t.id AS teamId, t.name AS teamName, t.location, t.abbreviation
     FROM club_roster p JOIN teams t ON t.id = p.team_id JOIN divisions d ON d.id = t.division_id
-    JOIN season_clubs sc ON sc.team_id=t.id WHERE sc.season_id = ? ${singlePlayer ? 'AND p.id = ?' : ''} ORDER BY p.id
+    JOIN season_clubs sc ON sc.team_id=t.id WHERE sc.season_id = ? ${singlePlayer ? 'AND p.id = ?' : ''}
+      AND EXISTS(SELECT 1 FROM seasons selected WHERE selected.id=sc.season_id AND selected.number=(SELECT max(number) FROM seasons WHERE league_id=selected.league_id))
+      AND NOT EXISTS(SELECT 1 FROM season_playoffs playoff WHERE playoff.season_id=sc.season_id AND playoff.champion_team_id IS NOT NULL)
+    ORDER BY p.id
   `,
     )
     .all(...parameters) as unknown as PlayerRow[];
+  const combined = new Map(roster.map((player) => [player.id, player]));
+  for (const player of recordedSeasonPlayers(database, seasonId, singlePlayer, playerId))
+    combined.set(player.id, player);
+  const seasonPlayers = [...combined.values()];
   const battingByPlayer =
-    roster.length > 0
+    seasonPlayers.length > 0
       ? statLines<SeasonBatting>(database, battingQuery(singlePlayer), parameters)
       : new Map<string, SeasonBatting>();
   const pitchingByPlayer =
-    roster.length > 0
+    seasonPlayers.length > 0
       ? statLines<SeasonPitching>(database, pitchingQuery(singlePlayer), parameters)
       : new Map<string, SeasonPitching>();
-  return roster.map(
+  return seasonPlayers.map(
     ({
       id,
       name,

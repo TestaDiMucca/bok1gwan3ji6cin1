@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { confirmedCatchUpCutoff } from '#server/league/catch-up';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { LeaguePlaybackPacing } from '#models/admin';
 import { createWriteQueue } from '#server/storage/write-queue';
@@ -115,6 +116,16 @@ export function startSlateRunner(
 
   async function runGroup(runtime: SlateRuntime, seasons: readonly StoredSeason[]) {
     await prepareClocks(runtime, seasons);
+    const cutoff = confirmedCatchUpCutoff(database, seasons);
+    if (cutoff !== undefined) {
+      const accelerated = { ...runtime, pitchMs: 0, fastForward: { throughTime: cutoff } };
+      if (await runRegularSeason(accelerated, seasons, 0))
+        for (const season of seasons) await runPostseason(accelerated, season, 0);
+      if (runtime.signal.aborted) return;
+      await runtime.writer.write([
+        { publication: { kind: 'finish-catch-up', seasonIds: seasons.map((s) => s.id) } },
+      ]);
+    }
     if (await runRegularSeason(runtime, seasons, pacing.slatePauseMs)) {
       await Promise.all(
         seasons.map((season) =>
@@ -267,7 +278,7 @@ async function runPostseason(
     const { slate, resumeAt } = requireClock(database, season.id);
     if (slate > throughSlate) return;
     if (slate > scheduleLength(database, season.id)) {
-      await runtime.writer.write(nextPostseasonWrites(database, season, slate));
+      await runtime.writer.write(nextPostseasonWrites(database, season, slate, runtime.now()));
       if (slate > scheduleLength(database, season.id)) return;
     }
     await waitForSlate(runtime, resumeAt);

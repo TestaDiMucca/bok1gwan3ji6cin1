@@ -1,4 +1,6 @@
 import { rebasePlayerInjuries } from './injury-membership.ts';
+import { rebasePlayerWorkload } from '#server/league/workload/history/player-history';
+import { changeMembershipContract, type ContractTerms } from '#server/offseason/finance/ledger';
 import type { DatabaseSync } from 'node:sqlite';
 import { inTransaction } from '#server/storage/database';
 import { conflict, missing } from '#server/management/errors';
@@ -10,11 +12,12 @@ export function associatePlayer(
   teamId: string | null,
   slot?: number,
   now = Date.now(),
+  terms?: ContractTerms,
 ) {
   const change = () => {
     const player = db.prepare('SELECT role,retired FROM players WHERE id=?').get(playerId);
     if (!player) missing('Player not found.');
-    if (player.retired) conflict('This player has retired.');
+    if (player.retired && teamId) conflict('This player has retired.');
     if (teamId && (!Number.isSafeInteger(slot) || slot! < 1))
       conflict('Choose a valid roster slot.');
     const previous = db
@@ -30,6 +33,8 @@ export function associatePlayer(
         .get(previousTeam, teamId, previousTeam, teamId)
     )
       conflict('Finish the current games before changing club membership.');
+    changeMembershipContract(db, playerId, teamId, now, terms);
+    rebasePlayerWorkload(db, playerId, teamId);
     rebasePlayerInjuries(db, playerId, teamId);
     db.prepare(
       'UPDATE player_memberships SET ended_at=? WHERE player_id=? AND ended_at IS NULL',

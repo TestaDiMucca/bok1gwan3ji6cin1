@@ -40,6 +40,8 @@ const styles = new Set([
   'stroke-width',
   'stroke-linecap',
   'stroke-linejoin',
+  'stroke-dasharray',
+  'paint-order',
 ]);
 const palettes = new Set(['primary', 'secondary', 'primaryShade', 'secondaryShade']);
 const capPalettes = new Set(['bill', 'billShade']);
@@ -48,6 +50,7 @@ const ignored = new Set(['title', 'desc', 'metadata', 'defs', 'sodipodi:namedvie
 export interface SvgOptions {
   readonly primary?: string;
   readonly secondary?: string;
+  readonly jerseyPrimary?: string;
   readonly hideCap?: boolean;
   readonly contrastBill?: boolean;
   readonly ignoreUnknownStyles?: boolean;
@@ -114,6 +117,22 @@ function cleanPaint(value: string) {
 
 function cleanStyle(key: string, value: string) {
   if (key === 'fill' || key === 'stroke') return cleanPaint(value);
+  if (key === 'paint-order') {
+    const parts = value.split(/\s+/);
+    if (
+      value === 'normal' ||
+      (parts.length <= 3 &&
+        parts.every((part) => ['fill', 'stroke', 'markers'].includes(part)) &&
+        new Set(parts).size === parts.length)
+    )
+      return value;
+    return badSvg();
+  }
+  if (key === 'stroke-dasharray') {
+    if (value === 'none' || /^\d*\.?\d+(?:px)?(?:[\s,]+\d*\.?\d+(?:px)?)*$/.test(value))
+      return value;
+    return badSvg();
+  }
   if (/^(?:[\d.]+(?:px)?|evenodd|nonzero|round|butt|square|miter|bevel)$/.test(value)) return value;
   return badSvg();
 }
@@ -154,6 +173,12 @@ function paletteColor(palette: string, primary: boolean, options: SvgOptions) {
   return shade(color, primary ? 0.75 : 0.73);
 }
 
+function jerseyPaletteOptions(uniform: string, options: SvgOptions): SvgOptions {
+  return uniform === 'jersey' && options.jerseyPrimary
+    ? { ...options, primary: options.jerseyPrimary }
+    : options;
+}
+
 function paintShape(
   input: Record<string, string>,
   kind: ArtworkKind,
@@ -162,6 +187,7 @@ function paintShape(
   colors: Map<string, number>,
 ) {
   const shape = cleanShape(input, options.ignoreUnknownStyles);
+  const paletteOptions = jerseyPaletteOptions(uniform, options);
   for (const paint of ['fill', 'stroke']) {
     const original = shape[paint];
     if (original?.startsWith('#'))
@@ -172,7 +198,7 @@ function paintShape(
     if (!bill && (!palettes.has(palette) || (kind === 'portrait' && !uniform))) continue;
     shape[key] = palette;
     const primary = bill ? !options.contrastBill : palette.startsWith('primary');
-    const color = paletteColor(palette, primary, options);
+    const color = paletteColor(palette, primary, paletteOptions);
     if (color) shape[paint] = color;
   }
   return shape;

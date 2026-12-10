@@ -1,4 +1,6 @@
+import { generateCityPopulation } from '#server/cities/population/population';
 import { readWorldMap } from '#server/worlds/world-map';
+import { readRegions } from '#server/cities/regions/regions';
 import { readCity, readCities, refreshMixedCities } from '#server/cities/repository';
 import { saveEnrichedCity, initializeCity } from '#server/cities/editor';
 import { readInterests } from '#server/players/interests';
@@ -22,6 +24,7 @@ export function readWorld(db: DatabaseSync, includePools = false) {
     .get()!;
   return {
     name: String(world.name),
+    regions: readRegions(db),
     map: readWorldMap(db),
     timeZone: hostTimeZone(),
     abroadShare: Number(world.abroad_share),
@@ -33,14 +36,16 @@ export function readWorld(db: DatabaseSync, includePools = false) {
     clubs: db
       .prepare(
         `SELECT t.id,t.name,t.city_id AS cityId,d.league_id AS leagueId,
-      CASE WHEN ? THEN t.primary_color ELSE coalesce(b.primary_color,t.primary_color) END AS color
+        CASE WHEN ? THEN t.primary_color ELSE coalesce(b.primary_color,t.primary_color) END AS color,
+        CASE WHEN ? THEN t.logo_id ELSE coalesce(b.logo_id,t.logo_id) END AS logoId,
+        CASE WHEN ? THEN t.secondary_color ELSE coalesce(b.secondary_color,t.secondary_color) END AS secondaryColor
       FROM teams t JOIN divisions d ON d.id=t.division_id
       JOIN seasons s ON s.league_id=d.league_id AND s.number=(SELECT max(number) FROM seasons WHERE league_id=d.league_id)
       JOIN season_clubs sc ON sc.season_id=s.id AND sc.team_id=t.id
       LEFT JOIN season_club_branding b ON b.season_id=sc.season_id AND b.team_id=sc.team_id
       WHERE t.city_id IS NOT NULL ORDER BY t.name`,
       )
-      .all(Number(includePools)),
+      .all(Number(includePools), Number(includePools), Number(includePools)),
   };
 }
 
@@ -129,7 +134,13 @@ export function ensureCity(db: DatabaseSync, name: string): string {
   const id = randomUUID();
   const random = randomFor(91241, name);
   const { x, y } = pointOnLand(random, readWorldMap(db)?.land);
-  db.prepare('INSERT INTO world_cities(id,name,x,y) VALUES (?,?,?,?)').run(id, name, x, y);
+  db.prepare('INSERT INTO world_cities(id,name,x,y,population) VALUES (?,?,?,?,?)').run(
+    id,
+    name,
+    x,
+    y,
+    generateCityPopulation('topLevel', 91241, name),
+  );
   initializeCity(db, id, x, y);
   return id;
 }

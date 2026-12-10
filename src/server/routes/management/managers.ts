@@ -1,3 +1,4 @@
+import { generatedManagerTraits } from '#server/league/managers/strategy/traits';
 import { readManagedManager, saveManagedManager } from '#server/management/managers/editor';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
@@ -47,13 +48,15 @@ export function registerManagerManagement(app: FastifyInstance, db: DatabaseSync
     return inTransaction(db, () => {
       const id = randomUUID();
       const artwork = defaultArtwork(id, 'en-US');
-      db.prepare('INSERT INTO managers(id,name,portrait,age_lines) VALUES(?,?,?,?)').run(
+      db.prepare('INSERT INTO managers(id,name,portrait,age_lines,traits) VALUES(?,?,?,?,?)').run(
         id,
         name,
         JSON.stringify(artwork.recipe),
         1,
+        JSON.stringify(generatedManagerTraits(id)),
       );
-      if (input.portrait !== undefined) saveManagedManager(db, id, { ...input, name, revision: 0 });
+      if (input.portrait !== undefined || input.traits !== undefined)
+        saveManagedManager(db, id, { ...readManagedManager(db, id), ...input, name, revision: 0 });
       activity(db, account.username, 'Created manager', id);
       return readManagedManager(db, id);
     });
@@ -72,6 +75,7 @@ export function registerManagerManagement(app: FastifyInstance, db: DatabaseSync
         portrait: defaultArtwork(id, 'en-US').recipe,
         ageLines: 1,
         quirks: [],
+        traits: generatedManagerTraits(id),
       },
     };
   });

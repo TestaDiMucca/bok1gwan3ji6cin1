@@ -3,7 +3,12 @@ import type { LeagueDivision, LeagueTeamSummary } from '#models/league/league';
 import type { DirectoryLeague, DirectoryTeam } from '#models/league/team-directory';
 import { divisionStandings, readRecords } from '#server/league/stats/stats-repository';
 
-type TeamRow = LeagueTeamSummary & { divisionId: string; divisionName: string; leagueName: string };
+type TeamRow = LeagueTeamSummary & {
+  divisionId: string;
+  divisionName: string;
+  leagueName: string;
+  everEnrolled: number;
+};
 
 export function readTeamDirectory(db: DatabaseSync): DirectoryLeague[] {
   const leagues = db
@@ -13,7 +18,8 @@ export function readTeamDirectory(db: DatabaseSync): DirectoryLeague[] {
     .prepare(
       `SELECT t.id,t.name,t.abbreviation,coalesce(c.name,t.location) AS location,
       t.primary_color AS primaryColor,t.secondary_color AS secondaryColor,t.logo_id AS logoId,
-      d.id AS divisionId,d.name AS divisionName,d.league_id AS leagueId,l.name AS leagueName
+      d.id AS divisionId,d.name AS divisionName,d.league_id AS leagueId,l.name AS leagueName,
+      EXISTS(SELECT 1 FROM season_clubs sc JOIN seasons s ON s.id=sc.season_id WHERE sc.team_id=t.id AND s.schedule_published=1) AS everEnrolled
     FROM teams t JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id
     LEFT JOIN world_cities c ON c.id=t.city_id
     ORDER BY l.name COLLATE NOCASE,l.id,d.ordinal,t.ordinal,t.id`,
@@ -61,6 +67,7 @@ export function readTeamDirectory(db: DatabaseSync): DirectoryLeague[] {
               team,
               ranks.find((entry) => entry.id === division.id)?.clubs ?? [],
               enrolled.has(team.id),
+              Boolean(seasonId) && !(team as TeamRow).everEnrolled,
             ),
           ),
         })),
@@ -73,9 +80,10 @@ function directoryTeam(
   team: LeagueTeamSummary,
   clubs: ReturnType<typeof divisionStandings>[number]['clubs'],
   enrolled: boolean,
+  pending: boolean,
 ): DirectoryTeam {
   const index = clubs.findIndex((club) => club.team.id === team.id);
-  if (!enrolled || index < 0) return team;
+  if (!enrolled || index < 0) return { ...team, ...(pending && { pending: true }) };
   const standing = clubs[index];
   const hasGames = standing.wins + standing.losses > 0;
   const same = (other: typeof standing) =>

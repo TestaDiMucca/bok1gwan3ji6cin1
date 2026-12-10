@@ -30,3 +30,14 @@ export const clubUniformSchema = `
   ALTER TABLE season_club_branding ADD COLUMN cap_style TEXT NOT NULL DEFAULT '1' CHECK(cap_style IN ('1','2'));
   ALTER TABLE season_club_branding ADD COLUMN jersey_style TEXT CHECK(jersey_style IN ('1','2','3'));
 `;
+
+export const expandedJerseySchema = `
+  ALTER TABLE teams RENAME COLUMN jersey_style TO old_jersey_style;
+  ALTER TABLE teams ADD COLUMN jersey_style TEXT NOT NULL DEFAULT '1' CHECK(jersey_style IN ('1','2','3','4','5','6','7'));
+  UPDATE teams SET jersey_style=old_jersey_style;
+  ALTER TABLE teams DROP COLUMN old_jersey_style;
+  ALTER TABLE season_club_branding RENAME COLUMN jersey_style TO old_jersey_style;
+  ALTER TABLE season_club_branding ADD COLUMN jersey_style TEXT CHECK(jersey_style IN ('1','2','3','4','5','6','7'));
+  UPDATE season_club_branding SET jersey_style=old_jersey_style;
+  ALTER TABLE season_club_branding DROP COLUMN old_jersey_style;
+`;

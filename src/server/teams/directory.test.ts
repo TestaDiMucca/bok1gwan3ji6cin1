@@ -2,6 +2,8 @@ import { expect, it } from 'vitest';
 import { initializeLeague } from '#server/league/repository';
 import { openLeagueDatabase } from '#server/storage/database';
 import { readTeamDirectory } from './directory.ts';
+import { createManagedTeam } from '#server/management/leagues/clubs';
+import { readDraft } from '#server/management/leagues/drafts';
 
 it('groups all clubs by league and division with current records and team identity', () => {
   using db = openLeagueDatabase();
@@ -21,6 +23,26 @@ it('groups all clubs by league and division with current records and team identi
     record: { wins: 0, losses: 0 },
   });
   expect(teams.find((team) => team.id === 'north-1')?.divisionPlace).toBeUndefined();
+});
+
+it('marks new teams awaiting a published season as pending', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 2000, preset: 'short' });
+  const draft = readDraft(db, 'continental');
+  const division = draft.draft.divisions[0];
+  const created = createManagedTeam(db, 'continental', {
+    revision: draft.revision,
+    divisionId: division.id,
+    cityId: division.teams[0].cityId,
+    name: 'New Club',
+    abbreviation: 'NWC',
+    park: 'New Park',
+    primaryColor: '#123456',
+    secondaryColor: '#654321',
+  });
+  const teams = readTeamDirectory(db)[0].divisions.flatMap((entry) => entry.teams);
+  expect(teams.find((team) => team.id === created.id)?.pending).toBe(true);
+  expect(teams.find((team) => team.id === 'north-1')?.pending).toBeUndefined();
 });
 
 it('shows tied positions using the existing standings and preserves unplayed clubs', () => {

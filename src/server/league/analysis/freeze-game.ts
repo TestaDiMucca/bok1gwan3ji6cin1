@@ -1,9 +1,10 @@
+import { prepareManagerStrategy } from '#server/league/managers/strategy/repository';
 import { projectRoster, type FrozenReadiness } from '#server/players/readiness/repository';
 import type { ExhibitionTeam, Player } from '#models/exhibition';
 import { differentiationPolicy } from '#data/differentiation/policy';
 import { readClubAnalysis, freezeClubAnalysis, clubPlayers } from '#server/league/analysis/pregame';
 import { readSeasonManager } from '#server/league/managers/assignments';
-import { managerPersonalityTuning } from '#data/simulation/manager-personalities';
+import { managerPersonalityTuning } from '#data/simulation/managers/personalities';
 import { leagueTuningProfiles, type LeagueTuningId } from '#data/simulation/league-tuning';
 import { tuningForNewGame } from '#data/simulation/season-engine';
 import { randomFor } from '#helpers/generation/selection';
@@ -77,6 +78,7 @@ function freezeInputs(
       scheduledAt,
       season.engine >= 7 ? switches : { modifiers: false, quirks: false },
       seed,
+      tuning.managerStrategy,
     );
   const awayInput = inputs(away, fixture.awaySeasonId ?? season.id);
   const homeInput = inputs(home, season.id);
@@ -122,17 +124,20 @@ function freezeClub(
   scheduledAt: number | undefined,
   switches: DifferentiationSwitches,
   seed: number,
+  strategyEnabled: SimulationTuning['managerStrategy'],
 ) {
   const clubId = roster.team.id;
   const active = engine >= 5;
   if (active) roster = { ...roster, injuredList: readInjuredList(database, clubId) };
   const workload = lineupPolicy
-    ? recentLineupWorkload(database, clubId, seasonId, scheduledAt)
+    ? recentLineupWorkload(database, clubId, seasonId, scheduledAt, Boolean(strategyEnabled))
     : undefined;
   const observations = readClubAnalysis(database, clubId, seasonId, workload);
   const manager = readSeasonManager(database, seasonId, clubId);
   const managedTeam = {
     ...roster.team,
+    ...(manager ? {} : { managerAbsent: true }),
+    ...intentionalManager(engine, manager),
     managerQuirks: switches.quirks ? manager?.quirks : undefined,
     managerPersonalityPolicy: managerPersonalityTuning,
     managerPitchingResearch: Object.fromEntries(
@@ -149,6 +154,15 @@ function freezeClub(
   );
   roster = frozen.roster;
   const analysis = frozen.analysis;
+  roster = prepareManagerStrategy(
+    database,
+    roster,
+    seasonId,
+    manager,
+    lineupPolicy,
+    switches.quirks,
+    strategyEnabled,
+  );
   applyRecommendations(workload, analysis.recommendations, lineupPolicy);
   return {
     analysis,
@@ -175,6 +189,15 @@ function freezeClub(
       ),
     }),
   };
+}
+
+function intentionalManager(engine: number, manager: ReturnType<typeof readSeasonManager>) {
+  return engine >= 9
+    ? {
+        intentionalWalkCareful:
+          manager?.quirks?.find((quirk) => quirk.key === 'careful')?.strength ?? 0,
+      }
+    : {};
 }
 
 function applyRecommendations(

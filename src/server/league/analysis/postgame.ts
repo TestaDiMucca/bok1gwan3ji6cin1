@@ -7,6 +7,7 @@ import { simulatedInjuryWrite } from '#server/league/workload/injured-list';
 import { postgameForm, workloadInjury } from '#simulation/differentiation/review';
 import { partyInjury } from '#simulation/differentiation/extended/extended-quirks';
 import { quirkStrength } from '#simulation/differentiation/quirks';
+import { recoverCold } from '#simulation/differentiation/composure';
 import { clubPlayers, type ClubAnalysis } from './pregame.ts';
 
 interface Exposure {
@@ -48,11 +49,18 @@ function reviewClub(
   const subjects = Object.fromEntries(
     Object.entries(input.subjects).map(([id, state]) => [
       id,
-      postgameForm(
-        state,
-        innings,
-        appeared.has(id),
-        teammateLeadership(players, appeared, id, Boolean(extended && won)),
+      recoverCold(
+        postgameForm(
+          state,
+          innings,
+          appeared.has(id),
+          teammateLeadership(players, appeared, id, Boolean(extended && won)),
+        ),
+        players.find((player) => player.id === id),
+        frozen.fixture.seed,
+        played && frozen.fixture.differentiation?.modifiers
+          ? frozen.tuning.v3?.composure
+          : undefined,
       ),
     ]),
   );
@@ -176,14 +184,15 @@ function evaluateInjury(
   return workloadInjury(
     frozen.fixture.seed,
     player,
-    pitches + recent,
+    // Pitch exposure is charged by the per-pitch hazard; consecutive field starts remain eligible.
+    frozen.tuning.staff?.fatigueConsequences ? 0 : pitches + recent,
     starts,
     alreadyInjured.has(player.id),
     policy,
   );
 }
 
-function wasPlayed(result: GameResult) {
+export function wasPlayed(result: GameResult) {
   return (
     result.forfeit?.stage !== 'pregame' &&
     (result.plays.length > 0 ||

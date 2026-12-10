@@ -76,3 +76,47 @@ it('saves every age overlay and rejects unsupported values', () => {
     expect(() => saveManagedManager(db, id, { ...manager, ageLines })).toThrow('age overlay');
   }
 });
+
+it('freezes Careful for intentional walks without enabling other manager quirks', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 31, preset: 'short' });
+  const season = readSeason(db)!;
+  const fixture = db
+    .prepare(
+      `SELECT id,season_id AS seasonId,away_season_id AS awaySeasonId,
+    away_team_id AS awayId,home_team_id AS homeId,scheduled_at AS scheduledAt,phase
+    FROM scheduled_games ORDER BY slate,slot LIMIT 1`,
+    )
+    .get() as unknown as Parameters<typeof freezeGame>[2];
+  const manager = readSeasonManager(db, season.id, fixture.homeId)!;
+  const previous = readManagedManager(db, manager.id);
+  saveManagedManager(db, manager.id, { ...previous, quirks: [{ key: 'careful', strength: 0.7 }] });
+  const frozen = freezeGame(db, new Map([[season.id, season]]), fixture, 1, undefined, {
+    modifiers: false,
+    quirks: false,
+  });
+  expect(frozen.fixture.home.intentionalWalkCareful).toBe(0.7);
+  expect(frozen.fixture.home.managerQuirks).toBeUndefined();
+});
+
+it('persists all five traits with neutral zero and rejects invalid ratings without changing identity', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 71, preset: 'short' });
+  const id = String(db.prepare('SELECT id FROM managers LIMIT 1').get()!.id);
+  const manager = readManagedManager(db, id);
+  expect(Object.keys(manager.traits!)).toHaveLength(5);
+  const traits = {
+    evaluation: 0,
+    tactics: 1,
+    staffManagement: -1,
+    adaptability: 0.25,
+    leadership: -0.25,
+  };
+  const saved = saveManagedManager(db, id, { ...manager, traits });
+  expect(readManagedManager(db, id).traits).toEqual(traits);
+  expect(readManagerProfile(db, id)?.traits).toEqual(traits);
+  expect(() =>
+    saveManagedManager(db, id, { ...saved, traits: { ...traits, evaluation: NaN } }),
+  ).toThrow('finite');
+  expect(readManagedManager(db, id)).toEqual(saved);
+});

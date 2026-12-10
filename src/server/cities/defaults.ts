@@ -6,12 +6,18 @@ import {
 } from '#data/generation/city-regions';
 import { interestPool } from '#data/generation/interests';
 import { sampleWeighted } from '#helpers/generation/weighted-pool';
-export function cityDefaults(id: string, x: number, y: number, population = 250000) {
+export function cityDefaults(id: string, x: number, y: number, population = 100000) {
   const region = regionForCoordinates(x, y);
   const random = randomFor(91241, `${id}/scene`);
-  const scene = sampleWeighted(interestPool, 1 + Math.floor(random() * 3), random).map(
-    ({ id }) => ({ id, weight: 1 + Math.floor(random() * 3) }),
-  );
+  const count = 1 + Math.floor(random() * 3);
+  const scene = sampleWeighted(
+    interestPool,
+    count *
+      (populationTier(population) === 'topLevel' || populationTier(population) === 'lowerLevel'
+        ? 2
+        : 1),
+    random,
+  ).map(({ id }) => ({ id, weight: 1 + Math.floor(random() * 3) }));
   return {
     population,
     region,

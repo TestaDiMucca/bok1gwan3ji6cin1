@@ -6,12 +6,12 @@ import { managedLeague } from './drafts.ts';
 import { managedTeam, saveManagedLeague, saveManagedTeam } from './clubs.ts';
 import { parseMotto } from './classification.ts';
 
-it('uses the effective city tier for each class and never accepts hamlets', () => {
+it('allows each league to use one tier below its classification', () => {
   for (const classification of ['sun', 'earth', 'moon'] as const) {
     expect(cityCanHost(classification, 'topLevel')).toBe(true);
-    expect(cityCanHost(classification, 'hometownOnly')).toBe(false);
-    expect(cityCanHost(classification, 'lowerLevel')).toBe(classification !== 'sun');
-    expect(cityCanHost(classification, 'moonLevel')).toBe(classification === 'moon');
+    expect(cityCanHost(classification, 'hometownOnly')).toBe(classification === 'moon');
+    expect(cityCanHost(classification, 'lowerLevel')).toBe(true);
+    expect(cityCanHost(classification, 'moonLevel')).toBe(classification !== 'sun');
   }
   expect(parseMotto('  Ready to play  ')).toBe('Ready to play');
   expect(() => parseMotto('a'.repeat(161))).toThrow();

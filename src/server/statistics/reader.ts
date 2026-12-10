@@ -1,0 +1,266 @@
+import { resolveStatsScope } from '#helpers/statistics/stats-scope';
+import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
+import {
+  hittingStats,
+  pitchingStats,
+  type StatsQuery,
+  type StatsMetadata,
+  type StatsResponse,
+  type StatsRow,
+  type StatsAffiliation,
+} from '#models/statistics';
+import { displayPlayerName } from '#server/players/display-name';
+import { invalid } from '#server/management/errors';
+import type { LineupPlayer, Player } from '#models/exhibition';
+
+const rawMetrics = [
+  'g',
+  'pa',
+  'ab',
+  'r',
+  'h',
+  'doubles',
+  'triples',
+  'hr',
+  'rbi',
+  'bb',
+  'so',
+  'sb',
+  'cs',
+  'gs',
+  'w',
+  'l',
+  'sv',
+  'hld',
+  'outs',
+  'er',
+  'hbp',
+  'wp',
+  'bk',
+  'tb',
+  'sf',
+  'sh',
+  'gidp',
+  'pitches',
+  'strikes',
+  'bf',
+  'lob',
+  'rispHits',
+  'rispAb',
+  'gf',
+] as const;
+
+export function createStatsReader(db: DatabaseSync) {
+  const cache = new Map<string, StatsResponse>();
+  return (query: StatsQuery): StatsResponse => {
+    db.exec('BEGIN');
+    try {
+      const progress = db
+        .prepare('SELECT revision,ready FROM stats_progress WHERE singleton=1')
+        .get()!;
+      const key = JSON.stringify([
+        db.prepare('PRAGMA data_version').get(),
+        db.prepare('SELECT total_changes() AS n').get(),
+        progress.revision,
+        query,
+      ]);
+      const previous = cache.get(key);
+      if (previous) return previous;
+      const result = readStats(db, query, Number(progress.revision), Boolean(progress.ready));
+      if (cache.size >= 20) cache.delete(cache.keys().next().value!);
+      cache.set(key, result);
+      return result;
+    } finally {
+      db.exec('ROLLBACK');
+    }
+  };
+}
+
+function metadata(db: DatabaseSync): StatsMetadata {
+  const leagues = db
+    .prepare('SELECT id,name FROM leagues ORDER BY name,id')
+    .all() as unknown as StatsMetadata['leagues'];
+  const seasons = db
+    .prepare(
+      `SELECT s.id,s.league_id AS leagueId,s.number,coalesce(s.display_name,'Season '||s.number) AS name,
+    s.number=(SELECT max(number) FROM seasons n WHERE n.league_id=s.league_id) AS latest FROM seasons s ORDER BY s.number DESC,s.id`,
+    )
+    .all() as unknown as StatsMetadata['seasons'];
+  const teams = db
+    .prepare(
+      `SELECT t.id,t.name,s.league_id AS leagueId,s.number AS seasonNumber FROM season_clubs c JOIN teams t ON t.id=c.team_id JOIN seasons s ON s.id=c.season_id ORDER BY t.name,t.id`,
+    )
+    .all() as unknown as StatsMetadata['teams'];
+  return { leagues, seasons: seasons.map((s) => ({ ...s, latest: Boolean(s.latest) })), teams };
+}
+
+function readStats(
+  db: DatabaseSync,
+  query: StatsQuery,
+  revision: number,
+  ready: boolean,
+): StatsResponse {
+  const meta = metadata(db);
+  if (query.league && !meta.leagues.some((l) => l.id === query.league))
+    invalid('League not found.');
+  query = resolveStatsScope(query, meta);
+  if (
+    query.team &&
+    !meta.teams.some((t) => t.id === query.team && (!query.league || t.leagueId === query.league))
+  )
+    invalid('Team not found in this league.');
+  const selected = meta.seasons.filter(
+    (s) =>
+      (!query.league || s.leagueId === query.league) &&
+      (query.timeframe === 'career' ||
+        (query.season === 'latest' ? s.latest : s.number === query.season)),
+  );
+  const base = {
+    status: ready ? ('ready' as const) : ('preparing' as const),
+    view: query.view,
+    query,
+    metadata: meta,
+    resolvedSeasons: selected.map((s) => s.id),
+    revision,
+  };
+  if (!ready || !selected.length) return { ...base, rows: [], total: 0 } as StatsResponse;
+  const { cte, values } = statsSql(
+    query,
+    selected.map((s) => s.id),
+  );
+  const total = Number(db.prepare(`${cte} SELECT count(*) AS n FROM totals`).get(...values)!.n);
+  const columns = query.discipline === 'hitting' ? hittingStats : pitchingStats;
+  const rows = db
+    .prepare(
+      `${cte}, ranked AS (SELECT *,CASE WHEN ${query.sort} IS NULL THEN NULL ELSE rank() OVER (ORDER BY (${query.sort} IS NULL),${query.sort} ${query.direction}) END AS rank FROM totals)
+    SELECT ranked.*,p.player AS profile,p.role AS profileRole,coalesce(p.player ->> '$.name',ranked.fallbackName) AS name FROM ranked LEFT JOIN players p ON p.id=ranked.id
+    ORDER BY (${query.sort} IS NULL),${query.sort} ${query.direction},name COLLATE NOCASE,ranked.id LIMIT ? OFFSET ?`,
+    )
+    .all(...values, query.limit, (query.page - 1) * query.limit);
+  return {
+    ...base,
+    total,
+    rows: rows.map((row) => publicRow(row, columns, query)),
+  } as StatsResponse;
+}
+
+function statsSql(query: StatsQuery, seasons: readonly string[]) {
+  const table = query.view === 'players' ? 'stats_player_totals' : 'stats_team_totals';
+  const id = query.view === 'players' ? 'a.player_id' : 'a.team_id';
+  const career = query.timeframe === 'career';
+  const values: SQLInputValue[] = career ? [query.phase] : [...seasons, query.phase];
+  let where = career
+    ? 'a.phase=?'
+    : `a.season_id IN (${seasons.map(() => '?').join(',')}) AND a.phase=?`;
+  if (career && query.league) {
+    where += ' AND s.league_id=?';
+    values.push(query.league);
+  }
+  if (query.team) {
+    where += ' AND a.team_id=?';
+    values.push(query.team);
+  }
+  const expressions = rawMetrics.map(
+    (metric) =>
+      `CASE WHEN ${['lob', 'rispHits', 'rispAb', 'gf'].includes(metric) ? `count(json_extract(${query.discipline === 'hitting' ? 'batting' : 'pitching'},'$.${metric}'))=0 OR ` : ''}sum(coalesce(json_extract(${query.discipline === 'hitting' ? 'batting' : 'pitching'}_missing,'$.${metric}'),0))>0 THEN NULL ELSE sum(coalesce(json_extract(${query.discipline === 'hitting' ? 'batting' : 'pitching'},'$.${metric}'),0)) END AS ${metric}`,
+  );
+  let eligibility = '';
+  if (query.view === 'players') eligibility = playerEligibility(query, values);
+  const affiliation = `json_object('teamId',team_id,'teamName',teamName,'abbreviation',abbreviation,'leagueId',leagueId,'leagueName',leagueName,'leagueLogoId',leagueLogoId,'leagueColor',leagueColor,'leagueAccent',leagueAccent,'seasonId',season_id,'seasonNumber',seasonNumber,'seasonName',seasonName)`;
+  const cte = `WITH scoped AS (SELECT a.*,${id} AS id,${query.view === 'players' ? 'a.player_id' : 't.name'} AS fallbackName,t.name AS teamName,t.abbreviation,s.league_id AS leagueId,l.name AS leagueName,CASE WHEN s.schedule_published=1 THEN b.logo_id ELSE l.logo_id END AS leagueLogoId,coalesce(b.color,l.color) AS leagueColor,coalesce(b.accent,l.accent) AS leagueAccent,s.number AS seasonNumber,coalesce(s.display_name,'Season '||s.number) AS seasonName,
+    coalesce(tg.games,0) AS clubGames FROM ${table} a JOIN seasons s ON s.id=a.season_id JOIN leagues l ON l.id=s.league_id JOIN teams t ON t.id=a.team_id
+    LEFT JOIN season_league_branding b ON b.season_id=s.id
+    LEFT JOIN stats_team_totals tg ON tg.season_id=a.season_id AND tg.phase=a.phase AND tg.team_id=a.team_id WHERE ${where}),
+    combined AS (SELECT id,min(fallbackName) AS fallbackName, json_group_array(DISTINCT ${affiliation}) AS affiliations,${expressions.join(',')} FROM scoped a WHERE 1=1 ${eligibility} GROUP BY id),
+    totals AS (SELECT *,${rateExpressions(query.discipline)} FROM combined)`;
+  return { cte, values };
+}
+
+function playerEligibility(query: StatsQuery, values: SQLInputValue[]) {
+  let where = '';
+  if (query.positions.length) {
+    const positions = [
+      ...new Set(query.positions.flatMap((p) => (p === 'OF' ? ['LF', 'CF', 'RF'] : [p]))),
+    ];
+    where += ` AND id IN (SELECT b.player_id FROM scoped b JOIN stats_positions p ON p.season_id=b.season_id AND p.phase=b.phase AND p.team_id=b.team_id AND p.player_id=b.player_id WHERE p.position IN (${positions.map(() => '?').join(',')}))`;
+    values.push(...positions);
+  }
+  if (query.qualified) {
+    const field = query.discipline === 'hitting' ? 'batting' : 'pitching';
+    const metric = field === 'batting' ? 'pa' : 'outs';
+    const threshold = field === 'batting' ? 'round(3.1*max(clubGames))' : '3*max(clubGames)';
+    where += ` AND id IN (SELECT id FROM scoped GROUP BY id,season_id HAVING max(clubGames)>0 AND sum(coalesce(json_extract(${field}_missing,'$.${metric}'),0))=0 AND sum(coalesce(json_extract(${field},'$.${metric}'),0))>0 AND sum(coalesce(json_extract(${field},'$.${metric}'),0))>=${threshold})`;
+  }
+  if (query.hideNoStats && !query.qualified) {
+    const field = query.discipline === 'hitting' ? 'batting' : 'pitching';
+    const metric = query.discipline === 'hitting' ? 'pa' : 'outs';
+    where += ` AND id IN (SELECT id FROM scoped GROUP BY id
+      HAVING sum(coalesce(json_extract(${field},'$.${metric}'),0))>0
+        OR sum(coalesce(json_extract(${field}_missing,'$.${metric}'),0))>0)`;
+  }
+  return where;
+}
+
+function rateExpressions(discipline: StatsQuery['discipline']) {
+  return discipline === 'hitting'
+    ? '1.0*h/nullif(ab,0) AS avg,1.0*(h+bb+hbp)/nullif(ab+bb+hbp+sf,0) AS obp,1.0*tb/nullif(ab,0) AS slg,1.0*(h+bb+hbp)/nullif(ab+bb+hbp+sf,0)+1.0*tb/nullif(ab,0) AS ops,1.0*rispHits/nullif(rispAb,0) AS rispAvg'
+    : '27.0*er/nullif(outs,0) AS era,3.0*(h+bb)/nullif(outs,0) AS whip,1.0*pitches/nullif(bf,0) AS pPerPa,1.0*strikes/nullif(pitches,0) AS strikePct,27.0*so/nullif(outs,0) AS kPer9,27.0*bb/nullif(outs,0) AS bbPer9';
+}
+
+function publicRow(
+  row: Record<string, unknown>,
+  columns: readonly string[],
+  query: StatsQuery,
+): StatsRow {
+  const affiliations = JSON.parse(String(row.affiliations)) as StatsAffiliation[];
+  const values = Object.fromEntries(
+    columns.map((key) => [key, row[key] == null ? null : Number(row[key])]),
+  );
+  const base = {
+    id: String(row.id),
+    name: String(row.fallbackName),
+    rank: row.rank == null ? null : Number(row.rank),
+    values,
+    affiliations,
+  };
+  if (query.view === 'teams') return { ...base, kind: 'team' };
+  const profile = row.profile
+    ? displayPlayerName(JSON.parse(String(row.profile)) as Player & Partial<LineupPlayer>)
+    : undefined;
+  const name = profile?.name ?? String(row.name ?? row.id);
+  const affiliation = affiliations[0];
+
+  return {
+    ...base,
+    name,
+    kind: 'player',
+    player: {
+      id: base.id,
+      name,
+      positions: previewPositions(profile, row.profileRole),
+      team: affiliation && {
+        id: affiliation.teamId,
+        name: affiliation.teamName,
+        leagueId: affiliation.leagueId,
+        league: { id: affiliation.leagueId, name: affiliation.leagueName },
+      },
+      artwork: profile?.portrait,
+      height: profile?.height,
+      weight: profile?.weight,
+    },
+  };
+}
+
+function previewPositions(profile: (Player & Partial<LineupPlayer>) | undefined, role: unknown) {
+  return profile
+    ? [
+        ...new Set([
+          profile.position ?? (role === 'pitcher' ? 'P' : undefined),
+          ...(profile.secondaryPositions ?? []),
+          ...(profile.twoWay
+            ? [profile.twoWay.role === 'pitcher' ? 'P' : profile.twoWay.position]
+            : []),
+        ]),
+      ].filter((position): position is NonNullable<typeof position> => Boolean(position))
+    : [];
+}

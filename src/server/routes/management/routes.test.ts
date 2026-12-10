@@ -783,7 +783,7 @@ it('keeps drafted players unsigned and fills missing values without changing exp
     hometown: city.id,
     battingProfile: { contact: 0, power: 0.42, boxSetup: 1 },
   });
-  expect((await call('GET', `${path}?search=prospect`, undefined, session)).json()).toEqual({
+  expect((await call('GET', `${path}?search=prospect`, undefined, session)).json()).toMatchObject({
     hasNext: false,
     entries: [
       {

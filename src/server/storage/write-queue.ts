@@ -1,4 +1,6 @@
 import type { ScrubWrite } from '#server/scrub/runtime/repository';
+import type { OffseasonWrite } from '#server/offseason/market/models';
+import type { PublicationWrite } from '#server/management/publication/requests';
 import type { SQLInputValue } from 'node:sqlite';
 import { MessageChannel, Worker, type MessagePort } from 'node:worker_threads';
 import { restoreWriteError, serializeWriteError, type WriteReply } from './write-errors.ts';
@@ -11,8 +13,24 @@ export interface WriteStatement {
 
 export type WriteOperation =
   | WriteStatement
+  | { readonly seasonManagerStart: { readonly seasonIds: readonly string[]; readonly now: number } }
+  | {
+      readonly statsGameId: string;
+      readonly situational?: import('#server/statistics/summaries/situational').SituationalStats;
+    }
+  | {
+      readonly statsSituational: {
+        readonly gameId: string;
+        readonly totals?: import('#server/statistics/summaries/situational').SituationalStats;
+      };
+    }
+  | { readonly statsBackfill: number }
   | { readonly scoutingGameId: string }
   | { readonly readinessGameId: string }
+  | { readonly contractSeasonId: string; readonly now?: number }
+  | { readonly offseason: OffseasonWrite }
+  | { readonly publication: PublicationWrite }
+  | { readonly monthlyRollover: { readonly leagueId: string; readonly now: number } }
   | { readonly scrub: ScrubWrite };
 
 interface WriteRequest {

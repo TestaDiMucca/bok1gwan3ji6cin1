@@ -1,3 +1,15 @@
+import { startStatsBackfill } from '#server/statistics/backfill';
+import { startOffseasonRunner } from '#server/offseason/windows/runner';
+import { applyOffseasonWrite } from '#server/offseason/market/repository';
+import type { OffseasonWrite } from '#server/offseason/market/models';
+import {
+  applyPublicationWrite,
+  type PublicationWrite,
+} from '#server/management/publication/requests';
+import {
+  creditCompletedContracts,
+  pendingContractSeasons,
+} from '#server/offseason/finance/ordinals';
 import { createWriteQueue } from '#server/storage/write-queue';
 import { startScrubRunner } from '#server/scrub/runtime/runner';
 import {
@@ -25,6 +37,7 @@ export function createHostPlayback(
   exhibitionPitchMs: number,
   onError: (error: unknown) => void,
   initialPaused = false,
+  maintenanceMode = false,
 ) {
   const defaults = {
     leaguePitchMs: pacing?.pitchMs ?? 2000,
@@ -41,13 +54,28 @@ export function createHostPlayback(
   let stopping: Promise<void> | undefined;
   const writer = directory ? createWriteQueue(resolve(directory, 'world.sqlite')) : undefined;
   const initialize: ScrubWrite = { kind: 'initialize', now: now(), timeZone: hostTimeZone() };
+  const completedSeasons = pendingContractSeasons(database);
   const scrubReady = writer
-    ? writer.write([{ scrub: initialize }])
-    : Promise.resolve(inTransaction(database, () => applyScrubWrite(database, initialize)));
+    ? writer.write([
+        { scrub: initialize },
+        { offseason: { kind: 'world-pause', paused: initialPaused, now: now() } },
+        ...completedSeasons.map((contractSeasonId) => ({ contractSeasonId, now: now() })),
+      ])
+    : Promise.resolve(
+        inTransaction(database, () => {
+          applyScrubWrite(database, initialize);
+          applyOffseasonWrite(database, { kind: 'world-pause', paused: initialPaused, now: now() });
+          for (const id of completedSeasons) creditCompletedContracts(database, id);
+        }),
+      );
   let scrub: ReturnType<typeof startScrubRunner> | undefined;
+  let market: ReturnType<typeof startOffseasonRunner> | undefined;
+  let stats = startStatsBackfill(database, writer, onError);
   let runner = start();
   function startScrub() {
-    if (writer && !paused && !closed && !busy && !scrub)
+    if (writer && !maintenanceMode && !closed && !busy && !market)
+      market = startOffseasonRunner(database, writer, now, onError);
+    if (writer && !maintenanceMode && !paused && !closed && !busy && !scrub)
       scrub = startScrubRunner(
         database,
         writer,
@@ -62,7 +90,7 @@ export function createHostPlayback(
   void scrubReady.then(startScrub).catch(onError);
 
   function start() {
-    if (!directory || !pacing || paused || closed) return undefined;
+    if (!directory || !pacing || maintenanceMode || paused || closed) return undefined;
     return startSlateRunner(
       database,
       resolve(directory, 'world.sqlite'),
@@ -84,7 +112,11 @@ export function createHostPlayback(
     runner = undefined;
     const currentScrub = scrub;
     scrub = undefined;
-    stopping = Promise.all([current?.close(), currentScrub?.close()]).then(() => {});
+    const currentMarket = market;
+    market = undefined;
+    stopping = Promise.all([current?.close(), currentScrub?.close(), currentMarket?.close()]).then(
+      () => {},
+    );
     try {
       await stopping;
     } finally {
@@ -92,15 +124,18 @@ export function createHostPlayback(
     }
   }
 
-  async function exclusive<T>(work: () => T | Promise<T>): Promise<T> {
+  async function exclusive<T>(work: () => T | Promise<T>, allowPaused = false): Promise<T> {
     if (busy) conflict('World maintenance is already in progress.');
-    if (paused || closed) conflict('Resume the world before running maintenance.');
+    if ((!allowPaused && paused) || closed)
+      conflict('Resume the world before running maintenance.');
     busy = true;
     try {
+      await stats.close();
       await stop();
       return await work();
     } finally {
       settings = readPlaybackSettings(database, defaults);
+      stats = startStatsBackfill(database, writer, onError);
       runner = start();
       busy = false;
       startScrub();
@@ -114,6 +149,7 @@ export function createHostPlayback(
     busy = true;
     try {
       await stop();
+      await writeOffseason({ kind: 'world-pause', paused: true, now: now() });
       return recordPlaybackPause(database, now());
     } finally {
       busy = false;
@@ -125,6 +161,7 @@ export function createHostPlayback(
     if (!paused) return;
     await scrubReady;
     resumePlaybackTiming(database, pausedAt, now());
+    await writeOffseason({ kind: 'world-pause', paused: false, now: now() });
     settings = readPlaybackSettings(database, defaults);
     paused = false;
     try {
@@ -136,10 +173,28 @@ export function createHostPlayback(
     }
   }
 
+  async function writeOffseason(command: OffseasonWrite) {
+    await scrubReady;
+    if (command.kind === 'control' && command.action === 'advance' && maintenanceMode)
+      conflict('Simulation is paused in maintenance mode.');
+    if (command.kind === 'control' && command.action === 'advance' && paused)
+      conflict('Resume the world before advancing the offseason.');
+    if (writer) await writer.write([{ offseason: command }]);
+    else inTransaction(database, () => applyOffseasonWrite(database, command));
+  }
+
   return {
     directory,
     scrubReady,
     scrubFailed: () => scrub?.failed() ?? false,
+    writeOffseason,
+    now,
+    writePublication: async (command: PublicationWrite) => {
+      await scrubReady;
+      if (writer) await writer.write([{ publication: command }]);
+      else inTransaction(database, () => applyPublicationWrite(database, command));
+    },
+    offseasonFailed: () => market?.failed() ?? false,
     writeScrub: async (write: ScrubWrite) => {
       await scrubReady;
       if (writer) await writer.write([{ scrub: write }]);
@@ -148,6 +203,7 @@ export function createHostPlayback(
     settings: (): PlaybackSettings => settings,
     busy: () => busy,
     paused: () => paused,
+    simulationsPaused: () => paused || maintenanceMode,
     pauseWorld,
     resumeWorld,
     exclusive,
@@ -157,6 +213,7 @@ export function createHostPlayback(
       closed = true;
       await scrubReady.catch(() => {});
       await stop();
+      await stats.close();
       await writer?.close();
     },
   };

@@ -1,3 +1,15 @@
+import { rollupSituational } from '#server/statistics/summaries/situational-rollup';
+import { commitManagerStrategy } from '#server/league/managers/strategy/commits';
+import type { FrozenGame } from '#server/games/playback';
+import type { GameResult } from '#models/game-result';
+import { rollupManagerGame, backfillManagerStats } from '#server/league/managers/summary';
+import { startSeasonManagers } from '#server/league/managers/assignments';
+import { publishMonthlyRollover } from '#server/offseason/windows/monthly-rollover';
+import { applyPublicationWrite } from '#server/management/publication/requests';
+import { rollupGame, backfill } from '#server/statistics/summaries/rollup';
+import { creditCompletedContracts } from '#server/offseason/finance/ordinals';
+import { applyOffseasonWrite } from '#server/offseason/market/repository';
+import { openOffseason } from '#server/offseason/windows/repository';
 import { applyScrubWrite } from '#server/scrub/runtime/repository';
 import { applyGameReadiness } from '#server/players/readiness/repository';
 import { DatabaseSync } from 'node:sqlite';
@@ -25,6 +37,17 @@ function writeRequest(statements: readonly WriteOperation[]): WriteReply {
   database.exec('SAVEPOINT request');
   try {
     for (const statement of statements) {
+      if (writeSeasonStart(statement)) continue;
+      if ('offseason' in statement) {
+        applyOffseasonWrite(database, statement.offseason);
+        continue;
+      }
+      if ('contractSeasonId' in statement) {
+        creditCompletedContracts(database, statement.contractSeasonId);
+        openOffseason(database, statement.contractSeasonId, statement.now ?? Date.now());
+        continue;
+      }
+      if (writeStatistics(statement)) continue;
       if ('scrub' in statement) {
         applyScrubWrite(database, statement.scrub);
         continue;
@@ -53,4 +76,78 @@ function writeRequest(statements: readonly WriteOperation[]): WriteReply {
     database.exec('ROLLBACK TO request; RELEASE request');
     return { ok: false, error: serializeWriteError(error) };
   }
+}
+
+function writeSeasonStart(
+  statement: WriteOperation,
+): statement is Extract<
+  WriteOperation,
+  { seasonManagerStart: unknown } | { monthlyRollover: unknown } | { publication: unknown }
+> {
+  if ('publication' in statement) {
+    applyPublicationWrite(database, statement.publication);
+    return true;
+  }
+  if ('seasonManagerStart' in statement) {
+    startSeasonManagers(
+      database,
+      statement.seasonManagerStart.seasonIds,
+      statement.seasonManagerStart.now,
+    );
+    return true;
+  }
+  if ('monthlyRollover' in statement) {
+    publishMonthlyRollover(
+      database,
+      statement.monthlyRollover.leagueId,
+      statement.monthlyRollover.now,
+    );
+    return true;
+  }
+  return false;
+}
+
+function commitStrategyFinal(id: string) {
+  const row = database
+    .prepare('SELECT inputs,snapshot FROM league_game_runs WHERE game_id=?')
+    .get(id);
+  if (!row) return;
+  const snapshot = JSON.parse(String(row.snapshot)) as { result?: GameResult };
+  if (snapshot.result)
+    commitManagerStrategy(
+      database,
+      id,
+      JSON.parse(String(row.inputs)) as FrozenGame,
+      snapshot.result,
+    );
+}
+
+function writeStatistics(
+  statement: WriteOperation,
+): statement is Extract<
+  WriteOperation,
+  { statsGameId: string } | { statsSituational: unknown } | { statsBackfill: number }
+> {
+  if ('statsGameId' in statement) {
+    rollupGame(database, statement.statsGameId);
+    rollupManagerGame(database, statement.statsGameId);
+    if (statement.situational)
+      rollupSituational(database, statement.statsGameId, statement.situational);
+    commitStrategyFinal(statement.statsGameId);
+    return true;
+  }
+  if ('statsSituational' in statement) {
+    rollupSituational(
+      database,
+      statement.statsSituational.gameId,
+      statement.statsSituational.totals,
+    );
+    return true;
+  }
+  if ('statsBackfill' in statement) {
+    backfill(database, Math.min(50, statement.statsBackfill));
+    backfillManagerStats(database, Math.min(50, statement.statsBackfill));
+    return true;
+  }
+  return false;
 }

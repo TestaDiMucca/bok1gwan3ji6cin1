@@ -1,3 +1,4 @@
+import { strategyPreparationWrites } from '#server/league/managers/strategy/commits';
 import { freezeGame } from '#server/league/analysis/freeze-game';
 import type { LeagueTuningId } from '#data/simulation/league-tuning';
 import type { DifferentiationSwitches } from '#models/differentiation';
@@ -126,6 +127,8 @@ async function openGames(
 ): Promise<CurrentGame[]> {
   if (!fixtures.length) return [];
   const { database, writer, pitchMs } = runtime;
+  if (slate === 1 && fixtures.some((fixture) => fixture.cursor == null))
+    await writer.write([{ seasonManagerStart: { seasonIds: [...seasons.keys()], now } }]);
   const pitchBySeason = new Map(
     [...seasons].map(([id, { leagueId }]) => [
       id,
@@ -177,14 +180,16 @@ async function openGames(
       const insert = startGameWrite(game.id, frozen, snapshot);
       return snapshot.status === 'final' && !game.stage
         ? [
+            ...strategyPreparationWrites(frozen),
             insert,
             resultWrite(game.id, snapshot.result, now),
             scoutingWrite(game.id),
             { readinessGameId: game.id },
+            { statsGameId: game.id, situational: game.playback.situationalStats() },
             ...notableGameWrites(game.id, game.playback.notablePlays()!),
             ...game.playback.reviewWrites(game.id),
           ]
-        : [insert];
+        : [...strategyPreparationWrites(frozen), insert];
     });
   const starts: WriteOperation[] =
     slate === 1 && newGames.length > 0
@@ -238,6 +243,8 @@ function advanceDueGame(
         now,
         game.playback.pitchingDecisions(),
         game.playback.notablePlays(),
+        false,
+        game.playback.situationalStats(),
       ),
       ...game.playback.reviewWrites(game.id),
       {
@@ -298,6 +305,8 @@ function advanceDueGame(
       now,
       game.playback.pitchingDecisions(),
       game.playback.notablePlays(),
+      false,
+      game.playback.situationalStats(),
     ),
     ...(game.closed ? game.playback.reviewWrites(game.id) : []),
   ];

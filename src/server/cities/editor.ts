@@ -1,45 +1,31 @@
+import { rebaseCityBudget } from '#server/offseason/finance/city-budget';
+import type { LeagueClass } from '#models/league/classification';
 import { readWorldMap } from '#server/worlds/world-map';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { onLand } from '#helpers/world-map';
-import { generationLocales, type GenerationLocale } from '#models/generation-locales';
 import {
   cityTiers,
   landscapeKinds,
   type CityLandscape,
-  type LocaleWeights,
   type WeightedInterest,
   type CityTier,
 } from '#models/world-enrichment';
-import { regionForCoordinates, defaultLocaleWeights } from '#data/generation/city-regions';
+import {
+  regionForCoordinates,
+  defaultLocaleWeights,
+  populationTier,
+} from '#data/generation/city-regions';
 import { conflict, invalid, object, validateText } from '#server/management/errors';
 import { inTransaction } from '#server/storage/database';
+import { generateCityPopulation } from './population/population.ts';
 import { cityDefaults } from './defaults.ts';
 import { readCity, refreshMixedCities } from './repository.ts';
+import { readRegions, validateLocaleWeights } from './regions/regions.ts';
 
-export function validateLocaleWeights(input: unknown, defaults: LocaleWeights): LocaleWeights {
-  const row = object(input);
-  const weights = object(row.weights);
-  if (
-    row.version !== 1 ||
-    Object.keys(weights).some((key) => !generationLocales.includes(key as GenerationLocale))
-  )
-    invalid('Choose supported city locales.');
-  const result = Object.fromEntries(
-    generationLocales.map((id) => {
-      const weight = weights[id] ?? defaults.weights[id];
-      if (typeof weight !== 'number' || !Number.isFinite(weight) || weight < 0)
-        invalid('Locale weights must be finite and nonnegative.');
-      return [id, weight];
-    }),
-  ) as Record<GenerationLocale, number>;
-  if (!Object.values(result).some((weight) => weight > 0))
-    invalid('Give at least one locale a positive weight.');
-  return { version: 1, weights: result };
-}
 export function validateScene(db: DatabaseSync, input: unknown): WeightedInterest[] {
-  if (!Array.isArray(input) || input.length < 1 || input.length > 3)
-    invalid('Choose one to three scene interests.');
+  if (!Array.isArray(input) || input.length < 1 || input.length > 6)
+    invalid('Choose one to six scene interests.');
   const exists = db.prepare('SELECT 1 FROM world_interests WHERE id=?');
   const scene = input.map((value) => {
     const row = object(value);
@@ -69,7 +55,7 @@ function validateSkyline(input: unknown): CityLandscape | null {
   return result;
 }
 function validPopulation(input: unknown, previous?: number): number {
-  const population = input ?? previous ?? 250000;
+  const population = input ?? previous ?? 100000;
   if (
     typeof population !== 'number' ||
     !Number.isSafeInteger(population) ||
@@ -86,6 +72,18 @@ function validOverride(input: unknown, previous: CityTier | null): CityTier | nu
     invalid('Choose a valid host eligibility override.');
   return value as CityTier;
 }
+function cityPopulation(
+  row: Record<string, unknown>,
+  previous: ReturnType<typeof readCity>,
+  id: string,
+) {
+  if (row.tier === undefined || row.population !== undefined)
+    return validPopulation(row.population, previous?.population);
+  if (typeof row.tier !== 'string' || !cityTiers.includes(row.tier as CityTier))
+    invalid('Choose a valid city rank.');
+  if (previous && populationTier(previous.population) === row.tier) return previous.population;
+  return generateCityPopulation(row.tier as CityTier, 91241, id);
+}
 function cityInput(db: DatabaseSync, id: string, input: unknown) {
   const row = object(input);
   const previous = readCity(db, id);
@@ -95,18 +93,16 @@ function cityInput(db: DatabaseSync, id: string, input: unknown) {
     !onLand(row.x, row.y, readWorldMap(db)?.land)
   )
     invalid('Choose a location on land.');
-  const population = validPopulation(row.population, previous?.population);
+  const population = cityPopulation(row, previous, id);
   const defaults = previous ?? cityDefaults(id, row.x, row.y, population);
   const region = regionForCoordinates(row.x, row.y);
+  const regionalWeights = readRegions(db).find((item) => item.id === region)!.localeWeights;
   const hostOverride = validOverride(row.hostOverride, defaults.hostOverride);
   const inherited = row.localeInherited ?? defaults.localeInherited;
   if (typeof inherited !== 'boolean') invalid('Specify whether locale weights are inherited.');
   const localeWeights = inherited
-    ? defaultLocaleWeights(region, defaults.mixed)
-    : validateLocaleWeights(
-        row.localeWeights ?? defaults.localeWeights,
-        defaultLocaleWeights(region),
-      );
+    ? defaultLocaleWeights(region, defaults.mixed, regionalWeights)
+    : validateLocaleWeights(row.localeWeights ?? defaults.localeWeights, regionalWeights);
   return {
     name: validateText(row.name, 'city name'),
     x: row.x,
@@ -124,6 +120,7 @@ function cityInput(db: DatabaseSync, id: string, input: unknown) {
 export function saveEnrichedCity(db: DatabaseSync, id: string | undefined, input: unknown) {
   return inTransaction(db, () => {
     const key = id ?? randomUUID();
+    const before = id ? readCity(db, id) : undefined;
     const value = cityInput(db, key, input);
     const args = [
       value.name,
@@ -150,6 +147,26 @@ export function saveEnrichedCity(db: DatabaseSync, id: string | undefined, input
           .run(...args, key, value.revision).changes
       )
         conflict();
+      const after = readCity(db, key)!;
+      if (
+        before &&
+        (before.population !== after.population || before.hostTier !== after.hostTier)
+      ) {
+        const teams = db
+          .prepare(
+            'SELECT t.id,l.classification FROM teams t JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id WHERE t.city_id=?',
+          )
+          .all(key);
+        for (const team of teams) {
+          const classification = team.classification as LeagueClass;
+          rebaseCityBudget(
+            db,
+            String(team.id),
+            { classification, city: before },
+            { classification, city: after },
+          );
+        }
+      }
       db.prepare('UPDATE teams SET location=?,revision=revision+1 WHERE city_id=?').run(
         value.name,
         key,
@@ -161,9 +178,10 @@ export function saveEnrichedCity(db: DatabaseSync, id: string | undefined, input
 }
 export function initializeCity(db: DatabaseSync, id: string, x: number, y: number) {
   const value = cityDefaults(id, x, y);
+  const weights = readRegions(db).find((region) => region.id === value.region)!.localeWeights;
   db.prepare('UPDATE world_cities SET region=?,locale_weights=?,scene=? WHERE id=?').run(
     value.region,
-    JSON.stringify(value.localeWeights),
+    JSON.stringify(weights),
     JSON.stringify(value.scene),
     id,
   );

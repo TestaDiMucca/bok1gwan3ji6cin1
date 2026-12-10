@@ -1,4 +1,5 @@
 import { validatedBirthplace } from '#server/players/origin/origin';
+import { associatePlayer } from '#server/players/memberships';
 import { profileInterests } from '#server/players/interests';
 import { saveQuirkGeneration } from './quirks/provenance.ts';
 import { validQuirks } from '#simulation/differentiation/quirks';
@@ -330,14 +331,7 @@ export function replacePlayer(db: DatabaseSync, team: string, id: string, input:
     const core = player.role === 'batter' ? 9 : 5;
     if (row.generate !== true && player.slot <= core)
       conflict('Replace a starter or move them to a reserve slot before retiring them.');
-    const high = Number(
-      db
-        .prepare('SELECT max(slot) AS slot FROM club_roster WHERE team_id=? AND role=?')
-        .get(team, player.role)?.slot ?? 0,
-    );
-    db.prepare(
-      'UPDATE player_memberships SET slot=?,ended_at=? WHERE player_id=? AND ended_at IS NULL',
-    ).run(high + 1, Date.now(), id);
+    associatePlayer(db, id, null);
     db.prepare('UPDATE players SET retired=1,revision=revision+1 WHERE id=?').run(id);
     validateActiveRoster(db, team);
     bumpRoster(db, team);

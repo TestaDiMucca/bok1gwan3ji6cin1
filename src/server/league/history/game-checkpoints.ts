@@ -144,6 +144,7 @@ export function checkpointWrites(
   decisions?: PitchingDecisions,
   notables?: NotableGameTracking,
   deferFinal = false,
+  situational?: import('#server/statistics/summaries/situational').SituationalStats,
 ): WriteOperation[] {
   const writes: WriteOperation[] = [
     {
@@ -163,6 +164,7 @@ export function checkpointWrites(
     writes.push(resultWrite(id, snapshot.result, now, decisions, snapshot), scoutingWrite(id), {
       readinessGameId: id,
     });
+    writes.push({ statsGameId: id, situational });
     if (notables) writes.push(...notableGameWrites(id, notables));
   }
   for (const { injuries = [] } of events) {

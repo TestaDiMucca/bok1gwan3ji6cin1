@@ -1,3 +1,4 @@
+import { registerStats } from '#server/statistics/routes';
 import { registerScrub } from '#server/scrub/runtime/routes';
 import { registerCities } from '#server/routes/cities/routes';
 import type { FastifyInstance } from 'fastify';
@@ -25,22 +26,29 @@ export function registerWorld(
     const routes = worldRoutes(scope, world.id, world.isDefault);
     scope.addHook('onRequest', async (_req, reply) => {
       reply.header('X-Baseball-World', world.id);
-      if (host.paused() && _req.method !== 'GET' && _req.url.includes('/exhibition'))
-        return reply.code(409).send({ error: 'Resume this world before starting an exhibition.' });
+      if (host.simulationsPaused() && _req.method !== 'GET' && _req.url.includes('/exhibition'))
+        return reply.code(409).send({ error: 'Simulation is paused.' });
     });
     registerArtwork(routes, database, host.busy);
     registerExhibition(
       routes,
       () => host.settings().exhibitionPitchMs,
       () => fieldInactiveDelayMs(host.settings().roundPauseMs),
-      host.paused,
+      host.simulationsPaused,
     );
-    registerLeague(routes, database, host.failed, pacing?.now, (leagueId) =>
-      fieldInactiveDelayMs(
-        effectiveLeaguePlayback(database, leagueId, host.settings()).roundPauseMs,
-      ),
+    registerLeague(
+      routes,
+      database,
+      host.failed,
+      pacing?.now,
+      (leagueId) =>
+        fieldInactiveDelayMs(
+          effectiveLeaguePlayback(database, leagueId, host.settings()).roundPauseMs,
+        ),
+      host.simulationsPaused,
     );
     registerManagement(routes, database, directBootstrap, host);
+    registerStats(routes, database);
     registerScrub(routes, database, host, pacing?.now);
     registerPlayers(routes, database);
     registerCities(routes, database);

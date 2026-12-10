@@ -3,6 +3,8 @@ import { expect, it } from 'vitest';
 import { battingAverage, sluggingPercentage } from '#helpers/statistics/stat-rates';
 import type { GameBoxScore, TeamBoxScore } from '#models/game-result';
 import type { GamePhase } from '#models/league/league';
+import { inTransaction } from '#server/storage/database';
+import { rollupGame } from '#server/statistics/summaries/rollup';
 import { openLeagueDatabase } from '#server/storage/database';
 import { readPlayerCareer } from './career-repository.ts';
 import { initializeLeague } from '#server/league/repository';
@@ -246,6 +248,15 @@ it('uses frozen teams and final box credits across seasons and phases, including
     name: career.name,
     team: { id: 'north-1', name: 'Frozen Club' },
   });
+  database
+    .prepare(
+      "DELETE FROM stats_player_totals WHERE player_id=? AND season_id='continental-2' AND phase='postseason'",
+    )
+    .run(id);
+  const partiallyBackfilled = readPlayerCareer(database, id)!;
+  expect(partiallyBackfilled.totals.postseason.batting).toBeNull();
+  expect(partiallyBackfilled.seasons.some((season) => season.phase === 'postseason')).toBe(false);
+  expect(partiallyBackfilled.totals.regular.batting?.hits).toBe(3);
 });
 
 function persist(
@@ -289,13 +300,41 @@ function persist(
       `INSERT INTO league_game_runs (game_id,inputs,snapshot,cursor,status,inning,batting,away_runs,home_runs,away_hits,home_hits,away_errors,home_errors)
     VALUES (?,?,'{}',0,'final',9,'away',0,1,0,1,0,0)`,
     )
-    .run(id, JSON.stringify({ engine, fixture }));
+    .run(
+      id,
+      JSON.stringify({
+        engine,
+        fixture: {
+          home: {
+            id: String(home),
+            name: 'Home',
+            abbreviation: 'HOM',
+            lineup: [],
+            startingPitcher: { id: 'placeholder-home', name: 'Home pitcher', throws: 'right' },
+          },
+          away: {
+            id: shared ? 'north-1' : 'north-2',
+            name: 'Away',
+            abbreviation: 'AWY',
+            lineup: [],
+            startingPitcher: { id: 'placeholder-away', name: 'Away pitcher', throws: 'right' },
+          },
+          ...fixture,
+        },
+      }),
+    );
   database
     .prepare(
       `INSERT INTO league_game_results (game_id,completed_at,box_score,home_runs_by_batter,detail_retained,counts_stats)
     VALUES (?,?,?,?,0,?)`,
     )
     .run(id, slate, JSON.stringify(box), JSON.stringify(homeRuns), Number(countsStats));
+  if (
+    Object.values(fixture).some((club) =>
+      Boolean((club as { startingPitcher?: unknown }).startingPitcher),
+    )
+  )
+    inTransaction(database, () => rollupGame(database, id));
 }
 
 it('reports current injured-list status on a player profile and removes it after recovery', async () => {

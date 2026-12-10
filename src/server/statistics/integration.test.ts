@@ -1,0 +1,105 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it } from 'vitest';
+import { openLeagueDatabase } from '#server/storage/database';
+import { readTeam } from '#server/league/repository';
+import { readPlayerStats } from '#server/league/stats/stats-repository';
+import { initializeLeague } from '#server/league/repository';
+import { fastForwardLeague } from '#server/league/running/slate-runner';
+import { resetCurrentSeasons, reseedLeagues } from '#server/management/world/world-maintenance';
+import { pruneHistoryWrites } from '#server/league/history/history-retention';
+import { backfill } from './summaries/rollup.ts';
+import { backfillSituational } from './situational-backfill.ts';
+import { createStatsReader } from './reader.ts';
+import { parseStatsQuery } from './query.ts';
+
+it('commits summaries with accelerated finals, retains them through pruning, and clears reset/reseed totals', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'baseball-stat-rollups-'));
+  try {
+    using db = openLeagueDatabase(directory);
+    initializeLeague(db, { seed: 81, preset: 'short' });
+    const run = () =>
+      fastForwardLeague(db, join(directory, 'world.sqlite'), {
+        leagueId: 'continental',
+        limit: { kind: 'through-slate', slate: 1 },
+        signal: new AbortController().signal,
+        slatePauseMs: 0,
+      });
+    expect(await run()).toBe(5);
+    expect(db.prepare('SELECT count(*) AS n FROM stats_receipts').get()?.n).toBe(5);
+    expect(db.prepare('SELECT count(*) AS n FROM stats_situational_receipts').get()?.n).toBe(5);
+    expect(
+      db
+        .prepare(
+          "SELECT count(*) AS n FROM stats_player_totals WHERE json_type(batting,'$.lob') IS NOT NULL",
+        )
+        .get()?.n,
+    ).toBeGreaterThan(0);
+    expect(db.prepare('SELECT count(*) AS n FROM manager_stats_receipts').get()?.n).toBe(5);
+    expect(db.prepare('SELECT sum(games) AS n FROM manager_stats').get()?.n).toBe(10);
+    expect(db.prepare('SELECT sum(games) AS n FROM stats_team_totals').get()?.n).toBe(10);
+    const team = readTeam(db, 'north-1', 'continental')!;
+    const legacy = new Map(readPlayerStats(db, 'continental-1').map((entry) => [entry.id, entry]));
+    for (const player of [...team.lineup, ...team.bench]) {
+      if (!player.seasonStats) continue;
+      expect(player.seasonStats).toEqual(legacy.get(player.id)?.batting);
+    }
+    for (const player of [...team.rotation, ...team.bullpen]) {
+      if (!player.seasonStats) continue;
+      expect(player.seasonStats).toEqual(legacy.get(player.id)?.pitching);
+    }
+    backfill(db);
+    const beforeReplay = db
+      .prepare(
+        'SELECT season_id,team_id,player_id,batting,pitching FROM stats_player_totals ORDER BY season_id,team_id,player_id',
+      )
+      .all();
+    db.exec(
+      "DELETE FROM stats_situational_receipts; UPDATE stats_player_totals SET batting=json_remove(batting,'$.lob','$.rispHits','$.rispAb'),pitching=json_remove(pitching,'$.gf'); UPDATE stats_team_totals SET batting=json_remove(batting,'$.lob','$.rispHits','$.rispAb'),pitching=json_remove(pitching,'$.gf')",
+    );
+    const signal = new AbortController().signal;
+    while (await backfillSituational(db, undefined, signal)) {
+      expect(signal.aborted).toBe(false);
+    }
+    expect(
+      db
+        .prepare(
+          'SELECT season_id,team_id,player_id,batting,pitching FROM stats_player_totals ORDER BY season_id,team_id,player_id',
+        )
+        .all(),
+    ).toEqual(beforeReplay);
+    const read = createStatsReader(db);
+    const before = read(parseStatsQuery({ view: 'teams' }));
+    expect(before.total).toBe(10);
+    const scored = Number(
+      db
+        .prepare(
+          "SELECT sum(json_extract(box_score,'$.away.runs')+json_extract(box_score,'$.home.runs')) AS n FROM league_game_results",
+        )
+        .get()?.n,
+    );
+    expect(before.rows.reduce((sum, row) => sum + (row.values.r ?? 0), 0)).toBe(scored);
+    for (const write of pruneHistoryWrites())
+      db.prepare(write.sql).run(...write.values.map(() => 0));
+    expect(db.prepare('SELECT min(detail_retained) AS n FROM league_game_results').get()?.n).toBe(
+      0,
+    );
+    expect(read(parseStatsQuery({ view: 'teams' }))).toEqual(before);
+    resetCurrentSeasons(db, 1000);
+    expect(db.prepare('SELECT count(*) AS n FROM stats_receipts').get()?.n).toBe(0);
+    expect(db.prepare('SELECT count(*) AS n FROM manager_stats_receipts').get()?.n).toBe(0);
+    expect(db.prepare('SELECT count(*) AS n FROM stats_situational_receipts').get()?.n).toBe(0);
+    expect(db.prepare('SELECT count(*) AS n FROM manager_stats').get()?.n).toBe(0);
+    expect(read(parseStatsQuery({})).total).toBe(0);
+    expect(await run()).toBe(5);
+    expect(read(parseStatsQuery({})).total).toBeGreaterThan(0);
+    reseedLeagues(db, 82, 'short');
+    expect(db.prepare('SELECT count(*) AS n FROM stats_receipts').get()?.n).toBe(0);
+    expect(db.prepare('SELECT count(*) AS n FROM manager_stats_receipts').get()?.n).toBe(0);
+    expect(db.prepare('SELECT count(*) AS n FROM manager_stats').get()?.n).toBe(0);
+    expect(read(parseStatsQuery({})).total).toBe(0);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 15000);

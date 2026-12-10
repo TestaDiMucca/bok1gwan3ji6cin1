@@ -1,20 +1,49 @@
-import type { DatabaseSync } from 'node:sqlite';
-import type { ManagerProfile, ManagerRecord } from '#models/league/manager';
-import { managerIdentity } from './assignments.ts';
+import type { DatabaseSync, StatementSync } from 'node:sqlite';
+import type { ManagerProfile, ManagerRecord, ManagerSeasonStats } from '#models/league/manager';
+import { managerIdentity, readSeasonManager } from './assignments.ts';
 
 const empty: ManagerRecord = {
   games: 0,
   wins: 0,
   losses: 0,
-  openingChanges: 0,
+  lineupChanges: 0,
+  rotationChanges: 0,
   tacticalMoves: 0,
   substitutions: 0,
-  mandatoryChanges: 0,
 };
+
+const managerRecordsSql = `SELECT phase, games,wins,losses,lineup_changes AS lineupChanges, rotation_changes AS rotationChanges,
+ tactical_moves AS tacticalMoves,substitutions
+ FROM manager_stats WHERE season_id=? AND team_id=? AND manager_id=?`;
+
+function managerSeasonStats(
+  records: StatementSync,
+  seasonId: string,
+  clubId: string,
+  managerId: string,
+): ManagerSeasonStats {
+  const stats = records.all(seasonId, clubId, managerId) as unknown as (ManagerRecord & {
+    phase: 'regular' | 'postseason';
+  })[];
+  const find = (phase: 'regular' | 'postseason') =>
+    stats.find((record) => record.phase === phase) ?? { ...empty, available: false };
+  return { regular: find('regular'), postseason: find('postseason') };
+}
+
+export function readManagerSeasonStats(
+  db: DatabaseSync,
+  seasonId: string,
+  clubId: string,
+): ManagerSeasonStats {
+  const manager = readSeasonManager(db, seasonId, clubId);
+  return managerSeasonStats(db.prepare(managerRecordsSql), seasonId, clubId, manager?.id ?? '');
+}
 
 export function readManagerProfile(db: DatabaseSync, id: string): ManagerProfile | undefined {
   const row = db
-    .prepare('SELECT id,name,portrait,quirks,age_lines AS ageLines FROM managers WHERE id=?')
+    .prepare(
+      'SELECT id,name,portrait,quirks,traits,revision,age_lines AS ageLines FROM managers WHERE id=?',
+    )
     .get(id) as Parameters<typeof managerIdentity>[0] | undefined;
   if (!row) return undefined;
   const affiliation = db
@@ -38,19 +67,7 @@ export function readManagerProfile(db: DatabaseSync, id: string): ManagerProfile
     ManagerProfile['assignments'][number],
     'regular' | 'postseason'
   > & { seasonId: string })[];
-  const records = db.prepare(`WITH sides AS (
-    SELECT g.phase,'away' AS side,d.winner,r.manager_moves -> '$.away' AS moves
-    FROM season_schedule g JOIN league_game_results r ON r.game_id=g.id JOIN decided_league_games d ON d.game_id=g.id
-    WHERE g.calendar_season_id=? AND g.away_team_id=? AND r.manager_moves IS NOT NULL
-    UNION ALL
-    SELECT g.phase,'home',d.winner,r.manager_moves -> '$.home'
-    FROM scheduled_games g JOIN league_game_results r ON r.game_id=g.id JOIN decided_league_games d ON d.game_id=g.id
-    WHERE g.season_id=? AND g.home_team_id=? AND r.manager_moves IS NOT NULL
-  )
-  SELECT phase,count(*) AS games,count(*) FILTER (WHERE side=winner) AS wins,count(*) FILTER (WHERE side<>winner) AS losses,
-    sum(moves ->> '$.openingChanges') AS openingChanges,sum(moves ->> '$.tacticalMoves') AS tacticalMoves,
-    sum(moves ->> '$.substitutions') AS substitutions,sum(moves ->> '$.mandatoryChanges') AS mandatoryChanges
-  FROM sides WHERE winner IS NOT NULL GROUP BY phase`);
+  const records = db.prepare(managerRecordsSql);
   return {
     ...managerIdentity(row),
     ...(affiliation && {
@@ -58,15 +75,10 @@ export function readManagerProfile(db: DatabaseSync, id: string): ManagerProfile
       league: { id: String(affiliation.leagueId), name: String(affiliation.leagueName) },
     }),
     assignments: assigned.map(({ seasonId, ...assignment }) => {
-      const stats = records.all(
-        seasonId,
-        assignment.clubId,
-        seasonId,
-        assignment.clubId,
-      ) as unknown as (ManagerRecord & { phase: 'regular' | 'postseason' })[];
-      const find = (phase: 'regular' | 'postseason') =>
-        stats.find((record) => record.phase === phase) ?? empty;
-      return { ...assignment, regular: find('regular'), postseason: find('postseason') };
+      return {
+        ...assignment,
+        ...managerSeasonStats(records, seasonId, assignment.clubId, id),
+      };
     }),
   };
 }

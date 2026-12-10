@@ -34,7 +34,7 @@ import {
 } from '#server/league/scheduling/playoff-repository';
 import { rankPlayoffRace } from '#simulation/league/postseason/qualify-playoffs';
 import type { LeagueRules } from '#models/league/league';
-import { seasonFormat } from '#simulation/league/season-format';
+import { seasonPlayoffFormat } from '#simulation/league/season-format';
 import { createLeaderboardReader } from '#server/league/stats/leaderboard-reader';
 import { displayLeagueGame } from '#server/league/history/game-display';
 
@@ -60,6 +60,7 @@ export function registerLeague(
   failed: (leagueId: string) => boolean = () => false,
   now = Date.now,
   fieldDelayMs: (leagueId: string) => number = () => 2_000,
+  worldPaused: () => boolean = () => false,
 ): void {
   const leaders = createLeaderboardReader(database);
   const boxSeason = createBoxSeasonReader(database);
@@ -67,15 +68,24 @@ export function registerLeague(
     reply.header('cache-control', 'no-store').send(readTeamDirectory(database)),
   );
   app.get('/api/leagues', (_request, reply) =>
-    reply.header('cache-control', 'no-store').send(readLeagueDirectory(database, failed, now())),
+    reply
+      .header('cache-control', 'no-store')
+      .send(readLeagueDirectory(database, failed, now(), worldPaused())),
   );
   app.get<{ Params: MemberParams }>('/api/managers/:id', ({ params }, reply) => {
-    const manager = readManagerProfile(database, params.id);
+    const manager = timedRead(app, 'manager', () => readManagerProfile(database, params.id));
     if (!manager) return reply.code(404).send({ error: 'manager-not-found' });
     return reply.header('cache-control', 'no-store').send(manager);
   });
   for (const path of ['/api/league', '/api/leagues/:leagueId']) {
-    registerLeagueScope(app, database, path, { failed, now, leaders, boxSeason, fieldDelayMs });
+    registerLeagueScope(app, database, path, {
+      failed,
+      now,
+      leaders,
+      boxSeason,
+      fieldDelayMs,
+      worldPaused,
+    });
   }
 }
 
@@ -85,6 +95,7 @@ function registerLeagueScope(
   path: string,
   reads: {
     failed: (leagueId: string) => boolean;
+    worldPaused: () => boolean;
     now: () => number;
     leaders: ReturnType<typeof createLeaderboardReader>;
     boxSeason: ReturnType<typeof createBoxSeasonReader>;
@@ -101,7 +112,10 @@ function registerLeagueScope(
     if (!league && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
     const progress = league?.season.progress;
     const value =
-      league && progress && reads.failed(league.id)
+      league &&
+      progress &&
+      progress.state !== 'complete' &&
+      (reads.worldPaused() || reads.failed(league.id))
         ? { ...league, season: { ...league.season, progress: { ...progress, state: 'paused' } } }
         : league;
     return reply.header('cache-control', 'no-store').send(value);
@@ -120,11 +134,8 @@ function registerLeagueScope(
   app.get<{ Params: MemberParams; Querystring: SeasonQuery }>(
     `${path}/teams/:id`,
     ({ params, query }, reply) => {
-      const team = readTeam(
-        database,
-        params.id,
-        params.leagueId,
-        Number(query.season) || undefined,
+      const team = timedRead(app, 'team', () =>
+        readTeam(database, params.id, params.leagueId, Number(query.season) || undefined),
       );
       if (!team) return reply.code(404).send({ error: 'team-not-found' });
       return reply.header('cache-control', 'no-store').send(team);
@@ -138,7 +149,15 @@ function registerLeagueScope(
       if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
       return reply
         .header('cache-control', 'no-store')
-        .send(season ? readLeagueBracket(database, season.id, seasonFormat(season.preset)) : null);
+        .send(
+          season
+            ? readLeagueBracket(
+                database,
+                season.id,
+                seasonPlayoffFormat(season.preset, JSON.parse(season.rules) as LeagueRules),
+              )
+            : null,
+        );
     },
   );
   app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(
@@ -318,4 +337,17 @@ function selectSchedule(
   return page === undefined
     ? readSlate(db, id, slate ?? 1, now)
     : readSchedulePage(db, id, page, query.team, now);
+}
+
+function timedRead<T>(app: FastifyInstance, label: string, read: () => T): T {
+  if (process.env.BASEBALL_TRACE_READS !== '1') return read();
+  const start = performance.now();
+  try {
+    return read();
+  } finally {
+    app.log.info(
+      { read: label, elapsedMs: Math.round((performance.now() - start) * 100) / 100 },
+      'Spectator read',
+    );
+  }
 }

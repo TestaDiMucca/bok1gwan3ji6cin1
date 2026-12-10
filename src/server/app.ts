@@ -16,6 +16,7 @@ interface AppOptions {
   dataDirectory?: string;
   leaguePacing?: LeaguePacing;
   allowAdminBootstrap?: boolean;
+  maintenanceMode?: boolean;
 }
 
 export function buildApp({
@@ -24,6 +25,7 @@ export function buildApp({
   exhibitionPitchMs = 1_500,
   dataDirectory,
   leaguePacing,
+  maintenanceMode = false,
   allowAdminBootstrap = Boolean(webRoot),
 }: AppOptions = {}) {
   const app = Fastify({ logger });
@@ -44,6 +46,7 @@ export function buildApp({
   const manager = worldRuntimeManager(installation, {
     logger,
     pacing: leaguePacing,
+    maintenanceMode,
     exhibitionPitchMs,
     bootstrap: allowAdminBootstrap,
   });
@@ -134,8 +137,10 @@ export function buildApp({
       '/world',
       '/players',
       '/players/:id',
+      '/player/:id',
       '/cities/:id',
       '/teams',
+      '/teams/:id',
       '/sign-in',
       '/admin',
       '/admin/accounts',
@@ -148,8 +153,10 @@ export function buildApp({
       '/manage/leagues/:id',
       '/manage/players',
       '/manage/players/:player',
+      '/manage/teams',
       '/manage/teams/:id',
       '/manage/teams/:id/players/:player',
+      '/stats',
       '/scrub',
       '/scrub/players',
       '/leagues',

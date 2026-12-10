@@ -23,6 +23,7 @@ if (
 let stopping: Promise<void> | undefined;
 const app = buildApp({
   webRoot,
+  maintenanceMode: development && process.env.BASEBALL_MAINTENANCE === '1',
   dataDirectory: leagueDataDirectory(),
   allowAdminBootstrap: !development && /^(127\.0\.0\.1|::1|localhost)$/.test(host),
   exhibitionPitchMs,

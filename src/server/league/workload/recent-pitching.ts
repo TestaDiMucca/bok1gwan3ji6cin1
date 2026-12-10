@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { clubPlayerHistories } from '#server/league/workload/history/player-history';
 
 export function recentPitching(database: DatabaseSync, club: string): ReadonlyMap<string, number> {
   const rows = database
@@ -19,5 +20,11 @@ export function recentPitching(database: DatabaseSync, club: string): ReadonlyMa
   `,
     )
     .all(club, club, club) as { id: string; pitches: number }[];
-  return new Map(rows.map(({ id, pitches }) => [id, pitches]));
+  const pitches = new Map(rows.map(({ id, pitches }) => [id, pitches]));
+  for (const [id, history] of clubPlayerHistories(database, club))
+    pitches.set(
+      id,
+      history.slice(0, 3).reduce((sum, game) => sum + game.pitches, 0),
+    );
+  return pitches;
 }

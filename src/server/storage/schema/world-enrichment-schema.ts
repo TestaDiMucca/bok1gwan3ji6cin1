@@ -12,7 +12,7 @@ export function worldEnrichmentSchema(db: DatabaseSync) {
     ALTER TABLE world_cities ADD COLUMN locale_inherited INTEGER NOT NULL DEFAULT 1 CHECK(locale_inherited IN (0,1));
     ALTER TABLE world_cities ADD COLUMN mixed INTEGER NOT NULL DEFAULT 0 CHECK(mixed IN (0,1));
     ALTER TABLE world_cities ADD COLUMN scene TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(scene));
-    CREATE TABLE world_interests(id TEXT PRIMARY KEY,name TEXT NOT NULL,weight REAL NOT NULL CHECK(weight>=0),rarity TEXT NOT NULL CHECK(rarity IN ('veryCommon','common','rare','imported'))) STRICT;
+    CREATE TABLE world_interests(id TEXT PRIMARY KEY,name TEXT NOT NULL,weight REAL NOT NULL CHECK(weight>=0),rarity TEXT NOT NULL CHECK(rarity IN ('veryCommon','common','rare','veryRare','imported'))) STRICT;
     CREATE TABLE player_interest_imports(player_id TEXT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,original_text TEXT NOT NULL,interest_id TEXT NOT NULL REFERENCES world_interests(id)) STRICT;
     CREATE TABLE world_generation(id INTEGER PRIMARY KEY CHECK(id=1),cities_initialized INTEGER NOT NULL DEFAULT 0);
     INSERT INTO world_generation(id,cities_initialized) SELECT 1,CASE WHEN EXISTS(SELECT 1 FROM world_cities) OR EXISTS(SELECT 1 FROM teams) OR EXISTS(SELECT 1 FROM management_activity) THEN 1 ELSE 0 END;`);

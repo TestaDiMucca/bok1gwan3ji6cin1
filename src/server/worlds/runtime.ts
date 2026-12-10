@@ -12,6 +12,7 @@ type Installation = ReturnType<typeof openInstallation>;
 export interface RuntimeOptions {
   logger?: FastifyServerOptions['logger'];
   pacing?: LeaguePacing;
+  maintenanceMode?: boolean;
   exhibitionPitchMs: number;
   bootstrap: boolean;
 }
@@ -45,6 +46,7 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
       options.exhibitionPitchMs,
       (error) => child.log.error(error),
       context.world.status !== 'running',
+      options.maintenanceMode,
     );
     child.addHook('onClose', async () => {
       await host.close();

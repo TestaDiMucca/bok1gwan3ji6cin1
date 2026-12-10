@@ -12,6 +12,7 @@ import {
 } from '#simulation/rules/substitutions/position-eligibility';
 import { openWithLineup, StartingCardUnavailable, startingCard } from './starting-card.ts';
 import { emergencyStartingCard } from './emergency-card.ts';
+import type { StaffTuning } from '#simulation/models/manager-policy';
 import type { RotationWorkload } from '#server/league/workload/rotation-workload';
 
 interface ClubGame {
@@ -23,6 +24,7 @@ interface ClubGame {
   readonly nonDhHome?: boolean;
   readonly lineupWorkload?: LineupWorkload;
   readonly rotationWorkload?: RotationWorkload;
+  readonly staffTuning?: StaffTuning;
 }
 
 interface LeagueGame {
@@ -50,8 +52,14 @@ export function leagueGameInputs({
 }: LeagueGame) {
   const { designatedHitter: dh } = rules;
   const { awayCard, homeCard } = gameCards(
-    utilityClub(away, utilityEnabled),
-    utilityClub(home, utilityEnabled),
+    utilityClub(
+      { ...away, staffTuning: leagueTuningProfiles[tuningProfile].staff },
+      utilityEnabled,
+    ),
+    utilityClub(
+      { ...home, staffTuning: leagueTuningProfiles[tuningProfile].staff },
+      utilityEnabled,
+    ),
     engine,
     dh,
     phase,
@@ -190,6 +198,7 @@ function nextCard(
     pitcherBatting = new Map(),
     nonDhHome,
     rotationWorkload,
+    staffTuning,
   }: ClubGame,
   dh: boolean,
   prepareTraining: boolean,
@@ -210,7 +219,7 @@ function nextCard(
   };
   const slot = (gameNumber - 1) % Math.max(1, roster.rotation.length);
   try {
-    const club = startingCard(team, slot, dh, recentPitches, rotationWorkload);
+    const club = startingCard(team, slot, dh, recentPitches, rotationWorkload, staffTuning);
     if (club.lineup.length === 9) return { club, legal: true };
   } catch (error) {
     if (!(error instanceof StartingCardUnavailable)) throw error;

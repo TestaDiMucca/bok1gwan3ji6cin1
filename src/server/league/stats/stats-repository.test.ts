@@ -4,23 +4,110 @@ import { openLeagueDatabase } from '#server/storage/database';
 import { initializeLeague } from '#server/league/repository';
 import { divisionStandings, readPlayerStats } from './stats-repository.ts';
 
+it('aggregates intentional walks only with complete batting coverage', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 123, preset: 'short' });
+  const team = String(
+    db.prepare('SELECT home_team_id FROM scheduled_games LIMIT 1').get()?.home_team_id,
+  );
+  const ids = db
+    .prepare('SELECT id FROM scheduled_games WHERE home_team_id=? ORDER BY slate LIMIT 2')
+    .all(team)
+    .map(({ id }) => String(id));
+  const player = String(
+    db
+      .prepare("SELECT id FROM club_roster WHERE team_id=? AND role='batter' ORDER BY slot LIMIT 1")
+      .get(team)?.id,
+  );
+  const run = db.prepare(
+    "INSERT INTO league_game_runs(game_id,inputs,snapshot,cursor,status,inning,batting,away_runs,home_runs,away_hits,home_hits,away_errors,home_errors) VALUES (?,?,'{}',0,'final',9,'home',0,0,0,0,0,0)",
+  );
+  const result = db.prepare(
+    "INSERT INTO league_game_results(game_id,completed_at,box_score,home_runs_by_batter,detail_retained) VALUES (?,0,?,'{}',0)",
+  );
+  const write = (index: number, detail: object) => {
+    run.run(ids[index], JSON.stringify({ engine: 8 }));
+    result.run(
+      ids[index],
+      JSON.stringify({
+        home: {
+          batting: [
+            {
+              playerId: player,
+              atBats: 0,
+              hits: 0,
+              runs: 0,
+              runsBattedIn: 0,
+              walks: 1,
+              strikeouts: 0,
+            },
+          ],
+          details: { batting: { [player]: detail } },
+        },
+      }),
+    );
+  };
+  write(0, { intentionalWalks: 1 });
+  expect(readPlayerStats(db, 'continental-1', player)[0].batting?.intentionalWalks).toBe(1);
+  write(1, {});
+  expect(readPlayerStats(db, 'continental-1', player)[0].batting?.intentionalWalks).toBeNull();
+});
+
 it('sums incident pitching stats only when every game has coverage', () => {
   using db = openLeagueDatabase();
   initializeLeague(db, { seed: 123, preset: 'short' });
-  const team = String(db.prepare('SELECT home_team_id FROM scheduled_games LIMIT 1').get()?.home_team_id);
-  const ids = db.prepare('SELECT id FROM scheduled_games WHERE home_team_id=? ORDER BY slate LIMIT 2').all(team).map(({ id }) => String(id));
-  const player = String(db.prepare("SELECT id FROM club_roster WHERE team_id=? AND role='pitcher' ORDER BY slot LIMIT 1").get(team)?.id);
-  const pitch = { playerId: player, started: true, outs: 3, hits: 0, runs: 0, walks: 0, strikeouts: 1, pitches: 12, details: { earnedRuns: 0, hitBatters: 0, wildPitches: 2, balks: 1, pickoffs: 1 } };
-  const run = db.prepare("INSERT INTO league_game_runs(game_id,inputs,snapshot,cursor,status,inning,batting,away_runs,home_runs,away_hits,home_hits,away_errors,home_errors) VALUES (?,?,'{}',0,'final',9,'home',0,0,0,0,0,0)");
-  const result = db.prepare("INSERT INTO league_game_results(game_id,completed_at,box_score,home_runs_by_batter,detail_retained) VALUES (?,0,?,'{}',0)");
+  const team = String(
+    db.prepare('SELECT home_team_id FROM scheduled_games LIMIT 1').get()?.home_team_id,
+  );
+  const ids = db
+    .prepare('SELECT id FROM scheduled_games WHERE home_team_id=? ORDER BY slate LIMIT 2')
+    .all(team)
+    .map(({ id }) => String(id));
+  const player = String(
+    db
+      .prepare(
+        "SELECT id FROM club_roster WHERE team_id=? AND role='pitcher' ORDER BY slot LIMIT 1",
+      )
+      .get(team)?.id,
+  );
+  const pitch = {
+    playerId: player,
+    started: true,
+    outs: 3,
+    hits: 0,
+    runs: 0,
+    walks: 0,
+    strikeouts: 1,
+    pitches: 12,
+    details: { earnedRuns: 0, hitBatters: 0, wildPitches: 2, balks: 1, pickoffs: 1 },
+  };
+  const run = db.prepare(
+    "INSERT INTO league_game_runs(game_id,inputs,snapshot,cursor,status,inning,batting,away_runs,home_runs,away_hits,home_hits,away_errors,home_errors) VALUES (?,?,'{}',0,'final',9,'home',0,0,0,0,0,0)",
+  );
+  const result = db.prepare(
+    "INSERT INTO league_game_results(game_id,completed_at,box_score,home_runs_by_batter,detail_retained) VALUES (?,0,?,'{}',0)",
+  );
   const write = (index: number, version: number) => {
     run.run(ids[index], JSON.stringify({ engine: 7 }));
-    result.run(ids[index], JSON.stringify({ home: { batting: [], pitchingAppearances: [pitch], details: { scoringVersion: version } } }));
+    result.run(
+      ids[index],
+      JSON.stringify({
+        home: { batting: [], pitchingAppearances: [pitch], details: { scoringVersion: version } },
+      }),
+    );
   };
   write(0, 4);
-  expect(readPlayerStats(db, 'continental-1', player)[0].pitching).toMatchObject({ wildPitches: 2, balks: 1, pickoffs: 1 });
+  expect(readPlayerStats(db, 'continental-1', player)[0].pitching).toMatchObject({
+    wildPitches: 2,
+    balks: 1,
+    pickoffs: 1,
+  });
   write(1, 3);
-  expect(readPlayerStats(db, 'continental-1', player)[0].pitching).toMatchObject({ wildPitches: null, balks: null, pickoffs: null });
+  expect(readPlayerStats(db, 'continental-1', player)[0].pitching).toMatchObject({
+    wildPitches: null,
+    balks: null,
+    pickoffs: null,
+  });
 });
 
 it('orders clubs by games behind when they have played different numbers of games', () => {

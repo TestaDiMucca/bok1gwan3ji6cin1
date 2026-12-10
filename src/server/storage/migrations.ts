@@ -1,3 +1,18 @@
+import { managerStrategySchema } from '#server/storage/schema/strategy/manager-strategy-schema';
+import { interestRaritySchema } from '#server/storage/schema/interest-rarity-schema';
+import { varyCityPopulation } from '#server/cities/population/population';
+import { refreshMixedCities } from '#server/cities/repository';
+import { rebaseCityBudget } from '#server/offseason/finance/city-budget';
+import { cityBudgetFactor } from '#server/offseason/finance/allocation';
+import { readCity } from '#server/cities/repository';
+import type { LeagueClass } from '#models/league/classification';
+import type { SchedulingMode } from '#models/league/league';
+import { statsSchema } from '#server/storage/schema/stats-schema';
+import { offseasonFinanceSchema } from '#server/storage/schema/offseason/finance-schema';
+import { activateOffseason } from '#server/storage/schema/offseason/activation';
+import { offseasonMarketSchema } from '#server/storage/schema/offseason/market-schema';
+import { publicationSchema } from '#server/storage/schema/offseason/publication-schema';
+import { playerDebutSchema } from '#server/storage/schema/player-debut-schema';
 import {
   scrubSchema,
   scrubLineupSchema,
@@ -15,6 +30,7 @@ import { fieldPresentationSchema } from '#server/storage/schema/field-presentati
 import {
   clubUniformSchema,
   seasonBrandingSchema,
+  expandedJerseySchema,
 } from '#server/storage/schema/season-branding-schema';
 import { pitchingDecisionsSchema } from '#server/storage/schema/pitching-decisions-schema';
 import { addArtworkMetadata, artworkSchema } from '#server/storage/schema/artwork-schema';
@@ -311,6 +327,38 @@ export const migrations = [
    ALTER TABLE seasons ADD COLUMN scorer_version INTEGER NOT NULL DEFAULT 1 CHECK(scorer_version BETWEEN 1 AND 4);
    UPDATE seasons SET scorer_version=old_incident_scorer;
    ALTER TABLE seasons DROP COLUMN old_incident_scorer;`,
+  `ALTER TABLE seasons RENAME COLUMN engine TO old_walk_engine;
+   ALTER TABLE seasons ADD COLUMN engine INTEGER NOT NULL DEFAULT 1 CHECK(engine BETWEEN 1 AND 9);
+   UPDATE seasons SET engine=old_walk_engine;
+   ALTER TABLE seasons DROP COLUMN old_walk_engine;
+   ALTER TABLE seasons RENAME COLUMN scorer_version TO old_walk_scorer;
+   ALTER TABLE seasons ADD COLUMN scorer_version INTEGER NOT NULL DEFAULT 1 CHECK(scorer_version BETWEEN 1 AND 5);
+   UPDATE seasons SET scorer_version=old_walk_scorer;
+   ALTER TABLE seasons DROP COLUMN old_walk_scorer;`,
+  statsSchema,
+  playerDebutSchema,
+  `CREATE TABLE world_regions (id TEXT PRIMARY KEY, name TEXT NOT NULL, locale_weights TEXT NOT NULL CHECK(json_valid(locale_weights)), revision INTEGER NOT NULL DEFAULT 0) STRICT;`,
+  offseasonFinanceSchema,
+  activateOffseason,
+  scaleCityPopulations,
+  varyExistingCityPopulations,
+  expandedJerseySchema,
+  offseasonMarketSchema,
+  `CREATE TABLE league_catch_up (season_id TEXT PRIMARY KEY REFERENCES seasons(id) ON DELETE CASCADE, cutoff INTEGER NOT NULL) STRICT;`,
+  `ALTER TABLE leagues ADD COLUMN letter_logos INTEGER NOT NULL DEFAULT 0 CHECK(letter_logos IN (0,1));`,
+  `UPDATE seasons SET rules=json_set(rules,'$.playoffFormat','single-division-final-three')
+   WHERE schedule_published=1
+   AND number=(SELECT max(current.number) FROM seasons current WHERE current.league_id=seasons.league_id AND current.schedule_published=1)
+   AND NOT EXISTS (SELECT 1 FROM season_playoffs p WHERE p.season_id=seasons.id)
+   AND (SELECT count(*) FROM season_divisions d WHERE d.season_id=seasons.id)=1
+   AND (SELECT count(*) FROM season_clubs c WHERE c.season_id=seasons.id)=4;`,
+  publicationSchema,
+  `CREATE TABLE manager_stats_receipts(game_id TEXT PRIMARY KEY REFERENCES league_game_results(game_id) ON DELETE CASCADE) STRICT;
+   CREATE TABLE manager_stats(season_id TEXT NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,manager_id TEXT NOT NULL REFERENCES managers(id) ON DELETE CASCADE,phase TEXT NOT NULL CHECK(phase IN ('regular','postseason')),games INTEGER NOT NULL,wins INTEGER NOT NULL,losses INTEGER NOT NULL,opening_changes INTEGER NOT NULL,tactical_moves INTEGER NOT NULL,substitutions INTEGER NOT NULL,mandatory_changes INTEGER NOT NULL,PRIMARY KEY(season_id,team_id,manager_id,phase)) STRICT;
+   CREATE INDEX manager_stats_by_manager ON manager_stats(manager_id,season_id,team_id,phase);`,
+  managerStrategySchema,
+  interestRaritySchema,
+  `CREATE TABLE stats_situational_receipts(game_id TEXT PRIMARY KEY REFERENCES league_game_results(game_id) ON DELETE CASCADE) STRICT;`,
 ] as const;
 
 function repairLifecycleColumns(database: DatabaseSync): void {
@@ -331,10 +379,19 @@ function backfillSeasonNames(database: DatabaseSync): void {
     'ALTER TABLE seasons ADD COLUMN display_name TEXT; ALTER TABLE seasons ADD COLUMN abbreviation TEXT;',
   );
   const update = database.prepare('UPDATE seasons SET display_name=?, abbreviation=? WHERE id=?');
-  for (const { id, seed } of database.prepare('SELECT id,seed FROM seasons').all()) {
-    const { name, abbreviation } = generateSeasonName(String(id), Number(seed));
+  for (const { id, seed, scheduling_mode, opening_date } of database
+    .prepare('SELECT id,seed,scheduling_mode,opening_date FROM seasons')
+    .all()) {
+    const mode = schedulingMode(scheduling_mode);
+    const openingDate = typeof opening_date === 'string' ? opening_date : null;
+    const { name, abbreviation } = generateSeasonName(String(id), Number(seed), mode, openingDate);
     update.run(name, abbreviation, id);
   }
+}
+
+function schedulingMode(value: unknown): SchedulingMode {
+  if (value === 'constant' || value === 'real-time' || value === 'monthly') return value;
+  throw new Error(`Invalid stored scheduling mode: ${String(value)}.`);
 }
 
 function addScheduleLineScores(database: DatabaseSync): void {
@@ -361,4 +418,50 @@ function repairManagerCredits(database: DatabaseSync): void {
       'ALTER TABLE league_game_results ADD COLUMN manager_moves TEXT CHECK(manager_moves IS NULL OR json_valid(manager_moves))',
     );
   }
+}
+
+function scaleCityPopulations(database: DatabaseSync): void {
+  database.exec(
+    'UPDATE world_cities SET population=max(1, CAST(population * 0.4 AS INTEGER)), revision=revision+1',
+  );
+  const teams = database
+    .prepare(
+      'SELECT t.id,t.city_id,l.classification FROM teams t JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id JOIN club_budgets b ON b.team_id=t.id WHERE t.city_id IS NOT NULL',
+    )
+    .all();
+  const update = database.prepare(
+    'UPDATE club_budgets SET annual_budget=max(1, CAST(round(annual_budget * ?) AS INTEGER)), revision=revision+1 WHERE team_id=?',
+  );
+  for (const team of teams) {
+    const city = readCity(database, String(team.city_id));
+    if (city) update.run(cityBudgetFactor(team.classification as LeagueClass, city), team.id);
+  }
+}
+
+function varyExistingCityPopulations(database: DatabaseSync): void {
+  const cities = database.prepare('SELECT id,population FROM world_cities ORDER BY id').all();
+  const update = database.prepare(
+    'UPDATE world_cities SET population=?,revision=revision+1 WHERE id=?',
+  );
+  const teams = database.prepare(
+    'SELECT t.id,l.classification FROM teams t JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id WHERE t.city_id=?',
+  );
+  for (const row of cities) {
+    const id = String(row.id);
+    const before = readCity(database, id)!;
+    const population = varyCityPopulation(Number(row.population), id);
+    if (population === before.population) continue;
+    update.run(population, id);
+    const after = readCity(database, id)!;
+    for (const team of teams.all(id)) {
+      const classification = team.classification as LeagueClass;
+      rebaseCityBudget(
+        database,
+        String(team.id),
+        { classification, city: before },
+        { classification, city: after },
+      );
+    }
+  }
+  refreshMixedCities(database);
 }

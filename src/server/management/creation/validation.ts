@@ -1,3 +1,4 @@
+import { jerseyStyles } from '#models/artwork';
 import type { CreationPlayer, CreationTeam, LeagueCreation } from '#models/league/creation';
 import type { SeasonDraft } from '#models/management';
 import { schedulingModes } from '#models/league/league';
@@ -52,7 +53,7 @@ function team(input: unknown): CreationTeam {
     invalid('Choose a supported club style.');
   if (
     !['1', '2'].includes(String(row.capStyle)) ||
-    !['1', '2', '3'].includes(String(row.jerseyStyle))
+    !jerseyStyles.some((style) => style === row.jerseyStyle)
   )
     invalid('Choose supported uniforms.');
   const players = list(row.players, 64).map(player);
@@ -115,6 +116,8 @@ export function validateCreation(input: unknown): LeagueCreation {
   if (row.accent !== 'forest' && row.accent !== 'coast')
     invalid('Choose a supported league accent.');
   if (typeof row.portraitCaps !== 'boolean') invalid('Choose whether players wear caps.');
+  if (row.defaultLetterLogos !== undefined && typeof row.defaultLetterLogos !== 'boolean')
+    invalid('Choose whether to use default letter logos.');
   const divisions = list(row.divisions, 4).map((input) => {
     const row = object(input);
     return { id: text(row.id), name: text(row.name) };
@@ -141,6 +144,7 @@ export function validateCreation(input: unknown): LeagueCreation {
     color: displayColor(row.color),
     logoId: row.logoId === null ? null : text(row.logoId),
     portraitCaps: row.portraitCaps,
+    defaultLetterLogos: row.defaultLetterLogos === true,
     divisions,
     teams,
     season: season(row.season),

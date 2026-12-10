@@ -1,14 +1,19 @@
+import { defaultLetterLogo } from '#server/management/artwork/letter-logo';
+import { isLetterLogo } from '#helpers/letter-logo';
 import { cityCanHost, type LeagueClass } from '#models/league/classification';
+import { closeClubFinance } from '#server/offseason/finance/maintenance';
 import { changeClassification, parseClass, parseMotto } from './classification.ts';
 import { detachClubInjuries } from '#server/players/injury-membership';
 import { clubManagerOptions, createClubManagers } from '#server/league/managers/assignments';
+import { clubStyles } from '#data/generation/league-defaults';
 import { generateClubColors } from '#data/generation/club-colors';
 import { artworkSelection } from '#server/management/artwork/artwork';
-import { randomFor, sampleDistinct } from '#helpers/generation/selection';
+import { pick, randomFor, sampleDistinct } from '#helpers/generation/selection';
 import { localizedClubNames } from '#data/generation/localized-club-names';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ManagedTeam } from '#models/management';
+import type { ClubStyle } from '#models/league/league';
 import { capStyles, jerseyStyles } from '#models/artwork';
 import { generateLeague } from '#server/seeding/league';
 import { generateWorldRoster } from '#server/seeding/players/world-roster';
@@ -21,7 +26,7 @@ import { leagueCities } from './league-cities.ts';
 import { compatibleLeagueDraft } from './compatible.ts';
 
 const clubQuery = `SELECT t.id,t.name,t.abbreviation,t.park,t.city_id AS cityId,t.primary_color AS primaryColor,
-  t.secondary_color AS secondaryColor,t.logo_id AS logoId,t.revision,d.league_id AS leagueId,l.portrait_caps AS portraitCaps,
+  t.secondary_color AS secondaryColor,t.logo_id AS logoId,t.revision,d.league_id AS leagueId,l.portrait_caps AS portraitCaps,l.letter_logos AS defaultLetterLogos,
   t.cap_style AS capStyle,t.jersey_style AS jerseyStyle,t.motto,l.classification,(l.class_locked=0) AS setupOpen
   FROM teams t JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id`;
 
@@ -35,6 +40,7 @@ export function managedTeams(db: DatabaseSync, leagueId: string): ManagedTeam[] 
           ...row,
           managerOptions: clubManagerOptions(db, String(row.id)),
           portraitCaps: Boolean(row.portraitCaps),
+          defaultLetterLogos: Boolean(row.defaultLetterLogos),
           setupOpen: Boolean(row.setupOpen),
         }) as unknown as ManagedTeam,
     );
@@ -46,6 +52,7 @@ export function managedTeam(db: DatabaseSync, id: string): ManagedTeam {
   return {
     ...team,
     portraitCaps: Boolean(team.portraitCaps),
+    defaultLetterLogos: Boolean(team.defaultLetterLogos),
     setupOpen: Boolean(team.setupOpen),
     managerOptions: clubManagerOptions(db, id),
   };
@@ -327,9 +334,11 @@ function insertTeam(
     conflict('That club abbreviation is already used.');
   const city = readCity(db, config.cityId)!;
   const id = randomUUID();
+  const style = pick(Object.keys(clubStyles) as ClubStyle[], randomFor(seed, 'club-style'));
+  const jerseyStyle = pick(jerseyStyles, randomFor(seed, 'club-jersey'));
   db.prepare(
-    `INSERT INTO teams (id,division_id,ordinal,name,location,abbreviation,park,style,time_zone,city_id,primary_color,secondary_color)
-    VALUES (?,?,(SELECT coalesce(max(ordinal),0)+1 FROM teams WHERE division_id=?),?,?,?,?,'balanced',?,?,?,?)`,
+    `INSERT INTO teams (id,division_id,ordinal,name,location,abbreviation,park,style,time_zone,city_id,primary_color,secondary_color,jersey_style)
+    VALUES (?,?,(SELECT coalesce(max(ordinal),0)+1 FROM teams WHERE division_id=?),?,?,?,?,?,?,?,?,?,?)`,
   ).run(
     id,
     divisionId,
@@ -338,16 +347,24 @@ function insertTeam(
     city.name,
     config.abbreviation,
     config.park,
+    style,
     readWorld(db).timeZone,
     city.id,
     config.primaryColor,
     config.secondaryColor,
+    jerseyStyle,
   );
-  db.prepare('UPDATE teams SET motto=? WHERE id=?').run(config.motto ?? '', id);
-  createClubManagers(db, id, seed, locale);
-  const roster = generateWorldRoster(db, id, seed, 'balanced', locale);
+  const defaults = db
+    .prepare(
+      'SELECT l.letter_logos AS enabled FROM divisions d JOIN leagues l ON l.id=d.league_id WHERE d.id=?',
+    )
+    .get(divisionId);
+  const logo = defaults?.enabled ? defaultLetterLogo(db, config.name) : null;
+  db.prepare('UPDATE teams SET motto=?,logo_id=? WHERE id=?').run(config.motto ?? '', logo, id);
+  const managerId = createClubManagers(db, id, seed, locale);
+  const roster = generateWorldRoster(db, id, seed, style, locale);
   insertRosterPlayers(db, id, roster.lineup, roster.rotation, roster.bench, roster.bullpen);
-  return { id, cityId: city.id };
+  return { id, cityId: city.id, managerId };
 }
 
 export function saveManagedTeam(db: DatabaseSync, id: string, input: unknown) {
@@ -362,7 +379,11 @@ export function saveManagedTeam(db: DatabaseSync, id: string, input: unknown) {
     )
       conflict('That club abbreviation is already used.');
     stageClubPlacement(db, club, config.cityId, row.divisionId, row.draftRevision, row.managerId);
-    const logo = artworkSelection(db, 'logo', row.logoId, club.logoId);
+    const selected = artworkSelection(db, 'logo', row.logoId, club.logoId);
+    const logo =
+      club.defaultLetterLogos && (!selected || isLetterLogo(selected))
+        ? defaultLetterLogo(db, config.name)
+        : selected;
     const cap = uniformStyle(row.capStyle, club.capStyle, capStyles);
     const jersey = uniformStyle(row.jerseyStyle, club.jerseyStyle, jerseyStyles);
     db.prepare(
@@ -452,8 +473,18 @@ export function removeTeam(db: DatabaseSync, id: string, revision: unknown) {
         teams: division.teams.filter((team) => team.id !== id),
       })),
     });
-    if (db.prepare('SELECT 1 FROM season_clubs WHERE team_id=? LIMIT 1').get(id))
+    if (db.prepare('SELECT 1 FROM season_clubs WHERE team_id=? LIMIT 1').get(id)) {
+      const latest = db
+        .prepare(
+          `SELECT p.champion_team_id FROM season_clubs sc JOIN seasons s ON s.id=sc.season_id
+        LEFT JOIN season_playoffs p ON p.season_id=s.id WHERE sc.team_id=? ORDER BY s.rowid DESC LIMIT 1`,
+        )
+        .get(id);
+      // Removing a club from the next draft must not empty its current playing roster.
+      if (latest?.champion_team_id) closeClubFinance(db, id, 'removed-from-league', Date.now());
       return { archived: true };
+    }
+    closeClubFinance(db, id, 'deleted-draft-club', Date.now(), true);
     detachClubInjuries(db, id);
     db.prepare('DELETE FROM player_memberships WHERE team_id=?').run(id);
     db.prepare('DELETE FROM teams WHERE id=?').run(id);
@@ -472,12 +503,19 @@ export function removeLeague(db: DatabaseSync, id: string, revision: unknown) {
     )
       conflict('Remove this league from its partner draft first.');
     if (league.season !== null) {
-      if (!league.canPublish) conflict('Finish the current season before archiving the league.');
+      if (!league.canPublish && !league.offseason)
+        conflict('Finish the current season before archiving the league.');
+      for (const team of managedTeams(db, id))
+        closeClubFinance(db, team.id, 'archived-league', Date.now());
+      db.prepare(
+        "UPDATE offseason_windows SET phase='published',paused=1,revision=revision+1,next_due=NULL,blocked_reason='League archived.' WHERE league_id=?",
+      ).run(id);
       db.prepare('UPDATE leagues SET archived=1,revision=revision+1 WHERE id=?').run(id);
       return 'Archived league';
     }
     const teams = managedTeams(db, id);
     for (const team of teams) {
+      closeClubFinance(db, team.id, 'deleted-draft-league', Date.now(), true);
       detachClubInjuries(db, String(team.id));
       db.prepare('DELETE FROM player_memberships WHERE team_id=?').run(String(team.id));
       db.prepare('DELETE FROM teams WHERE id=?').run(String(team.id));

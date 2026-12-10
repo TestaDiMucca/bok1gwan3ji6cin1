@@ -1,4 +1,5 @@
 import { initializeReadiness } from '#server/players/readiness/repository';
+import { initializeTeamFinance } from '#server/offseason/finance/bootstrap';
 import type { LeagueClass } from '#models/league/classification';
 import { defaultMeasurements, fillPortraitDefaults } from '#server/management/portraits';
 import type { DatabaseSync } from 'node:sqlite';
@@ -53,6 +54,7 @@ export function insertRosterPlayers(
       } else insert.run(player.id, teamId, role, offset + index + 1, JSON.stringify(profile));
     });
   }
+  if (world) initializeTeamFinance(database, teamId);
 }
 
 export function backfillReserves(database: DatabaseSync): void {

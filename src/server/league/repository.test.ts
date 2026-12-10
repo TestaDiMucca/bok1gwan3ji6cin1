@@ -3,7 +3,12 @@ import { seedLegacyLeague } from '#server/storage/legacy-league-fixture';
 import { migrations } from '#server/storage/migrations';
 import { expect, it } from 'vitest';
 import { applyMigrations, openLeagueDatabase } from '#server/storage/database';
-import { initializeLeague, initializeStandaloneLeagues, readLeague } from './repository.ts';
+import {
+  initializeInterleague,
+  initializeLeague,
+  initializeStandaloneLeagues,
+  readLeague,
+} from './repository.ts';
 
 it('adds reserves to a previous save without changing its original roster or schedule', () => {
   const database = new DatabaseSync(':memory:');
@@ -64,6 +69,9 @@ it('publishes the roster and schedule together and can retry a failed setup', ()
     expect(initializeLeague(database, options).created).toBe(true);
     expect(readLeague(database)?.upcoming).toMatchObject({ number: 1, totalSlates: 6 });
     expect(database.prepare('SELECT count(*) AS count FROM scheduled_games').get()?.count).toBe(30);
+    expect(
+      database.prepare('SELECT count(DISTINCT jersey_style) AS count FROM teams').get()?.count,
+    ).toBeGreaterThan(1);
   } finally {
     database.close();
   }
@@ -92,4 +100,25 @@ it('provisions two standalone presets and retains a previously opened Continenta
   } finally {
     database.close();
   }
+});
+
+it('returns the previous game day and its interleague companion', () => {
+  using database = openLeagueDatabase();
+  initializeInterleague(database, { seed: 2000, preset: 'full' });
+
+  const first = readLeague(database, 'continental')!;
+  expect(first.previous).toBeUndefined();
+  expect(first.season.interleagueCompanions).toEqual([
+    { id: 'coastal', name: 'Coastal Baseball League' },
+  ]);
+
+  database
+    .prepare(
+      'INSERT INTO league_clock(season_id,slate,resume_at) VALUES (?,2,0) ON CONFLICT(season_id) DO UPDATE SET slate=2',
+    )
+    .run(first.season.id);
+  expect(readLeague(database, 'continental')?.previous).toMatchObject({
+    number: 1,
+    totalSlates: first.upcoming?.totalSlates,
+  });
 });

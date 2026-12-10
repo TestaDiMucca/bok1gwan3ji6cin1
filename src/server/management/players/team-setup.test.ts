@@ -23,6 +23,13 @@ it('adds generated and unsigned reserves without replacing starters or permanent
   });
   expect(db.prepare('SELECT player FROM players WHERE id=?').get(unsigned.id)).toEqual(profile);
   expect(
+    db
+      .prepare(
+        "SELECT team_id,salary,seasons FROM player_contracts WHERE player_id=? AND status='active'",
+      )
+      .get(unsigned.id),
+  ).toMatchObject({ team_id: team.id, salary: 5, seasons: 1 });
+  expect(
     Number(db.prepare('SELECT slot FROM club_roster WHERE id=?').get(unsigned.id)?.slot),
   ).toBeGreaterThan(9);
   const created = addSetupPlayer(db, team.id, {

@@ -286,11 +286,15 @@ export function readScheduleWindow(
   now = Date.now(),
 ): LeagueScheduleWindow | undefined {
   const totalSlates = scheduleLength(database, seasonId);
-  const current = readClock(database, seasonId)?.slate ?? 1;
+  const clockSlate = readClock(database, seasonId)?.slate ?? 1;
   const { slate, teamId } = selection;
   if (slate !== undefined && slate > totalSlates) return undefined;
-  const view = slate === undefined ? selection.view : viewForSlate(slate, current);
-  const [start, end] = viewBounds(view, current, totalSlates);
+  const view = slate === undefined ? selection.view : viewForSlate(slate, clockSlate);
+  const boundsSlate =
+    view === 'current'
+      ? (slate ?? currentScheduleSlate(database, seasonId, clockSlate, totalSlates, now))
+      : clockSlate;
+  const [start, end] = viewBounds(view, boundsSlate, totalSlates);
   const totalPages = Math.max(0, Math.ceil((end - start + 1) / slatesPerPage));
   const offset =
     slate === undefined
@@ -302,16 +306,39 @@ export function readScheduleWindow(
   if (number > Math.max(1, totalPages)) return undefined;
   const details = { view, number, totalPages, totalSlates };
   if (!totalPages) return { ...details, slates: [] };
-  const highest =
-    view === 'past'
-      ? end - (number - 1) * slatesPerPage
-      : Math.min(end, start + number * slatesPerPage - 1);
-  const lowest =
-    view === 'past'
-      ? Math.max(start, highest - slatesPerPage + 1)
-      : start + (number - 1) * slatesPerPage;
+  const { lowest, highest } = schedulePageRange(view, number, start, end);
   const slates = readSlateRange(database, seasonId, lowest, highest, totalSlates, teamId, now);
   return { ...details, slates: view === 'past' ? slates.reverse() : slates };
+}
+
+function schedulePageRange(view: ScheduleView, number: number, start: number, end: number) {
+  if (view === 'past') {
+    const highest = end - (number - 1) * slatesPerPage;
+    return { highest, lowest: Math.max(start, highest - slatesPerPage + 1) };
+  }
+  const lowest = start + (number - 1) * slatesPerPage;
+  return { lowest, highest: Math.min(end, start + number * slatesPerPage - 1) };
+}
+
+function currentScheduleSlate(
+  database: DatabaseSync,
+  seasonId: string,
+  clockSlate: number,
+  totalSlates: number,
+  now: number,
+) {
+  const next = Math.max(1, Math.min(clockSlate, totalSlates));
+  if (next === 1) return next;
+  const row = database
+    .prepare(
+      `SELECT min(g.scheduled_at) AS scheduledAt,count(r.game_id) AS started
+       FROM season_schedule g LEFT JOIN league_game_runs r ON r.game_id=g.id
+       WHERE g.calendar_season_id=? AND g.slate=?`,
+    )
+    .get(seasonId, next) as { scheduledAt: number | null; started: number };
+  if (row.started > 0 || (row.scheduledAt !== null && row.scheduledAt - now <= 6 * 60 * 60 * 1000))
+    return next;
+  return next - 1;
 }
 
 function viewForSlate(slate: number, current: number): ScheduleView {
@@ -363,6 +390,7 @@ export function readTeamGames(
   seasonId: string,
   teamId: string,
   final: boolean,
+  cachedRecords?: Map<string, SeasonRecord>,
 ): LeagueScheduledGame[] {
   const predicate = final ? "r.status = 'final'" : "r.status IS NOT 'final'";
   const order = final ? 'g.slate DESC, g.calendar_slot DESC' : 'g.slate, g.calendar_slot';
@@ -373,11 +401,14 @@ export function readTeamGames(
   `,
     )
     .all(seasonId, teamId, teamId) as unknown as GameRow[];
-  const records = calendarRecords(database, seasonId);
+  const records = cachedRecords ?? calendarRecords(database, seasonId);
   return rows.map((row) => gameFromRow(row, records, database));
 }
 
-function calendarRecords(database: DatabaseSync, seasonId: string): Map<string, SeasonRecord> {
+export function calendarRecords(
+  database: DatabaseSync,
+  seasonId: string,
+): Map<string, SeasonRecord> {
   const records = readRecords(database, seasonId);
   const partner = database
     .prepare('SELECT partner_season_id AS id FROM seasons WHERE id = ?')

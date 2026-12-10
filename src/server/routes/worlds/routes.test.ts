@@ -52,8 +52,8 @@ it('creates cities-only worlds live, scopes editor grants, pauses/resumes, and d
     const prefix = `/api/worlds/${world.id}`;
     const data = (await app.inject(`${prefix}/world`)).json();
     expect(data.name).toBe('Fresh World');
-    expect(data.cities.length).toBeGreaterThanOrEqual(45);
-    expect(data.cities.length).toBeLessThanOrEqual(50);
+    expect(data.cities.length).toBeGreaterThanOrEqual(36);
+    expect(data.cities.length).toBeLessThanOrEqual(40);
     expect((await app.inject(`${prefix}/leagues`)).json()).toEqual([]);
     expect(
       (await app.inject({ url: `${prefix}/manage/world`, headers: session.editor })).statusCode,
@@ -197,12 +197,47 @@ it('validates, seeds, and reloads a world with custom land and decorative shapes
         400,
       );
     }
-    const created = await request('/api/installation/worlds', { name: 'Custom', seed: 93, svg });
+    const cities = [
+      { name: 'Harbor', x: 100, y: 100, tier: 'topLevel' },
+      { name: 'Village', x: 200, y: 100, tier: 'moonLevel' },
+    ];
+    expect(
+      (
+        await request('/api/installation/worlds', {
+          name: 'Invalid',
+          seed: 93,
+          svg,
+          cities: [{ ...cities[0], x: 0 }],
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await request('/api/installation/worlds', {
+          name: 'Invalid',
+          seed: 93,
+          svg,
+          cities: [{ ...cities[0], tier: 'unknown' }],
+        })
+      ).statusCode,
+    ).toBe(400);
+    const created = await request('/api/installation/worlds', {
+      name: 'Custom',
+      seed: 93,
+      svg,
+      cities,
+    });
     expect(created.statusCode).toBe(201);
     const id = created.json().id;
     const map = (await app.inject(`/api/worlds/${id}/world`)).json();
     expect(map.map.land).toEqual(preview.json().land);
-    expect(map.cities.length).toBeGreaterThanOrEqual(45);
+    expect(map.cities.length).toBeGreaterThan(cities.length);
+    expect(map.cities).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'Harbor', x: 100, y: 100, tier: 'topLevel' }),
+        expect.objectContaining({ name: 'Village', x: 200, y: 100, tier: 'moonLevel' }),
+      ]),
+    );
     expect(
       map.cities.every(
         ({ x, y }: { x: number; y: number }) => x >= 20 && x < 920 && y >= 20 && y < 460,
@@ -213,6 +248,83 @@ it('validates, seeds, and reloads a world with custom land and decorative shapes
     const restarted = (await app.inject(`/api/worlds/${id}/world`)).json();
     expect(restarted.map).toEqual(map.map);
     expect(restarted.cities).toEqual(map.cities);
+  } finally {
+    await app.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it('allows a new world to skip automatic city generation', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'world-admin-no-cities-'));
+  const session = setup(directory);
+  const app = buildApp({ dataDirectory: directory });
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/installation/worlds',
+      headers: session.admin,
+      payload: { name: 'Quiet World', seed: 44, generateCities: false },
+    });
+    expect(response.statusCode).toBe(201);
+    const world = response.json();
+    const data = await app.inject(`/api/worlds/${world.id}/world`);
+    expect(data.json().cities).toEqual([]);
+  } finally {
+    await app.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it('returns a safe SVG preview with the location of an invalid land intersection', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'world-map-diagnostic-'));
+  const session = setup(directory);
+  const app = buildApp({ dataDirectory: directory });
+  try {
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480"><g id="land"><path d="M20 20 L100 100 L100 20 L20 100 Z"/></g></svg>';
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/installation/world-map/preview',
+      headers: session.admin,
+      payload: { svg },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({
+      error: expect.stringContaining('cross'),
+      preview: { location: { x: 48, y: 48, width: 24, height: 24 } },
+    });
+    expect(response.json().preview.svg).toContain('<path');
+    const unsafe = await app.inject({
+      method: 'POST',
+      url: '/api/installation/world-map/preview',
+      headers: session.admin,
+      payload: { svg: svg.replace('</svg>', '<script>alert(1)</script></svg>') },
+    });
+    expect(unsafe.statusCode).toBe(400);
+    expect(unsafe.json().preview).toBeUndefined();
+  } finally {
+    await app.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it('starts maintenance mode without advancing games or changing the saved world state', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'world-maintenance-mode-'));
+  setup(directory);
+  const app = buildApp({
+    dataDirectory: directory,
+    maintenanceMode: true,
+    leaguePacing: { pitchMs: 0, slatePauseMs: 0 },
+  });
+  try {
+    await app.ready();
+    expect((await app.inject('/api/worlds')).json()[0].status).toBe('running');
+    expect((await app.inject('/api/league')).json().season.progress.state).toBe('paused');
+    expect((await app.inject({ method: 'POST', url: '/api/exhibition/start' })).statusCode).toBe(
+      409,
+    );
+    using db = openLeagueDatabase(directory);
+    expect(db.prepare('SELECT count(*) AS n FROM league_game_runs').get()?.n).toBe(0);
   } finally {
     await app.close();
     rmSync(directory, { recursive: true, force: true });

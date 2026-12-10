@@ -104,7 +104,8 @@ it('preserves the recorded engine and pins legacy scoring when expanding the sea
       database.prepare('SELECT count(*) AS games FROM season_schedule').get()?.games,
     ).toBeGreaterThan(0);
     expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-    expect(() => database.exec('UPDATE seasons SET engine = 9')).toThrow();
+    expect(() => database.exec('UPDATE seasons SET engine = 10')).toThrow();
+    expect(() => database.exec('UPDATE seasons SET engine = 9, scorer_version = 5')).not.toThrow();
     expect(() => database.exec('UPDATE seasons SET engine = 8, scorer_version = 4')).not.toThrow();
     expect(() => database.exec('UPDATE seasons SET engine = 6, scorer_version = 3')).not.toThrow();
   } finally {

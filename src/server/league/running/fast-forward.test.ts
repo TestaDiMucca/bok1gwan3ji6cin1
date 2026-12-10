@@ -1,4 +1,5 @@
 import { readSeasonAppearanceForms } from '#server/league/analysis/season-appearances';
+import { round as advanceOffseasonRound } from '#server/offseason/market/tests/market-fixture';
 import { publishDraft, readDraft } from '#server/management/leagues/drafts';
 import { readSeason } from '#server/league/repository';
 import { readPlayerCareer } from '#server/league/stats/career/career-repository';
@@ -21,6 +22,7 @@ it('stops at the requested regular-season slate and then resumes through a champ
     using database = openLeagueDatabase(directory);
     const file = join(directory, 'world.sqlite');
     initializeLeague(database, { seed: 81, preset: 'short' });
+    database.exec('UPDATE player_contracts SET seasons=5');
     const advance = (limit: SimulationLimit) =>
       fastForwardLeague(database, file, {
         leagueId: 'continental',
@@ -73,6 +75,11 @@ it('stops at the requested regular-season slate and then resumes through a champ
       .get()?.total;
     expect(Number(beforeRollover)).toBeGreaterThan(0);
     const draft = readDraft(database, 'continental');
+    expect(() => publishDraft(database, 'continental', draft.revision, undefined)).toThrow(
+      'offseason market',
+    );
+    const marketStart = Date.now();
+    for (let i = 1; i <= 15; i++) advanceOffseasonRound(database, marketStart + i * 30000);
     expect(publishDraft(database, 'continental', draft.revision, undefined).season).toBe(2);
     expect(readSeason(database)?.number).toBe(2);
     expect(readPlayerCareer(database, String(evaluated[0].player_id))?.scouting).toBeUndefined();
@@ -251,3 +258,122 @@ it('advances both regular-season clocks and records each interleague game once w
     rmSync(directory, { recursive: true, force: true });
   }
 }, 12_000);
+
+it('advances a paired four-club slate once and resumes without duplicate results', async () => {
+  const { previewCreation } = await import('#server/management/creation/generation');
+  const { storeCreation } = await import('#server/management/creation/repository');
+  const { completeCreation } = await import('#server/management/creation/completion');
+  const { compatibleLeagueDraft } = await import('#server/management/leagues/compatible');
+  const directory = mkdtempSync(join(tmpdir(), 'baseball-isles-forward-'));
+  try {
+    using db = openLeagueDatabase(directory);
+    initializeLeague(db, { seed: 81, preset: 'short' });
+    db.exec("UPDATE world_cities SET host_override='topLevel'");
+    const create = (id: string, partnerId?: string, partnerRevision?: number) => {
+      const config = previewCreation(db, {
+        id,
+        seed: id === 'a' ? 91 : 92,
+        template: 'isles',
+        name: `Isles ${id}`,
+        classification: 'moon',
+        partnerLeagueId: partnerId,
+        partnerRevision,
+      });
+      const draft = storeCreation(db, id, 0, config);
+      return completeCreation(db, id, {
+        revision: draft.revision,
+        configuration: draft.configuration,
+      });
+    };
+    const first = create('a');
+    const second = create('b', first.id, compatibleLeagueDraft(db, first.id)!.revision);
+    const a = readDraft(db, first.id),
+      b = readDraft(db, second.id);
+    publishDraft(db, first.id, a.revision, b.revision);
+    const advance = () =>
+      fastForwardLeague(db, join(directory, 'world.sqlite'), {
+        leagueId: first.id,
+        limit: { kind: 'single-round', slate: 1 },
+        signal: new AbortController().signal,
+        slatePauseMs: 0,
+      });
+    expect(await advance()).toBe(4);
+    expect(readClock(db, `${first.id}-1`)?.slate).toBe(2);
+    expect(readClock(db, `${second.id}-1`)?.slate).toBe(2);
+    await expect(advance()).rejects.toThrow('no longer current');
+    expect(
+      Number(db.prepare('SELECT count(*) AS count FROM league_game_results').get()?.count),
+    ).toBe(4);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 20000);
+
+it('completes and restores a four-club season with one best-of-three final', async () => {
+  const { previewCreation } = await import('#server/management/creation/generation');
+  const { storeCreation } = await import('#server/management/creation/repository');
+  const { completeCreation } = await import('#server/management/creation/completion');
+  const { readLeague } = await import('#server/league/repository');
+  const { readLeagueBracket } = await import('#server/league/scheduling/playoff-repository');
+  const { seasonPlayoffFormat } = await import('#simulation/league/season-format');
+  const directory = mkdtempSync(join(tmpdir(), 'baseball-isles-final-'));
+  try {
+    using db = openLeagueDatabase(directory);
+    initializeLeague(db, { seed: 81, preset: 'short' });
+    db.exec("UPDATE world_cities SET host_override='topLevel'");
+    const config = previewCreation(db, {
+      id: 'isles',
+      seed: 93,
+      template: 'isles',
+      name: 'Isles',
+      classification: 'moon',
+    });
+    const creation = storeCreation(db, 'isles', 0, {
+      ...config,
+      season: { ...config.season, preset: 'short' },
+    });
+    const league = completeCreation(db, creation.id, {
+      revision: creation.revision,
+      configuration: creation.configuration,
+    });
+    const draft = readDraft(db, league.id);
+    publishDraft(db, league.id, draft.revision, undefined);
+    const season = readSeason(db, league.id)!;
+    expect(JSON.parse(season.rules).playoffFormat).toBe('single-division-final-three');
+    await fastForwardLeague(db, join(directory, 'world.sqlite'), {
+      leagueId: league.id,
+      limit: { kind: 'complete-season' },
+      signal: new AbortController().signal,
+      slatePauseMs: 0,
+    });
+    const bracket = readLeagueBracket(
+      db,
+      season.id,
+      seasonPlayoffFormat(season.preset, JSON.parse(season.rules)),
+    )!;
+    expect(bracket.seeds).toHaveLength(2);
+    expect(bracket.series).toHaveLength(1);
+    expect(bracket.series[0]).toMatchObject({ id: 'final', bestOf: 3 });
+    expect(bracket.champion).toBeDefined();
+    expect(bracket.series[0].games.length).toBeGreaterThanOrEqual(2);
+    expect(bracket.series[0].games.length).toBeLessThanOrEqual(3);
+    expect(readLeague(db, league.id)?.season.format.finalGames).toBe(3);
+    expect(
+      await fastForwardLeague(db, join(directory, 'world.sqlite'), {
+        leagueId: league.id,
+        limit: { kind: 'complete-season' },
+        signal: new AbortController().signal,
+        slatePauseMs: 0,
+      }),
+    ).toBe(0);
+    expect(
+      readLeagueBracket(
+        db,
+        season.id,
+        seasonPlayoffFormat(season.preset, JSON.parse(season.rules)),
+      ),
+    ).toEqual(bracket);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 20000);

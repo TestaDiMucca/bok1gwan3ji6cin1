@@ -1,4 +1,5 @@
 import type { WorldMapData } from '#models/world-map';
+import type { WorldDraftCity } from '#models/world';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { initializeWorldCities } from '#server/cities/seeding';
@@ -28,7 +29,12 @@ export function openInstallation(directory?: string) {
       throw error;
     }
   })();
-  function open(world: WorldSummary, map?: WorldMapData) {
+  function open(
+    world: WorldSummary,
+    map?: WorldMapData,
+    cities?: readonly WorldDraftCity[],
+    generateCities = true,
+  ) {
     const location = worldDirectory(root, world);
     const fresh = location ? !existsSync(join(location, 'world.sqlite')) : true;
     if (!world.isDefault && location) leases.set(world.id, acquireWorldLease(location));
@@ -38,7 +44,7 @@ export function openInstallation(directory?: string) {
         database
           .prepare('UPDATE world_settings SET name=?, map_data=?')
           .run(world.name, map ? JSON.stringify(map) : null);
-      initializeWorldCities(database, world.seed);
+      initializeWorldCities(database, world.seed, fresh ? cities : undefined, generateCities);
       importWorldAccounts(catalog, database, world.id, location);
       bindWorldAccounts(database, catalog, world.id);
       const context = { world, database, directory: location };

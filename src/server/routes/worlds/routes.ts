@@ -1,4 +1,4 @@
-import { parseWorldMap } from '#server/worlds/world-map';
+import { parseWorldMap, WorldMapValidationError } from '#server/worlds/world-map';
 import type { FastifyInstance } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import type { openInstallation } from '#server/worlds/installation';
@@ -8,6 +8,10 @@ import { listAccounts } from '#server/management/accounts';
 import { requireSession } from '#server/routes/management/auth';
 import { invalid, missing, object, validateText } from '#server/management/errors';
 import { inTransaction } from '#server/storage/database';
+import { onLand } from '#helpers/world-map';
+import { cityTiers, type CityTier } from '#models/world-enrichment';
+import type { WorldDraftCity } from '#models/world';
+import type { WorldMapData } from '#models/world-map';
 export function registerWorldAdministration(
   app: FastifyInstance,
   installation: ReturnType<typeof openInstallation>,
@@ -36,9 +40,15 @@ export function registerWorldAdministration(
         .all(),
     };
   });
-  app.post(`${path}/world-map/preview`, (req) => {
+  app.post(`${path}/world-map/preview`, (req, reply) => {
     requireSession(auth, req, true);
-    return parseWorldMap(object(req.body).svg);
+    try {
+      return parseWorldMap(object(req.body).svg);
+    } catch (error) {
+      if (error instanceof WorldMapValidationError)
+        return reply.code(400).send({ error: error.message, preview: error.preview });
+      throw error;
+    }
   });
   app.post(`${path}/worlds`, async (req, reply) => {
     requireSession(auth, req, true);
@@ -47,10 +57,14 @@ export function registerWorldAdministration(
     const seed = Number(input.seed);
     if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff)
       invalid('Choose a whole-number seed from 0 to 4294967295.');
+    const generateCities = input.generateCities === undefined ? true : input.generateCities;
+    if (typeof generateCities !== 'boolean')
+      invalid('Choose whether to generate additional cities automatically.');
     const map = input.svg === undefined ? undefined : parseWorldMap(input.svg);
+    const cities = worldCities(input.cities, map);
     const world = addCatalogWorld(installation.catalog, name, seed);
     try {
-      await manager.open(installation.open(world, map));
+      await manager.open(installation.open(world, map, cities, generateCities));
     } catch (error) {
       await manager.remove(world.id);
       throw error;
@@ -101,4 +115,30 @@ export function registerWorldAdministration(
     await manager.remove(world.id);
     return reply.code(204).send();
   });
+}
+
+function worldCities(input: unknown, map?: WorldMapData): WorldDraftCity[] | undefined {
+  if (input === undefined) return undefined;
+  if (!Array.isArray(input) || input.length > 256) invalid('Choose up to 256 cities.');
+  const cities = input.map((value) => {
+    const city = object(value);
+    if (
+      !Number.isSafeInteger(city.x) ||
+      !Number.isSafeInteger(city.y) ||
+      !onLand(Number(city.x), Number(city.y), map?.land)
+    )
+      invalid('Choose a location on land.');
+    if (!cityTiers.includes(city.tier as CityTier)) invalid('Choose a valid city rank.');
+    return {
+      name: validateText(city.name, 'city name'),
+      x: Number(city.x),
+      y: Number(city.y),
+      tier: city.tier as CityTier,
+    };
+  });
+  if (new Set(cities.map(({ name }) => name.toLocaleLowerCase('en'))).size !== cities.length)
+    invalid('City names must be distinct.');
+  if (new Set(cities.map(({ x, y }) => `${x},${y}`)).size !== cities.length)
+    invalid('Choose a different location for each city.');
+  return cities;
 }

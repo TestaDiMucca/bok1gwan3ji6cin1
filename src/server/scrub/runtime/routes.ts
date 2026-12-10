@@ -16,7 +16,7 @@ export function registerScrub(
     await host.scrubReady;
     return reply
       .header('cache-control', 'no-store')
-      .send(scrubOverview(db, now(), host.paused(), host.scrubFailed()));
+      .send(scrubOverview(db, now(), host.simulationsPaused(), host.scrubFailed()));
   });
   app.get('/api/manage/scrub', async (req) => {
     requireSession(db, req, true);

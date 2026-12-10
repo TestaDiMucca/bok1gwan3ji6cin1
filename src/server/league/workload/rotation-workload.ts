@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { clubPlayerHistories } from '#server/league/workload/history/player-history';
 import type { RotationPolicy } from '#simulation/models/lineup-policy';
 
 export interface RotationWorkload {
@@ -47,6 +48,21 @@ export function readRotationWorkload(
     // A short relief outing stays relevant without hiding the earlier start.
     if (!previous || (row.started && !previous.started && !isRested(row, policy, nextStart))) {
       outings.set(row.id, { gamesAgo: row.gamesAgo, at: row.at, started: Boolean(row.started) });
+    }
+  }
+  for (const [id, history] of clubPlayerHistories(database, club, season)) {
+    outings.delete(id);
+    const relevant = history
+      .slice(0, policy.minimumStartGap)
+      .flatMap((game, index) =>
+        game.pitches > 0 && (game.started || game.pitches >= policy.longOutingPitches)
+          ? [{ gamesAgo: index + 1, at: game.at, started: game.started }]
+          : [],
+      );
+    for (const row of relevant) {
+      const previous = outings.get(id);
+      if (!previous || (row.started && !previous.started && !isRested(row, policy, nextStart)))
+        outings.set(id, row);
     }
   }
   return { policy, nextStart, outings };

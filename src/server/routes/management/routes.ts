@@ -1,12 +1,15 @@
 import { registerLeagueCreations } from './league-creations.ts';
+import { registerOffseason } from '#server/routes/management/offseason/routes';
+import { registerPublicationRoutes } from '#server/routes/management/publication/routes';
+import { previewPublication } from '#server/management/publication/options';
+import { checkPublicationPreview } from '#server/management/publication/preview';
+import { saveRegion } from '#server/cities/regions/regions';
 import { addSetupPlayer } from '#server/management/players/team-setup';
 import { registerManagerManagement } from './managers.ts';
 import { registerArtworkManagement } from './artwork.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
 import type { HostPlayback } from '#server/league/running/host-playback';
-import { readSeason } from '#server/league/repository';
-import { readPlayerStats } from '#server/league/stats/stats-repository';
 import { activity } from '#server/management/accounts';
 import {
   createManagedLeague,
@@ -22,7 +25,6 @@ import {
 import {
   managedLeague,
   addDraftDivision,
-  previewDraft,
   publishDraft,
   readDraft,
   saveDraft,
@@ -87,6 +89,8 @@ export function registerManagement(
     registerArtworkManagement(scope, db);
     registerWorld(scope, db);
     registerLeagues(scope, db, host);
+    registerOffseason(scope, db, host);
+    registerPublicationRoutes(scope, db, host);
     registerClubs(scope, db);
     registerPlayerDirectory(scope, db);
     registerManagerManagement(scope, db);
@@ -104,6 +108,12 @@ function registerWorld(app: FastifyInstance, db: DatabaseSync) {
     const world = saveWorld(db, req.body);
     activity(db, account.username, 'Updated world', world.name);
     return world;
+  });
+  app.put<{ Params: Params }>(`${path}/regions/:id`, (req) => {
+    const { account } = requireSession(db, req, true);
+    const region = saveRegion(db, req.params.id, req.body);
+    activity(db, account.username, 'Updated region', region.name);
+    return region;
   });
   app.get<{ Querystring: { locale?: string; seed?: string } }>(`${path}/names`, (req) => {
     requireSession(db, req, true);
@@ -219,14 +229,17 @@ function registerLeagues(app: FastifyInstance, db: DatabaseSync, host: HostPlayb
     requireSession(db, req);
     const { draft } = readDraft(db, req.params.id);
     return {
-      ...previewDraft(db, req.params.id),
+      ...previewPublication(db, req.params.id, host.now()),
       partnerRevision: draft.partner ? readDraft(db, draft.partner).revision : null,
     };
   });
   app.post<{ Params: Params }>(`${path}/:id/publish`, (req, reply) => {
     const { account } = requireSession(db, req);
     const { revision, partnerRevision } = object(req.body);
-    const result = publishDraft(db, req.params.id, revision, partnerRevision);
+    const previewKey = object(req.body).previewKey;
+    if (typeof previewKey === 'string')
+      checkPublicationPreview(db, req.params.id, host.now(), null, previewKey);
+    const result = publishDraft(db, req.params.id, revision, partnerRevision, host.now());
     activity(db, account.username, 'Published season', req.params.id);
     return reply.code(201).send(result);
   });
@@ -244,14 +257,16 @@ function registerClubs(app: FastifyInstance, db: DatabaseSync) {
     requireSession(db, req);
     const team = managedTeam(db, req.params.id);
     const draft = readDraft(db, team.leagueId);
-    const season = readSeason(db, team.leagueId);
-    const stats = season
-      ? readPlayerStats(db, season.id).filter((player) => player.team.id === team.id)
-      : [];
     return {
       team,
+      currentManager: db
+        .prepare(
+          `SELECT m.id,m.name FROM season_managers a
+        JOIN seasons s ON s.id=a.season_id JOIN managers m ON m.id=a.manager_id
+        WHERE a.team_id=? AND s.schedule_published=1 ORDER BY s.number DESC LIMIT 1`,
+        )
+        .get(team.id),
       players: managedPlayers(db, team.id),
-      stats,
       draftRevision: draft.revision,
       draftManager: draft.draft.divisions
         .flatMap(({ teams }) => teams)

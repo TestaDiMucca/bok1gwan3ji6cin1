@@ -95,6 +95,27 @@ it('enforces SVG validation, quota, and two opt-in cleanup rounds', () => {
   expect(db.prepare('SELECT id FROM artwork').all()).toEqual([{ id }]);
 });
 
+it('accepts Inkscape logo styles while preserving safe paint order and rejecting unsafe content', () => {
+  using db = openLeagueDatabase();
+  const input = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" viewBox="0 0 112 128">
+    <defs/><sodipodi:namedview/>
+    <path d="M10 10h50v50z" style="font-size:66.6667px;font-family:Silom;-inkscape-font-specification:'Silom, Normal';fill:#e4ab56;stroke:#000000;stroke-width:7;stroke-linejoin:bevel;stroke-dasharray:none;paint-order:stroke markers fill"/>
+  </svg>`;
+  const { id, colors } = stageArtwork(db, { kind: 'logo', svg: input });
+  const saved = String(db.prepare('SELECT svg FROM artwork WHERE id=?').get(id)?.svg);
+  expect(colors).toContain('#e4ab56');
+  expect(saved).toContain('paint-order="stroke markers fill"');
+  expect(saved).toContain('stroke-dasharray="none"');
+  expect(saved).not.toContain('font-family');
+  expect(parseArtwork(saved, 'logo').svg).toBe(saved);
+  expect(() =>
+    stageArtwork(db, { kind: 'logo', svg: input.replace('Silom;', 'url(https://example.com);') }),
+  ).toThrow('self-contained SVG');
+  expect(() =>
+    stageArtwork(db, { kind: 'logo', svg: input.replace('<path', '<path onclick="alert(1)"') }),
+  ).toThrow('self-contained SVG');
+});
+
 it('backfills a missing portrait and a supported locale without replacing an existing height', () => {
   using db = openLeagueDatabase();
   db.prepare('INSERT INTO players(id,role,player) VALUES(?,?,?)').run(
@@ -138,4 +159,19 @@ it('retains logos referenced only by published seasons across cleanup and an in-
   expect(assets.has(unused)).toBe(false);
   expect(readSeason(db)?.logoId).toBe(leagueLogo);
   expect(readSeasonClubBranding(db, 'continental-1', 'north-1')?.logoId).toBe(clubLogo);
+});
+
+it('overrides only the jersey primary palette on a custom portrait', () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 128">' +
+    '<g data-uniform="cap"><path fill="#123456" data-fill="primary" d="M1 1h10v10z"/></g>' +
+    '<g data-uniform="jersey"><path fill="#123456" data-fill="primary" d="M1 20h10v10z"/><path fill="#abcdef" data-fill="secondary" d="M1 30h10v10z"/></g></svg>';
+  const rendered = parseArtwork(svg, 'portrait', {
+    primary: '#123456',
+    secondary: '#abcdef',
+    jerseyPrimary: '#e4eeed',
+  }).svg;
+  expect(rendered).toMatch(/fill="#123456"[^>]*data-fill="primary"/);
+  expect(rendered).toMatch(/fill="#e4eeed"[^>]*data-fill="primary"/);
+  expect(rendered).toMatch(/fill="#abcdef"[^>]*data-fill="secondary"/);
 });

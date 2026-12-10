@@ -1,0 +1,139 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { DatabaseSync } from 'node:sqlite';
+import type { createWriteQueue } from '#server/storage/write-queue';
+import { monthlyRolloverCandidates } from './monthly-rollover.ts';
+import { publicationCandidates } from '#server/management/publication/requests';
+import { missingWindows } from './repository.ts';
+
+export function startOffseasonRunner(
+  db: DatabaseSync,
+  writer: Pick<ReturnType<typeof createWriteQueue>, 'write'>,
+  now: () => number,
+  onError: (error: unknown) => void,
+) {
+  const abort = new AbortController();
+  const wait = (ms: number) => sleep(ms, undefined, { signal: abort.signal });
+  let failure = false;
+  let nextRolloverScan = 0;
+  let rolloverCursor = 0;
+  let nextPublicationScan = 0,
+    publicationCursor = 0;
+  const done = run();
+  async function run() {
+    while (!abort.signal.aborted) {
+      try {
+        const missing = missingWindows(db);
+        if (missing.length) {
+          await writer.write(
+            missing.map((seasonId) => ({
+              offseason: { kind: 'open' as const, seasonId, now: now() },
+            })),
+          );
+        } else if (needsWork(db, now())) {
+          await writer.write([{ offseason: { kind: 'step', now: now() } }]);
+        } else if (now() >= nextPublicationScan) {
+          await scanPublications();
+        } else if (now() >= nextRolloverScan) {
+          nextRolloverScan = now() + 30_000;
+          const paused = Boolean(
+            db.prepare('SELECT paused FROM offseason_clock WHERE id=1').get()?.paused,
+          );
+          const candidates = paused ? [] : monthlyRolloverCandidates(db);
+          if (candidates.length) {
+            const selected = Array.from(
+              { length: Math.min(4, candidates.length) },
+              (_, index) => candidates[(rolloverCursor + index) % candidates.length],
+            );
+            rolloverCursor = (rolloverCursor + selected.length) % candidates.length;
+            await writer.write(
+              selected.map((leagueId) => ({ monthlyRollover: { leagueId, now: now() } })),
+            );
+          } else await wait(250);
+        } else await wait(250);
+        failure = false;
+      } catch (error) {
+        if (abort.signal.aborted) return;
+        failure = true;
+        onError(error);
+        const seasonIds = affectedWindows(db);
+        if (seasonIds.length) {
+          try {
+            await writer.write([{ offseason: { kind: 'block', seasonIds } }]);
+          } catch {
+            /* The next retry retains the committed operation. */
+          }
+        }
+        try {
+          await wait(1000);
+        } catch {
+          return;
+        }
+      }
+    }
+  }
+  async function scanPublications() {
+    nextPublicationScan = now() + 1000;
+    if (db.prepare('SELECT paused FROM offseason_clock WHERE id=1').get()?.paused) return;
+    const candidates = publicationCandidates(db);
+    if (!candidates.length) return;
+    const selected = Array.from(
+      { length: Math.min(4, candidates.length) },
+      (_, i) => candidates[(publicationCursor + i) % candidates.length],
+    );
+    publicationCursor = (publicationCursor + selected.length) % candidates.length;
+    await writer.write(
+      selected.map((id) => ({ publication: { kind: 'process' as const, id, now: now() } })),
+    );
+  }
+  return {
+    failed: () => failure,
+    close: async () => {
+      abort.abort();
+      await done;
+    },
+  };
+}
+
+function affectedWindows(db: DatabaseSync): string[] {
+  const clock = db.prepare('SELECT active_tick FROM offseason_clock WHERE id=1').get()!;
+  if (!clock.active_tick) return [];
+  const tick = clock.active_tick;
+  const club = db
+    .prepare(
+      'SELECT season_id FROM offseason_tick_clubs WHERE tick_id=? AND collected=0 ORDER BY team_id LIMIT 1',
+    )
+    .get(tick);
+  if (club) return [String(club.season_id)];
+  const person = db
+    .prepare(
+      "SELECT player_id FROM offseason_proposals WHERE tick_id=? AND status='pending' ORDER BY player_id LIMIT 1",
+    )
+    .get(tick);
+  if (person)
+    return db
+      .prepare(
+        "SELECT DISTINCT season_id FROM offseason_proposals WHERE tick_id=? AND player_id=? AND status='pending'",
+      )
+      .all(tick, person.player_id)
+      .map((row) => String(row.season_id));
+  const window = db
+    .prepare(
+      'SELECT season_id FROM offseason_tick_windows WHERE tick_id=? AND finished=0 ORDER BY season_id LIMIT 1',
+    )
+    .get(tick);
+  return window ? [String(window.season_id)] : [];
+}
+
+export function needsWork(db: DatabaseSync, now: number) {
+  const clock = db.prepare('SELECT * FROM offseason_clock WHERE id=1').get()!;
+  if (clock.paused) return false;
+  if (clock.active_tick) return true;
+  return Boolean(
+    db
+      .prepare(
+        `SELECT 1 FROM offseason_windows WHERE phase IN ('renewing','market')
+    AND (force_round=1 OR (paused=0 AND next_due<=?)) LIMIT 1`,
+      )
+      .get(now),
+  );
+}

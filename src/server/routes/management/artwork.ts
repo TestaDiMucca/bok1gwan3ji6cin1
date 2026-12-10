@@ -32,7 +32,7 @@ export function registerArtworkManagement(app: FastifyInstance, db: DatabaseSync
 export function registerArtwork(app: FastifyInstance, db: DatabaseSync, busy: () => boolean) {
   app.get<{
     Params: { id: string };
-    Querystring: { primary?: string; secondary?: string; cap?: string };
+    Querystring: { primary?: string; secondary?: string; cap?: string; jersey?: string };
   }>('/api/artwork/:id', ({ params, query }, reply) => {
     const row = db.prepare('SELECT svg,kind FROM artwork WHERE id=?').get(params.id);
     if (!row) return reply.code(404).send();
@@ -41,6 +41,7 @@ export function registerArtwork(app: FastifyInstance, db: DatabaseSync, busy: ()
     const { svg } = parseArtwork(String(row.svg), row.kind as ArtworkKind, {
       primary: color(query.primary),
       secondary: color(query.secondary),
+      jerseyPrimary: color(query.jersey),
       hideCap: query.cap === 'off',
       contrastBill: query.cap === 'contrast',
     });

@@ -76,7 +76,9 @@ export function stageArtwork(db: DatabaseSync, input: unknown) {
 export function recentArtwork(db: DatabaseSync, kind: unknown): UploadedArtwork[] {
   if (kind !== 'logo' && kind !== 'portrait') invalid('Choose a logo or portrait.');
   return db
-    .prepare('SELECT id,name,colors FROM artwork WHERE kind=? ORDER BY rowid DESC LIMIT 50')
+    .prepare(
+      "SELECT id,name,colors FROM artwork WHERE kind=? AND id NOT GLOB 'default-letter-[a-z]' ORDER BY rowid DESC LIMIT 50",
+    )
     .all(kind)
     .map((row) => ({
       id: String(row.id),
@@ -87,7 +89,7 @@ export function recentArtwork(db: DatabaseSync, kind: unknown): UploadedArtwork[
 
 function sanitize(svg: string, kind: ArtworkKind) {
   try {
-    return parseArtwork(svg, kind);
+    return parseArtwork(svg, kind, { ignoreUnknownStyles: kind === 'logo' });
   } catch (error) {
     if (error instanceof ArtworkFormatError) invalid(error.message);
     throw error;

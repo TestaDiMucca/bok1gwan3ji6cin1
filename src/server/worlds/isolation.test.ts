@@ -279,6 +279,20 @@ it('keeps another world running through pause, restart, constant-delay resume an
       payload: {},
     });
     expect(pause.statusCode).toBe(200);
+    const pausedLeague = (await app.inject('/api/worlds/default/league')).json();
+    expect(pausedLeague.season.progress.state).toBe('paused');
+    const pausedDirectory = (await app.inject('/api/worlds/default/leagues')).json();
+    expect(
+      pausedDirectory.find((league: { id: string }) => league.id === pausedLeague.id).season
+        .progress.state,
+    ).toBe('paused');
+    const otherLeague = (await app.inject(`/api/worlds/${second.id}/league`)).json();
+    expect(otherLeague.season.progress.state).not.toBe('paused');
+    const otherDirectory = (await app.inject(`/api/worlds/${second.id}/leagues`)).json();
+    expect(
+      otherDirectory.find((league: { id: string }) => league.id === otherLeague.id).season.progress
+        .state,
+    ).not.toBe('paused');
     const before = source
       .prepare(
         'SELECT game_id,cursor,inputs,next_play_at,stage_until FROM league_game_runs ORDER BY game_id',
@@ -301,6 +315,9 @@ it('keeps another world running through pause, restart, constant-delay resume an
     await app.close();
     app = buildApp(options);
     await app.ready();
+    expect((await app.inject('/api/worlds/default/league')).json().season.progress.state).toBe(
+      'paused',
+    );
     expect(
       source
         .prepare(
@@ -318,6 +335,14 @@ it('keeps another world running through pause, restart, constant-delay resume an
         })
       ).statusCode,
     ).toBe(200);
+    expect((await app.inject('/api/worlds/default/league')).json().season.progress.state).not.toBe(
+      'paused',
+    );
+    const resumedDirectory = (await app.inject('/api/worlds/default/leagues')).json();
+    expect(
+      resumedDirectory.find((league: { id: string }) => league.id === pausedLeague.id).season
+        .progress.state,
+    ).not.toBe('paused');
     const after = source
       .prepare(
         'SELECT game_id,cursor,inputs,next_play_at,stage_until FROM league_game_runs ORDER BY game_id',

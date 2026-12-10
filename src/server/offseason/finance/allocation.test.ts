@@ -1,0 +1,77 @@
+import { expect, it } from 'vitest';
+import { initialFinancialPolicy as policy } from '#data/offseason/financial-policy';
+import {
+  availableBudget,
+  cityBudgetFactor,
+  contractBuckets,
+  initialBudget,
+  initialTerms,
+} from './allocation.ts';
+
+it('assigns repeatable budgets, staggered terms and affordable initial salaries', () => {
+  for (const classification of ['sun', 'earth', 'moon'] as const) {
+    const budget = initialBudget('club', classification, policy);
+    expect(budget).toBeGreaterThanOrEqual(policy.baseBudgets[classification] * 0.9 - 0.5);
+    expect(budget).toBeLessThanOrEqual(policy.baseBudgets[classification] * 1.1 + 0.5);
+    const ids = Array.from({ length: 25 }, (_, index) => `player-${index}`);
+    const result = initialTerms('club', ids, budget, policy);
+    expect(initialTerms('club', ids.toReversed(), budget, policy)).toEqual(result);
+    expect(
+      result.contracts.every(
+        (contract) => contract.salary >= 5 && contract.seasons >= 1 && contract.seasons <= 5,
+      ),
+    ).toBe(true);
+    expect(new Set(result.contracts.map((contract) => contract.seasons)).size).toBeGreaterThan(1);
+    expect(result.contracts.reduce((sum, item) => sum + item.salary, 0)).toBe(
+      Math.floor(budget * 0.7),
+    );
+    expect(result.migrationException).toBe(0);
+  }
+  expect(
+    initialTerms(
+      'club',
+      Array.from({ length: 100 }, (_, i) => String(i)),
+      350,
+      policy,
+    ).migrationException,
+  ).toBe(150);
+});
+
+it('accounts for contracts and competing offer reservations in each club season', () => {
+  const guarantees = contractBuckets(3, 3, 10);
+  expect(guarantees).toEqual([
+    { clubSeasonOrdinal: 3, salary: 10 },
+    { clubSeasonOrdinal: 4, salary: 10 },
+    { clubSeasonOrdinal: 5, salary: 10 },
+  ]);
+  const offers = [{ startClubSeasonOrdinal: 4, seasons: 2, salary: 7 }];
+  expect(availableBudget(100, 3, guarantees, offers)).toBe(90);
+  expect(availableBudget(100, 4, guarantees, offers)).toBe(83);
+  expect(availableBudget(100, 6, guarantees, offers)).toBe(100);
+  expect(() => contractBuckets(1, 6, 5)).toThrow();
+});
+
+it('uses role, class compatibility and affinity in terms without changing payroll', () => {
+  const ids = Array.from({ length: 30 }, (_, i) => String(i));
+  const positive = new Map(ids.map((id) => [id, { starter: true, compatibility: 1, affinity: 1 }]));
+  const negative = new Map(
+    ids.map((id) => [id, { starter: false, compatibility: -1, affinity: 0 }]),
+  );
+  const favored = initialTerms('club', ids, 1000, policy, positive);
+  const other = initialTerms('club', ids, 1000, policy, negative);
+  expect(favored.contracts.map((c) => c.salary)).toEqual(other.contracts.map((c) => c.salary));
+  expect(favored.contracts.reduce((sum, c) => sum + c.seasons, 0)).toBeGreaterThan(
+    other.contracts.reduce((sum, c) => sum + c.seasons, 0),
+  );
+  expect(new Set(favored.contracts.map((c) => c.seasons)).size).toBeGreaterThan(1);
+});
+
+it('applies the lower-tier penalty in addition to population', () => {
+  const city = { population: 32000, hostTier: 'lowerLevel' as const };
+  expect(cityBudgetFactor('sun', city)).toBeCloseTo(
+    cityBudgetFactor('sun', { ...city, hostTier: 'topLevel' }) * 0.8,
+  );
+  expect(cityBudgetFactor('sun', { ...city, population: 16000 })).toBeLessThan(
+    cityBudgetFactor('sun', city),
+  );
+});

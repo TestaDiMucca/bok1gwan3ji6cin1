@@ -2,11 +2,11 @@ import { readScoutingReport } from '#server/league/scouting/repository';
 import { interestNames } from '#server/players/interests';
 import { readInjuredList } from '#server/league/workload/injured-list';
 import { readSeasonClubBranding } from '#server/league/history/season-branding';
-import { recordForAppearance } from '#helpers/statistics/pitcher-record';
+import { careerSummaryCredits } from './summary-credits.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { gamePlayers } from '#helpers/game-players';
 import type { ExhibitionTeam, Player } from '#models/exhibition';
-import type { PitchingDecisions, TeamBoxScore } from '#models/game-result';
+import type { TeamBoxScore } from '#models/game-result';
 import type { GamePhase, LeagueTeamSummary } from '#models/league/league';
 import type {
   CareerSeasonStats,
@@ -14,7 +14,7 @@ import type {
   PlayerCareerStats,
 } from '#models/league/league-stats';
 import { displayPlayerName } from '#server/players/display-name';
-import { careerTotals, gameCredits } from './career-totals.ts';
+import { careerTotals } from './career-totals.ts';
 import { seasonLabel } from '#server/league/season-label';
 
 type SeasonLabelInput = Omit<Parameters<typeof seasonLabel>[0], 'id'>;
@@ -29,39 +29,32 @@ interface CareerGameRow extends SeasonLabelInput {
   readonly location: string;
   readonly frozen: string;
   readonly box: string;
-  readonly engine: number;
-  readonly homers: number;
-  readonly decisions: string | null;
-  readonly homeRunsAllowed: number | null;
 }
 
 const careerGames = `
-  WITH side(side) AS (VALUES ('away'), ('home')), credits AS (
-    SELECT g.phase, r.completed_at, g.slate, g.id,
-           CASE side WHEN 'home' THEN g.season_id ELSE coalesce(g.away_season_id, g.season_id) END AS seasonId,
-           CASE side WHEN 'home' THEN g.home_team_id ELSE g.away_team_id END AS teamId,
-           run.inputs -> ('$.fixture.' || side) AS frozen, r.box_score -> ('$.' || side) AS box,
-           r.box_score -> CASE side WHEN 'home' THEN '$.away' ELSE '$.home' END AS opponentBox,
-           coalesce(run.inputs ->> '$.engine', 1) AS engine, r.home_runs_by_batter AS homersByPlayer, r.pitching_decisions AS decisions
-    FROM league_game_results r JOIN scheduled_games g ON g.id = r.game_id
-    JOIN league_game_runs run ON run.game_id = g.id CROSS JOIN side
-    -- Stored boxes and inputs are JSON.stringify output. Filter candidates before walking their arrays.
-    WHERE r.counts_stats = 1 AND (instr(r.box_score, json_quote($player)) > 0 OR instr(run.inputs, json_quote($player)) > 0)
+  WITH credits AS (
+    SELECT g.phase,r.completed_at,g.slate,g.id,p.season_id AS seasonId,p.team_id AS teamId,
+      run.inputs -> '$.fixture.home' AS frozen,r.box_score -> '$.home' AS box
+    FROM stats_player_totals p CROSS JOIN scheduled_games g
+    JOIN league_game_results r ON r.game_id=g.id JOIN stats_receipts receipt ON receipt.game_id=g.id
+    JOIN league_game_runs run ON run.game_id=g.id
+    WHERE p.player_id=$player AND g.season_id=p.season_id AND g.home_team_id=p.team_id AND g.phase=p.phase AND r.counts_stats=1
+    UNION ALL
+    SELECT g.phase,r.completed_at,g.slate,g.id,p.season_id,p.team_id,
+      run.inputs -> '$.fixture.away',r.box_score -> '$.away'
+    FROM stats_player_totals p CROSS JOIN scheduled_games g
+    JOIN league_game_results r ON r.game_id=g.id JOIN stats_receipts receipt ON receipt.game_id=g.id
+    JOIN league_game_runs run ON run.game_id=g.id
+    WHERE p.player_id=$player AND coalesce(g.away_season_id,g.season_id)=p.season_id AND g.away_team_id=p.team_id AND g.phase=p.phase AND r.counts_stats=1
   )
-  SELECT c.seasonId, s.league_id AS leagueId, s.number, s.seed, s.display_name AS displayName, s.abbreviation AS abbreviation,
-         c.phase, c.teamId, t.name AS teamName, t.abbreviation AS teamAbbreviation, t.location, c.frozen, c.box, c.engine,c.decisions,
-         coalesce(c.homersByPlayer ->> $player, 0) AS homers,
-         CASE WHEN json_type(c.box, '$.pitchingAppearances') IS NULL AND c.frozen ->> '$.startingPitcher.id' = $player
-                   AND json_type(c.opponentBox, '$.batting') = 'array' THEN (
-           SELECT coalesce(sum(c.homersByPlayer ->> (b.value ->> '$.playerId')), 0)
-           FROM json_each(c.opponentBox, '$.batting') b
-         ) END AS homeRunsAllowed
-  FROM credits c JOIN seasons s ON s.id = c.seasonId JOIN teams t ON t.id = c.teamId
+  SELECT c.seasonId,s.league_id AS leagueId,s.number,s.seed,s.display_name AS displayName,s.abbreviation AS abbreviation,
+    c.phase,c.teamId,t.name AS teamName,t.abbreviation AS teamAbbreviation,t.location,c.frozen,c.box
+  FROM credits c JOIN seasons s ON s.id=c.seasonId JOIN teams t ON t.id=c.teamId
   WHERE EXISTS (SELECT 1 FROM json_each(c.box, '$.batting') b WHERE b.value ->> '$.playerId' = $player)
      OR EXISTS (SELECT 1 FROM json_each(c.box, '$.pitchingAppearances') p WHERE p.value ->> '$.playerId' = $player)
      OR EXISTS (SELECT 1 FROM json_each(c.box, '$.fielding') f WHERE f.value ->> '$.playerId' = $player)
      OR (json_type(c.box, '$.pitchingAppearances') IS NULL AND c.frozen ->> '$.startingPitcher.id' = $player)
-  ORDER BY coalesce(s.started_at, s.published_at, c.completed_at) DESC, s.number DESC, c.slate DESC, c.id
+  ORDER BY coalesce(s.started_at,s.published_at,c.completed_at) DESC,s.number DESC,c.slate DESC,c.id
 `;
 
 type CareerProfile = Omit<PlayerCareerStats, 'seasons' | 'totals'>;
@@ -78,12 +71,67 @@ export function readPlayerCareer(
     .all({ $player: playerId }) as unknown as CareerGameRow[];
   if (profile?.team.leagueId !== leagueId && !rows.some((row) => row.leagueId === leagueId))
     return undefined;
+  const { totals, aggregate, missingRecord, byStint, historical } = compileCareer(
+    database,
+    playerId,
+    rows,
+    profile,
+  );
+
+  const identity = profile ?? worldProfile(database, playerId, historical);
+  if (!identity) return undefined;
+  const seasons = [...byStint.values()].map((entry) => ({
+    ...entry.context,
+    ...entry.totals.read(),
+    ...summaryTotals(entry.statistics.read(), entry.totals.read(), entry.missingRecord),
+  }));
+  const requested = seasons.find(
+    ({ team, season }) => team.leagueId === leagueId && season.number === number,
+  );
+  const team = requested?.team ?? profileTeam(database, identity.team, leagueId, number);
+  const evaluation = playerScouting(database, leagueId, playerId, number);
+  return {
+    ...identity,
+    team,
+    leagueName: teamLeagueName(database, team, leagueId),
+    seasons,
+    ...evaluation,
+    totals: {
+      regular: summaryTotals(
+        aggregate.regular.read(),
+        totals.regular.read(),
+        missingRecord.regular,
+      ),
+      postseason: summaryTotals(
+        aggregate.postseason.read(),
+        totals.postseason.read(),
+        missingRecord.postseason,
+      ),
+    },
+  };
+}
+
+function compileCareer(
+  database: DatabaseSync,
+  playerId: string,
+  rows: readonly CareerGameRow[],
+  profile: CareerProfile | undefined,
+) {
   const totals = { regular: careerTotals(), postseason: careerTotals() };
+  const summaries = careerSummaryCredits(database, playerId);
+  const aggregate = { regular: careerTotals(), postseason: careerTotals() };
+  const missingRecord = { regular: false, postseason: false };
+  for (const summary of summaries.values()) {
+    aggregate[summary.phase].add(summary.credits);
+    missingRecord[summary.phase] ||= summary.missingRecord;
+  }
   const byStint = new Map<
     string,
     {
       context: Pick<CareerSeasonStats, 'seasonId' | 'season' | 'team' | 'phase'>;
       totals: ReturnType<typeof careerTotals>;
+      statistics: ReturnType<typeof careerTotals>;
+      missingRecord: boolean;
     }
   >();
   let historical: CareerProfile | undefined;
@@ -103,41 +151,41 @@ export function readPlayerCareer(
         phase: row.phase,
       },
       totals: careerTotals(),
+      statistics: careerTotals(),
+      missingRecord: summaries.get(key)?.missingRecord ?? false,
     };
+    if (!byStint.has(key)) {
+      const summary = summaries.get(key);
+      if (summary) stint.statistics.add(summary.credits);
+    }
     if (!profile && !historical)
       historical = frozenProfile(database, frozen, playerId, stint.context.team);
-    const credits = gameCredits(
-      JSON.parse(row.box) as TeamBoxScore,
-      playerId,
-      frozen.startingPitcher?.id,
-      row,
-    );
-    const pitchingRecord = row.decisions
-      ? recordForAppearance(JSON.parse(row.decisions) as PitchingDecisions, playerId)
-      : undefined;
-    totals[row.phase].add({ ...credits, pitchingRecord });
-    stint.totals.add({ ...credits, pitchingRecord });
+    const box = JSON.parse(row.box) as TeamBoxScore;
+    const fielding = box.fielding
+      ?.filter((line) => line.playerId === playerId)
+      .map((line) => ({
+        ...line,
+        passedBalls: (box.details?.scoringVersion ?? 0) >= 4 ? (line.passedBalls ?? 0) : null,
+      }));
+    const fieldingOnly = { batting: null, pitching: null, fielding };
+    totals[row.phase].add(fieldingOnly);
+    stint.totals.add(fieldingOnly);
     byStint.set(key, stint);
   }
 
-  const identity = profile ?? worldProfile(database, playerId, historical);
-  if (!identity) return undefined;
-  const seasons = [...byStint.values()].map((entry) => ({
-    ...entry.context,
-    ...entry.totals.read(),
-  }));
-  const requested = seasons.find(
-    ({ team, season }) => team.leagueId === leagueId && season.number === number,
-  );
-  const team = requested?.team ?? profileTeam(database, identity.team, leagueId, number);
-  const evaluation = playerScouting(database, leagueId, playerId, number);
+  return { totals, aggregate, missingRecord, byStint, historical };
+}
+
+function summaryTotals(
+  stats: ReturnType<ReturnType<typeof careerTotals>['read']>,
+  fielding: ReturnType<ReturnType<typeof careerTotals>['read']>,
+  partial: boolean,
+) {
   return {
-    ...identity,
-    team,
-    leagueName: teamLeagueName(database, team, leagueId),
-    seasons,
-    ...evaluation,
-    totals: { regular: totals.regular.read(), postseason: totals.postseason.read() },
+    ...stats,
+    fielding: fielding.fielding,
+    fieldingAvailability: fielding.fieldingAvailability,
+    ...(stats.pitchingRecord && { pitchingRecordPartial: partial }),
   };
 }
 

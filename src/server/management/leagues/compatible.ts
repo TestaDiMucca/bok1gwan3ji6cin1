@@ -4,18 +4,16 @@ import { validateCalendarOptions } from '#server/league/season-publication';
 import { readWorld } from '#server/management/world/world';
 import { managedLeague, readDraft } from './drafts.ts';
 
+function supportedSizes(sizes: number[]): boolean {
+  if (sizes.length === 1) return sizes[0] >= 4 && sizes[0] <= 12 && sizes[0] % 2 === 0;
+  return sizes.length === 2 && sizes[0] === sizes[1] && [5, 6].includes(sizes[0]);
+}
+
 export function compatibleLeagueDraft(db: DatabaseSync, id: string): CompatibleLeagueDraft | null {
   const league = managedLeague(db, id);
   const { revision, draft } = readDraft(db, id);
   const sizes = draft.divisions.map(({ teams }) => teams.length);
-  if (
-    league.archived ||
-    draft.partner ||
-    draft.preset !== 'full' ||
-    sizes.length !== 2 ||
-    sizes[0] !== sizes[1] ||
-    (sizes[0] !== 5 && sizes[0] !== 6)
-  )
+  if (league.archived || draft.partner || draft.preset !== 'full' || !supportedSizes(sizes))
     return null;
   try {
     validateCalendarOptions({
@@ -29,10 +27,11 @@ export function compatibleLeagueDraft(db: DatabaseSync, id: string): CompatibleL
     return null;
   }
   return {
-    template: sizes[0] === 5 ? 'coastal' : 'continental',
+    template: sizes.length === 1 ? 'isles' : sizes[0] === 5 ? 'coastal' : 'continental',
+    ...(sizes.length === 1 && { clubCount: sizes[0] }),
     revision,
     mode: draft.mode,
-    openingDate: draft.openingDate,
+    openingDate: draft.mode === 'monthly' ? '' : draft.openingDate,
     preset: 'full',
   };
 }

@@ -6,7 +6,7 @@ import { associatePlayer } from '#server/players/memberships';
 import { readReadiness } from '#server/players/readiness/repository';
 import { randomFor } from '#helpers/generation/selection';
 import { readDraft, previewDraft, publishDraft } from '#server/management/leagues/drafts';
-import { previewCreation, previewTeam } from './generation.ts';
+import { creationOptions, previewCreation, previewTeam } from './generation.ts';
 import { storeCreation, readCreation, listCreations, deleteCreation } from './repository.ts';
 import { completeCreation } from './completion.ts';
 import {
@@ -47,6 +47,8 @@ it('previews deterministically, saves incomplete setups and resumes without allo
     }),
   ).toEqual(preview);
   const first = preview.teams[0];
+  expect(new Set(preview.teams.map(({ style }) => style)).size).toBeGreaterThan(1);
+  expect(new Set(preview.teams.map(({ jerseyStyle }) => jerseyStyle)).size).toBeGreaterThan(1);
   expect(previewTeam(db, preview, first)).toEqual(first);
   const changed = previewTeam(db, preview, { ...first, generation: 1 });
   expect(changed.players).not.toEqual(first.players);
@@ -62,7 +64,9 @@ it('previews deterministically, saves incomplete setups and resumes without allo
   const incomplete = { ...preview, name: '', teams: [{ ...first, name: '', cityId: '' }] };
   const saved = storeCreation(db, 'draft-1', 0, incomplete, 1);
   expect(readCreation(db, saved.id)).toEqual(saved);
-  expect(listCreations(db)).toMatchObject([{ id: 'draft-1', name: '', teamCount: 1 }]);
+  expect(listCreations(db)).toMatchObject([
+    { id: 'draft-1', name: '', teamCount: 1, classification: 'moon' },
+  ]);
   expect(() => storeCreation(db, saved.id, 0, incomplete)).toThrow('changed');
   expect(counts(db)).toEqual(before);
   deleteCreation(db, saved.id, saved.revision);
@@ -86,6 +90,18 @@ it('completes atomically with new permanent IDs and stable generated potential, 
     configuration: saved.configuration,
   });
   expect(league.season).toBeNull();
+  const finances = db
+    .prepare(
+      `SELECT b.annual_budget,sum(c.salary) AS payroll,min(c.start_club_season_ordinal) AS start
+    FROM club_budgets b JOIN player_contracts c ON c.team_id=b.team_id
+    JOIN teams t ON t.id=b.team_id JOIN divisions d ON d.id=t.division_id WHERE d.league_id=? GROUP BY b.team_id`,
+    )
+    .all(league.id);
+  expect(finances).toHaveLength(saved.configuration.teams.length);
+  for (const club of finances) {
+    expect(club.payroll).toBe(Math.floor(Number(club.annual_budget) * 0.7));
+    expect(club.start).toBe(1);
+  }
   expect(db.prepare('SELECT count(*) AS n FROM seasons WHERE league_id=?').get(league.id)?.n).toBe(
     0,
   );
@@ -110,8 +126,19 @@ it('completes atomically with new permanent IDs and stable generated potential, 
   ).toBe(league.id);
   expect(listCreations(db)).toEqual([]);
   const draft = readDraft(db, league.id);
+  const assignments = draft.draft.divisions.flatMap(({ teams }) => teams);
+  expect(assignments).toHaveLength(config.teams.length);
+  for (const team of assignments) {
+    expect(team.managerId).toBe(`${team.id}-manager-1`);
+    expect(db.prepare('SELECT id FROM managers WHERE id=?').get(team.managerId!)).toBeTruthy();
+  }
   expect(previewDraft(db, league.id).ready).toBe(true);
   publishDraft(db, league.id, draft.revision, null);
+  for (const team of assignments) {
+    expect(
+      db.prepare('SELECT manager_id FROM season_managers WHERE team_id=?').get(team.id)?.manager_id,
+    ).toBe(team.managerId);
+  }
   expect(
     db.prepare('SELECT schedule_published FROM seasons WHERE league_id=?').get(league.id)
       ?.schedule_published,
@@ -306,4 +333,223 @@ it('keeps saved setup artwork through cleanup and releases it after explicit dra
   cleanupArtwork(db, 172_800_000);
   cleanupArtwork(db, 259_200_000);
   expect(db.prepare('SELECT id FROM artwork WHERE id=?').get(logo)).toBeUndefined();
+});
+
+it('keeps an explicitly selected manager instead of the generated default', () => {
+  using db = fixture();
+  const candidate = creationOptions(db).managers[0]!;
+  const config = previewCreation(db, {
+    id: 'chosen-manager',
+    seed: 19,
+    template: 'continental',
+    name: 'Manager League',
+  });
+  const teams = config.teams.map((team, index) =>
+    index ? team : { ...team, managerId: candidate.id, managerRevision: candidate.revision },
+  );
+  const setup = { ...config, teams };
+  const saved = storeCreation(db, 'manager-choice', 0, setup);
+  const league = completeCreation(db, saved.id, {
+    revision: saved.revision,
+    configuration: saved.configuration,
+  });
+  const clubs = readDraft(db, league.id).draft.divisions.flatMap(({ teams: values }) => values);
+  expect(clubs[0].managerId).toBe(candidate.id);
+  expect(clubs[1].managerId).toBe(`${clubs[1].id}-manager-1`);
+});
+
+it('accepts every new jersey style in league setup drafts', () => {
+  using db = fixture();
+  const config = previewCreation(db, {
+    id: 'uniforms',
+    seed: 19,
+    template: 'continental',
+    name: 'Uniform League',
+  });
+  for (const jerseyStyle of ['4', '5', '6', '7'] as const) {
+    const teams = config.teams.map((team, index) => (index ? team : { ...team, jerseyStyle }));
+    expect(
+      storeCreation(db, `uniform-${jerseyStyle}`, 0, { ...config, teams }).configuration.teams[0]
+        .jerseyStyle,
+    ).toBe(jerseyStyle);
+  }
+});
+
+it('creates letter logos, updates them on rename, and preserves custom artwork', async () => {
+  const { managedTeam, saveManagedTeam } = await import('#server/management/leagues/clubs');
+  const { parseArtwork } = await import('#server/management/artwork/svg-artwork');
+  using db = fixture();
+  const config = previewCreation(db, {
+    id: 'letters',
+    seed: 93,
+    template: 'continental',
+    name: 'Letters',
+    classification: 'moon',
+  });
+  const saved = storeCreation(db, 'letter-draft', 0, { ...config, defaultLetterLogos: true });
+  const league = completeCreation(db, saved.id, {
+    revision: saved.revision,
+    configuration: saved.configuration,
+  });
+  const first = db
+    .prepare(
+      `SELECT t.id FROM teams t JOIN divisions d ON d.id=t.division_id WHERE d.league_id=? ORDER BY t.id LIMIT 1`,
+    )
+    .get(league.id)!;
+  let team = managedTeam(db, String(first.id));
+  expect(team.defaultLetterLogos).toBe(true);
+  expect(team.logoId).toBe(`default-letter-${team.name.trim()[0].toLowerCase()}`);
+  const svg = String(db.prepare('SELECT svg FROM artwork WHERE id=?').get(team.logoId!)?.svg);
+  expect(parseArtwork(svg, 'logo', { primary: '#123456', secondary: '#abcdef' }).svg).toMatch(
+    /fill="#123456".*stroke="#abcdef"/,
+  );
+  team = saveManagedTeam(db, team.id, {
+    ...team,
+    name: 'Zephyrs',
+    draftRevision: readDraft(db, league.id).revision,
+  });
+  expect(team.logoId).toBe('default-letter-z');
+  const custom = stageArtwork(db, {
+    kind: 'logo',
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>',
+  });
+  team = saveManagedTeam(db, team.id, {
+    ...team,
+    name: 'Owls',
+    logoId: custom.id,
+    draftRevision: readDraft(db, league.id).revision,
+  });
+  expect(team.logoId).toBe(custom.id);
+  team = saveManagedTeam(db, team.id, {
+    ...team,
+    name: 'Étoiles',
+    logoId: null,
+    draftRevision: readDraft(db, league.id).revision,
+  });
+  expect(team.logoId).toBeNull();
+});
+
+it('creates and publishes two compatible four-club Isles leagues', async () => {
+  const { compatibleLeagueDraft } = await import('#server/management/leagues/compatible');
+  using db = fixture();
+  const first = previewCreation(db, {
+    id: 'isles-a',
+    seed: 991,
+    template: 'isles',
+    name: 'First Isles',
+    classification: 'moon',
+  });
+  expect(first.divisions).toHaveLength(1);
+  expect(first.teams).toHaveLength(4);
+  expect(first.teams.every((team) => team.divisionId === first.divisions[0].id)).toBe(true);
+  const saved = storeCreation(db, 'isles-a', 0, first);
+  const leagueA = completeCreation(db, saved.id, {
+    revision: saved.revision,
+    configuration: saved.configuration,
+  });
+  const partner = compatibleLeagueDraft(db, leagueA.id)!;
+  expect(partner).toMatchObject({ template: 'isles', clubCount: 4 });
+  const second = previewCreation(db, {
+    id: 'isles-b',
+    seed: 992,
+    template: 'isles',
+    name: 'Second Isles',
+    classification: 'moon',
+    partnerLeagueId: leagueA.id,
+    partnerRevision: partner.revision,
+  });
+  const savedB = storeCreation(db, 'isles-b', 0, second);
+  const leagueB = completeCreation(db, savedB.id, {
+    revision: savedB.revision,
+    configuration: savedB.configuration,
+  });
+  const draftA = readDraft(db, leagueA.id),
+    draftB = readDraft(db, leagueB.id);
+  expect(draftA.draft.partner).toBe(leagueB.id);
+  expect(draftB.draft.partner).toBe(leagueA.id);
+  expect(previewDraft(db, leagueA.id).ready).toBe(true);
+  publishDraft(db, leagueA.id, draftA.revision, draftB.revision);
+  const games = db
+    .prepare(
+      'SELECT count(*) AS total, sum(away_season_id IS NOT NULL) AS shared FROM scheduled_games WHERE season_id IN (?,?)',
+    )
+    .get(`${leagueA.id}-1`, `${leagueB.id}-1`)!;
+  expect(games).toMatchObject({ total: 648, shared: 144 });
+});
+
+it('applies the two-team format to current four-club seasons before playoffs only', async () => {
+  const { applyMigrations } = await import('#server/storage/database');
+  const { migrations } = await import('#server/storage/migrations');
+  using db = fixture();
+  const config = previewCreation(db, {
+    id: 'migration-isles',
+    seed: 97,
+    template: 'isles',
+    name: 'Migration Isles',
+    classification: 'moon',
+  });
+  const creation = storeCreation(db, 'migration-isles', 0, {
+    ...config,
+    season: { ...config.season, preset: 'short' },
+  });
+  const league = completeCreation(db, creation.id, {
+    revision: creation.revision,
+    configuration: creation.configuration,
+  });
+  const draft = readDraft(db, league.id);
+  publishDraft(db, league.id, draft.revision, undefined);
+  const id = `${league.id}-1`;
+  db.prepare("UPDATE seasons SET rules=json_remove(rules,'$.playoffFormat') WHERE id=?").run(id);
+  db.exec(`PRAGMA user_version=${migrations.length - 1}`);
+  applyMigrations(db);
+  expect(
+    db.prepare("SELECT rules ->> '$.playoffFormat' AS format FROM seasons WHERE id=?").get(id)
+      ?.format,
+  ).toBe('single-division-final-three');
+  db.prepare("UPDATE seasons SET rules=json_remove(rules,'$.playoffFormat') WHERE id=?").run(id);
+  db.prepare("INSERT INTO season_playoffs(season_id,seeds) VALUES(?, '[]')").run(id);
+  db.exec(`PRAGMA user_version=${migrations.length - 1}`);
+  applyMigrations(db);
+  expect(
+    db.prepare("SELECT rules ->> '$.playoffFormat' AS format FROM seasons WHERE id=?").get(id)
+      ?.format,
+  ).toBeNull();
+});
+
+it('does not carry a two-team playoff rule into an eight-club single-division season', async () => {
+  const { readSeason } = await import('#server/league/repository');
+  using db = fixture();
+  const first = previewCreation(db, {
+    id: 'eight-a',
+    seed: 101,
+    template: 'isles',
+    name: 'Eight Isles',
+    classification: 'moon',
+  });
+  const more = previewCreation(db, {
+    id: 'eight-b',
+    seed: 102,
+    template: 'isles',
+    name: 'Other Isles',
+    classification: 'moon',
+  });
+  const teams = [
+    ...first.teams,
+    ...more.teams.map((team, index) => ({
+      ...team,
+      divisionId: first.divisions[0].id,
+      abbreviation: `EX${index + 1}`,
+    })),
+  ];
+  const creation = storeCreation(db, 'eight-a', 0, { ...first, teams });
+  const league = completeCreation(db, creation.id, {
+    revision: creation.revision,
+    configuration: creation.configuration,
+  });
+  db.prepare(
+    "UPDATE league_drafts SET configuration=json_set(configuration,'$.rules.playoffFormat','single-division-final-three') WHERE league_id=?",
+  ).run(league.id);
+  const draft = readDraft(db, league.id);
+  publishDraft(db, league.id, draft.revision, undefined);
+  expect(JSON.parse(readSeason(db, league.id)!.rules).playoffFormat).toBeUndefined();
 });

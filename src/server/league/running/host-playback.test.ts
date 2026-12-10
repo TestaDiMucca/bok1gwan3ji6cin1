@@ -114,3 +114,37 @@ it('uses the resume instant for dated catch-up without shifting published starts
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+it('keeps simulation stopped in maintenance mode without blocking maintenance or changing the saved world pause', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'baseball-maintenance-host-'));
+  let host: ReturnType<typeof createHostPlayback> | undefined;
+  try {
+    using db = openLeagueDatabase(directory);
+    initializeLeague(db, { seed: 81, preset: 'short' });
+    const errors: unknown[] = [];
+    host = createHostPlayback(
+      db,
+      directory,
+      { pitchMs: 0, slatePauseMs: 0 },
+      1500,
+      (error) => errors.push(error),
+      false,
+      true,
+    );
+    await host.scrubReady;
+    await sleep(30);
+    expect(host.paused()).toBe(false);
+    expect(host.simulationsPaused()).toBe(true);
+    expect(db.prepare('SELECT count(*) AS n FROM league_game_runs').get()?.n).toBe(0);
+    expect(await host.exclusive(() => 'maintenance')).toBe('maintenance');
+    await host.pauseWorld();
+    await host.resumeWorld(0);
+    expect(host.simulationsPaused()).toBe(true);
+    await sleep(30);
+    expect(db.prepare('SELECT count(*) AS n FROM league_game_runs').get()?.n).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await host?.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

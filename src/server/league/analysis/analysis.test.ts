@@ -1,4 +1,7 @@
 import { standardV7 } from '#data/simulation/profiles/standard-v7';
+import type { FrozenGame } from '#server/games/playback';
+import { standardV12 } from '#data/simulation/profiles/slice1/standard-v12';
+import { differentiationPolicy } from '#data/differentiation/policy';
 import { openLeagueDatabase } from '#server/storage/database';
 import { freezeClubAnalysis } from './pregame.ts';
 import { expect, it } from 'vitest';
@@ -9,6 +12,64 @@ import { performanceSamples, teamPerformanceSample } from './recent-performance.
 import { clubAppearances, playedInnings, postgameReviewWrites } from './postgame.ts';
 
 const box = createScorecard(exhibitionFixture, 3).boxScore();
+
+it('applies composure recovery to the frozen postgame player form only', () => {
+  const target = { ...exhibitionFixture.away.lineup[0], traits: { composure: 1 } };
+  const team = {
+    ...exhibitionFixture.away,
+    lineup: [target, ...exhibitionFixture.away.lineup.slice(1)],
+  };
+  const subjects = {
+    [target.id]: {
+      modifiers: [{ kind: 'cold' as const, magnitude: 0.1, remainingInnings: 27 }],
+      cooldown: 30,
+      appearances: 2,
+    },
+  };
+  const input = {
+    seasonId: 'test',
+    clubId: team.id,
+    subjects,
+    starts: {},
+    samples: {},
+    recommendations: [],
+    pepTalkCooldown: 0,
+  };
+  const frozen = {
+    fixture: {
+      ...exhibitionFixture,
+      away: team,
+      differentiation: { modifiers: true, quirks: false },
+      differentiationPolicy,
+    },
+    pitchers: exhibitionPitching,
+    tuning: {
+      ...standardV12,
+      v3: { ...standardV12.v3, composure: { ...standardV12.v3.composure, recoveryChance: 1 } },
+    },
+    engine: 9 as const,
+    analysis: { away: input, home: { ...input, clubId: exhibitionFixture.home.id, subjects: {} } },
+  };
+  const result: GameResult = {
+    ...box,
+    plays: [],
+    away: { ...box.away, innings: [0], pitching: { ...box.away.pitching, pitches: 10, outs: 3 } },
+    home: { ...box.home, innings: [0], pitching: { ...box.home.pitching, pitches: 10, outs: 3 } },
+  };
+  const read = (value: FrozenGame, outcome = result) =>
+    JSON.parse(String(postgameReviewWrites('game', value, outcome)[0].values[3])).subjects[
+      target.id
+    ];
+  expect(read(frozen)).toEqual({ modifiers: [], cooldown: 29, appearances: 3 });
+  expect(read({ ...frozen, tuning: standardV7 })).toMatchObject({ modifiers: [{ kind: 'cold' }] });
+  expect(
+    read({
+      ...frozen,
+      fixture: { ...frozen.fixture, differentiation: { modifiers: false, quirks: false } },
+    }),
+  ).toMatchObject({ modifiers: [{ kind: 'cold' }] });
+  expect(read(frozen, { ...box, plays: [] })).toEqual(subjects[target.id]);
+});
 
 it('pools club form by opportunities after centering batting and pitching on their own references', () => {
   const sample = teamPerformanceSample({
@@ -178,4 +239,87 @@ it('freezes Patient pacing on copies and advances an absent injured player clock
     cooldown: 29,
     appearances: 7,
   });
+});
+
+it('does not charge pitcher workload injury again after per-pitch fatigue risk, while retaining field-start exposure', async () => {
+  const { randomFor } = await import('#helpers/generation/selection');
+  const pitcher = exhibitionFixture.away.startingPitcher,
+    fielder = exhibitionFixture.away.lineup[0];
+  let seed = 0;
+  while (
+    seed < 100000 &&
+    (randomFor(seed, `${pitcher.id}/workload-injury-v1`)() >= 0.025 ||
+      randomFor(seed, `${fielder.id}/workload-injury-v1`)() >= 0.025)
+  )
+    seed++;
+  expect(seed).toBeLessThan(100000);
+  const input = {
+    seasonId: 'test',
+    clubId: exhibitionFixture.away.id,
+    subjects: {},
+    samples: {},
+    starts: { [fielder.id]: 5 },
+    recommendations: [],
+    pepTalkCooldown: 0,
+  };
+  const outcome: GameResult = {
+    ...box,
+    plays: [],
+    away: {
+      ...box.away,
+      pitching: { ...box.away.pitching, pitches: 200 },
+      pitchingAppearances: [
+        {
+          ...box.away.pitching,
+          playerId: pitcher.id,
+          started: true,
+          pitches: 200,
+          details: { strikes: 0, battersFaced: 1, homeRunsAllowed: 0, groundOuts: 0, airOuts: 0 },
+        },
+      ],
+    },
+  };
+  const frozen: FrozenGame = {
+    fixture: {
+      ...exhibitionFixture,
+      seed,
+      differentiation: { modifiers: true, quirks: false },
+      differentiationPolicy: {
+        ...differentiationPolicy,
+        workloadPitchThreshold: 1,
+        workloadStartThreshold: 1,
+        workloadInjuryChance: 1,
+      },
+    },
+    pitchers: exhibitionPitching,
+    tuning: standardV7,
+    engine: 7,
+    scorerVersion: 3,
+    analysis: { away: input, home: { ...input, clubId: exhibitionFixture.home.id, starts: {} } },
+  };
+  const injuries = (value: FrozenGame) =>
+    (
+      JSON.parse(String(postgameReviewWrites('test', value, outcome)[0].values[3])) as {
+        injuries: { playerId: string }[];
+      }
+    ).injuries.map((injury) => injury.playerId);
+  expect(injuries(frozen)).toEqual(expect.arrayContaining([pitcher.id, fielder.id]));
+  const enabled: FrozenGame = {
+    ...frozen,
+    tuning: {
+      ...standardV7,
+      staff: {
+        ...standardV7.staff,
+        fatigueConsequences: {
+          version: 1,
+          injuryChance: 0,
+          maximumInjuryChance: 0,
+          overloadSpan: 1,
+          workhorseReduction: 0,
+        },
+      },
+    },
+  };
+  expect(injuries(enabled)).not.toContain(pitcher.id);
+  expect(injuries(enabled)).toContain(fielder.id);
 });

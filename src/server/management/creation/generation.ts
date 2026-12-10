@@ -14,9 +14,10 @@ import { generateWorldRoster, worldPlayerProjector } from '#server/seeding/playe
 import { eligibleLeagueCities } from '#server/management/leagues/league-cities';
 import { compatibleLeagueDraft } from '#server/management/leagues/compatible';
 import { generateClubColors } from '#data/generation/club-colors';
-import { defaultLeagueRules } from '#data/generation/league-defaults';
+import { clubStyles, defaultLeagueRules } from '#data/generation/league-defaults';
 import { localizedClubNames } from '#data/generation/localized-club-names';
-import { randomFor, sampleDistinct } from '#helpers/generation/selection';
+import { pick, randomFor, sampleDistinct } from '#helpers/generation/selection';
+import { jerseyStyles } from '#models/artwork';
 import { previewNames, readWorld } from '#server/management/world/world';
 import { clubManagerOptions } from '#server/league/managers/assignments';
 import { object, invalid, conflict } from '#server/management/errors';
@@ -74,6 +75,16 @@ export function previewTeam(
   return { ...team, players };
 }
 
+function templateClubCount(
+  template: unknown,
+  partner: ReturnType<typeof compatibleLeagueDraft>,
+): number {
+  if (template === 'isles') return partner?.template === 'isles' ? (partner.clubCount ?? 4) : 4;
+  return { empty: 0, coastal: 12, continental: 10 }[
+    template as 'empty' | 'coastal' | 'continental'
+  ];
+}
+
 /** No permanent IDs, player rows, city rows or memberships are allocated here. */
 export function previewCreation(db: DatabaseSync, input: unknown): LeagueCreation {
   const { row, id, template, seed, locale, classification, world, partner } = previewRequest(
@@ -81,15 +92,16 @@ export function previewCreation(db: DatabaseSync, input: unknown): LeagueCreatio
     input,
   );
   const cities = eligibleLeagueCities(db, classification);
-  const count = { empty: 0, coastal: 12, continental: 10 }[
-    template as 'empty' | 'coastal' | 'continental'
-  ];
+  const count = templateClubCount(template, partner);
   const names = sampleDistinct(
     localizedClubNames[locale] ?? localizedClubNames['en-US'],
     count,
     randomFor(seed, 'localized-clubs'),
   );
-  const divisions = ['North', 'South'].map((name, index) => ({ id: `${id}-d${index + 1}`, name }));
+  const divisions = (template === 'isles' ? ['Isles'] : ['North', 'South']).map((name, index) => ({
+    id: `${id}-d${index + 1}`,
+    name,
+  }));
   const config: LeagueCreation = {
     version: 1,
     seed,
@@ -105,6 +117,7 @@ export function previewCreation(db: DatabaseSync, input: unknown): LeagueCreatio
     accent: 'forest',
     logoId: null,
     portraitCaps: true,
+    defaultLetterLogos: false,
     divisions,
     teams: [],
     season: {
@@ -124,7 +137,7 @@ export function previewCreation(db: DatabaseSync, input: unknown): LeagueCreatio
     abbreviations.add(abbreviation);
     const team: CreationTeam = {
       id: `${id}-t${index + 1}`,
-      divisionId: divisions[index < count / 2 ? 0 : 1].id,
+      divisionId: divisions[divisions.length === 1 ? 0 : Math.floor(index / (count / 2))].id,
       name: city ? `${city.name} ${nickname}` : nickname,
       motto: '',
       abbreviation,
@@ -132,10 +145,13 @@ export function previewCreation(db: DatabaseSync, input: unknown): LeagueCreatio
       cityId: city?.id ?? '',
       cityRevision: city?.revision,
       ...generateClubColors(randomFor(seed, `club-colors/${index}`)),
-      style: 'balanced',
+      style: pick(
+        Object.keys(clubStyles) as CreationTeam['style'][],
+        randomFor(seed, `club-style/${index}`),
+      ),
       logoId: null,
       capStyle: '1',
-      jerseyStyle: '1',
+      jerseyStyle: pick(jerseyStyles, randomFor(seed, `club-jersey/${index}`)),
       generation: 0,
       players: [],
     };
@@ -186,7 +202,7 @@ function previewRequest(db: DatabaseSync, input: unknown) {
   const row = object(input);
   const id = typeof row.id === 'string' ? row.id : 'preview';
   const template = row.template ?? 'continental';
-  if (!['empty', 'continental', 'coastal'].includes(String(template)))
+  if (!['empty', 'continental', 'coastal', 'isles'].includes(String(template)))
     invalid('Choose a supported league template.');
   const seed = row.seed === undefined ? 2000 : Number(row.seed);
   if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff)

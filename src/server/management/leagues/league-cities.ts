@@ -1,3 +1,4 @@
+import { generateCityPopulation } from '#server/cities/population/population';
 import { readWorldMap } from '#server/worlds/world-map';
 import { cityCanHost, type LeagueClass } from '#models/league/classification';
 import { readCities, readCity } from '#server/cities/repository';
@@ -44,7 +45,13 @@ export function leagueCities(
     names.add(name.toLocaleLowerCase());
     const id = randomUUID();
     const { x, y } = pointOnLand(randomFor(seed, `league-city-${index}`), readWorldMap(db)?.land);
-    db.prepare('INSERT INTO world_cities(id,name,x,y) VALUES (?,?,?,?)').run(id, name, x, y);
+    db.prepare('INSERT INTO world_cities(id,name,x,y,population) VALUES (?,?,?,?,?)').run(
+      id,
+      name,
+      x,
+      y,
+      generateCityPopulation('topLevel', seed, `league-city-${index}`),
+    );
     initializeCity(db, id, x, y);
     cities.push(readCity(db, id)!);
   }

@@ -5,6 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
 import { defaultLeagueSeed } from '#data/generation/league-defaults';
 import type { HostPlayback } from '#server/league/running/host-playback';
+import { catchUpLeagues, finishCatchUp, prepareCatchUp } from '#server/league/catch-up';
 import { simulatableRounds } from '#server/league/current-round';
 import { fastForwardLeague } from '#server/league/running/slate-runner';
 import { activity } from '#server/management/accounts';
@@ -43,6 +44,7 @@ export function registerWorldAdministration(
       maintenanceAvailable: Boolean(host.directory),
       defaultSeed: defaultLeagueSeed,
       rounds: host.directory ? simulatableRounds(db) : [],
+      catchUpLeagues: host.directory ? catchUpLeagues(db, Date.now()) : [],
     };
   });
 
@@ -119,6 +121,41 @@ export function registerWorldAdministration(
     });
   });
 
+  app.post(`${route}/catch-up`, (req) => {
+    requireSession(db, req, true);
+    if (host.simulationsPaused()) conflict('Simulation is paused.');
+    const { leagueId, seasonId } = object(req.body);
+    if (typeof leagueId !== 'string' || typeof seasonId !== 'string')
+      invalid('Select a monthly league.');
+    const { directory } = host;
+    if (!directory) conflict('League catch-up requires a persistent database.');
+    const cutoff = Date.now();
+    return host.exclusive(async () => {
+      const { account } = requireSession(db, req, true);
+      using publication = acquireWorldLease(directory, 'publication');
+      if (
+        !catchUpLeagues(db, cutoff).some(
+          (league) => league.leagueId === leagueId && league.seasonId === seasonId,
+        )
+      )
+        conflict('That monthly season is no longer available for catch-up.');
+      const operation = prepareCatchUp(db, leagueId, seasonId, cutoff);
+      let finalized = 0;
+      for (const id of operation.leagueIds) {
+        finalized += await fastForwardLeague(db, join(publication.directory, 'world.sqlite'), {
+          leagueId: id,
+          limit: { kind: 'through-now', instant: operation.cutoff },
+          signal: new AbortController().signal,
+          slatePauseMs: host.settings().roundPauseMs,
+          leaguePacing: (league) => effectiveLeaguePlayback(db, league, host.settings()),
+        });
+      }
+      finishCatchUp(db, operation.seasonIds);
+      activity(db, account.username, 'Caught up league', leagueId);
+      return { finalized };
+    });
+  });
+
   app.post(`${route}/round`, (req) => {
     requireSession(db, req, true);
     const { leagueId, seasonId, slate } = object(req.body);
@@ -133,6 +170,7 @@ export function registerWorldAdministration(
     }
     const { directory } = host;
     if (!directory) conflict('Round simulation requires a persistent database.');
+    if (host.simulationsPaused()) conflict('Simulation is paused.');
     return host.exclusive(async () => {
       const { account } = requireSession(db, req, true);
       const round = simulatableRounds(db).find((candidate) => candidate.leagueId === leagueId);

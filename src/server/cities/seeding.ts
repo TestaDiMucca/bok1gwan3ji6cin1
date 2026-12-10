@@ -1,5 +1,6 @@
 import { readWorldMap } from '#server/worlds/world-map';
 import type { MapPolygon } from '#models/world-map';
+import type { WorldDraftCity } from '#models/world';
 import type { DatabaseSync } from 'node:sqlite';
 import { randomFor, pick } from '#helpers/generation/selection';
 import { pointOnLand } from '#helpers/world-map';
@@ -8,8 +9,10 @@ import { cityGeneration, regionForCoordinates } from '#data/generation/city-regi
 import { settlementNames } from '#data/generation/settlement-names';
 import { inTransaction } from '#server/storage/database';
 import { syncInterests } from '#server/players/interests';
+import { generateCityPopulation } from './population/population.ts';
 import { cityDefaults } from './defaults.ts';
 import { refreshMixedCities } from './repository.ts';
+import { readRegions } from './regions/regions.ts';
 function settlementPoint(
   seed: number,
   id: string,
@@ -29,14 +32,23 @@ function settlementPoint(
   if (polygons) return pointOnLand(random, polygons);
   throw new Error('Could not place a settlement in its region.');
 }
-export function initializeWorldCities(db: DatabaseSync, worldSeed: number) {
+export function initializeWorldCities(
+  db: DatabaseSync,
+  worldSeed: number,
+  custom?: readonly WorldDraftCity[],
+  generateAdditionalCities = true,
+) {
   const seed = () => {
     syncInterests(db);
     if (
       db.prepare('SELECT cities_initialized FROM world_generation').get()?.cities_initialized === 1
     )
       return;
-    if (
+    if (custom?.length) {
+      seedDraftCities(db, worldSeed, custom);
+      if (generateAdditionalCities) seedSettlements(db, worldSeed, custom);
+    } else if (
+      generateAdditionalCities &&
       !db.prepare('SELECT 1 FROM world_cities LIMIT 1').get() &&
       !db.prepare('SELECT 1 FROM teams LIMIT 1').get()
     )
@@ -46,17 +58,48 @@ export function initializeWorldCities(db: DatabaseSync, worldSeed: number) {
   if (db.isTransaction) seed();
   else inTransaction(db, seed);
 }
-function seedSettlements(db: DatabaseSync, seed: number) {
+function seedDraftCities(db: DatabaseSync, seed: number, cities: readonly WorldDraftCity[]) {
+  const regions = readRegions(db);
+  const insert = db.prepare(
+    'INSERT INTO world_cities(id,name,x,y,population,region,locale_weights,scene) VALUES(?,?,?,?,?,?,?,?)',
+  );
+  cities.forEach((city, index) => {
+    const id = `custom-city-${index + 1}`;
+    const value = cityDefaults(id, city.x, city.y, generateCityPopulation(city.tier, seed, id));
+    insert.run(
+      id,
+      city.name,
+      city.x,
+      city.y,
+      value.population,
+      value.region,
+      JSON.stringify(regions.find((region) => region.id === value.region)!.localeWeights),
+      JSON.stringify(value.scene),
+    );
+  });
+}
+function seedSettlements(db: DatabaseSync, seed: number, custom: readonly WorldDraftCity[] = []) {
   const count =
     cityGeneration.hostMinimum +
     Math.floor(
       randomFor(seed, 'settlement-count')() *
         (cityGeneration.hostMaximum - cityGeneration.hostMinimum + 1),
     );
-  const placed: { x: number; y: number }[] = [];
-  const names = new Set<string>();
+  const hostCount = custom.length
+    ? Math.max(
+        0,
+        cityGeneration.hostMinimum - custom.filter((city) => city.tier === 'topLevel').length,
+      )
+    : count;
+  const townCount = Math.max(
+    0,
+    cityGeneration.townCount - custom.filter((city) => city.tier !== 'topLevel').length,
+  );
+  const placed: { x: number; y: number }[] = [...custom];
+  const names = new Set(custom.map((city) => city.name.toLocaleLowerCase('en')));
   const polygons = readWorldMap(db)?.land;
-  for (let index = 0; index < count + cityGeneration.townCount; index++) {
+  const regions = readRegions(db);
+  for (let index = 0; index < hostCount + townCount; index++) {
     const id = `settlement-${seed}-${index + 1}`;
     const random = randomFor(seed, `${id}/profile`);
     const targetRegion = regionIds[index % regionIds.length];
@@ -64,12 +107,12 @@ function seedSettlements(db: DatabaseSync, seed: number) {
     const region = regionForCoordinates(point.x, point.y);
     placed.push(point);
     const population =
-      index < count
-        ? Math.floor(250000 * Math.exp(random() * Math.log(32)))
-        : 1000 + Math.floor(random() ** 2 * 78999);
+      index < hostCount
+        ? Math.floor(100000 * Math.exp(random() * Math.log(32)))
+        : 400 + Math.floor(random() * 99600);
     let name = `${pick(settlementNames.starts, random)}${pick(settlementNames.ends, random)}`;
-    if (names.has(name)) name += ` ${index + 1}`;
-    names.add(name);
+    while (names.has(name.toLocaleLowerCase('en'))) name += ` ${index + 1}`;
+    names.add(name.toLocaleLowerCase('en'));
     const value = cityDefaults(id, point.x, point.y, population);
     db.prepare(
       'INSERT INTO world_cities(id,name,x,y,population,region,locale_weights,scene) VALUES(?,?,?,?,?,?,?,?)',
@@ -80,7 +123,7 @@ function seedSettlements(db: DatabaseSync, seed: number) {
       point.y,
       population,
       region,
-      JSON.stringify(value.localeWeights),
+      JSON.stringify(regions.find((item) => item.id === region)!.localeWeights),
       JSON.stringify(value.scene),
     );
   }

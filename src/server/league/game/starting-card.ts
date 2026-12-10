@@ -13,11 +13,15 @@ import {
 import { canCover } from '#simulation/rules/substitutions/position-eligibility';
 import { canStart, type RotationWorkload } from '#server/league/workload/rotation-workload';
 import { twoWayReserves } from './two-way.ts';
+import type { StaffTuning } from '#simulation/models/manager-policy';
+import type { PitchingPlan } from '#models/league/manager-strategy';
+import { chooseStart } from '#simulation/decisions/managers/strategy/rotation/start';
+import { chooseStrategicLineup } from '#simulation/decisions/managers/strategy/lineup/selection';
 
 type Roster = Pick<
   LeagueTeamDetail,
   'team' | 'lineup' | 'rotation' | 'bench' | 'bullpen' | 'injuredList'
->;
+> & { readonly team: LeagueTeamDetail['team'] & Pick<ExhibitionTeam, 'managerStrategy'> };
 export class StartingCardUnavailable extends Error {}
 
 export function openWithLineup(
@@ -29,6 +33,21 @@ export function openWithLineup(
 ): ExhibitionTeam {
   const injured = new Set(roster.injuredList?.map(({ id }) => id));
   const changes = requiredChanges(team, roster, slot, injured);
+  if (team.managerStrategy) {
+    const selected = chooseStrategicLineup(team, context);
+    const used = new Set([...selected.lineup.map((p) => p.id), team.startingPitcher.id]);
+    return {
+      ...team,
+      lineup: selected.lineup,
+      managerStrategy: selected.strategy,
+      openingChanges: [...changes, ...selected.changes],
+      available: twoWayReserves(
+        selected.bench.filter((p) => !used.has(p.id)),
+        (team.available?.relief ?? []).filter((p) => !used.has(p.id)),
+        recent,
+      ),
+    };
+  }
   const adjustment = choosePregameLineup(team, context);
   if (!adjustment) return { ...team, openingChanges: changes };
   const used = new Set([...adjustment.lineup.map(({ id }) => id), team.startingPitcher.id]);
@@ -52,9 +71,18 @@ function requiredChanges(
   injured: ReadonlySet<string>,
 ) {
   const changes: OpeningLineupChange[] = [];
-  const nominal = preferred.rotation[slot];
-  if (nominal && nominal.id !== team.startingPitcher.id)
-    changes.push(requiredChange(team.startingPitcher, nominal, 'P', injured));
+  const plan = team.managerStrategy?.pitchingPlan;
+  const nominal = plan
+    ? preferred.rotation.find((p) => p.id === plan.dueId)
+    : preferred.rotation[slot];
+  if (nominal && nominal.id !== team.startingPitcher.id) {
+    const change = requiredChange(team.startingPitcher, nominal, 'P', injured);
+    changes.push(
+      plan && (plan.reason === 'performance' || plan.reason === 'rest')
+        ? { ...change, reason: plan.reason === 'performance' ? 'performance' : 'rest' }
+        : change,
+    );
+  }
   for (const player of team.lineup) {
     const original = preferred.lineup.find(({ position }) => position === player.position);
     if (original && original.id !== player.id)
@@ -83,10 +111,11 @@ export function startingCard(
   dh: boolean,
   recent: ReadonlyMap<string, number>,
   workload?: RotationWorkload,
+  staff?: StaffTuning,
 ): ExhibitionTeam & { startingPitcher: LeaguePitcher } {
   const unavailable = new Set(roster.injuredList?.map(({ id }) => id));
   const healthy = ({ id }: { id: string }) => !unavailable.has(id);
-  const { starter, relief } = startingStaff(roster, rotationSlot, recent, workload);
+  const { starter, relief, plan } = startingStaff(roster, rotationSlot, recent, workload, staff);
   if (!starter) throw new StartingCardUnavailable(`${roster.team.name} has no available pitcher.`);
   const preferred = roster.lineup.filter(({ position }) => dh || position !== 'DH');
   const bench = roster.bench.filter(healthy);
@@ -101,6 +130,7 @@ export function startingCard(
   );
   return {
     ...roster.team,
+    ...(plan && { managerStrategy: { ...roster.team.managerStrategy!, pitchingPlan: plan } }),
     startingPitcher: starter,
     lineup: dh ? card : [...card, { ...starter, position: 'P' }],
     available,
@@ -112,6 +142,7 @@ export function startingStaff(
   slot: number,
   recent: ReadonlyMap<string, number>,
   workload?: RotationWorkload,
+  staff?: StaffTuning,
 ) {
   const injured = new Set(roster.injuredList?.map(({ id }) => id));
   const healthy = ({ id }: { id: string }) => !injured.has(id);
@@ -124,13 +155,13 @@ export function startingStaff(
     .filter(healthy);
   const nominal = rotation[0] ?? bullpen[0];
   const candidates = [...rotation, ...bullpen];
-  const starter = workload
+  const fallback = workload
     ? (candidates.find(({ id }) => canStart(id, workload)) ?? restedFallback(candidates, workload))
     : nominal;
+  const { starter, plan } = strategicStaff(roster, candidates, fallback, workload, staff);
   const protection = new Set(
     workload
-      ? ordered
-          .slice(1)
+      ? protectionOrder(roster, ordered)
           .filter(({ id }) => id !== starter?.id && !injured.has(id))
           .slice(0, workload.policy.protectNext)
           .map(({ id }) => id)
@@ -141,7 +172,7 @@ export function startingStaff(
     .map((pitcher) =>
       protection.has(pitcher.id) ? { ...pitcher, rotationProtected: true } : pitcher,
     );
-  return { starter, relief };
+  return { starter, relief, plan };
 }
 
 function restedFallback(
@@ -192,4 +223,53 @@ function assignVacancies(
     return undefined;
   }
   return fill(0, false) ?? fill(0, true);
+}
+
+function strategicStaff(
+  roster: Roster,
+  candidates: readonly ReturnType<typeof staffPitcher>[],
+  fallback: ReturnType<typeof staffPitcher> | undefined,
+  workload: RotationWorkload | undefined,
+  staff: StaffTuning | undefined,
+) {
+  const strategy = roster.team.managerStrategy;
+  const planned =
+    strategy?.policy.tuning.rotation && staff
+      ? chooseStart(
+          strategy,
+          candidates.map((pitcher) => ({
+            pitcher,
+            rotation: roster.rotation.some((p) => p.id === pitcher.id),
+            rested: !workload || canStart(pitcher.id, workload),
+          })),
+          staff,
+        )
+      : undefined;
+  const starter = planned
+    ? (candidates.find((p) => p.id === planned.starter.id) ?? fallback)
+    : fallback;
+  const plan: PitchingPlan | undefined =
+    planned?.plan ??
+    (strategy?.policy.tuning.rotation && starter
+      ? {
+          version: 1,
+          kind: 'shortage',
+          reason: 'staffShortage',
+          dueId: strategy.plan.nextDue[0] ?? null,
+          starterId: starter.id,
+          reliefOrder: [],
+          rotationParticipants: roster.rotation.some((p) => p.id === starter.id)
+            ? [starter.id]
+            : [],
+        }
+      : undefined);
+  return { starter, plan };
+}
+
+function protectionOrder(roster: Roster, ordered: Roster['rotation']) {
+  const strategy = roster.team.managerStrategy;
+  if (!strategy?.policy.tuning.rotation) return ordered.slice(1);
+  return strategy.plan.nextDue.flatMap((id) =>
+    roster.rotation.filter((pitcher) => pitcher.id === id),
+  );
 }

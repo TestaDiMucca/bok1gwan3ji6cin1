@@ -1,0 +1,96 @@
+import type { DatabaseSync } from 'node:sqlite';
+import type { GamePhase } from '#models/league/league';
+import type { CareerBatting, CareerPitching, PitcherRecord } from '#models/league/league-stats';
+import type { CareerGameCredits } from './career-totals.ts';
+import type { MetricCounts } from '#server/statistics/summaries/summary-model';
+
+export function careerSummaryCredits(db: DatabaseSync, playerId: string) {
+  const result = new Map<
+    string,
+    { phase: GamePhase; credits: CareerGameCredits; missingRecord: boolean }
+  >();
+  const rows = db
+    .prepare(
+      'SELECT season_id,team_id,phase,batting,pitching,batting_missing,pitching_missing FROM stats_player_totals WHERE player_id=?',
+    )
+    .all(playerId);
+  for (const row of rows) {
+    const b = JSON.parse(String(row.batting)) as MetricCounts,
+      p = JSON.parse(String(row.pitching)) as MetricCounts;
+    const bm = JSON.parse(String(row.batting_missing)) as MetricCounts,
+      pm = JSON.parse(String(row.pitching_missing)) as MetricCounts;
+    const count = (m: MetricCounts, k: keyof MetricCounts) => m[k] ?? 0;
+    const known = (m: MetricCounts, missing: MetricCounts, k: keyof MetricCounts) =>
+      missing[k] ? null : count(m, k);
+    const batting: CareerBatting | null = b.g
+      ? {
+          games: count(b, 'g'),
+          leftOnBase: optional(b, bm, 'lob'),
+          rispHits: optional(b, bm, 'rispHits'),
+          rispAtBats: optional(b, bm, 'rispAb'),
+          atBats: count(b, 'ab'),
+          runs: count(b, 'r'),
+          hits: count(b, 'h'),
+          runsBattedIn: count(b, 'rbi'),
+          walks: count(b, 'bb'),
+          strikeouts: count(b, 'so'),
+          homeRuns: count(b, 'hr'),
+          doubles: known(b, bm, 'doubles'),
+          triples: known(b, bm, 'triples'),
+          totalBases: known(b, bm, 'tb'),
+          plateAppearances: known(b, bm, 'pa'),
+          hitByPitch: known(b, bm, 'hbp'),
+          sacrificeFlies: known(b, bm, 'sf'),
+          sacrificeBunts: known(b, bm, 'sh'),
+          groundedIntoDoublePlay: known(b, bm, 'gidp'),
+          stolenBases: known(b, bm, 'sb'),
+          caughtStealing: known(b, bm, 'cs'),
+          intentionalWalks: known(b, bm, 'ibb'),
+        }
+      : null;
+    const pitching: CareerPitching | null = p.g
+      ? {
+          appearances: count(p, 'g'),
+          gamesFinished: optional(p, pm, 'gf'),
+          starts: count(p, 'gs'),
+          outs: count(p, 'outs'),
+          hits: count(p, 'h'),
+          runs: count(p, 'r'),
+          walks: count(p, 'bb'),
+          strikeouts: count(p, 'so'),
+          pitches: count(p, 'pitches'),
+          earnedRuns: known(p, pm, 'er'),
+          hitBatters: known(p, pm, 'hbp'),
+          homeRunsAllowed: known(p, pm, 'hr'),
+          battersFaced: known(p, pm, 'bf'),
+          strikes: known(p, pm, 'strikes'),
+          groundOuts: known(p, pm, 'go'),
+          airOuts: known(p, pm, 'ao'),
+          wildPitches: known(p, pm, 'wp'),
+          balks: known(p, pm, 'bk'),
+          pickoffs: known(p, pm, 'pickoffs'),
+        }
+      : null;
+    const missingRecord = (pm.w ?? 0) > 0;
+    const pitchingRecord: PitcherRecord | undefined =
+      pitching && (p.g ?? 0) > (pm.w ?? 0)
+        ? {
+            wins: count(p, 'w'),
+            losses: count(p, 'l'),
+            saves: count(p, 'sv'),
+            holds: count(p, 'hld'),
+          }
+        : undefined;
+    const phase = String(row.phase) as GamePhase;
+    result.set(JSON.stringify([row.season_id, phase, row.team_id]), {
+      phase,
+      credits: { batting, pitching, ...(pitchingRecord && { pitchingRecord }) },
+      missingRecord,
+    });
+  }
+  return result;
+}
+
+function optional(counts: MetricCounts, missing: MetricCounts, key: keyof MetricCounts) {
+  return missing[key] ? null : (counts[key] ?? null);
+}

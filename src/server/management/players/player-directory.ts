@@ -31,13 +31,15 @@ export function listPlayers(
   offset: number,
   positions: readonly string[] = [],
   unsignedOnly = false,
+  teamId = '',
 ) {
   const results = db
     .prepare(
       `SELECT id,player ->> '$.name' AS name,coalesce(player ->> '$.position','P') AS position,retired,clubId,clubName,leagueId
     FROM (${directory}) WHERE (instr(lower(player ->> '$.name'),lower(?))>0 OR ?='')
     AND (?='[]' OR coalesce(player ->> '$.position','P') IN (SELECT value FROM json_each(?)))
-    AND (?=0 OR (clubId IS NULL AND retired=0)) ORDER BY name COLLATE NOCASE,id LIMIT 51 OFFSET ?`,
+    AND (?=0 OR (clubId IS NULL AND retired=0))
+    AND (?='' OR clubId=?) ORDER BY name COLLATE NOCASE,id LIMIT 51 OFFSET ?`,
     )
     .all(
       query,
@@ -45,6 +47,8 @@ export function listPlayers(
       JSON.stringify(positions),
       JSON.stringify(positions),
       Number(unsignedOnly),
+      teamId,
+      teamId,
       offset,
     );
   const entries: PlayerDirectoryEntry[] = results.slice(0, 50).map((row) => ({

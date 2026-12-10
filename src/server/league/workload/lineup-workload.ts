@@ -1,4 +1,6 @@
+import { strategicBatting, recentStrategyBatting } from '#server/league/managers/strategy/workload';
 import type { DatabaseSync } from 'node:sqlite';
+import { clubPlayerHistories } from '#server/league/workload/history/player-history';
 import type { LineupPlayer } from '#models/exhibition';
 import type { TeamBoxScore } from '#models/game-result';
 import type {
@@ -31,6 +33,7 @@ export function recentLineupWorkload(
   clubId: string,
   seasonId: string,
   realTimeScheduledAt?: number,
+  strategy = false,
 ): LineupWorkload {
   const parameters = { $club: clubId, $season: seasonId };
   const rows = database
@@ -76,13 +79,47 @@ export function recentLineupWorkload(
       ...(catcherOuts !== undefined && { catcherOuts }),
     });
   }
-  const seasonBatting = readLineupBatting(database, parameters);
+  const batting = battingWorkload(database, clubId, seasonId, strategy);
+  const carried = clubPlayerHistories(database, clubId, seasonId);
+  for (const [id, history] of carried) {
+    const positions = history.map((game) => game.position);
+    const catching = history.slice(0, catchingGames);
+    const catcherOuts =
+      catching.length === catchingGames && catching.every((game) => game.catcherOuts !== undefined)
+        ? catching.reduce((sum, game) => sum + game.catcherOuts!, 0)
+        : undefined;
+    recent.set(id, {
+      consecutiveStarts: consecutive(positions, (position) => position !== undefined),
+      consecutiveFieldStarts: consecutive(positions, (position) =>
+        Boolean(position && position !== 'DH' && position !== 'P'),
+      ),
+      consecutiveCatcherStarts: consecutive(positions, (position) => position === 'C'),
+      ...(catcherOuts !== undefined && { catcherOuts }),
+    });
+  }
   const prior = rows[0]?.scheduledAt;
-  const scheduledBreak =
-    realTimeScheduledAt !== undefined &&
+  const scheduledBreak = hasScheduledBreak(realTimeScheduledAt, prior, carried);
+  return {
+    recent,
+    ...batting,
+    ...(scheduledBreak && { scheduledBreak }),
+  };
+}
+
+function hasScheduledBreak(
+  at: number | undefined,
+  prior: number | null | undefined,
+  carried: ReturnType<typeof clubPlayerHistories>,
+) {
+  return (
+    at !== undefined &&
     prior != null &&
-    realTimeScheduledAt - prior >= scheduledBreakMs;
-  return { recent, seasonBatting, ...(scheduledBreak && { scheduledBreak }) };
+    at - prior >= scheduledBreakMs &&
+    [...carried.values()].every(
+      (history) =>
+        history.length === 0 || (history[0].at != null && at - history[0].at >= scheduledBreakMs),
+    )
+  );
 }
 
 function consecutive<T>(values: readonly T[], matches: (value: T) => boolean) {
@@ -93,11 +130,16 @@ function consecutive<T>(values: readonly T[], matches: (value: T) => boolean) {
 function readLineupBatting(database: DatabaseSync, parameters: { $club: string; $season: string }) {
   const rows = database
     .prepare(
-      `${clubFinals}, batting AS (
-    SELECT batter.value AS line, g.box -> ('$.' || g.side || '.details.batting') -> (batter.value ->> '$.playerId') AS extras
+      `WITH sides(side) AS (VALUES('away'),('home')), games AS (
+    SELECT r.box_score AS box,s.side,g.phase,CASE s.side WHEN 'home' THEN g.home_team_id ELSE g.away_team_id END AS clubId FROM scheduled_games g
+    JOIN league_game_results r ON r.game_id=g.id CROSS JOIN sides s
+    WHERE r.counts_stats=1 AND g.phase='regular' AND
+      CASE s.side WHEN 'home' THEN g.season_id ELSE coalesce(g.away_season_id,g.season_id) END=$season
+  ), batting AS (
+    SELECT g.clubId,batter.value AS line, g.box -> ('$.' || g.side || '.details.batting') -> (batter.value ->> '$.playerId') AS extras
     FROM games g CROSS JOIN json_each(g.box, '$.' || g.side || '.batting') batter WHERE g.phase = 'regular'
   ), stats AS (
-    SELECT line ->> '$.playerId' AS playerId, sum(line ->> '$.hits') AS hits, sum(line ->> '$.walks') AS walks,
+    SELECT line ->> '$.playerId' AS playerId,max(clubId=$club) AS own, sum(line ->> '$.hits') AS hits, sum(line ->> '$.walks') AS walks,
       sum(line ->> '$.atBats') AS atBats, sum(extras ->> '$.totalBases') AS totalBases,
       sum(extras ->> '$.hitByPitch') AS hitByPitch, sum(extras ->> '$.sacrificeFlies') AS sacrificeFlies,
       sum(extras ->> '$.plateAppearances') AS plateAppearances
@@ -105,8 +147,23 @@ function readLineupBatting(database: DatabaseSync, parameters: { $club: string; 
       AND extras ->> '$.hitByPitch' IS NOT NULL AND extras ->> '$.sacrificeFlies' IS NOT NULL GROUP BY playerId
   )
   SELECT playerId, plateAppearances, (1.0 * hits + walks + hitByPitch) / (atBats + walks + hitByPitch + sacrificeFlies) AS onBase,
-    1.0 * totalBases / atBats AS slugging FROM stats WHERE atBats > 0`,
+    1.0 * totalBases / atBats AS slugging FROM stats WHERE atBats > 0
+      AND (own=1 OR playerId IN(SELECT id FROM club_roster WHERE team_id=$club))`,
     )
     .all(parameters) as unknown as (LineupBattingStats & { playerId: string })[];
   return new Map(rows.map(({ playerId, ...stats }) => [playerId, stats]));
+}
+
+function battingWorkload(
+  database: DatabaseSync,
+  clubId: string,
+  seasonId: string,
+  strategy: boolean,
+) {
+  if (strategy)
+    return {
+      seasonBatting: strategicBatting(database, clubId, seasonId),
+      recentBatting: recentStrategyBatting(database, clubId, seasonId),
+    };
+  return { seasonBatting: readLineupBatting(database, { $club: clubId, $season: seasonId }) };
 }

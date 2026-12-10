@@ -1,11 +1,15 @@
+import { rosterSeasonSummaries } from '#server/league/stats/roster-summary';
 import { originGenerator } from '#server/players/origin/origin';
+import { readOffseason } from '#server/offseason/windows/repository';
 import { initializeWorldCities } from '#server/cities/seeding';
 import { createClubManagers, readSeasonManager } from '#server/league/managers/assignments';
+import { readManagerSeasonStats } from '#server/league/managers/profile';
 import { readSeasonClubBranding } from '#server/league/history/season-branding';
+import { frozenSeasonRoster, historicalRoster } from '#server/league/stats/career/season-players';
 import { generateClubColors } from '#data/generation/club-colors';
-import { randomFor } from '#helpers/generation/selection';
+import { pick, randomFor } from '#helpers/generation/selection';
 import { currentSeasonEngine } from '#data/simulation/season-engine';
-import { seasonFormat } from '#simulation/league/season-format';
+import { seasonFormat, seasonPlayoffFormat } from '#simulation/league/season-format';
 import type { SimulationEngine } from '#simulation/game';
 import type { DatabaseSync } from 'node:sqlite';
 import {
@@ -15,6 +19,7 @@ import {
   type LeagueDirectoryEntry,
   type LeagueDivision,
   type LeagueOverview,
+  type LeagueProgress,
   type LeaguePitcher,
   type LeagueRules,
   type LeagueTeamDetail,
@@ -33,11 +38,13 @@ import { readProgress } from './clock-repository.ts';
 import { readRecords } from '#server/league/stats/stats-repository';
 import {
   readTeamGames,
+  calendarRecords,
   readSlate,
   regularScheduleLength,
   scheduleLength,
 } from '#server/league/scheduling/schedule-repository';
 import { generateSeasonName, seasonLabel } from './season-label.ts';
+import { jerseyStyles } from '#models/artwork';
 import { seasonHasChampion } from '#server/league/scheduling/playoff-repository';
 import {
   publishInterleague,
@@ -141,6 +148,9 @@ export function readLeague(
       ? { ...currentProgress, state: 'paused' as const }
       : currentProgress;
   const { name: displayName, abbreviation } = seasonLabel(season);
+  const offseason = readOffseason(database, season.id);
+  const companion = readCompanionLeague(database, season.partnerSeasonId);
+  const slates = readLeagueSlates(database, season.id, season.schedulePublished, progress, now);
   return {
     id: season.leagueId,
     name: season.leagueName,
@@ -150,10 +160,7 @@ export function readLeague(
     classification: season.classification,
     motto: season.motto,
     divisions: readDivisions(database, season.leagueId, season.id),
-    upcoming:
-      season.schedulePublished && progress.state !== 'complete'
-        ? readSlate(database, season.id, progress.slate, now)
-        : undefined,
+    ...slates,
     season: {
       id: season.id,
       number: season.number,
@@ -164,12 +171,47 @@ export function readLeague(
       openingDate: season.openingDate ?? undefined,
       calendarTimeZone: season.calendarTimeZone,
       interleague: Boolean(season.partnerSeasonId),
+      ...(companion && { interleagueCompanions: [companion] }),
       rules: JSON.parse(season.rules) as LeagueRules,
       schedulePublished: Boolean(season.schedulePublished),
-      format: { ...seasonFormat(season.preset), gamesPerClub },
+      offseason: Boolean(
+        season.schedulePublished &&
+        offseason &&
+        offseason.phase !== 'published' &&
+        seasonNumbers(database, leagueId)[0] === season.number,
+      ),
+      format: {
+        ...seasonPlayoffFormat(season.preset, JSON.parse(season.rules) as LeagueRules),
+        gamesPerClub,
+      },
       progress,
       phase: progress.slate > gamesPerClub ? 'postseason' : 'regular',
     },
+  };
+}
+
+function readCompanionLeague(database: DatabaseSync, seasonId: string | null) {
+  if (!seasonId) return undefined;
+  return database
+    .prepare('SELECT l.id,l.name FROM seasons s JOIN leagues l ON l.id=s.league_id WHERE s.id=?')
+    .get(seasonId) as { id: string; name: string } | undefined;
+}
+
+function readLeagueSlates(
+  database: DatabaseSync,
+  seasonId: string,
+  schedulePublished: number,
+  progress: LeagueProgress,
+  now: number,
+): Pick<LeagueOverview, 'previous' | 'upcoming'> {
+  if (!schedulePublished) return { previous: undefined, upcoming: undefined };
+  const previousNumber = progress.state === 'complete' ? progress.slate : progress.slate - 1;
+  return {
+    previous: previousNumber >= 1 ? readSlate(database, seasonId, previousNumber, now) : undefined,
+    upcoming:
+      progress.state !== 'complete'
+        ? readSlate(database, seasonId, progress.slate, now)
+        : undefined,
   };
 }
 
@@ -184,6 +226,7 @@ export function readLeagueDirectory(
   database: DatabaseSync,
   failed: (id: string) => boolean,
   now = Date.now(),
+  worldPaused = false,
 ): LeagueDirectoryEntry[] {
   const count = database.prepare('SELECT count(*) AS clubs FROM season_clubs WHERE season_id = ?');
   return readCurrentSeasons(database).map((season) => {
@@ -207,7 +250,8 @@ export function readLeagueDirectory(
         mode: season.mode,
         phase: regular > 0 && progress.slate > regular ? 'postseason' : 'regular',
         progress:
-          progress.state !== 'complete' && (season.playbackPaused || failed(season.leagueId))
+          progress.state !== 'complete' &&
+          (worldPaused || season.playbackPaused || failed(season.leagueId))
             ? { ...progress, state: 'paused' }
             : progress,
       },
@@ -310,10 +354,19 @@ export function readTeam(
     teams.some((team) => team.id === id),
   );
   if (!division) return null;
-  const { wins = 0, losses = 0 } = readRecords(database, season.id).get(id) ?? {};
+  const { wins = 0, losses = 0 } = division.teams.find((team) => team.id === id)?.record ?? {};
   const branding = readSeasonClubBranding(database, season.id, id);
+  const historical = historicalRoster(database, season.id);
+  const selectedRoster = historical
+    ? {
+        ...roster,
+        ...frozenSeasonRoster(database, season.id, id),
+      }
+    : roster;
+  const seasonStats = rosterSeasonSummaries(database, season.id);
+  const manager = readSeasonManager(database, season.id, id);
   return {
-    ...roster,
+    ...selectedRoster,
     divisionName: division.name,
     team: {
       ...roster.team,
@@ -323,15 +376,46 @@ export function readTeam(
       ...branding,
       record: { wins, losses },
     },
-    manager: readSeasonManager(database, season.id, id),
-    injuredList: readInjuredList(database, id),
-    lineup: roster.lineup.map(displayPlayerName),
-    bench: roster.bench.map(displayPlayerName),
-    rotation: roster.rotation.map(displayPlayerName),
-    bullpen: roster.bullpen.map(displayPlayerName),
-    nextGames: season.schedulePublished ? readTeamGames(database, season.id, id, false) : [],
-    recentResults: season.schedulePublished ? readTeamGames(database, season.id, id, true) : [],
+    manager: teamManager(database, season.id, id, manager),
+    injuredList: historical ? [] : readInjuredList(database, id),
+    lineup: selectedRoster.lineup.map((player) => ({
+      ...displayPlayerName(player),
+      seasonStats: seasonStats.get(player.id)?.batting,
+    })),
+    bench: selectedRoster.bench.map((player) => ({
+      ...displayPlayerName(player),
+      seasonStats: seasonStats.get(player.id)?.batting,
+    })),
+    rotation: selectedRoster.rotation.map((player) => ({
+      ...displayPlayerName(player),
+      seasonStats: seasonStats.get(player.id)?.pitching,
+    })),
+    bullpen: selectedRoster.bullpen.map((player) => ({
+      ...displayPlayerName(player),
+      seasonStats: seasonStats.get(player.id)?.pitching,
+    })),
+    ...teamSchedule(database, season, id),
   };
+}
+
+function teamSchedule(database: DatabaseSync, season: StoredSeason, id: string) {
+  if (!season.schedulePublished) return { nextGames: [], recentResults: [] };
+  const records = calendarRecords(database, season.id);
+  return {
+    nextGames: readTeamGames(database, season.id, id, false, records),
+    recentResults: readTeamGames(database, season.id, id, true, records),
+  };
+}
+
+function teamManager(
+  database: DatabaseSync,
+  seasonId: string,
+  id: string,
+  manager: ReturnType<typeof readSeasonManager>,
+) {
+  return manager
+    ? { ...manager, seasonStats: readManagerSeasonStats(database, seasonId, id) }
+    : undefined;
 }
 
 export function initializeLeague(database: DatabaseSync, options: LeagueSeedOptions) {
@@ -421,7 +505,12 @@ export function initializeInterleague(
 function insertLeague(database: DatabaseSync, league: LeagueSeed): void {
   const { id, number, preset, rules, mode, openingDate, calendarTimeZone } = league.season;
   const { tuningProfile, engine, scorerVersion } = currentSeasonEngine;
-  const { name: displayName, abbreviation } = generateSeasonName(id, league.seed);
+  const { name: displayName, abbreviation } = generateSeasonName(
+    id,
+    league.seed,
+    mode,
+    openingDate,
+  );
   database
     .prepare('INSERT INTO leagues (id, name, accent, color) VALUES (?, ?, ?, ?)')
     .run(
@@ -459,7 +548,7 @@ function insertLeague(database: DatabaseSync, league: LeagueSeed): void {
     'INSERT INTO divisions (id, league_id, name, ordinal) VALUES (?, ?, ?, ?)',
   );
   const teamInsert = database.prepare(`
-    INSERT INTO teams (id, division_id, ordinal, name, location, abbreviation, park, style, time_zone, city_id, primary_color, secondary_color) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO teams (id, division_id, ordinal, name, location, abbreviation, park, style, time_zone, city_id, primary_color, secondary_color, jersey_style) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const seasonDivision = database.prepare('INSERT INTO season_divisions VALUES (?,?,?,?)');
   const seasonClub = database.prepare('INSERT INTO season_clubs VALUES (?,?,?,?,?)');
@@ -472,6 +561,7 @@ function insertLeague(database: DatabaseSync, league: LeagueSeed): void {
       if (!roster) throw new Error(`Missing seeded roster for ${team.id}.`);
       const zone = team.timeZone ?? 'America/New_York';
       const colors = generateClubColors(randomFor(league.seed, `club-colors/${team.id}`));
+      const jerseyStyle = pick(jerseyStyles, randomFor(league.seed, `club-jersey/${team.id}`));
       teamInsert.run(
         team.id,
         division.id,
@@ -485,6 +575,7 @@ function insertLeague(database: DatabaseSync, league: LeagueSeed): void {
         ensureCity(database, team.location),
         colors.primaryColor,
         colors.secondaryColor,
+        jerseyStyle,
       );
       createClubManagers(database, team.id, league.seed);
       seasonClub.run(id, division.id, team.id, teamIndex + 1, zone);

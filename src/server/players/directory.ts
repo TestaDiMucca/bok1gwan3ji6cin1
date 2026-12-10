@@ -7,6 +7,8 @@ import type { PlayerCardData, PlayerClub, WorldPlayer } from '#models/player-dir
 import type { PlayerBiography } from '#models/league/league-stats';
 import type { Player, LineupPlayer } from '#models/exhibition';
 import { readPlayerCareer } from '#server/league/stats/career/career-repository';
+import { readInjuredList } from '#server/league/workload/injured-list';
+import { seasonLabel } from '#server/league/season-label';
 import { displayPlayerName } from './display-name.ts';
 
 const query = `SELECT p.id,p.role,p.player,p.retired,t.id AS clubId,t.name AS clubName,
@@ -36,7 +38,17 @@ export function readPlayerDirectory(db: DatabaseSync, letter: string, page: numb
   const rows = db
     .prepare(`${query} ${filter} ORDER BY player_surname(p.player),p.id LIMIT 49 OFFSET ?`)
     .all(...parameters);
-  return { letter, entries: rows.slice(0, 48).map(card), hasNext: rows.length > 48 };
+  return { letter, entries: cards(db, rows.slice(0, 48)), hasNext: rows.length > 48 };
+}
+
+function cards(db: DatabaseSync, rows: Row[]): PlayerCardData[] {
+  const teams = new Set(
+    rows.flatMap((row) => (typeof row.clubId === 'string' ? [row.clubId] : [])),
+  );
+  const injured = new Set(
+    [...teams].flatMap((team) => readInjuredList(db, team).map((player) => player.id)),
+  );
+  return rows.map((row) => card(row, injured.has(String(row.id))));
 }
 
 function club(row: Row): PlayerClub | undefined {
@@ -59,7 +71,7 @@ function club(row: Row): PlayerClub | undefined {
   };
 }
 
-function card(row: Row): PlayerCardData {
+function card(row: Row, injured = false): PlayerCardData {
   const player = displayPlayerName(JSON.parse(String(row.player)) as Profile);
   const positions = [
     player.position ?? (row.role === 'pitcher' ? 'P' : ''),
@@ -75,12 +87,13 @@ function card(row: Row): PlayerCardData {
     weight: player.weight,
     team: club(row),
     retired: Boolean(row.retired),
+    ...(injured && { onInjuredList: true }),
   };
 }
 
 export function readPlayerCard(db: DatabaseSync, id: string) {
   const row = db.prepare(`${query} WHERE p.id=?`).get(id);
-  return row && card(row);
+  return row && cards(db, [row])[0];
 }
 
 export function readWorldPlayer(db: DatabaseSync, id: string): WorldPlayer | undefined {
@@ -102,7 +115,8 @@ export function readWorldPlayer(db: DatabaseSync, id: string): WorldPlayer | und
       )
       .get(id)?.league_id;
   return {
-    ...card(row),
+    ...cards(db, [row])[0],
+    debut: readDebut(db, id),
     traits: player.traits,
     quirks: player.quirks,
     biography: {
@@ -127,11 +141,39 @@ export function readWorldPlayer(db: DatabaseSync, id: string): WorldPlayer | und
   };
 }
 
+export function readDebut(db: DatabaseSync, id: string): WorldPlayer['debut'] {
+  const row = db
+    .prepare(
+      `SELECT d.team_id AS teamId,coalesce(
+    run.inputs ->> CASE WHEN g.home_team_id=d.team_id THEN '$.fixture.home.name' ELSE '$.fixture.away.name' END,
+    t.name) AS teamName,s.id AS seasonId,
+    s.league_id AS leagueId,s.number,s.seed,s.display_name AS displayName,s.abbreviation
+    FROM player_sun_debuts d JOIN seasons s ON s.id=d.season_id JOIN teams t ON t.id=d.team_id
+    JOIN scheduled_games g ON g.id=d.game_id JOIN league_game_runs run ON run.game_id=d.game_id
+    WHERE d.player_id=?`,
+    )
+    .get(id);
+  if (!row) return undefined;
+  return {
+    team: { id: String(row.teamId), name: String(row.teamName), leagueId: String(row.leagueId) },
+    season: seasonLabel({
+      id: String(row.seasonId),
+      number: Number(row.number),
+      seed: Number(row.seed),
+      displayName: row.displayName as string | null,
+      abbreviation: row.abbreviation as string | null,
+    }),
+  };
+}
+
 export function readCityPlayers(db: DatabaseSync, city: WorldCity, page: number) {
-  return db
+  const rows = db
     .prepare(
       `${query} WHERE coalesce(p.player ->> '$.hometown',p.player ->> '$.birthplace.cityId')=? ORDER BY p.player ->> '$.name',p.id LIMIT 49 OFFSET ?`,
     )
-    .all(city.id, (page - 1) * 48)
-    .map((row) => ({ ...card(row), affinity: cityAffinity(JSON.parse(String(row.player)), city) }));
+    .all(city.id, (page - 1) * 48);
+  return cards(db, rows).map((player, index) => ({
+    ...player,
+    affinity: cityAffinity(JSON.parse(String(rows[index].player)), city),
+  }));
 }

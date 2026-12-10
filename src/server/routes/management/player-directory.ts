@@ -1,7 +1,5 @@
 import type { FastifyInstance } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
-import { createLeaderboardReader } from '#server/league/stats/leaderboard-reader';
-import { readSeason } from '#server/league/repository';
 import { activity } from '#server/management/accounts';
 import { previewBulkPlayers, saveBulkPlayers } from '#server/management/players/bulk-player-draft';
 import {
@@ -14,20 +12,19 @@ import {
 } from '#server/management/players/player-directory';
 import { readWorld } from '#server/management/world/world';
 import { directoryPositions } from '#models/management';
-import type { PlayerSeasonStats } from '#models/league/league-stats';
 import { requireSession } from './auth.ts';
 
 type PlayerParams = { id: string };
 
 export function registerPlayerDirectory(app: FastifyInstance, db: DatabaseSync) {
   const path = '/api/manage/players';
-  const leaders = createLeaderboardReader(db);
   app.get<{
     Querystring: {
       search?: string;
       page?: string;
       position?: string | string[];
       unsigned?: string;
+      team?: string;
     };
   }>(path, (req) => {
     requireSession(db, req);
@@ -37,22 +34,24 @@ export function registerPlayerDirectory(app: FastifyInstance, db: DatabaseSync) 
     const page = Number(req.query.page);
     const requested = [req.query.position ?? []].flat();
     const positions = directoryPositions.filter((position) => requested.includes(position));
+    const team = String(req.query.team ?? '');
     const result = listPlayers(
       db,
       search,
       Number.isSafeInteger(page) && page > 1 ? Math.min(page - 1, 2000) * 50 : 0,
       positions,
-      req.query.unsigned === '1',
+      req.query.unsigned === '1' || team === 'unsigned',
+      team.startsWith('team:') ? team.slice(5) : '',
     );
-    const stats = new Map<string, PlayerSeasonStats>();
-    const leagues = new Set(result.entries.flatMap(({ club }) => (club ? [club.leagueId] : [])));
-    for (const league of leagues) {
-      const season = readSeason(db, league);
-      if (season) leaders(season.id).forEach((player) => stats.set(player.id, player));
-    }
     return {
       ...result,
-      entries: result.entries.map((entry) => ({ ...entry, stats: stats.get(entry.id) })),
+      teams: db
+        .prepare(
+          `SELECT t.id,t.name,l.name AS league FROM teams t
+        JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id
+        ORDER BY l.name COLLATE NOCASE,t.name COLLATE NOCASE,t.id`,
+        )
+        .all(),
     };
   });
   app.post(path, (req, reply) => {

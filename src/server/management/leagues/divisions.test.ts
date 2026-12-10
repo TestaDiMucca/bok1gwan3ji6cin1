@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { initializeLeague, readDivisions, readSeason } from '#server/league/repository';
 import { openLeagueDatabase } from '#server/storage/database';
-import { createManagedTeam } from './clubs.ts';
+import { createManagedLeague, createManagedTeam } from './clubs.ts';
 import { addDraftDivision, previewDraft, publishDraft, readDraft, saveDraft } from './drafts.ts';
 
 it('keeps additions draft-only, supports creating and assigning a club, and publishes atomically', () => {
@@ -43,7 +43,11 @@ it('keeps additions draft-only, supports creating and assigning a club, and publ
     secondaryColor: '#654321',
   });
   const withClub = readDraft(db, 'continental');
-  expect(withClub.draft.divisions[2].teams.map(({ id }) => id)).toContain(created.id);
+  const newAssignment = withClub.draft.divisions[2].teams.find(({ id }) => id === created.id);
+  expect(newAssignment?.managerId).toBe(`${created.id}-manager-1`);
+  expect(
+    db.prepare('SELECT id FROM managers WHERE id=?').get(newAssignment!.managerId!),
+  ).toBeTruthy();
   expect(db.prepare('SELECT id FROM divisions WHERE id=?').get(newId)).toBeUndefined();
   const [first, second, third] = withClub.draft.divisions;
   const redistributed = [
@@ -70,6 +74,13 @@ it('keeps additions draft-only, supports creating and assigning a club, and publ
     season: 2,
     partner: undefined,
   });
+  expect(
+    db
+      .prepare(
+        "SELECT manager_id FROM season_managers WHERE season_id='continental-2' AND team_id=?",
+      )
+      .get(created.id)?.manager_id,
+  ).toBe(`${created.id}-manager-1`);
   const published = readDivisions(db, 'continental', 'continental-2');
   expect(published.map(({ teams }) => teams.length)).toEqual([4, 3, 3]);
   expect(published[2]).toMatchObject({ id: newId, name: 'Central' });
@@ -86,7 +97,7 @@ it('keeps additions draft-only, supports creating and assigning a club, and publ
     db.prepare('SELECT engine, scorer_version, tuning_profile FROM seasons ORDER BY number').all(),
   ).toEqual([
     { engine: 7, scorer_version: 3, tuning_profile: 'standard-v9' },
-    { engine: 8, scorer_version: 4, tuning_profile: 'standard-v10' },
+    { engine: 9, scorer_version: 5, tuning_profile: 'standard-v12' },
   ]);
   expect(
     db.prepare("SELECT count(*) AS n FROM scheduled_games WHERE season_id='continental-2'").get()
@@ -95,6 +106,23 @@ it('keeps additions draft-only, supports creating and assigning a club, and publ
   expect(db.prepare('SELECT division_id AS id FROM teams WHERE id=?').get(created.id)?.id).toBe(
     newId,
   );
+});
+
+it('generates varied club styles and jersey styles for a new league', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 81, preset: 'short' });
+  const league = createManagedLeague(db, {
+    template: 'continental',
+    seed: 912,
+    name: 'Generated League',
+  });
+  const teams = db
+    .prepare(
+      'SELECT t.style,t.jersey_style FROM teams t JOIN divisions d ON d.id=t.division_id WHERE d.league_id=?',
+    )
+    .all(league.id);
+  expect(new Set(teams.map(({ style }) => style)).size).toBeGreaterThan(1);
+  expect(new Set(teams.map(({ jersey_style }) => jersey_style)).size).toBeGreaterThan(1);
 });
 
 it('rejects invalid division counts, duplicates and unsupported interleague formats', () => {

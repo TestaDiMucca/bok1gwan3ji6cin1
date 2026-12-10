@@ -1,3 +1,4 @@
+import { validateManagerTraits } from '#server/league/managers/strategy/traits';
 import { ageOverlayStyles, type AgeOverlayStyle } from '#models/artwork';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ManagedManager, ManagerQuirk } from '#models/league/manager';
@@ -10,7 +11,7 @@ import { inTransaction } from '#server/storage/database';
 export function readManagedManager(db: DatabaseSync, id: string): ManagedManager {
   const row = db
     .prepare(
-      'SELECT id,name,portrait,age_lines AS ageLines,quirks,revision FROM managers WHERE id=?',
+      'SELECT id,name,portrait,age_lines AS ageLines,quirks,traits,revision FROM managers WHERE id=?',
     )
     .get(id);
   if (!row) missing('Manager not found.');
@@ -37,9 +38,17 @@ export function saveManagedManager(db: DatabaseSync, id: string, input: unknown)
       { recipe: previous.portrait },
     )!.recipe;
     const quirks = validateManagerQuirks(body.quirks);
+    const traits = validateManagerTraits(body.traits ?? previous.traits);
     db.prepare(
-      'UPDATE managers SET name=?,portrait=?,age_lines=?,quirks=?,revision=revision+1 WHERE id=?',
-    ).run(name, JSON.stringify(portrait), body.ageLines, JSON.stringify(quirks), id);
+      'UPDATE managers SET name=?,portrait=?,age_lines=?,quirks=?,traits=?,revision=revision+1 WHERE id=?',
+    ).run(
+      name,
+      JSON.stringify(portrait),
+      body.ageLines,
+      JSON.stringify(quirks),
+      JSON.stringify(traits),
+      id,
+    );
     return readManagedManager(db, id);
   };
   return db.isTransaction ? work() : inTransaction(db, work);

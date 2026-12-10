@@ -18,7 +18,7 @@ export function readCreation(db: DatabaseSync, id: string): CreationRecord {
 export function listCreations(db: DatabaseSync): CreationListEntry[] {
   return db
     .prepare(
-      `SELECT id,revision,configuration ->> '$.name' AS name,json_array_length(configuration,'$.teams') AS teamCount FROM league_creation_drafts WHERE completed_league_id IS NULL ORDER BY updated_at DESC,id`,
+      `SELECT id,revision,configuration ->> '$.name' AS name,json_array_length(configuration,'$.teams') AS teamCount,COALESCE(configuration ->> '$.classification','sun') AS classification FROM league_creation_drafts WHERE completed_league_id IS NULL ORDER BY updated_at DESC,id`,
     )
     .all() as unknown as CreationListEntry[];
 }

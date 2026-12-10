@@ -16,14 +16,22 @@ it('seeds a repeatable population-ranked world with host cities, towns and regio
   initializeWorldCities(second, 71);
   const cities = readCities(first);
   expect(readCities(second)).toEqual(cities);
-  expect(cities.filter(({ hostTier }) => hostTier === 'topLevel').length).toBeGreaterThanOrEqual(
-    15,
-  );
-  expect(cities.filter(({ hostTier }) => hostTier === 'topLevel').length).toBeLessThanOrEqual(20);
+  expect(cities.filter(({ hostTier }) => hostTier === 'topLevel').length).toBeGreaterThanOrEqual(6);
+  expect(cities.filter(({ hostTier }) => hostTier === 'topLevel').length).toBeLessThanOrEqual(10);
   expect(cities.filter(({ hostTier }) => hostTier !== 'topLevel')).toHaveLength(30);
   expect(new Set(cities.map(({ region }) => region))).toEqual(new Set(regionIds));
   expect(
-    cities.every(({ x, y, scene }) => onLand(x, y) && scene.length >= 1 && scene.length <= 3),
+    cities.every(({ x, y, scene }) => onLand(x, y) && scene.length >= 1 && scene.length <= 6),
+  ).toBe(true);
+  expect(cities.filter((city) => city.tier === 'lowerLevel').length).toBeGreaterThan(
+    cities.filter((city) => city.tier === 'topLevel').length,
+  );
+  expect(
+    cities.every((city) =>
+      city.tier === 'topLevel' || city.tier === 'lowerLevel'
+        ? city.scene.length % 2 === 0
+        : city.scene.length <= 3,
+    ),
   ).toBe(true);
   const mixed = cities.filter(({ mixed }) => mixed);
   expect(mixed).toHaveLength(Math.ceil(cities.length * 0.05));
@@ -82,6 +90,37 @@ it('does not regenerate cities in an established world when the map is later emp
   expect(
     Object.values(defaultLocaleWeights('northWest').weights).reduce((a, b) => a + b, 0),
   ).toBeCloseTo(1);
+});
+
+it('keeps user cities and generates only enough cities to meet each minimum', () => {
+  using db = openLeagueDatabase();
+  const custom = [
+    { name: 'Capital', x: 200, y: 180, tier: 'topLevel' as const },
+    { name: 'Village', x: 210, y: 180, tier: 'moonLevel' as const },
+  ];
+  initializeWorldCities(db, 81, custom);
+  const cities = readCities(db);
+  expect(cities).toHaveLength(36);
+  expect(cities.filter((city) => city.tier === 'topLevel')).toHaveLength(6);
+  expect(cities.filter((city) => city.tier !== 'topLevel')).toHaveLength(30);
+  expect(cities).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ name: 'Capital', x: 200, y: 180, tier: 'topLevel' }),
+      expect.objectContaining({ name: 'Village', x: 210, y: 180, tier: 'moonLevel' }),
+    ]),
+  );
+  initializeWorldCities(db, 81, custom);
+  expect(readCities(db)).toEqual(cities);
+});
+
+it('keeps selected cities without automatically filling the world with settlements', () => {
+  using db = openLeagueDatabase();
+  const custom = [{ name: 'Only City', x: 200, y: 180, tier: 'topLevel' as const }];
+  initializeWorldCities(db, 81, custom, false);
+  expect(readCities(db)).toMatchObject([
+    expect.objectContaining({ name: 'Only City', x: 200, y: 180 }),
+  ]);
+  expect(readCities(db)).toHaveLength(1);
 });
 
 it('recomputes the largest-five-percent locale mix after a city is deleted', () => {

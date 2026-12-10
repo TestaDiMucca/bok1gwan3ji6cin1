@@ -15,7 +15,7 @@ import {
 } from '#simulation/differentiation/review';
 import { quirkStrength } from '#simulation/differentiation/quirks';
 import { readSeasonManager } from '#server/league/managers/assignments';
-import { managerPersonalityTuning } from '#data/simulation/manager-personalities';
+import { managerPersonalityTuning } from '#data/simulation/managers/personalities';
 import { differentiationPolicy } from '#data/differentiation/policy';
 import { managerPepTalk } from '#simulation/decisions/managers/personalities/policy';
 import { recentPerformanceSamples, teamPerformanceSample } from './recent-performance.ts';

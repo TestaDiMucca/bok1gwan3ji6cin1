@@ -21,8 +21,8 @@ export function generatedInterests(seed: number, id: string) {
   return sampleInterests(interestPool, interestCountWeights, randomFor(seed, `${id}/interests`));
 }
 export function validateInterests(db: DatabaseSync, input: unknown): string[] {
-  if (!Array.isArray(input) || input.length > 3 || new Set(input).size !== input.length)
-    invalid('Choose up to three distinct interests.');
+  if (!Array.isArray(input) || input.length > 4 || new Set(input).size !== input.length)
+    invalid('Choose up to four distinct interests.');
   const exists = db.prepare('SELECT 1 FROM world_interests WHERE id=?');
   return input.map((id) => {
     if (typeof id !== 'string' || !exists.get(id)) invalid('Choose a known interest.');

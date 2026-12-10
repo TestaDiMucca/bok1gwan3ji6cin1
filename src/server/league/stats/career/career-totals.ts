@@ -39,7 +39,12 @@ export function gameCredits(
       ? battingCredits(batting, box.details?.batting[playerId], game.homers, game.engine <= 2)
       : null,
     pitching: pitchingCredits(box, playerId, starterId, game),
-    fielding: box.fielding?.filter((line) => line.playerId === playerId).map((line) => ({ ...line, passedBalls: (box.details?.scoringVersion ?? 0) >= 4 ? (line.passedBalls ?? 0) : null })),
+    fielding: box.fielding
+      ?.filter((line) => line.playerId === playerId)
+      .map((line) => ({
+        ...line,
+        passedBalls: (box.details?.scoringVersion ?? 0) >= 4 ? (line.passedBalls ?? 0) : null,
+      })),
   };
 }
 
@@ -56,6 +61,7 @@ function battingCredits(
     hits,
     runsBattedIn,
     walks,
+    intentionalWalks: details?.intentionalWalks ?? null,
     strikeouts,
     homeRuns: homers,
     ...extraBases(details, hits, homers),
@@ -133,7 +139,11 @@ function hasIncidentStats(box: TeamBoxScore) {
   return (box.details?.scoringVersion ?? 0) >= 4;
 }
 
-function extraPitching(details?: Partial<PitcherBoxDetails>, opponentHomers: number | null = null, incidentStats = false) {
+function extraPitching(
+  details?: Partial<PitcherBoxDetails>,
+  opponentHomers: number | null = null,
+  incidentStats = false,
+) {
   return {
     homeRunsAllowed: details?.homeRunsAllowed ?? opponentHomers,
     battersFaced: details?.battersFaced ?? null,
@@ -186,7 +196,16 @@ export function careerTotals() {
         doublePlays,
         passedBalls,
       } of credits.fielding) {
-        const line = { games, starts, outs, putouts, assists, errors, doublePlays, passedBalls: passedBalls ?? null };
+        const line = {
+          games,
+          starts,
+          outs,
+          putouts,
+          assists,
+          errors,
+          doublePlays,
+          passedBalls: passedBalls ?? null,
+        };
         fielding.set(position, sumCounts(fielding.get(position) ?? null, line));
       }
     },
@@ -220,14 +239,26 @@ export function careerTotals() {
   };
 }
 
-function sumCounts<T extends { [K in keyof T]: number | null | undefined }>(current: T | null, next: T): T {
+function sumCounts<T extends { [K in keyof T]: number | null | undefined }>(
+  current: T | null,
+  next: T,
+): T {
   if (!current) return next;
   const combined = { ...current };
   for (const field of Object.keys(next) as (keyof T)[]) {
     const previous = current[field];
     const additional = next[field];
+    const partialAllowed = ['leftOnBase', 'rispHits', 'rispAtBats', 'gamesFinished'].includes(
+      String(field),
+    );
     combined[field] = (
-      previous == null || additional == null ? null : previous + additional
+      partialAllowed
+        ? previous == null && additional == null
+          ? null
+          : (previous ?? 0) + (additional ?? 0)
+        : previous == null || additional == null
+          ? null
+          : previous + additional
     ) as T[keyof T];
   }
   return combined;
