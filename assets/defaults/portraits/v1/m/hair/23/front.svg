@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 128">
+  <path fill="#65483c" data-fill="hair" stroke="#302a2d" data-stroke="ink" stroke-width="1.5" stroke-linejoin="round" d="M31 57 Q28 48 29 38 L31 30 Q35 25 43 23 L48 18 L52 22 L56 17 L60 21 L65 18 L69 22 Q79 24 82 31 L84 39 Q85 48 82 57 L79 57 L78 43 Q69 40 58 41 Q45 40 35 43 L34 57Z"/>
+  <path fill="#402f29" data-fill="hairShade" d="M33 38 Q46 34 58 35 Q71 34 81 38 L79 43 Q69 40 58 41 Q45 40 35 43Z"/>
+  <path fill="none" stroke="#402f29" data-stroke="hairShade" stroke-width="1.2" stroke-linecap="round" d="M39 30 L42 27 M47 28 L50 25 M56 28 L58 24 M64 28 L67 25 M72 30 L74 27"/>
+</svg>

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 256 256"
+   role="img"
+   aria-labelledby="title"
+   version="1.1"
+   id="svg4"
+   sodipodi:docname="player-silhouette.svg"
+   inkscape:version="1.4.3 (0d15f75, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs4" />
+  <sodipodi:namedview
+     id="namedview4"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="0.85892041"
+     inkscape:cx="130.97838"
+     inkscape:cy="175.21996"
+     inkscape:current-layer="svg4" />
+  <title
+     id="title">Baseball league player silhouette</title>
+  <path
+     fill="#233e68"
+     stroke="#233e68"
+     stroke-width="8"
+     stroke-linejoin="round"
+     d="M43 41h170q10 0 10 10v154q0 10-10 10H43q-10 0-10-10V51q0-10 10-10z"
+     id="path1"
+     style="fill:#7c200f;fill-opacity:1;stroke:#7c200f;stroke-opacity:1" />
+  <path
+     fill="#b73b43"
+     d="M128 45h85q6 0 6 6v154q0 6-6 6h-85z"
+     id="path2"
+     style="fill:#ffb417;fill-opacity:1" />
+  <g
+     fill="#fff"
+     stroke="#fff"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     id="g4">
+    <circle
+       cx="135"
+       cy="91"
+       r="15"
+       id="circle2" />
+    <path
+       d="M119 107q16-9 30 3l13 28-22 8-7-14-9 19 19 13 15 36h-20l-14-25-24-12-16 37H65l18-51 20-38z"
+       id="path3" />
+    <path
+       fill="none"
+       stroke-width="10"
+       d="M 147.15047,137.67539 175,131 194,117 m 4.39813,6.11495 L 141,55"
+       id="path4"
+       sodipodi:nodetypes="ccccc" />
+  </g>
+  <circle
+     cx="72"
+     cy="86"
+     r="7"
+     fill="#fff"
+     id="circle4" />
+</svg>

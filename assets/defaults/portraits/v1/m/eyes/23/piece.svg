@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 112 128"
+   version="1.1"
+   id="svg3"
+   sodipodi:docname="piece.svg"
+   inkscape:version="1.4.3 (0d15f75, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs3" />
+  <sodipodi:namedview
+     id="namedview3"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="4.2683724"
+     inkscape:cx="55.056115"
+     inkscape:cy="90.549738"
+     inkscape:current-layer="g8" />
+  <g
+     id="g8">
+    <path
+       style="fill:#f9f4f4;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill;fill-opacity:1"
+       d="m 62.903515,55.874182 1.982632,2.433231 3.199247,0.405538 7.88547,-0.360479 1.261675,-2.252991 v -1.667213 l -6.623794,-0.270359 -5.632478,1.126495 z"
+       id="path5" />
+    <path
+       style="fill:#402f29;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       d="m 61.678002,56.374478 1.690795,-1.046682 c 0,0 3.738949,-1.306186 8.408763,-1.628242 4.669814,-0.322056 7.038348,-0.0753 7.038348,-0.0753 0,0 -1.276641,2.911249 -1.759725,3.635876 -0.483085,0.724626 -0.885655,1.368738 -0.885655,1.368738 0,0 -5.474954,0.322056 -7.729347,0.322056 -2.254393,0 -4.347758,-0.885654 -4.347758,-0.885654 0,0 4.31926,0.647233 8.051404,0.322056 3.703645,-0.322694 3.623131,-0.40257 3.623131,-0.40257 0,0 0.452023,-0.744968 0.966169,-1.851823 0.246933,-0.531598 0.241542,-1.368738 0.241542,-1.368738 0,0 -2.495935,-0.563599 -6.682665,-0.08051 -4.18673,0.483084 -8.615002,1.690794 -8.615002,1.690794 z"
+       id="path4"
+       sodipodi:nodetypes="ccscscscscscscc" />
+    <ellipse
+       style="fill:#402f29;fill-opacity:1;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       id="path6"
+       cx="70.518623"
+       cy="55.941772"
+       rx="1.036376"
+       ry="1.5095041" />
+    <path
+       style="fill:#402f29;fill-opacity:1;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       d="m 60.188439,54.68819 c 0,0 6.757449,-2.5144 10.293323,-3.457299 3.535874,-0.9429 9.979023,-0.15715 9.979023,-0.15715 0,0 -2.514399,-1.964375 -6.914599,-1.650075 -4.400199,0.3143 -10.136173,3.221574 -10.136173,3.221574 l -2.750124,1.2572 z"
+       id="path7" />
+    <path
+       style="fill:#402f29;fill-opacity:1;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       d="m 62.860413,54.273331 1.449767,-1.598461 2.044544,-0.669123 5.836241,-0.520429 -6.691232,1.301073 z"
+       id="path8" />
+  </g>
+  <g
+     id="g8-7"
+     transform="matrix(-1,0,0,1,113.07739,0)">
+    <path
+       style="fill:#f9f4f4;fill-opacity:1;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       d="m 62.903515,55.874182 1.982632,2.433231 3.199247,0.405538 7.88547,-0.360479 1.261675,-2.252991 v -1.667213 l -6.623794,-0.270359 -5.632478,1.126495 z"
+       id="path5-1" />
+    <path
+       style="fill:#402f29;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       d="m 61.678002,56.374478 1.690795,-1.046682 c 0,0 4.526747,-1.503135 9.196561,-1.825191 4.669814,-0.322056 6.742924,0.220127 6.742924,0.220127 0,0 -1.769015,2.812774 -2.252099,3.537401 -0.483085,0.724626 -0.885655,1.368738 -0.885655,1.368738 0,0 -5.474954,0.322056 -7.729347,0.322056 -2.254393,0 -4.347758,-0.885654 -4.347758,-0.885654 0,0 4.31926,0.647233 8.051404,0.322056 3.703645,-0.322694 3.623131,-0.40257 3.623131,-0.40257 0,0 0.452023,-0.744968 0.966169,-1.851823 0.246933,-0.531598 0.241542,-1.368738 0.241542,-1.368738 0,0 -2.495935,-0.563599 -6.682665,-0.08051 -4.18673,0.483084 -8.615002,1.690794 -8.615002,1.690794 z"
+       id="path4-0"
+       sodipodi:nodetypes="ccscscscscscscc" />
+    <ellipse
+       style="fill:#402f29;fill-opacity:1;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       id="path6-6"
+       cx="70.518623"
+       cy="55.941772"
+       rx="1.036376"
+       ry="1.5095041" />
+    <path
+       style="fill:#402f29;fill-opacity:1;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       d="m 60.188439,54.68819 c 0,0 6.757449,-2.5144 10.293323,-3.457299 3.535874,-0.9429 9.979023,-0.15715 9.979023,-0.15715 0,0 -2.514399,-1.964375 -6.914599,-1.650075 -4.400199,0.3143 -10.136173,3.221574 -10.136173,3.221574 l -2.750124,1.2572 z"
+       id="path7-0" />
+    <path
+       style="fill:#402f29;fill-opacity:1;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       d="m 62.860413,54.273331 1.449767,-1.598461 2.044544,-0.669123 5.836241,-0.520429 -6.691232,1.301073 z"
+       id="path8-3" />
+  </g>
+</svg>

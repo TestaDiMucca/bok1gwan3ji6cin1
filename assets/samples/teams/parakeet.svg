@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 256 256"
+   role="img"
+   aria-labelledby="title"
+   version="1.1"
+   id="svg4"
+   sodipodi:docname="parakeet.svg"
+   inkscape:version="1.4.3 (0d15f75, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs4" />
+  <sodipodi:namedview
+     id="namedview4"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="1.1826869"
+     inkscape:cx="108.22814"
+     inkscape:cy="92.585789"
+     inkscape:current-layer="svg4" />
+  <title
+     id="title">Cartoon parakeet head</title>
+  <g
+     stroke="#243a38"
+     stroke-width="7"
+     stroke-linejoin="round"
+     stroke-linecap="round"
+     id="g4">
+    <path
+       fill="#80cb78"
+       d="M62 174q-17-28-8-67 8-59 72-69 55-8 77 37 15 30 4 69-10 35-40 57H93q-19-8-31-27z"
+       id="path1" />
+    <path
+       fill="#f3df77"
+       d="M55 108q-2-61 65-70 53-8 74 34-25-10-52 2-21 8-38 1-13 25-49 33z"
+       id="path2" />
+    <path
+       fill="#f4b55d"
+       d="m 105.39021,152.52852 q 11,-20 30,-20 19,0 27,20 -4,26 -27,33 -24,-7 -30,-33 z"
+       id="path3" />
+    <circle
+       cx="96"
+       cy="119"
+       r="6"
+       fill="#243a38"
+       id="circle3" />
+    <circle
+       cx="165"
+       cy="119"
+       r="6"
+       fill="#243a38"
+       id="circle4" />
+    <path
+       fill="none"
+       d="M77 145l15 5m-14 8 14 4m89-17-15 5m14 8-14 4"
+       id="path4" />
+  </g>
+</svg>

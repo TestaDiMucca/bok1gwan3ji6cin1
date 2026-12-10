@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 256 256"
+   role="img"
+   aria-labelledby="title"
+   version="1.1"
+   id="svg4"
+   sodipodi:docname="angry-android.svg"
+   inkscape:version="1.4.3 (0d15f75, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs4" />
+  <sodipodi:namedview
+     id="namedview4"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="1.2645355"
+     inkscape:cx="110.71259"
+     inkscape:cy="11.466661"
+     inkscape:current-layer="svg4" />
+  <title
+     id="title">Angry android face</title>
+  <g
+     stroke="#26313b"
+     stroke-width="8"
+     stroke-linejoin="round"
+     stroke-linecap="round"
+     id="g4">
+    <path
+       fill="none"
+       d="M83 53 67 30m106 23 16-23"
+       id="path1" />
+    <circle
+       cx="64"
+       cy="27"
+       r="5"
+       fill="#26313b"
+       id="circle1" />
+    <circle
+       cx="192"
+       cy="27"
+       r="5"
+       fill="#26313b"
+       id="circle2" />
+    <path
+       fill="#85bb8b"
+       d="M47 119q0-69 81-69t81 69v57q0 32-32 32H79q-32 0-32-32z"
+       id="path2"
+       style="fill:#85bbba;fill-opacity:1" />
+    <path
+       fill="#26313b"
+       d="m68 111 48 17-5 20-35-7zm120 0-48 17 5 20 35-7z"
+       id="path3" />
+    <path
+       fill="none"
+       d="M92 179h72m-50 0v13m28-13v13"
+       id="path4" />
+  </g>
+  <path
+     style="fill:#ddeded;fill-opacity:1;stroke-width:20;stroke-linejoin:round;paint-order:stroke markers fill"
+     d="m 113.8758,55.356294 29.25976,-0.790805 32.42297,7.117238 -94.896502,46.657443 z"
+     id="path5" />
+</svg>

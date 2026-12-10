@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 128">
+  <path fill="#f8f7f1" data-fill="jerseyBase" stroke="#302a2d" data-stroke="ink" stroke-width="1.65" stroke-linejoin="round" d="M9 128 Q12 114 22 109 L40 101 Q44 106 56 110 Q68 106 72 101 L90 108 Q100 111 103 128Z"/>
+  <path fill="#58615f" data-fill="teamPrimary" d="M50 108 Q53 109 56 110 Q59 109 62 108 V128 H50Z"/>
+  <path fill="#424b48" data-fill="primaryShade" d="M40 102 Q48 109 56 112 Q65 109 72 102 L76 104 Q68 114 56 117 Q45 113 36 104Z"/>
+  <path fill="none" stroke="#302a2d" data-stroke="ink" stroke-opacity="0.35" stroke-width="1" d="M29 121 L27 128 M83 121 L85 128"/>
+</svg>

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 256 256"
+   role="img"
+   aria-labelledby="title"
+   version="1.1"
+   id="svg5"
+   sodipodi:docname="lumberjack.svg"
+   inkscape:version="1.4.3 (0d15f75, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs5" />
+  <sodipodi:namedview
+     id="namedview5"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="1.0056582"
+     inkscape:cx="126.28545"
+     inkscape:cy="126.78264"
+     inkscape:current-layer="svg5" />
+  <title
+     id="title">Simple lumberjack</title>
+  <g
+     stroke="#27313a"
+     stroke-width="7"
+     stroke-linejoin="round"
+     stroke-linecap="round"
+     id="g5"
+     transform="translate(0,2)">
+    <path
+       fill="#c23e35"
+       d="m 68.931693,92.063662 q 0,-59.065512 59.565497,-59.065512 59.5655,0 59.5655,59.065512 V 115.68987 H 68.931693 Z"
+       id="path1"
+       style="stroke-width:6.87252" />
+    <path
+       fill="#8e2928"
+       d="M 64.851864,88.519731 H 192.14251 V 118.05249 H 64.851864 Z"
+       id="path2"
+       style="stroke-width:6.87252" />
+    <path
+       fill="#edbb93"
+       d="m 72,115 h 112 v 37 q 0,57 -56,69 -56,-12 -56,-69 z"
+       id="path3" />
+    <path
+       fill="#523529"
+       d="m 72,151 q 18,3 28,17 l 28,-13 28,13 q 10,-14 28,-17 -3,58 -56,70 -53,-12 -56,-70 z"
+       id="path4" />
+    <path
+       fill="none"
+       d="m 92,137 h 8 m 56,0 h 8 m -55,47 q 19,10 38,0"
+       id="path5" />
+  </g>
+</svg>

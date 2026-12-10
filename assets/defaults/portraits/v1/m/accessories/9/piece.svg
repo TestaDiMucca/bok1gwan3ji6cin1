@@ -1,4 +1,53 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 128">
-  <path fill="none" stroke="#302a2d" data-stroke="ink" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" d="M35 54 L51 54 L50 59 Q48 63 43 63 Q36 63 35 57Z M62 54 L78 54 Q78 63 70 63 Q64 63 63 59Z M51 54 Q56 52 62 54 M35 54 L29 53 M78 54 L84 53"/>
-  <path fill="none" stroke="#302a2d" data-stroke="ink" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M34.8 54 Q41 51.8 51.5 54 M61.5 54 Q71 51.8 78.2 54"/>
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 112 128"
+   version="1.1"
+   id="svg2"
+   sodipodi:docname="piece.svg"
+   inkscape:version="1.4.3 (0d15f75, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs2" />
+  <sodipodi:namedview
+     id="namedview2"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="4.5807104"
+     inkscape:cx="53.04854"
+     inkscape:cy="40.059289"
+     inkscape:current-layer="svg2" />
+  <path
+     fill="none"
+     stroke="#302a2d"
+     data-stroke="ink"
+     stroke-width="0.904579"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     d="m 35.021335,54.160959 h 15.984123 l -0.999008,5.668347 q -1.998015,4.534678 -6.993053,4.534678 -6.993054,0 -7.992062,-6.802017 z m 26.973207,0 h 15.984123 q 0,10.203025 -7.992062,10.203025 -5.994046,0 -6.993053,-4.534678 z m -10.989084,0 q 4.995038,-2.267339 10.989084,0 m -26.973207,0 -5.994045,-1.133669 m 48.951375,1.133669 5.994045,-1.133669"
+     id="path1" />
+  <path
+     fill="none"
+     stroke="#302a2d"
+     data-stroke="ink"
+     stroke-width="2"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     d="M34.8 54 Q41 51.8 51.5 54 M61.5 54 Q71 51.8 78.2 54"
+     id="path2" />
+  <path
+     style="fill:#302a2d;stroke-width:0.25;stroke-linejoin:bevel;paint-order:stroke markers fill;fill-opacity:1"
+     d="M 61.284071,55.032873 59.8329,53.023559 68.428298,51.572388 c 0,0 7.813998,0.223257 8.48377,0.223257 0.669771,0 2.902342,-0.223257 2.902342,-0.223257 l 0.893028,2.009314 -2.455828,1.004657 c 0,0 -7.479112,-0.669772 -8.930284,-0.669772 -1.451171,0 -8.037255,1.116286 -8.037255,1.116286 z"
+     id="path3" />
+  <path
+     style="fill:#302a2d;fill-opacity:1;stroke-width:0.25;stroke-linejoin:bevel;paint-order:stroke markers fill"
+     d="m 51.014245,55.032873 1.451171,-2.009314 -8.595398,-1.451171 c 0,0 -7.813998,0.223257 -8.48377,0.223257 -0.669771,0 -2.902342,-0.223257 -2.902342,-0.223257 l -0.893028,2.009314 2.455828,1.004657 c 0,0 7.479112,-0.669772 8.930284,-0.669772 1.451171,0 8.037255,1.116286 8.037255,1.116286 z"
+     id="path3-5" />
 </svg>

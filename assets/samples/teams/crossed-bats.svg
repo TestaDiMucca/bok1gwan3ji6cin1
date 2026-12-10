@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 256 256"
+   role="img"
+   aria-labelledby="title"
+   version="1.1"
+   id="svg3"
+   sodipodi:docname="crossed-bats.svg"
+   inkscape:version="1.4.3 (0d15f75, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs3" />
+  <sodipodi:namedview
+     id="namedview3"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="0.67957186"
+     inkscape:cx="77.99028"
+     inkscape:cy="193.50419"
+     inkscape:current-layer="g3" />
+  <title
+     id="title">Crossed baseball bats</title>
+  <g
+     stroke="#273443"
+     stroke-width="7"
+     stroke-linejoin="round"
+     id="g3">
+    <circle
+       cx="128"
+       cy="128"
+       r="98"
+       fill="#f6f0df"
+       id="circle1" />
+    <g
+       id="g4">
+      <path
+         id="path4"
+         style="fill:#c98c4b;fill-opacity:1;stroke-width:8.13644;stroke-linejoin:bevel;paint-order:stroke markers fill"
+         d="m 212.30062,45.959706 -0.2066,0.206597 C 207.47656,42.92064 195.97757,37.354793 182.85808,49.879064 165.79123,66.171592 60.320591,189.44937 60.320591,189.44937 l -6.641194,-1.87521 -12.093717,13.64188 7.7293,7.72931 1.950404,1.9504 7.729292,7.72929 13.641899,-12.09371 -1.87521,-6.64119 c 0,0 123.277765,-105.470651 139.570295,-122.537496 12.52427,-13.11948 6.95843,-24.618484 3.71277,-29.235937 l 0.20659,-0.206598 c 0,0 -0.36388,-0.363009 -1.04289,-0.907526 -0.54451,-0.679002 -0.90751,-1.042877 -0.90751,-1.042877 z" />
+      <path
+         id="path4-6"
+         style="fill:#c98c4b;fill-opacity:1;stroke-width:8.13644;stroke-linejoin:bevel;paint-order:stroke markers fill"
+         d="m 39.99442,48.720658 0.206597,0.2066 c -3.245663,4.61746 -8.81151,16.11645 3.712761,29.23594 C 60.206306,95.230048 183.48409,200.70068 183.48409,200.70068 l -1.87521,6.6412 13.64188,12.09371 7.72931,-7.7293 1.9504,-1.9504 7.72929,-7.72929 -12.09371,-13.6419 -6.64119,1.87521 c 0,0 -105.470657,-123.277762 -122.537502,-139.570292 -13.11948,-12.52427 -24.618484,-6.95843 -29.235937,-3.71277 l -0.206598,-0.20659 c 0,0 -0.363009,0.36388 -0.907526,1.04289 -0.679002,0.54451 -1.042877,0.90751 -1.042877,0.90751 z" />
+    </g>
+    <circle
+       cx="128"
+       cy="128"
+       r="24"
+       fill="#fffdf6"
+       id="circle2" />
+    <path
+       fill="none"
+       stroke="#bf4241"
+       stroke-width="4"
+       d="m 111,111 q 14,17 0,34 m 34,-34 q -14,17 0,34"
+       id="path3" />
+  </g>
+</svg>

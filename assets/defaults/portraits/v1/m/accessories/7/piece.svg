@@ -1,5 +1,77 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 128">
-  <path fill="#302a2d" data-fill="ink" d="M34 54 Q41 50 51 54 Q52 59 46 63 Q40 67 36 60Z M62 54 Q71 50 79 54 L77 60 Q73 67 67 63 Q62 60 62 54Z"/>
-  <path fill="none" stroke="#302a2d" data-stroke="ink" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" d="M34 55 L29 54 M51 54 L62 54 M51 57 Q56 55 62 57 M79 55 L84 54"/>
-  <path fill="none" stroke="#fffdf4" data-stroke="glint" opacity=".6" stroke-width="0.65" stroke-linecap="round" stroke-linejoin="round" d="M38 55 L45 54 M67 55 L74 54"/>
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 112 128"
+   version="1.1"
+   id="svg3"
+   sodipodi:docname="piece.svg"
+   inkscape:version="1.4.3 (0d15f75, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs3" />
+  <sodipodi:namedview
+     id="namedview3"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="4.7558443"
+     inkscape:cx="59.716"
+     inkscape:cy="90.099669"
+     inkscape:current-layer="svg3" />
+  <path
+     fill="#302a2d"
+     data-fill="ink"
+     d="M34 54 Q41 50 51 54 Q52 59 46 63 Q40 67 36 60Z M62 54 Q71 50 79 54 L77 60 Q73 67 67 63 Q62 60 62 54Z"
+     id="path1" />
+  <path
+     fill="none"
+     stroke="#302a2d"
+     data-stroke="ink"
+     stroke-width="1.3"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     d="M34 55 L29 54 M51 54 L62 54 M51 57 Q56 55 62 57 M79 55 L84 54"
+     id="path2" />
+  <path
+     fill="none"
+     stroke="#fffdf4"
+     data-stroke="glint"
+     opacity=".6"
+     stroke-width="0.65"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     d="M38 55 L45 54 M67 55 L74 54"
+     id="path3" />
+  <g
+     id="g5"
+     transform="matrix(1.2790727,0,0,1.3793585,-20.715576,-35.23864)">
+    <path
+       style="fill:#302a2d;fill-opacity:1;stroke-width:0.25;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       d="m 61.796121,65.713667 c 0,0 -0.505489,-1.390097 0.758235,-1.895587 1.263724,-0.505489 8.466953,-0.379117 9.983423,-0.379117 1.516469,0 4.043918,0.884607 4.549407,1.642842 0.50549,0.758234 0.758235,3.791173 -0.126372,6.824111 -0.884607,3.032939 -4.802153,2.906566 -6.950484,2.906566 -2.148332,0 -5.368981,-3.627945 -6.444994,-5.054897 -1.198573,-1.589485 -1.769215,-4.043918 -1.769215,-4.043918 z"
+       id="path4"
+       sodipodi:nodetypes="cssssssc" />
+    <path
+       style="fill:#aca9a4;fill-opacity:1;stroke-width:0.25;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       d="m 71.30125,64.728788 c 0,0 3.053871,-0.132777 4.049698,0.730274 0.995828,0.86305 0.863051,2.589151 0.863051,2.589151 0,0 -0.331943,-1.526935 -1.726101,-1.858878 -1.394159,-0.331942 -3.186648,-1.460547 -3.186648,-1.460547 z"
+       id="path5" />
+  </g>
+  <g
+     id="g5-6"
+     transform="matrix(-1.3079015,0,0,1.3793585,134.62138,-35.23864)">
+    <path
+       style="fill:#302a2d;fill-opacity:1;stroke-width:0.25;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       d="m 61.796121,65.713667 c 0,0 -0.505489,-1.390097 0.758235,-1.895587 1.263724,-0.505489 8.466953,-0.379117 9.983423,-0.379117 1.516469,0 4.043918,0.884607 4.549407,1.642842 0.50549,0.758234 0.758235,3.791173 -0.126372,6.824111 -0.884607,3.032939 -4.802153,2.906566 -6.950484,2.906566 -2.148332,0 -5.368981,-3.627945 -6.444994,-5.054897 -1.198573,-1.589485 -1.769215,-4.043918 -1.769215,-4.043918 z"
+       id="path4-7"
+       sodipodi:nodetypes="cssssssc" />
+    <path
+       style="fill:#aca9a4;fill-opacity:1;stroke-width:0.25;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       d="m 71.30125,64.728788 c 0,0 3.053871,-0.132777 4.049698,0.730274 0.995828,0.86305 0.863051,2.589151 0.863051,2.589151 0,0 -0.331943,-1.526935 -1.726101,-1.858878 -1.394159,-0.331942 -3.186648,-1.460547 -3.186648,-1.460547 z"
+       id="path5-8" />
+  </g>
 </svg>

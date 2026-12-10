@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 256 256"
+   role="img"
+   aria-labelledby="title"
+   version="1.1"
+   id="svg2"
+   sodipodi:docname="letter-r.svg"
+   inkscape:version="1.4.3 (0d15f75, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs2" />
+  <sodipodi:namedview
+     id="namedview2"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="1.1726068"
+     inkscape:cx="205.09859"
+     inkscape:cy="134.31613"
+     inkscape:current-layer="svg2" />
+  <title
+     id="title">R letter logo</title>
+  <circle
+     cx="128"
+     cy="128"
+     r="102"
+     fill="#fff"
+     stroke="#a55524"
+     stroke-width="10"
+     id="circle1" />
+  <circle
+     cx="128"
+     cy="128"
+     r="89"
+     fill="none"
+     stroke="#a55524"
+     stroke-width="2"
+     id="circle2" />
+  <path
+     d="m 158.89223,85.559005 q 0,-9.926793 -6.12944,-14.75103 -6.03931,-4.91701 -17.57708,-4.91701 h -6.12944 l -12.52929,55.942585 h 8.74346 q 14.69263,0 24.15721,-9.46293 9.46458,-9.5557 9.46458,-26.811615 z m -52.9115,83.032525 q -0.36055,1.57715 -0.63097,2.96876 -0.18028,1.3916 -0.18028,2.1338 0,4.17481 3.33514,6.12306 3.33513,1.94825 12.70958,2.96876 l -1.53237,6.77249 H 50.54534 l 1.53236,-6.77249 q 2.253471,-0.0928 6.670274,-0.64942 4.506942,-0.64941 6.670275,-1.3916 3.515414,-1.20606 5.318191,-3.61818 1.892916,-2.41211 2.614027,-5.65919 L 93.992262,79.435936 q 0.450694,-1.94825 0.630971,-3.247082 0.180278,-1.298833 0.180278,-1.948249 0,-3.896499 -3.87597,-6.030295 -3.785831,-2.226571 -12.43916,-3.525404 l 1.532361,-6.772484 h 70.488578 q 21.99387,0 32.99082,6.401389 11.08707,6.40139 11.08707,19.389718 0,15.307678 -10.72652,25.698331 -10.72652,10.29789 -30.28666,15.12212 3.6957,6.95804 9.28431,17.3487 5.67875,10.29789 13.16027,23.75009 2.16333,3.98927 5.58861,9.09183 3.51541,5.00978 7.39138,6.40138 1.89292,0.64942 5.22806,1.1133 3.33513,0.46386 4.77736,0.55663 l -1.6225,6.77249 h -46.69193 q -8.47304,-19.94636 -14.51235,-31.91417 -5.94916,-12.06059 -14.96304,-27.73936 h -6.49 z"
+     id="text2"
+     style="font-style:italic;font-weight:bold;font-size:174px;font-family:Georgia, serif;text-anchor:middle;fill:#a55524;stroke-width:1.07634"
+     aria-label="R" />
+</svg>

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 112 128"
+   version="1.1"
+   id="svg3"
+   sodipodi:docname="piece.svg"
+   inkscape:version="1.4.3 (0d15f75, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs3" />
+  <sodipodi:namedview
+     id="namedview3"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="5.2690497"
+     inkscape:cx="38.811553"
+     inkscape:cy="81.134175"
+     inkscape:current-layer="svg3" />
+  <path
+     fill="#65483c"
+     data-fill="hair"
+     stroke="#302a2d"
+     data-stroke="ink"
+     stroke-width="1.4"
+     stroke-linejoin="round"
+     d="M34 69 Q37 71 39 79 Q45 73 51 74 Q55 74 57 77 Q60 74 64 74 Q70 74 75 79 L79 69 Q82 80 78 90 Q73 100 64 102 Q57 105 49 102 Q40 100 36 90 Q32 80 34 69Z"
+     id="path1" />
+  <path
+     fill="#d39b7b"
+     data-fill="skin"
+     d="M47 78 Q56 75 65 78 Q66 83 62 85 Q56 88 50 85 Q46 83 47 78Z"
+     id="path2" />
+  <path
+     fill="none"
+     stroke="#402f29"
+     data-stroke="hairShade"
+     stroke-width="1.5"
+     stroke-linecap="round"
+     d="M42 83 Q43 93 49 98 M71 83 Q70 93 64 98 M52 91 Q56 98 60 91"
+     id="path3" />
+  <path
+     style="fill:#ab6e54;fill-opacity:1;stroke-width:1.6;stroke-linejoin:round;paint-order:stroke markers fill"
+     d="m 50.27418,78.485589 c 0,0 3.255162,-0.843931 5.907517,-0.843931 2.652355,0 6.389764,1.205616 6.389764,1.205616 0,0 -4.219656,2.049547 -6.510326,2.049547 -2.29067,0 -5.786955,-2.411232 -5.786955,-2.411232 z"
+     id="path4" />
+</svg>

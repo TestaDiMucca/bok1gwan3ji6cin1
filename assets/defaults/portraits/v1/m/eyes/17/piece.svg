@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 112 128"
+   version="1.1"
+   id="svg3"
+   sodipodi:docname="piece.svg"
+   inkscape:version="1.4.3 (0d15f75, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs3" />
+  <sodipodi:namedview
+     id="namedview3"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="12.389796"
+     inkscape:cx="72.27722"
+     inkscape:cy="63.560369"
+     inkscape:current-layer="svg3" />
+  <path
+     fill="#402f29"
+     data-fill="hairShade"
+     d="M35 49 L51 49 L51 51 L35 51Z M62 49 L78 49 L78 51 L62 51Z"
+     id="path1" />
+  <path
+     fill="#fff4e8"
+     data-fill="eyeWhite"
+     d="M36 54 L50 54 L50 58 L38 58 L36 57Z M63 54 L77 54 L77 57 L75 58 L63 58Z"
+     id="path2" />
+  <ellipse
+     cx="44"
+     cy="56"
+     rx="2.5"
+     ry="2"
+     fill="#465550"
+     data-fill="iris"
+     id="ellipse2" />
+  <ellipse
+     cx="69"
+     cy="56"
+     rx="2.5"
+     ry="2"
+     fill="#465550"
+     data-fill="iris"
+     id="ellipse3" />
+  <path
+     style="fill:#402f29;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+     d="m 62.582538,54.554273 0.505718,1.011435 0.126429,-1.201079 13.654372,-0.189644 0.06321,2.086085 -0.06321,0.632146 -1.580367,1.011435 2.02287,-0.82179 0.632147,-3.09752 0.632146,-0.568932 v -0.632147 l -16.87832,0.568932 z"
+     id="path3" />
+  <path
+     style="fill:#402f29;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+     d="m 50.409305,54.554273 -0.505718,1.011435 -0.126429,-1.201079 -13.654372,-0.189644 -0.06321,2.086085 0.06321,0.632146 1.580367,1.011435 -2.02287,-0.82179 -0.632147,-3.09752 -0.632146,-0.568932 v -0.632147 l 16.87832,0.568932 z"
+     id="path3-3" />
+  <path
+     style="fill:#402f29;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+     d="m 63.035744,57.789491 1.452809,2.098502 -1.937078,-0.968539 z"
+     id="path4" />
+  <path
+     style="fill:#402f29;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+     d="m 50.004284,57.789491 -1.452809,2.098502 1.937078,-0.968539 z"
+     id="path4-0" />
+</svg>

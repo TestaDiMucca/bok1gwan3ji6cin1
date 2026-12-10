@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 256 256"
+   role="img"
+   aria-labelledby="title"
+   version="1.1"
+   id="svg4"
+   sodipodi:docname="flexing-bicep-bat.svg"
+   inkscape:version="1.4.3 (0d15f75, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs4" />
+  <sodipodi:namedview
+     id="namedview4"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="0.75665532"
+     inkscape:cx="136.12539"
+     inkscape:cy="344.27829"
+     inkscape:current-layer="svg4" />
+  <title
+     id="title">Flexing bicep holding a baseball bat</title>
+  <g
+     stroke="#263649"
+     stroke-width="7"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     id="g4">
+    <path
+       fill="#c99558"
+       d="M 195.83592,137.87905 83.779945,40.773665 q -7.79454,-6.576103 -1.21844,-14.370644 6.5761,-7.79454 14.37064,-1.218436 l 107.320665,103.630465 16.55393,11.40034 -9.38174,10.81587 z"
+       id="path1" />
+    <path
+       fill="#eeb88c"
+       d="M47 191q-8-17 1-39l16-46q5-14 19-14l15 4-3 28q13-15 30-14 18 1 26 18l15 29 14-4 3-18q1-10 10-11t12 8l4 30q2 14-10 21l-24 15q-12 9-24 3l-15-8q-11 22-35 24H68q-16 0-21-26Z"
+       id="path2" />
+    <path
+       fill="none"
+       d="M94 124 83 141m41-16q17 2 23 20m-52 38q15-14 37-7M68 211h57"
+       id="path3" />
+    <path
+       fill="#315b81"
+       d="M46 193q28 16 53 16h25v21H46Z"
+       id="path4" />
+  </g>
+  <path
+     sodipodi:type="star"
+     style="fill:#202b37;stroke-width:7;stroke-linejoin:bevel;paint-order:stroke markers fill"
+     id="path5"
+     inkscape:flatsided="false"
+     sodipodi:sides="5"
+     sodipodi:cx="167.90544"
+     sodipodi:cy="27.683334"
+     sodipodi:r1="56.879951"
+     sodipodi:r2="28.439974"
+     sodipodi:arg1="1.0471976"
+     sodipodi:arg2="1.6755161"
+     inkscape:rounded="0"
+     inkscape:randomized="0"
+     d="M 196.34541,76.942819 164.93265,55.967511 129.84532,69.953374 140.08695,33.596337 115.94302,4.5481713 153.68545,3.0535943 173.85102,-28.885023 186.9355,6.5483153 223.54243,15.85733 193.88665,39.250914 Z"
+     inkscape:transform-center-x="-1.8372834"
+     inkscape:transform-center-y="-3.6544371"
+     transform="translate(31.294203,50.552174)" />
+  <path
+     sodipodi:type="star"
+     style="fill:#e4e9ef;fill-opacity:1;stroke-width:7;stroke-linejoin:bevel;paint-order:stroke markers fill"
+     id="path5-3"
+     inkscape:flatsided="false"
+     sodipodi:sides="5"
+     sodipodi:cx="167.90544"
+     sodipodi:cy="27.683334"
+     sodipodi:r1="56.879951"
+     sodipodi:r2="28.439974"
+     sodipodi:arg1="1.0471976"
+     sodipodi:arg2="1.6755161"
+     inkscape:rounded="0"
+     inkscape:randomized="0"
+     d="M 196.34541,76.942819 164.93265,55.967511 129.84532,69.953374 140.08695,33.596337 115.94302,4.5481713 153.68545,3.0535943 173.85102,-28.885023 186.9355,6.5483153 223.54243,15.85733 193.88665,39.250914 Z"
+     inkscape:transform-center-x="-1.283534"
+     inkscape:transform-center-y="-2.5530074"
+     transform="matrix(0.69860469,0,0,0.69860469,83.164592,58.568343)" />
+</svg>

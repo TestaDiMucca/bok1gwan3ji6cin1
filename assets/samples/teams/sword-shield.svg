@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 256 256"
+   role="img"
+   aria-labelledby="title"
+   version="1.1"
+   id="svg4"
+   sodipodi:docname="sword-shield.svg"
+   inkscape:version="1.4.3 (0d15f75, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs4" />
+  <sodipodi:namedview
+     id="namedview4"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="1.0329483"
+     inkscape:cx="70.187443"
+     inkscape:cy="131.17791"
+     inkscape:current-layer="g4" />
+  <title
+     id="title">Sword and shield</title>
+  <g
+     stroke="#263747"
+     stroke-width="7"
+     stroke-linejoin="round"
+     stroke-linecap="round"
+     id="g4">
+    <path
+       fill="#40738c"
+       d="M56 49q35 3 72-18 37 21 72 18v79q0 59-72 96-72-37-72-96z"
+       id="path1" />
+    <path
+       fill="#dce8e5"
+       d="M 128,48 V 204 Q 73,171 73,128 V 65 q 27,-2 55,-17 z"
+       id="path2"
+       style="stroke-width:5;stroke-dasharray:none" />
+    <path
+       fill="#f8f5e8"
+       d="m128 57 15 27-8 75h-14l-8-75z"
+       id="path3"
+       style="stroke-width:5;stroke-dasharray:none" />
+    <path
+       fill="none"
+       stroke="#d7a640"
+       stroke-width="12"
+       d="M102 159h52m-26 0v30"
+       id="path4" />
+    <circle
+       cx="128"
+       cy="192"
+       r="7"
+       fill="#d7a640"
+       id="circle4" />
+  </g>
+</svg>

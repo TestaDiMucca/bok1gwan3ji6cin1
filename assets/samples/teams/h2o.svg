@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 256 256"
+   role="img"
+   aria-labelledby="title"
+   version="1.1"
+   id="svg5"
+   sodipodi:docname="h2o.svg"
+   inkscape:version="1.4.3 (0d15f75, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs5" />
+  <sodipodi:namedview
+     id="namedview5"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="0.87472741"
+     inkscape:cx="146.3313"
+     inkscape:cy="184.62895"
+     inkscape:current-layer="g3" />
+  <title
+     id="title">H2O molecule</title>
+  <g
+     stroke="#17314b"
+     stroke-width="9"
+     stroke-linecap="round"
+     id="g3">
+    <path
+       d="M 109.17364,140.15299 62.944962,176.7059 m 89.232108,-36.55291 46.22868,36.55291"
+       id="path1"
+       style="stroke-width:9.67577" />
+    <circle
+       cx="63.766663"
+       cy="147.09795"
+       r="32.252571"
+       fill="#eaf7ff"
+       id="circle2"
+       style="fill:#ffca35;fill-opacity:1;stroke-width:9.67577" />
+    <circle
+       cx="132.15515"
+       cy="113.41486"
+       r="69.192375"
+       fill="#eb645d"
+       id="circle1"
+       style="fill:#5d6beb;fill-opacity:1;stroke-width:12.9736" />
+    <circle
+       cx="186.73232"
+       cy="184.58575"
+       r="32.252571"
+       fill="#eaf7ff"
+       id="circle3"
+       style="fill:#ffca35;fill-opacity:1;stroke-width:9.67577" />
+    <circle
+       style="fill:#fffbf1;fill-opacity:1;stroke:none;stroke-width:12.6262;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       id="path5"
+       cx="119.5865"
+       cy="84.243347"
+       r="19.861849" />
+    <circle
+       style="fill:#fffbf1;fill-opacity:1;stroke:none;stroke-width:5.28767;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       id="path5-8"
+       cx="176.57704"
+       cy="174.513"
+       r="8.3178539" />
+    <circle
+       style="fill:#fffbf1;fill-opacity:1;stroke:none;stroke-width:5.28767;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       id="path5-8-8"
+       cx="50.362705"
+       cy="142.18982"
+       r="8.3178539" />
+  </g>
+</svg>

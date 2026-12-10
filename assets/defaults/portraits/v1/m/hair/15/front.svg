@@ -1,3 +1,42 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 128">
-
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 112 128"
+   version="1.1"
+   id="svg1"
+   sodipodi:docname="front.svg"
+   inkscape:version="1.4.3 (0d15f75, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs1" />
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="5.0854386"
+     inkscape:cx="57.812123"
+     inkscape:cy="43.949012"
+     inkscape:current-layer="svg1" />
+  <path
+     fill="#e4d6bb"
+     data-fill="secondary"
+     d="m 56,19 5,3 -5,5 -5,-5 z"
+     id="path5" />
+  <path
+     id="path6"
+     data-fill="skin"
+     style="fill:#d39b7b;fill-opacity:1;stroke:none;stroke-width:4.6;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:stroke markers fill"
+     d="m 56.908203,12.816406 c -8.305462,0.307609 -14.355623,1.026514 -20.712891,7.076172 -6.357266,6.049658 -7.587885,15.995215 -7.382812,19.994141 0.205073,3.998926 2.666016,15.585937 2.666016,15.585937 l 0.972656,-0.01172 c 1.176974,-3.951783 0.110634,-4.368156 1.655308,-6.298999 1.881776,-2.35222 10.468143,-21.993901 19.52419,-21.641068 9.056047,0.352833 11.761794,1.41063 17.759955,4.703738 4.977902,2.732966 7.33177,15.270419 7.730469,22.642579 l 0.755859,-0.0098 c 0,0 2.664068,-12.817519 2.869141,-18.457031 0.205074,-5.639511 8.49e-4,-10.254031 -5.228516,-15.38086 -5.229365,-5.126828 -12.303913,-8.510735 -20.609375,-8.203125 z"
+     sodipodi:nodetypes="sssccsssccsss" />
+  <path
+     style="fill:none;fill-opacity:1;stroke:#302a2d;stroke-width:1.6;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:stroke markers fill"
+     d="m 31.478728,55.472286 c 0,0 -2.460878,-11.586633 -2.665951,-15.585559 -0.205073,-3.998926 1.025366,-13.944974 7.382633,-19.994632 6.357268,-6.049658 12.406926,-6.767414 20.712388,-7.075023 8.305462,-0.30761 15.380486,3.076097 20.609851,8.202925 5.229365,5.126829 5.434439,9.740975 5.229365,15.380486 -0.205073,5.639512 -2.871024,18.456584 -2.871024,18.456584"
+     id="path6-3" />
 </svg>

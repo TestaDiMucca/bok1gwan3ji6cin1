@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 256 256"
+   role="img"
+   aria-labelledby="title"
+   version="1.1"
+   id="svg3"
+   sodipodi:docname="valka-v.svg"
+   inkscape:version="1.4.3 (0d15f75, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs3" />
+  <sodipodi:namedview
+     id="namedview3"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="1.0831888"
+     inkscape:cx="19.848801"
+     inkscape:cy="203.56561"
+     inkscape:current-layer="svg3" />
+  <title
+     id="title">Black metal inspired M</title>
+  <path
+     style="fill:#000528;stroke:#f28419;stroke-width:20;stroke-linejoin:round;paint-order:stroke markers fill;fill-opacity:1"
+     d="m 102.7472,176.13806 20.7519,-49.6021 23.78876,63.26798 -26.31948,11.64131 z"
+     id="path2" />
+  <path
+     id="path1"
+     style="fill:#000528;stroke:#f28419;stroke-width:20;stroke-linejoin:round;paint-order:stroke markers fill;fill-opacity:1"
+     d="M 110.77539,19.822266 32.066406,116.17773 c 0,0 57.136575,75.64039 60.634766,81.47071 3.059518,5.0992 25.297378,33.38937 30.826168,40.40429 v 1.57422 c 0,0 0.21911,-0.27753 0.6211,-0.78711 0.40198,0.50958 0.62109,0.78711 0.62109,0.78711 v -1.57422 c 5.52879,-7.01492 27.7647,-35.30509 30.82422,-40.40429 3.49819,-5.83032 60.63477,-81.47071 60.63477,-81.47071 L 137.51953,19.822266 c 0,0 13.99262,34.983368 27.40235,59.470703 13.40973,24.487331 29.73437,36.884761 29.73437,36.884761 0,0 -22.73809,28.41401 -27.40234,29.58008 -4.31651,1.07912 -38.09282,38.13532 -43.10547,40.97071 -5.01265,-2.83539 -38.790921,-39.89159 -43.107424,-40.97071 -4.664254,-1.16607 -27.402344,-29.58008 -27.402344,-29.58008 0,0 16.324644,-12.39743 29.734375,-36.884761 C 96.782779,54.805634 110.77539,19.822266 110.77539,19.822266 Z"
+     sodipodi:nodetypes="ccscccccsccscscscsc" />
+</svg>

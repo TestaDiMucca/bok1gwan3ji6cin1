@@ -1,18 +1,117 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 128">
-  <g>
-    <path fill="#402f29" data-fill="hairShade" d="M37 50 Q43 44 51 49 L51 50 Q44 47 37 51Z"/>
-    <path fill="#fff4e8" data-fill="eyeWhite" d="M37 57 Q41 51 49 53 L52 55 Q45 61 39 59Z"/>
-    <ellipse cx="44" cy="55.9" rx="2.45" ry="2.25" fill="#465550" data-fill="iris"/>
-    <ellipse cx="44" cy="55.8" rx="0.85" ry="0.85" fill="#302a2d" data-fill="ink"/>
-    <ellipse cx="44.55" cy="55.25" rx="0.55" ry="0.5" fill="#fffdf4" data-fill="glint"/>
-    <path fill="none" stroke="#302a2d" data-stroke="ink" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round" d="M37 57 Q41 51 49 53 L52 55"/>
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 112 128"
+   version="1.1"
+   id="svg8"
+   sodipodi:docname="piece.svg"
+   inkscape:version="1.4.3 (0d15f75, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs8" />
+  <sodipodi:namedview
+     id="namedview8"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="8.6623943"
+     inkscape:cx="44.040941"
+     inkscape:cy="41.732111"
+     inkscape:current-layer="g4" />
+  <g
+     id="g4">
+    <path
+       fill="#fff4e8"
+       data-fill="eyeWhite"
+       d="M37 57 Q41 51 49 53 L52 55 Q45 61 39 59Z"
+       id="path2" />
+    <ellipse
+       cx="44.29953"
+       cy="55.872772"
+       rx="2.45"
+       ry="2.25"
+       fill="#465550"
+       data-fill="iris"
+       id="ellipse2" />
+    <circle
+       cx="44.29953"
+       cy="55.77277"
+       fill="#302a2d"
+       data-fill="ink"
+       id="ellipse3"
+       r="0.85000002" />
+    <ellipse
+       cx="44.849529"
+       cy="55.222771"
+       rx="0.55000001"
+       ry="0.5"
+       fill="#fffdf4"
+       data-fill="glint"
+       id="ellipse4" />
   </g>
-  <g transform="translate(113 0) scale(-1 1)">
-    <path fill="#402f29" data-fill="hairShade" d="M37 50 Q43 44 51 49 L51 50 Q44 47 37 51Z"/>
-    <path fill="#fff4e8" data-fill="eyeWhite" d="M37 57 Q41 51 49 53 L52 55 Q45 61 39 59Z"/>
-    <ellipse cx="44" cy="55.9" rx="2.45" ry="2.25" fill="#465550" data-fill="iris"/>
-    <ellipse cx="44" cy="55.8" rx="0.85" ry="0.85" fill="#302a2d" data-fill="ink"/>
-    <ellipse cx="44.55" cy="55.25" rx="0.55" ry="0.5" fill="#fffdf4" data-fill="glint"/>
-    <path fill="none" stroke="#302a2d" data-stroke="ink" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round" d="M37 57 Q41 51 49 53 L52 55"/>
+  <g
+     transform="translate(113 0) scale(-1 1)"
+     id="g8">
+    <path
+       fill="#fff4e8"
+       data-fill="eyeWhite"
+       d="M37 57 Q41 51 49 53 L52 55 Q45 61 39 59Z"
+       id="path6" />
+    <ellipse
+       cx="44"
+       cy="55.9"
+       rx="2.45"
+       ry="2.25"
+       fill="#465550"
+       data-fill="iris"
+       id="ellipse6" />
+    <ellipse
+       cx="44"
+       cy="55.8"
+       rx="0.85"
+       ry="0.85"
+       fill="#302a2d"
+       data-fill="ink"
+       id="ellipse7" />
+    <ellipse
+       cx="44.55"
+       cy="55.25"
+       rx="0.55"
+       ry="0.5"
+       fill="#fffdf4"
+       data-fill="glint"
+       id="ellipse8" />
+  </g>
+  <g
+     id="g10"
+     style="fill:#302a2d;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+     transform="matrix(-1,0,0,1,113.05602,-0.09161752)">
+    <path
+       style="fill:#302a2d;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       d="m 61.796016,54.23757 -1.328454,0.961984 1.740732,-0.458087 2.015586,-1.420072 c 0,0 4.122788,-0.870366 7.100357,0.320661 2.97757,1.191028 4.214406,3.435657 4.214406,3.435657 l -1.374263,1.374263 3.252422,-1.420071 c 0,0 -4.214406,-4.44345 -7.00874,-4.718303 -2.794334,-0.274852 -7.00874,-0.137426 -7.00874,-0.137426 l 0.229044,0.73294 z"
+       id="path9" />
+    <path
+       style="fill:#302a2d;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       d="m 60.696605,48.923754 c 0,0 6.733888,-1.007792 10.032118,-0.641322 3.298231,0.36647 8.474621,2.840143 8.474621,2.840143 0,0 -6.2758,-4.672494 -9.390796,-4.214406 -3.114995,0.458088 -8.932708,1.374263 -8.932708,1.374263 z"
+       id="path10" />
+  </g>
+  <g
+     id="g10-8"
+     style="fill:#302a2d;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+     transform="translate(-0.08893517,-0.09161752)">
+    <path
+       style="fill:#302a2d;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       d="m 61.796016,54.23757 -1.328454,0.961984 1.740732,-0.458087 2.015586,-1.420072 c 0,0 4.122788,-0.870366 7.100357,0.320661 2.97757,1.191028 4.214406,3.435657 4.214406,3.435657 l -1.374263,1.374263 3.252422,-1.420071 c 0,0 -4.214406,-4.44345 -7.00874,-4.718303 -2.794334,-0.274852 -7.00874,-0.137426 -7.00874,-0.137426 l 0.229044,0.73294 z"
+       id="path9-7" />
+    <path
+       style="fill:#302a2d;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+       d="m 60.696605,48.923754 c 0,0 6.733888,-1.007792 10.032118,-0.641322 3.298231,0.36647 8.474621,2.840143 8.474621,2.840143 0,0 -6.2758,-4.672494 -9.390796,-4.214406 -3.114995,0.458088 -8.932708,1.374263 -8.932708,1.374263 z"
+       id="path10-6" />
   </g>
 </svg>
