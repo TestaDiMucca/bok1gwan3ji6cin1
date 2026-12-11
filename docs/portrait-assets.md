@@ -13,7 +13,11 @@ The active men's pool lives under `assets/defaults/portraits/v1/m`. The neutral 
 | Hair                                | A neutral `hair/1/front.svg`. Add `back.svg` in the same numbered folder when hair passes behind the face or shoulders.       |
 | Cap, facial hair, and accessories   | Optional `piece.svg` files in numbered folders under `caps`, `facial-hair`, and `accessories`. The preview supplies **None**. |
 
-Copy an existing numbered folder to add a variant. For example, `m/eyes/9/piece.svg` appears as **Variant 9** automatically. Give bundled artwork descriptive labels in `src/web/copy/en/portraits.ts`. Keep existing IDs stable so a portrait recipe can still find its pieces.
+Copy an existing numbered folder to add a variant. For example, `m/eyes/9/piece.svg` appears as **Variant 9** automatically. Give bundled artwork descriptive labels in `src/web/copy/en/portrait-options.json`. Keep existing IDs stable so a portrait recipe can still find its pieces.
+
+## Create a template piece
+
+Run `npm run portrait:piece`. Choose a piece type and enter its picker name. The script copies the first numbered piece in that category into a new numbered folder. It adds the name to `src/web/copy/en/portrait-options.json` and prints the new file paths. On macOS, it tries to open the new folder in Finder.
 
 ## Edit in Inkscape
 

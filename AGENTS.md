@@ -11,12 +11,13 @@
 - For adjustments and features, run focused type, lint, complexity, and test checks for the changed behavior. Reserve full checks, especially large simulation calibrations and comparisons, for slice wrap-up, cleanup, or an explicit request. Use deterministic fixtures for rules and scoring, integration tests for persistence and recovery, and browser tests for important user flows. Use an injected clock for automated pacing checks. Resolve complexity findings by clarifying responsibilities and control flow.
 - Use the [roadmap](IMPLEMENTATION_PLAN.md) for project scope. When present, `.slice-plans/` holds local-only breakdowns and context for the current work. After a slice work package is complete, mark it complete with a ✅
 - If a particular routine task takes a lot of time or repeats, suggest a way to automate or if a script can be made
+- When creating adjustments to simulation logic that requires a new policy version, opt to extend the latest one if the latest one was created within the past 6 hours - since it is recent development assume it has not been released with committed data.
 
 ## Focused check commands
 
-Use `bash scripts/check.sh` for focused type, lint, unit, and browser checks. With no arguments, the script prompts for the check, file paths, and an optional test-name filter. Use an interactive terminal and send answers through standard input when a stable command signature helps with approval. The script also accepts arguments: `types`, `lint FILE...`, `test FILE... [-t FILTER]`, and `browser FILE... [-g FILTER]`.
+Read and use [focused-checks](skills/focused-checks/SKILL.md) for focused type, lint, Prettier, shell syntax, unit, and browser checks. For an approved stable command, write the requested check to the ignored root `.test.env`, then run `bash scripts/check.sh` with no arguments. Use one launcher run per check. Without `.test.env`, the script provides an interactive menu when a terminal is available. Argument forms are for people and CI; agents must use the no-argument launcher, unless it fails and needs re-trying.
 
-For a reusable approval, invoke `bash` with the absolute path to `scripts/check.sh` and request the prefix `["bash", "<absolute repo path>/scripts/check.sh"]`. Keep Node and browser-cache setup inside the scripts. Do not prepend environment assignments or add shell commands to the approved invocation. Browser tests may still need permission to start local servers. Use `npm run check` and full simulation calibration only for slice wrap-up, cleanup, or an explicit request.
+For a reusable approval, invoke `bash` with the absolute path to `scripts/check.sh` and request the prefix `["bash", "<absolute repo path>/scripts/check.sh"]`. Keep Node and browser-cache setup inside the scripts. Do not prepend environment assignments, pipe answers, or add shell commands to the approved invocation. Browser tests may still need permission to start local servers. Use `npm run check` and full simulation calibration only for slice wrap-up, cleanup, or an explicit request.
 
 ## Source layout and imports
 

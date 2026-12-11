@@ -55,6 +55,26 @@ The `standard-v11` profile lets the Homesick quirk add a hot-form effect when a 
 
 The `standard-v12` profile adds composure checks. After a played game, a player with composure above 8 on the 10-point scale has a 25% chance to end a cold streak. When a pitcher with composure below 3 has more than two runs charged in one inning, each scoring event can make the pitcher shaken. The initial chance is 25%. Shaken form uses a 0.09 cold modifier until the game ends. These values are provisional. The scorecard assigns runs to the responsible pitcher. A new game in an engine 9 season that used `standard-v11` freezes `standard-v12`; a started game keeps its frozen profile.
 
+The `standard-v16` profile advances the forced runners on a groundout at first when fewer than two outs precede the play. A runner who is not forced stays in place. A groundout for the third out does not advance runners. Older frozen profiles keep their original behavior. New engine 9 games in seasons that use `standard-v11` through `standard-v15` freeze `standard-v16`.
+
+The `standard-v16` game modifier policy adds Blowout and Losing the Ball. Blowout selects one team before the game and reduces its pitchers' zone and whiff rates by 30%. Losing the Ball increases fielding misplay and throwing error rates by 10%. The game stores the selected modifier and its values.
+
+The Small baller manager quirk increases the chance of eligible bunt and steal attempts by up to 50%. Quirk strength sets the increase. It does not change the chance of a successful attempt. The policy is frozen with the manager for new `standard-v16` games.
+
+The Hothead player quirk can cause an ejection after a close called strike or a close fourth ball. The chance is 10% for each eligible call. A close pitch is within 0.1 normalized units of the strike-zone edge. The game records the call before the ejection and replaces the player before the next pitch. A replacement for an ejected player is a mandatory manager change.
+
+The Mediator manager quirk has a 40% chance to prevent a player ejection. The manager Hothead quirk has a 40% chance to add a manager ejection after a player ejection. A manager cannot have both quirks. An ejected manager has no further effect on the game. Tinker increases matchup pinch-hit opportunities. Wildcard increases the chance of a game modifier by 20%.
+
+Managers can give a starting pitcher more time to complete a shutout, no-hitter, or perfect-game bid. A manager with Team-first does not use this extra allowance. Injury and mandatory changes still take priority.
+
+New Sun-tier parks can receive the Event venue quirk. Its strength adds up to 4% to automatic club revenue potential. New club-season funding records the park revision and the resulting budget. Existing allocations and manual budgets do not change.
+
+New Earth-tier parks have a 10% chance of Lumpy grass. New Moon-tier parks have a 30% chance. Sun-tier parks do not generate this quirk. Lumpy grass increases the chance of a ground-ball handling misplay by 15%. A deep center-field wall increases the chance of Triples alley. This quirk reduces outfield range on deep balls near center field and can turn an uncaught deep ball into a triple.
+
+Momentum uses the player's most recent completed appearance. A hit can improve batting contact in the next game. An individual shutout can improve pitching command. The game freezes this history with the roster. A combined shutout does not qualify.
+
+Extra pitching statistics include individual shutouts, no-hitters, and perfect games. Combined performances count for the team, not for an individual pitcher. Historical values remain unknown when the saved game data is not sufficient.
+
 Some emergency-role and manager coefficients are still inline. Move them into typed tuning when a feature first needs to adjust them, preserving the exact old value for missing fields. Recorded defensive touches and coverage are part of checkpoint replay. When a fielding change affects an out or a credited touch, verify the actual play and the clean-play reconstruction used to score earned runs.
 
 For a new behavior, capture frozen inputs, checkpoints, and the final result before the change. Compare them with replay after the change. Use a matched seed with the option enabled to verify the new decision, its scoring, and its own restart behavior.

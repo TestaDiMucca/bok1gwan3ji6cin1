@@ -4,7 +4,9 @@ dist/
 playwright-report/
 calibration/
 *calibration.md
+.slice-plans
 test-results/
+.test.env
 
 /.baseball-data/
 

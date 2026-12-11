@@ -24,18 +24,29 @@ Use the focused check launcher for changes. Run it without arguments to select a
 bash scripts/check.sh
 ```
 
-The same checks accept arguments:
+For agent-focused checks with command approval enabled, keep this no-argument command unchanged. Write a root `.test.env` and the launcher reads it without executing it:
+
+```text
+CHECK=test
+FILE=src/server/statistics/reader.test.ts
+FILTER=combines transferred credits
+```
+
+Use one `FILE=` entry per file. `FILTER=` is optional and only applies to unit and browser tests. Supported checks are `types`, `lint`, `test`, `browser`, `format` (check formatting), `prettier` (format files), and `shell`. The config is ignored by Git; remove it when finished. Without a config file, the launcher uses its interactive menu when a terminal is available. Argument-based forms are available for CI and direct manual use, but each form can require separate command approval:
 
 ```sh
 bash scripts/check.sh types
 bash scripts/check.sh lint src/web/components/league/league-overview.tsx
+bash scripts/check.sh format src/web/components/league/league-overview.tsx
+bash scripts/check.sh prettier src/web/components/league/league-overview.tsx
+bash scripts/check.sh shell scripts/check.sh
 bash scripts/check.sh test src/server/statistics/reader.test.ts -t 'combines transferred credits'
 bash scripts/check.sh browser tests/browser/league.spec.ts -g 'current round'
 ```
 
-Enter one file path per line in the interactive menu. Submit an empty line to finish the list. File paths must be relative to the repository. The test and browser checks require at least one test file. The browser check keeps the build step and needs an installed Playwright browser. Run `npx playwright install chromium` to install it.
+Use repository-relative file paths. The unit test check accepts `src/**/*.test.ts` and `src/**/*.test.tsx` files; the browser check accepts `tests/browser/*.spec.ts`. Both checks require at least one test file. The browser check keeps the build step and needs an installed Playwright browser. Run `npx playwright install chromium` to install it.
 
-The launcher selects a compatible Node version with nvm when necessary. Browser checks use `/private/tmp/baseball-playwright` when that cache exists, unless `PLAYWRIGHT_BROWSERS_PATH` is set. The launcher prints the command before it runs. For a reusable Codex approval, use `bash` followed by the absolute path to `scripts/check.sh`. Local browser servers may still need permission outside the sandbox.
+The launcher selects a compatible Node version with nvm when necessary. Browser checks use `/private/tmp/baseball-playwright` when that cache exists, unless `PLAYWRIGHT_BROWSERS_PATH` is set. The launcher prints the command before it runs. For reusable command approval, run `bash` followed by the absolute path to `scripts/check.sh`. Local browser servers may still need permission outside the sandbox.
 
 Reserve `npm run check` and full simulation calibration for slice wrap-up, cleanup, or an explicit request.
 
