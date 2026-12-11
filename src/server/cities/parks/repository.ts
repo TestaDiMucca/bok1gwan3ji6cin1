@@ -1,0 +1,346 @@
+import { parkVenueTuning, parkTierForCapacity } from '#data/generation/park-venues';
+import { parkQuirkCatalog, type ParkQuirk, type ParkQuirkKey } from '#models/park-quirks';
+import type { ParkProposal, ParkTier, WorldPark } from '#models/park';
+import type { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
+import { conflict, invalid, missing, object, validateText } from '#server/management/errors';
+import { inTransaction } from '#server/storage/database';
+import { readCity } from '../repository.ts';
+
+type ParkRow = {
+  id: string;
+  cityId: string;
+  name: string;
+  capacity: number;
+  tier: ParkTier;
+  leftField: number;
+  centerField: number;
+  rightField: number;
+  quirks: string;
+  revision: number;
+};
+
+const parkSelect = `
+  SELECT id,city_id AS cityId,name,capacity,tier,left_field_feet AS leftField,
+    center_field_feet AS centerField,right_field_feet AS rightField,quirks,revision
+  FROM world_parks`;
+
+export function readParks(db: DatabaseSync, cityId: string, withTeams = true): WorldPark[] {
+  const rows = db
+    .prepare(`${parkSelect} WHERE city_id=? ORDER BY name COLLATE NOCASE,id`)
+    .all(cityId);
+  return rows.map((row) => parkFromRow(db, row as unknown as ParkRow, withTeams));
+}
+
+export function readAllParks(db: DatabaseSync): WorldPark[] {
+  return db
+    .prepare('SELECT id FROM world_parks ORDER BY city_id,name COLLATE NOCASE,id')
+    .all()
+    .flatMap(({ id }) => {
+      const park = readPark(db, String(id));
+      return park ? [park] : [];
+    });
+}
+
+export function readPark(db: DatabaseSync, id: string): WorldPark | undefined {
+  const row = db.prepare(`${parkSelect} WHERE id=?`).get(id) as ParkRow | undefined;
+  return row && parkFromRow(db, row);
+}
+
+function parkFromRow(db: DatabaseSync, row: ParkRow, withTeams = true): WorldPark {
+  const teams = withTeams
+    ? db
+        .prepare('SELECT id,name FROM teams WHERE park_id=? ORDER BY name COLLATE NOCASE,id')
+        .all(row.id)
+        .map(({ id, name }) => ({ id: String(id), name: String(name) }))
+    : [];
+  return {
+    id: String(row.id),
+    revision: Number(row.revision),
+    cityId: String(row.cityId),
+    name: String(row.name),
+    capacity: Number(row.capacity),
+    tier: row.tier,
+    wallDistances: {
+      leftField: Number(row.leftField),
+      centerField: Number(row.centerField),
+      rightField: Number(row.rightField),
+    },
+    quirks: JSON.parse(row.quirks) as ParkQuirk[],
+    ...(withTeams && { teams }),
+  };
+}
+
+export function readCityTeams(db: DatabaseSync, cityId: string) {
+  return db
+    .prepare(
+      `SELECT id,name,park_id AS parkId,revision,logo_id AS logoId,primary_color AS primaryColor,
+        secondary_color AS secondaryColor FROM teams
+       WHERE city_id=? ORDER BY name COLLATE NOCASE,id`,
+    )
+    .all(cityId)
+    .map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      parkId: row.parkId == null ? null : String(row.parkId),
+      revision: Number(row.revision),
+      logoId: row.logoId == null ? null : String(row.logoId),
+      primaryColor: String(row.primaryColor),
+      secondaryColor: String(row.secondaryColor),
+    }));
+}
+
+export function parkNameKey(name: string): string {
+  return name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US');
+}
+
+export function parkInput(db: DatabaseSync, cityId: string, input: unknown) {
+  const row = object(input);
+  const city = readCity(db, cityId);
+  if (!city) missing('City not found.');
+  const capacity = row.capacity;
+  if (
+    typeof capacity !== 'number' ||
+    !Number.isSafeInteger(capacity) ||
+    capacity < parkVenueTuning.capacity.minimum ||
+    capacity > parkVenueTuning.capacity.cityMaximum[city.tier]
+  )
+    invalid(
+      `Capacity must be between ${parkVenueTuning.capacity.minimum} and ${parkVenueTuning.capacity.cityMaximum[city.tier]} for this city.`,
+    );
+  const tier = parkTierForCapacity(capacity);
+  const wallDistances = object(row.wallDistances);
+  const distance = (key: 'leftField' | 'centerField' | 'rightField') => {
+    const value = wallDistances[key];
+    if (
+      typeof value !== 'number' ||
+      !Number.isSafeInteger(value) ||
+      value < parkVenueTuning.wallDistanceBounds.minimumFeet ||
+      value > parkVenueTuning.wallDistanceBounds.maximumFeet
+    )
+      invalid('Wall distances must be whole numbers from 250 to 500 feet.');
+    return value;
+  };
+  const quirks = parseQuirks(row.quirks, tier);
+  return {
+    name: validateText(row.name, 'park name'),
+    capacity,
+    tier,
+    leftField: distance('leftField'),
+    centerField: distance('centerField'),
+    rightField: distance('rightField'),
+    quirks,
+  };
+}
+
+function parseQuirks(input: unknown, tier: ParkTier): ParkQuirk[] {
+  if (!Array.isArray(input) || input.length > parkQuirkCatalog.length)
+    invalid('Choose valid park quirks.');
+  const seen = new Set<ParkQuirkKey>();
+  return input.map((value) => {
+    const row = object(value);
+    const definition = parkQuirkCatalog.find((item) => item.key === row.key);
+    if (
+      !definition ||
+      (definition.eligibleTiers && !definition.eligibleTiers.includes(tier)) ||
+      seen.has(definition.key) ||
+      typeof row.strength !== 'number' ||
+      !Number.isFinite(row.strength) ||
+      row.strength < definition.strength[0] ||
+      row.strength > definition.strength[1]
+    )
+      invalid('Choose valid park quirks and strengths.');
+    seen.add(definition.key);
+    return { key: definition.key, strength: row.strength };
+  });
+}
+
+function insertPark(
+  db: DatabaseSync,
+  cityId: string,
+  value: ReturnType<typeof parkInput>,
+  id: string = randomUUID(),
+) {
+  db.prepare(
+    `INSERT INTO world_parks(id,city_id,name,capacity,tier,left_field_feet,center_field_feet,right_field_feet,quirks)
+     VALUES(?,?,?,?,?,?,?,?,?)`,
+  ).run(
+    id,
+    cityId,
+    value.name,
+    value.capacity,
+    value.tier,
+    value.leftField,
+    value.centerField,
+    value.rightField,
+    JSON.stringify(value.quirks),
+  );
+  return id;
+}
+
+export function createPark(db: DatabaseSync, cityId: string, input: unknown): WorldPark {
+  return inTransaction(db, () => {
+    const value = parkInput(db, cityId, input);
+    return readPark(db, insertPark(db, cityId, value))!;
+  });
+}
+
+export function savePark(
+  db: DatabaseSync,
+  cityId: string,
+  parkId: string,
+  input: unknown,
+): WorldPark {
+  return inTransaction(db, () => {
+    const previous = readPark(db, parkId);
+    if (!previous || previous.cityId !== cityId) missing('Park not found in this city.');
+    const row = object(input);
+    const value = parkInput(db, cityId, row);
+    if (
+      !db
+        .prepare(
+          `UPDATE world_parks SET name=?,capacity=?,tier=?,left_field_feet=?,center_field_feet=?,
+           right_field_feet=?,quirks=?,revision=revision+1 WHERE id=? AND city_id=? AND revision=?`,
+        )
+        .run(
+          value.name,
+          value.capacity,
+          value.tier,
+          value.leftField,
+          value.centerField,
+          value.rightField,
+          JSON.stringify(value.quirks),
+          parkId,
+          cityId,
+          Number(row.revision),
+        ).changes
+    )
+      conflict();
+    return readPark(db, parkId)!;
+  });
+}
+
+export function deletePark(
+  db: DatabaseSync,
+  cityId: string,
+  parkId: string,
+  revision: number,
+): void {
+  inTransaction(db, () => {
+    const park = readPark(db, parkId);
+    if (!park || park.cityId !== cityId) missing('Park not found in this city.');
+    if (db.prepare('SELECT 1 FROM teams WHERE park_id=? LIMIT 1').get(parkId))
+      conflict('Reassign the teams using this park before deleting it.');
+    if (
+      !db
+        .prepare('DELETE FROM world_parks WHERE id=? AND city_id=? AND revision=?')
+        .run(parkId, cityId, revision).changes
+    )
+      conflict();
+  });
+}
+
+export function assignTeamToPark(
+  db: DatabaseSync,
+  cityId: string,
+  parkId: string,
+  input: unknown,
+): void {
+  inTransaction(db, () => {
+    const row = object(input);
+    const park = readPark(db, parkId);
+    if (!park || park.cityId !== cityId) missing('Park not found in this city.');
+    const teamId = validateText(row.teamId, 'team');
+    const updated = db
+      .prepare(
+        `UPDATE teams SET park_id=?,revision=revision+1
+         WHERE id=? AND city_id=? AND revision=?`,
+      )
+      .run(parkId, teamId, cityId, Number(row.revision));
+    if (!updated.changes) conflict('The team changed or no longer belongs to this city.');
+  });
+}
+
+export function parkForTeam(
+  db: DatabaseSync,
+  cityId: string,
+  requestedName: string,
+  preferredTier: ParkTier,
+  newId: string,
+  selectedParkId?: string | null,
+  proposal?: ParkProposal,
+  selectedParkRevision?: number,
+): WorldPark {
+  if (selectedParkId) return selectedTeamPark(db, cityId, selectedParkId, selectedParkRevision);
+  const selected = reusableTeamPark(db, cityId, requestedName, preferredTier);
+  if (selected) return selected;
+  return createTeamPark(db, cityId, requestedName, preferredTier, newId, proposal);
+}
+
+function selectedTeamPark(db: DatabaseSync, cityId: string, parkId: string, revision?: number) {
+  const park = readPark(db, parkId);
+  if (!park || park.cityId !== cityId) conflict('Choose a park in the team’s city.');
+  if (revision !== undefined && park.revision !== revision)
+    conflict('The selected park changed. Refresh the setup choices.');
+  return park;
+}
+
+function reusableTeamPark(
+  db: DatabaseSync,
+  cityId: string,
+  requestedName: string,
+  preferredTier: ParkTier,
+) {
+  const parks = readParks(db, cityId, false);
+  const nameKey = parkNameKey(requestedName);
+  return (
+    parks.find((park) => parkNameKey(park.name) === nameKey) ??
+    parks.find((park) => park.tier === preferredTier) ??
+    parks[0]
+  );
+}
+
+function createTeamPark(
+  db: DatabaseSync,
+  cityId: string,
+  requestedName: string,
+  preferredTier: ParkTier,
+  teamId: string,
+  proposal?: ParkProposal,
+): WorldPark {
+  const city = readCity(db, cityId);
+  if (!city) missing('Choose a valid city for the team.');
+  const tierCapacity = {
+    moon: parkVenueTuning.capacity.walls.moon - 1,
+    earth: parkVenueTuning.capacity.walls.moon,
+    sun: parkVenueTuning.capacity.walls.earth,
+  }[preferredTier];
+  const defaultCapacity = Math.min(
+    parkVenueTuning.capacity.cityMaximum[city.tier],
+    Math.max(
+      parkVenueTuning.capacity.minimum,
+      parkVenueTuning.capacity.defaults[city.tier],
+      tierCapacity,
+    ),
+  );
+  const capacity = proposal?.capacity ?? defaultCapacity;
+  const wallDistances = proposal?.wallDistances ?? parkVenueTuning.neutralWalls;
+  const value = parkInput(db, cityId, {
+    name: validateText(requestedName || `${city.name} Ballpark`, 'park name'),
+    capacity,
+    wallDistances,
+    quirks: proposal?.quirks ?? [],
+  });
+  if (proposal && proposal.tier !== value.tier)
+    invalid('The park proposal tier does not match its capacity.');
+  return readPark(db, insertPark(db, cityId, value, `team-park:${cityId}:${teamId}`))!;
+}
+
+export function findParkForTeam(
+  db: DatabaseSync,
+  cityId: string,
+  preferredTier: ParkTier,
+): WorldPark | undefined {
+  const parks = readParks(db, cityId, false);
+  return parks.find((park) => park.tier === preferredTier) ?? parks[0];
+}

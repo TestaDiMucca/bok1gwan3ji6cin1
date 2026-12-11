@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { initializeLeague } from '#server/league/repository';
 import { applyMigrations, openLeagueDatabase, inTransaction } from '#server/storage/database';
 import { migrations } from '#server/storage/migrations';
+import { seedLegacyLeague } from '#server/storage/legacy-league-fixture';
 import { associatePlayer } from '#server/players/memberships';
 import { activeContract, committedSalary, assertAffordable } from '../ledger.ts';
 import { initializeWorldFinance } from '../bootstrap.ts';
@@ -58,9 +59,10 @@ it('migrates existing rosters once without changing profiles, memberships or his
   const activation = migrations.findIndex(
     (step) => typeof step === 'function' && step.name === 'activateOffseason',
   );
+  applyMigrations(db, migrations.slice(0, 2));
+  seedLegacyLeague(db, 71);
+  seedLegacyLeague(db, 72, 'coastal');
   applyMigrations(db, migrations.slice(0, finance));
-  initializeLeague(db, { seed: 71, preset: 'short' });
-  initializeLeague(db, { seed: 72, preset: 'short', league: 'coastal' });
   db.exec("UPDATE seasons SET number=91 WHERE league_id='continental'");
   db.exec(
     "INSERT INTO season_playoffs(season_id,seeds,champion_team_id) VALUES('continental-1','[]','north-1')",

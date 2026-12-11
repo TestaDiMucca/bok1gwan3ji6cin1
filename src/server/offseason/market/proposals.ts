@@ -59,7 +59,7 @@ export function validClub(db: DatabaseSync, club: TickClub, window: TickWindow) 
   const current = db
     .prepare(
       `SELECT w.revision,w.paused,w.force_round,coalesce(d.revision,0) AS draft_revision,t.revision AS team_revision,
-    b.revision AS budget_revision,l.archived,c.id AS city_id,c.revision AS city_revision FROM offseason_windows w JOIN leagues l ON l.id=w.league_id
+    b.revision AS budget_revision,l.archived,c.id AS city_id FROM offseason_windows w JOIN leagues l ON l.id=w.league_id
     LEFT JOIN league_drafts d ON d.league_id=w.league_id JOIN teams t ON t.id=? JOIN club_budgets b ON b.team_id=t.id
     LEFT JOIN world_cities c ON c.id=t.city_id
     WHERE w.season_id=?`,
@@ -74,7 +74,7 @@ export function validClub(db: DatabaseSync, club: TickClub, window: TickWindow) 
     current.draft_revision === window.draft_revision &&
     current.team_revision === club.team_revision &&
     current.budget_revision === club.budget_revision &&
-    (!city || (current.city_id === city.id && current.city_revision === city.revision)),
+    (!city || current.city_id === city.id),
   );
 }
 

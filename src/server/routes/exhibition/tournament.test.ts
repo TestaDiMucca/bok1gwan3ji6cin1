@@ -54,3 +54,29 @@ it('shares one manually started mini tournament in memory and resets it on resta
     rmSync(directory, { recursive: true, force: true });
   }
 }, 10_000);
+
+it('changes the tournament size before the start and plays an eight-club bracket to a champion', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'baseball-tournament-'));
+  const app = buildApp({ dataDirectory: directory, exhibitionPitchMs: 0 });
+  const path = '/api/exhibition/tournament';
+  try {
+    const put = (teams: number) => app.inject({ method: 'PUT', url: path, payload: { teams } });
+    expect((await put(3)).statusCode).toBe(400);
+    const resized = (await put(8)).json() as { teams: number; bracket: PlayoffBracket };
+    expect(resized.teams).toBe(8);
+    expect(resized.bracket.series.map(({ round }) => round)).toEqual([
+      ...Array(4).fill('quarterfinal'),
+      'semifinal',
+      'semifinal',
+      'final',
+    ]);
+    await app.inject({ method: 'POST', url: `${path}/start` });
+    expect((await put(4)).statusCode).toBe(409);
+    await expect
+      .poll(async () => (await app.inject(path)).json().state, { timeout: 20_000 })
+      .toBe('complete');
+  } finally {
+    await app.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 30_000);

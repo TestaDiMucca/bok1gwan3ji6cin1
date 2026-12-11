@@ -13,6 +13,7 @@ it('serves city pages and the weighted interest catalog publicly with scoped ali
     expect(detail.json()).toMatchObject({
       city,
       teams: [],
+      parks: [],
       players: [],
       playerCount: 0,
       hasNext: false,

@@ -111,3 +111,29 @@ it('does not credit a pregame forfeit even if prepared changes or stale substitu
     mandatoryChanges: 0,
   });
 });
+
+it('credits ejection replacements as mandatory instead of tactical moves', () => {
+  const changes: GameSubstitution[] = [
+    {
+      team: 'away',
+      reason: 'ejectedPositionPlayer',
+      outgoingId: 'batter',
+      incomingId: 'reserve',
+      position: 'PH',
+    },
+    {
+      team: 'home',
+      reason: 'ejectedPitcher',
+      outgoingId: 'pitcher',
+      incomingId: 'reliever',
+      position: 'P',
+    },
+  ];
+  for (const side of ['away', 'home'] as const) {
+    expect(managerMoveCredits(result(changes), side)).toMatchObject({
+      mandatoryChanges: 1,
+      tacticalMoves: 0,
+      substitutions: 0,
+    });
+  }
+});

@@ -1,6 +1,10 @@
 import { standardV7 } from '#data/simulation/profiles/standard-v7';
 import type { FrozenGame } from '#server/games/playback';
 import { standardV12 } from '#data/simulation/profiles/slice1/standard-v12';
+import {
+  managerGameDecisionTuning,
+  managerStrategyTuning,
+} from '#data/simulation/managers/strategy';
 import { differentiationPolicy } from '#data/differentiation/policy';
 import { openLeagueDatabase } from '#server/storage/database';
 import { freezeClubAnalysis } from './pregame.ts';
@@ -10,6 +14,9 @@ import { createScorecard } from '#simulation/scoring/score-game';
 import type { GameResult, TeamBoxScore } from '#models/game-result';
 import { performanceSamples, teamPerformanceSample } from './recent-performance.ts';
 import { clubAppearances, playedInnings, postgameReviewWrites } from './postgame.ts';
+import { neutralManagerTraits } from '#models/league/manager';
+import { strategyPolicy } from '#simulation/decisions/managers/strategy/policy';
+import { standardLineupPolicy } from '#data/simulation/lineup-policy';
 
 const box = createScorecard(exhibitionFixture, 3).boxScore();
 
@@ -69,6 +76,124 @@ it('applies composure recovery to the frozen postgame player form only', () => {
     }),
   ).toMatchObject({ modifiers: [{ kind: 'cold' }] });
   expect(read(frozen, { ...box, plays: [] })).toEqual(subjects[target.id]);
+});
+
+it('adds bounded manager Leadership to player cold recovery without extending hot form', () => {
+  const target = { ...exhibitionFixture.away.lineup[0], traits: {} };
+  const team = {
+    ...exhibitionFixture.away,
+    lineup: [target, ...exhibitionFixture.away.lineup.slice(1)],
+  };
+  const subject = {
+    modifiers: [
+      { kind: 'cold' as const, magnitude: 0.1, remainingInnings: 27 },
+      { kind: 'hot' as const, magnitude: 0.1, remainingInnings: 27 },
+    ],
+    cooldown: 30,
+    appearances: 2,
+  };
+  const input = {
+    seasonId: 'test',
+    clubId: team.id,
+    subjects: { [target.id]: subject },
+    starts: {},
+    samples: {},
+    recommendations: [],
+    pepTalkCooldown: 0,
+  };
+  const traits = { ...neutralManagerTraits, leadership: 1 };
+  const managerStrategy = {
+    policy: strategyPolicy(
+      standardLineupPolicy,
+      { ...managerStrategyTuning, game: managerGameDecisionTuning },
+      traits,
+    ),
+    managerId: null,
+    managerRevision: 0,
+    traits,
+    plan: {
+      version: 1 as const,
+      baseline: 'test',
+      managerId: null,
+      managerRevision: 0,
+      completedGames: 0,
+      lineup: [],
+      rotation: [],
+      nextDue: [],
+      changedAt: {},
+    },
+  };
+  const frozen = {
+    fixture: {
+      ...exhibitionFixture,
+      away: team,
+      differentiation: { modifiers: true, quirks: false },
+      differentiationPolicy,
+    },
+    pitchers: exhibitionPitching,
+    tuning: {
+      ...standardV12,
+      v3: { ...standardV12.v3, composure: { ...standardV12.v3.composure, recoveryChance: 0 } },
+    },
+    engine: 9 as const,
+    analysis: { away: input, home: { ...input, clubId: exhibitionFixture.home.id, subjects: {} } },
+  };
+  const result: GameResult = {
+    ...box,
+    plays: [],
+    away: { ...box.away, innings: [0], pitching: { ...box.away.pitching, pitches: 10, outs: 3 } },
+    home: { ...box.home, innings: [0], pitching: { ...box.home.pitching, pitches: 10, outs: 3 } },
+  };
+  const read = (value: FrozenGame) =>
+    JSON.parse(String(postgameReviewWrites('game', value, result)[0].values[3])).subjects[
+      target.id
+    ] as typeof subject;
+  const baseline = read(frozen).modifiers;
+  expect(baseline.map(({ remainingInnings }) => remainingInnings)).toEqual([26, 26]);
+  const supported = read({
+    ...frozen,
+    fixture: { ...frozen.fixture, away: { ...team, managerStrategy } },
+  }).modifiers;
+  expect(supported[0]?.remainingInnings).toBeCloseTo(25.6);
+  expect(supported[1]?.remainingInnings).toBe(26);
+  const capped = read({
+    ...frozen,
+    fixture: {
+      ...frozen.fixture,
+      away: {
+        ...team,
+        managerStrategy: {
+          ...managerStrategy,
+          policy: {
+            ...managerStrategy.policy,
+            game: { ...managerStrategy.policy.game!, leadershipRecovery: 0 },
+          },
+        },
+      },
+    },
+  }).modifiers;
+  expect(capped.map(({ remainingInnings }) => remainingInnings)).toEqual([26, 26]);
+  const playerLeader = {
+    ...team.lineup[1],
+    quirks: [{ key: 'leader' as const, strength: 1 }],
+  };
+  const teamWithLeader = {
+    ...team,
+    lineup: [target, playerLeader, ...team.lineup.slice(2)],
+  };
+  const leaderOnly = read({
+    ...frozen,
+    fixture: { ...frozen.fixture, away: teamWithLeader },
+  }).modifiers;
+  const leaderAndManager = read({
+    ...frozen,
+    fixture: {
+      ...frozen.fixture,
+      away: { ...teamWithLeader, managerStrategy },
+    },
+  }).modifiers;
+  expect(leaderOnly.map(({ remainingInnings }) => remainingInnings)).toEqual([24, 26]);
+  expect(leaderAndManager).toEqual(leaderOnly);
 });
 
 it('pools club form by opportunities after centering batting and pitching on their own references', () => {

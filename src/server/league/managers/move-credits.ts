@@ -7,6 +7,8 @@ const mandatoryReasons = new Set<SubstitutionReason>([
   'emergencyPitcher',
   'injuredPitcher',
   'injuredPositionPlayer',
+  'ejectedPitcher',
+  'ejectedPositionPlayer',
 ]);
 const proceduralReasons = new Set<SubstitutionReason>(['reassignment', 'dhLost', 'pitcherSlot']);
 

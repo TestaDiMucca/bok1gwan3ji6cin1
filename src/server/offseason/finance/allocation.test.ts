@@ -1,11 +1,13 @@
 import { expect, it } from 'vitest';
 import { initialFinancialPolicy as policy } from '#data/offseason/financial-policy';
+import { randomFor } from '#helpers/generation/selection';
 import {
   availableBudget,
   cityBudgetFactor,
   contractBuckets,
   initialBudget,
   initialTerms,
+  parkCapacityBudgetFactor,
 } from './allocation.ts';
 
 it('assigns repeatable budgets, staggered terms and affordable initial salaries', () => {
@@ -73,5 +75,28 @@ it('applies the lower-tier penalty in addition to population', () => {
   );
   expect(cityBudgetFactor('sun', { ...city, population: 16000 })).toBeLessThan(
     cityBudgetFactor('sun', city),
+  );
+});
+
+it('adds a small Event venue revenue bonus only for Sun-tier parks', () => {
+  const venue = [{ key: 'eventVenue', strength: 1 }] as const;
+  const draw = randomFor(68441, `${policy.budgetDrawVersion}/event-venue/budget`)();
+  const rawBudget = policy.baseBudgets.sun * (1 + (draw * 2 - 1) * policy.budgetVariation);
+  const baseline = initialBudget('event-venue', 'sun', policy, undefined, 30_000);
+  const eventVenue = initialBudget('event-venue', 'sun', policy, undefined, 30_000, venue);
+  expect(baseline).toBe(Math.round(rawBudget * parkCapacityBudgetFactor('sun', 30_000, policy)));
+  expect(eventVenue).toBe(
+    Math.round(
+      rawBudget *
+        parkCapacityBudgetFactor('sun', 30_000, policy) *
+        (1 + policy.eventVenueRevenueBonus),
+    ),
+  );
+  expect(eventVenue).toBeGreaterThan(baseline);
+  expect(eventVenue).toBeLessThanOrEqual(
+    Math.round(baseline * (1 + policy.eventVenueRevenueBonus)) + 1,
+  );
+  expect(initialBudget('event-venue', 'sun', policy, undefined, 12_000, venue)).toBe(
+    initialBudget('event-venue', 'sun', policy, undefined, 12_000),
   );
 });

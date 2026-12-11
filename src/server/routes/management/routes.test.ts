@@ -237,7 +237,7 @@ it('backs up and resets the current season, then reseeds without replacing world
     { action: 'reseed', confirmation: 'RESEED', seed: 22, preset: 'short' },
     session,
   );
-  expect(reseed.statusCode).toBe(200);
+  expect(reseed.statusCode, reseed.body).toBe(200);
   expect(reseed.json<WorldMaintenanceResult>().leagues).toBe(2);
   expect(readSeason(db, 'coastal')).toMatchObject({
     ...currentSeasonEngine,

@@ -6,7 +6,11 @@ import { rollupManagerGame, backfillManagerStats } from '#server/league/managers
 import { startSeasonManagers } from '#server/league/managers/assignments';
 import { publishMonthlyRollover } from '#server/offseason/windows/monthly-rollover';
 import { applyPublicationWrite } from '#server/management/publication/requests';
-import { rollupGame, backfill } from '#server/statistics/summaries/rollup';
+import {
+  rollupGame,
+  rollupPitchingMilestones,
+  backfill,
+} from '#server/statistics/summaries/rollup';
 import { creditCompletedContracts } from '#server/offseason/finance/ordinals';
 import { applyOffseasonWrite } from '#server/offseason/market/repository';
 import { openOffseason } from '#server/offseason/windows/repository';
@@ -130,6 +134,7 @@ function writeStatistics(
 > {
   if ('statsGameId' in statement) {
     rollupGame(database, statement.statsGameId);
+    rollupPitchingMilestones(database, statement.statsGameId, statement.notables);
     rollupManagerGame(database, statement.statsGameId);
     if (statement.situational)
       rollupSituational(database, statement.statsGameId, statement.situational);

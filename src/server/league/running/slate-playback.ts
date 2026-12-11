@@ -46,6 +46,9 @@ interface CurrentGame {
   closed?: boolean;
 }
 
+const minimumStartGapMs = 60_000;
+const maximumStartGapMs = 5 * 60_000;
+
 export interface SlateRuntime {
   database: DatabaseSync;
   writer: ReturnType<typeof createWriteQueue>;
@@ -83,6 +86,7 @@ export async function playCalendarSlate(
   if (!fixtures.length) throw new Error(`No games were published for slate ${slate}.`);
 
   const incomplete = fixtures.filter(({ status }) => status !== 'final');
+  const startDelays = constantPlayStartDelays(fixtures, bySeason, runtime);
   const cutoff = fastForward?.throughTime;
   let pending =
     cutoff === undefined
@@ -94,7 +98,7 @@ export async function playCalendarSlate(
     const time = now();
     const due = fastForward ? pending : pending.filter((game) => dueAt(game) <= time);
     pending = fastForward ? [] : pending.filter((game) => dueAt(game) > time);
-    active.push(...(await openGames(runtime, bySeason, due, slate, time)));
+    active.push(...(await openGames(runtime, bySeason, due, slate, time, startDelays)));
 
     const writes = active.flatMap((game) => {
       const writes = advanceDueGame(game, now(), runtime.acceleratedBatchSize);
@@ -114,6 +118,30 @@ export async function playCalendarSlate(
   return !signal.aborted && !deferred;
 }
 
+function constantPlayStartDelays(
+  fixtures: readonly FixtureRow[],
+  seasons: ReadonlyMap<string, StoredSeason>,
+  runtime: SlateRuntime,
+): ReadonlyMap<string, number> {
+  if (runtime.fastForward || runtime.pitchMs === 0) return new Map();
+  const delays = new Map<string, number>();
+  let delay = 0;
+  let count = 0;
+  for (const fixture of fixtures) {
+    if (fixture.status !== null || seasons.get(fixture.seasonId)?.mode !== 'constant') continue;
+    if (count > 0) delay += nextStartGapMs();
+    delays.set(fixture.id, delay);
+    count++;
+  }
+  return delays;
+}
+
+function nextStartGapMs(): number {
+  return (
+    Math.floor(Math.random() * (maximumStartGapMs - minimumStartGapMs + 1)) + minimumStartGapMs
+  );
+}
+
 function dueAt(game: FixtureRow): number {
   return game.status === 'live' ? 0 : (game.scheduledAt ?? 0);
 }
@@ -124,6 +152,7 @@ async function openGames(
   fixtures: readonly FixtureRow[],
   slate: number,
   now: number,
+  startDelays: ReadonlyMap<string, number>,
 ): Promise<CurrentGame[]> {
   if (!fixtures.length) return [];
   const { database, writer, pitchMs } = runtime;
@@ -146,6 +175,7 @@ async function openGames(
           slate,
           runtime.tuningOverride,
           runtime.differentiation,
+          now,
         );
     if (!isSimulationEngine(frozen.engine))
       throw new Error(`Unsupported engine version for ${fixture.id}.`);
@@ -157,6 +187,7 @@ async function openGames(
       fixture,
       stored,
       now,
+      startDelays.get(fixture.id) ?? 0,
     );
     return {
       frozen,
@@ -185,7 +216,11 @@ async function openGames(
             resultWrite(game.id, snapshot.result, now),
             scoutingWrite(game.id),
             { readinessGameId: game.id },
-            { statsGameId: game.id, situational: game.playback.situationalStats() },
+            {
+              statsGameId: game.id,
+              situational: game.playback.situationalStats(),
+              notables: game.playback.notablePlays()!,
+            },
             ...notableGameWrites(game.id, game.playback.notablePlays()!),
             ...game.playback.reviewWrites(game.id),
           ]
@@ -317,6 +352,7 @@ function phaseTiming(
   fixture: FixtureRow,
   stored: ReturnType<typeof readStoredGame>,
   now: number,
+  startDelayMs: number,
 ) {
   const { database, pitchMs, bootTime } = runtime;
   const accelerated = Boolean(
@@ -334,7 +370,8 @@ function phaseTiming(
   const stage = stored?.stage ?? (stored || accelerated ? undefined : 'warming');
   const deadline = accelerated
     ? now
-    : (restoredDeadline(database, fixture.id, stored) ?? (stored ? now : now + delays.warmupMs));
+    : (restoredDeadline(database, fixture.id, stored) ??
+      (stored ? now : now + delays.warmupMs + startDelayMs));
   return { accelerated, stage, deadline, wrapupMs: accelerated ? 0 : delays.wrapupMs };
 }
 

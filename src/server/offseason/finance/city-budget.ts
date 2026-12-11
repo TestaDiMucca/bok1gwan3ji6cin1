@@ -9,6 +9,7 @@ export function rebaseCityBudget(
   before: { classification: LeagueClass; city: WorldCity },
   after: { classification: LeagueClass; city: WorldCity },
 ) {
+  if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name='club_season_allocations'").get()) return;
   const ratio =
     cityBudgetFactor(after.classification, after.city) /
     cityBudgetFactor(before.classification, before.city);

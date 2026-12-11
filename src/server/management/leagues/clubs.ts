@@ -6,10 +6,12 @@ import { changeClassification, parseClass, parseMotto } from './classification.t
 import { detachClubInjuries } from '#server/players/injury-membership';
 import { clubManagerOptions, createClubManagers } from '#server/league/managers/assignments';
 import { clubStyles } from '#data/generation/league-defaults';
+import { pickAbbreviation } from '#helpers/generation/abbreviation';
 import { generateClubColors } from '#data/generation/club-colors';
 import { artworkSelection } from '#server/management/artwork/artwork';
 import { pick, randomFor, sampleDistinct } from '#helpers/generation/selection';
-import { localizedClubNames } from '#data/generation/localized-club-names';
+import { localizedClubNamesFor } from '#data/generation/localized-club-names';
+import { clubNicknameWithAdjective } from '#server/seeding/club-name';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ManagedTeam } from '#models/management';
@@ -24,11 +26,15 @@ import { managedLeague, readDraft, writeDraft } from './drafts.ts';
 import { previewNames, readCity, readWorld } from '#server/management/world/world';
 import { leagueCities } from './league-cities.ts';
 import { compatibleLeagueDraft } from './compatible.ts';
+import { parkForTeam, readPark } from '#server/cities/parks/repository';
+import { isEligibleIsles } from '#helpers/league-season-eligibility';
 
-const clubQuery = `SELECT t.id,t.name,t.abbreviation,t.park,t.city_id AS cityId,t.primary_color AS primaryColor,
+const clubQuery = `SELECT t.id,t.name,t.abbreviation,coalesce(p.name,'') AS park,t.park_id AS parkId,p.revision AS parkRevision,
+  t.city_id AS cityId,t.primary_color AS primaryColor,
   t.secondary_color AS secondaryColor,t.logo_id AS logoId,t.revision,d.league_id AS leagueId,l.portrait_caps AS portraitCaps,l.letter_logos AS defaultLetterLogos,
   t.cap_style AS capStyle,t.jersey_style AS jerseyStyle,t.motto,l.classification,(l.class_locked=0) AS setupOpen
-  FROM teams t JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id`;
+  FROM teams t JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id
+  LEFT JOIN world_parks p ON p.id=t.park_id`;
 
 export function managedTeams(db: DatabaseSync, leagueId: string): ManagedTeam[] {
   return db
@@ -116,7 +122,7 @@ export function createManagedLeague(db: DatabaseSync, input: unknown) {
       classification,
     );
     const nicknames = sampleDistinct(
-      localizedClubNames[locale] ?? localizedClubNames['en-US'],
+      localizedClubNamesFor(locale),
       clubCount,
       randomFor(seed, 'localized-clubs'),
     );
@@ -129,6 +135,7 @@ export function createManagedLeague(db: DatabaseSync, input: unknown) {
       nicknames,
       seed,
       locale,
+      classification,
     );
     writeDraft(db, id, initial.revision, {
       ...initial.draft,
@@ -185,6 +192,7 @@ function createDivisions(
   nicknames: string[],
   seed: number,
   locale: string,
+  classification: LeagueClass,
 ) {
   let clubIndex = 0;
   return source.map(({ teams }, index) => {
@@ -197,19 +205,26 @@ function createDivisions(
       teams: nicknames.length
         ? teams.map((team, slot) => {
             const city = cities[clubIndex % cities.length];
-            const nickname = nicknames[clubIndex++];
+            const nicknameIndex = clubIndex++;
+            const nickname = clubNicknameWithAdjective(
+              nicknames[nicknameIndex],
+              randomFor(seed, `localized-club-nickname-adjective/${nicknameIndex}`),
+            );
+            const teamName = `${city.name} ${nickname}`;
             return insertTeam(
               db,
               divisionId,
               {
-                name: `${city.name} ${nickname}`,
-                abbreviation: uniqueAbbreviation(db, team.abbreviation),
+                name: teamName,
+                abbreviation: uniqueAbbreviation(db, teamName, team.abbreviation),
                 park: `${city.name} Ballpark`,
+                parkId: null,
                 cityId: city.id,
                 ...generateClubColors(randomFor(seed, `club-colors/${index}/${slot}`)),
               },
               seed + index * 10 + slot,
               locale,
+              classification,
             );
           })
         : [],
@@ -252,6 +267,9 @@ export function createManagedTeam(db: DatabaseSync, leagueId: string, input: unk
     const { draft, revision } = readDraft(db, leagueId);
     if (row.revision !== revision) conflict();
     const division = draft.divisions.find(({ id }) => id === row.divisionId);
+    const sizes = draft.divisions.map(({ teams }) => teams.length);
+    if (division && isEligibleIsles(sizes) && division.teams.length >= 6)
+      invalid('Isle leagues support at most six clubs.');
     if (!division || division.teams.length >= 24)
       invalid('Choose a division with room for another club.');
     const storedDivision =
@@ -262,7 +280,14 @@ export function createManagedTeam(db: DatabaseSync, leagueId: string, input: unk
         .prepare('SELECT id FROM divisions WHERE league_id=? ORDER BY ordinal LIMIT 1')
         .get(leagueId);
     if (!storedDivision) invalid('The league has no existing division.');
-    const team = insertTeam(db, String(storedDivision.id), config, randomInt(0, 2 ** 32), 'en-US');
+    const team = insertTeam(
+      db,
+      String(storedDivision.id),
+      config,
+      randomInt(0, 2 ** 32),
+      'en-US',
+      managedLeague(db, leagueId).classification ?? 'sun',
+    );
     writeDraft(db, leagueId, revision, {
       ...draft,
       divisions: draft.divisions.map((entry) =>
@@ -275,8 +300,15 @@ export function createManagedTeam(db: DatabaseSync, leagueId: string, input: unk
 
 type ClubFields = Pick<
   ManagedTeam,
-  'name' | 'abbreviation' | 'park' | 'cityId' | 'primaryColor' | 'secondaryColor' | 'motto'
->;
+  | 'name'
+  | 'abbreviation'
+  | 'park'
+  | 'parkId'
+  | 'cityId'
+  | 'primaryColor'
+  | 'secondaryColor'
+  | 'motto'
+> & { parkRevision?: number };
 
 function teamFields(
   db: DatabaseSync,
@@ -291,18 +323,42 @@ function teamFields(
   const abbreviation = validateText(row.abbreviation, 'abbreviation', 8).toUpperCase();
   if (!/^[A-Z0-9]{2,8}$/.test(abbreviation))
     invalid('Use 2–8 letters or digits for the abbreviation.');
+  const { parkId, selectedPark, parkRevision } = teamParkSelection(db, row, city.id);
   return {
     city,
     config: {
       abbreviation,
       cityId: city.id,
       name: validateText(row.name, 'club name'),
-      park: validateText(row.park, 'ballpark'),
+      park:
+        selectedPark?.name ??
+        (typeof row.park === 'string' && row.park.trim()
+          ? validateText(row.park, 'ballpark')
+          : `${city.name} Ballpark`),
+      parkId,
+      parkRevision,
       primaryColor: color(row.primaryColor),
       secondaryColor: color(row.secondaryColor),
       motto: parseMotto(row.motto),
     },
   };
+}
+
+function teamParkSelection(db: DatabaseSync, row: Record<string, unknown>, cityId: string) {
+  const parkId =
+    row.parkId === undefined || row.parkId === null || row.parkId === ''
+      ? null
+      : validateText(row.parkId, 'park');
+  const selectedPark = parkId ? readPark(db, parkId) : undefined;
+  if (parkId && (!selectedPark || selectedPark.cityId !== cityId))
+    invalid('Choose a park in the club’s city.');
+  const parkRevision = row.parkRevision === undefined ? undefined : Number(row.parkRevision);
+  if (
+    parkId &&
+    (parkRevision === undefined || !Number.isSafeInteger(parkRevision) || parkRevision < 0)
+  )
+    invalid('Refresh the park choices before saving.');
+  return { parkId, selectedPark, parkRevision };
 }
 
 function color(value: unknown) {
@@ -313,13 +369,17 @@ function color(value: unknown) {
 
 export function uniqueAbbreviation(
   db: DatabaseSync,
+  name: string,
   base: string,
   reserved: ReadonlySet<string> = new Set(),
 ) {
   const exists = db.prepare('SELECT 1 FROM teams WHERE abbreviation=?');
+  const taken = (candidate: string) => reserved.has(candidate) || Boolean(exists.get(candidate));
+  const generated = pickAbbreviation(name, taken, '');
+  if (generated) return generated;
   for (let index = 0; ; index++) {
     const candidate = index ? `${base}${index}` : base;
-    if (!reserved.has(candidate) && !exists.get(candidate)) return candidate;
+    if (!taken(candidate)) return candidate;
   }
 }
 
@@ -329,15 +389,26 @@ function insertTeam(
   config: ClubFields,
   seed: number,
   locale: string,
+  classification: LeagueClass,
 ) {
   if (db.prepare('SELECT 1 FROM teams WHERE abbreviation=?').get(config.abbreviation))
     conflict('That club abbreviation is already used.');
   const city = readCity(db, config.cityId)!;
   const id = randomUUID();
+  const park = parkForTeam(
+    db,
+    city.id,
+    config.park,
+    classification,
+    id,
+    config.parkId,
+    undefined,
+    config.parkRevision,
+  );
   const style = pick(Object.keys(clubStyles) as ClubStyle[], randomFor(seed, 'club-style'));
   const jerseyStyle = pick(jerseyStyles, randomFor(seed, 'club-jersey'));
   db.prepare(
-    `INSERT INTO teams (id,division_id,ordinal,name,location,abbreviation,park,style,time_zone,city_id,primary_color,secondary_color,jersey_style)
+    `INSERT INTO teams (id,division_id,ordinal,name,location,abbreviation,style,time_zone,city_id,primary_color,secondary_color,jersey_style,park_id)
     VALUES (?,?,(SELECT coalesce(max(ordinal),0)+1 FROM teams WHERE division_id=?),?,?,?,?,?,?,?,?,?,?)`,
   ).run(
     id,
@@ -346,13 +417,13 @@ function insertTeam(
     config.name,
     city.name,
     config.abbreviation,
-    config.park,
     style,
     readWorld(db).timeZone,
     city.id,
     config.primaryColor,
     config.secondaryColor,
     jerseyStyle,
+    park.id,
   );
   const defaults = db
     .prepare(
@@ -379,6 +450,16 @@ export function saveManagedTeam(db: DatabaseSync, id: string, input: unknown) {
     )
       conflict('That club abbreviation is already used.');
     stageClubPlacement(db, club, config.cityId, row.divisionId, row.draftRevision, row.managerId);
+    const park = parkForTeam(
+      db,
+      config.cityId,
+      config.park,
+      club.classification ?? 'sun',
+      id,
+      config.parkId,
+      undefined,
+      config.parkRevision,
+    );
     const selected = artworkSelection(db, 'logo', row.logoId, club.logoId);
     const logo =
       club.defaultLetterLogos && (!selected || isLetterLogo(selected))
@@ -387,12 +468,12 @@ export function saveManagedTeam(db: DatabaseSync, id: string, input: unknown) {
     const cap = uniformStyle(row.capStyle, club.capStyle, capStyles);
     const jersey = uniformStyle(row.jerseyStyle, club.jerseyStyle, jerseyStyles);
     db.prepare(
-      `UPDATE teams SET name=?,abbreviation=?,park=?,primary_color=?,secondary_color=?,logo_id=?,
+      `UPDATE teams SET name=?,abbreviation=?,park_id=?,primary_color=?,secondary_color=?,logo_id=?,
       cap_style=?,jersey_style=?,motto=?,revision=revision+1 WHERE id=?`,
     ).run(
       config.name,
       config.abbreviation,
-      config.park,
+      park.id,
       config.primaryColor,
       config.secondaryColor,
       logo,

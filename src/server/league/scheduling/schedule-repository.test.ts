@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { initializeLeague } from '#server/league/repository';
 import { openLeagueDatabase } from '#server/storage/database';
-import { readScheduleWindow } from './schedule-repository.ts';
+import { readScheduleWindow, readSlate } from './schedule-repository.ts';
 
 it('shows the previous game day until the next one is due within six hours', () => {
   using database = openLeagueDatabase();
@@ -42,4 +42,23 @@ it('shows the first game day when no previous one exists', () => {
       ({ number }) => number,
     ),
   ).toEqual([1]);
+});
+
+it('reports games in their persisted warm-up stage as warming up', () => {
+  using database = openLeagueDatabase();
+  initializeLeague(database, { seed: 83, preset: 'short' });
+  const game = database.prepare('SELECT id FROM scheduled_games WHERE slate=1 LIMIT 1').get() as
+    { id: string } | undefined;
+  if (!game) throw new Error('Expected a scheduled game.');
+  database
+    .prepare(
+      `INSERT INTO league_game_runs (
+        game_id,inputs,snapshot,cursor,status,inning,batting,away_runs,home_runs,away_hits,home_hits,away_errors,home_errors,stage
+      ) VALUES (?,'{}','{}',0,'live',1,'away',0,0,0,0,0,0,'warming')`,
+    )
+    .run(game.id);
+
+  const slate = readSlate(database, 'continental-1', 1);
+  expect(slate?.status).toBe('live');
+  expect(slate?.games.find(({ id }) => id === game.id)?.status?.state).toBe('warming');
 });

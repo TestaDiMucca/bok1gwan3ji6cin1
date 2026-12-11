@@ -10,10 +10,11 @@ const empty: ManagerRecord = {
   rotationChanges: 0,
   tacticalMoves: 0,
   substitutions: 0,
+  mandatoryChanges: 0,
 };
 
 const managerRecordsSql = `SELECT phase, games,wins,losses,lineup_changes AS lineupChanges, rotation_changes AS rotationChanges,
- tactical_moves AS tacticalMoves,substitutions
+ tactical_moves AS tacticalMoves,substitutions,mandatory_changes AS mandatoryChanges
  FROM manager_stats WHERE season_id=? AND team_id=? AND manager_id=?`;
 
 function managerSeasonStats(

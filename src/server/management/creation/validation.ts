@@ -4,6 +4,9 @@ import type { SeasonDraft } from '#models/management';
 import { schedulingModes } from '#models/league/league';
 import { object, invalid } from '#server/management/errors';
 import { parseClass, parseMotto } from '#server/management/leagues/classification';
+import { parkQuirkCatalog } from '#models/park-quirks';
+import { parkTiers, type ParkProposal } from '#models/park';
+import { parkVenueTuning } from '#data/generation/park-venues';
 
 export function text(value: unknown, limit = 120): string {
   if (typeof value !== 'string' || value.length > limit)
@@ -27,6 +30,43 @@ function list(value: unknown, maximum: number): unknown[] {
   if (!Array.isArray(value) || value.length > maximum)
     invalid('The setup contains too many records.');
   return value;
+}
+function parkProposal(input: unknown): ParkProposal {
+  const row = object(input);
+  const wallDistances = object(row.wallDistances);
+  const distance = (key: 'leftField' | 'centerField' | 'rightField') => {
+    const value = integer(wallDistances[key], parkVenueTuning.wallDistanceBounds.maximumFeet);
+    if (value < parkVenueTuning.wallDistanceBounds.minimumFeet)
+      invalid('Wall distances must be from 250 to 500 feet.');
+    return value;
+  };
+  if (!parkTiers.includes(row.tier as (typeof parkTiers)[number]))
+    invalid('Choose a valid park tier.');
+  const quirks = list(row.quirks, parkQuirkCatalog.length).map((value) => {
+    const quirk = object(value);
+    const definition = parkQuirkCatalog.find((entry) => entry.key === quirk.key);
+    if (
+      !definition ||
+      typeof quirk.strength !== 'number' ||
+      !Number.isFinite(quirk.strength) ||
+      quirk.strength < definition.strength[0] ||
+      quirk.strength > definition.strength[1]
+    )
+      invalid('Choose valid park quirks and strengths.');
+    return { key: definition.key, strength: quirk.strength };
+  });
+  if (new Set(quirks.map(({ key }) => key)).size !== quirks.length)
+    invalid('Keep park quirks distinct.');
+  return {
+    capacity: integer(row.capacity, 100000),
+    tier: row.tier as ParkProposal['tier'],
+    wallDistances: {
+      leftField: distance('leftField'),
+      centerField: distance('centerField'),
+      rightField: distance('rightField'),
+    },
+    quirks,
+  };
 }
 function distinct(ids: readonly string[]) {
   if (new Set(ids).size !== ids.length) invalid('Keep setup references distinct.');
@@ -66,6 +106,9 @@ function team(input: unknown): CreationTeam {
     motto: parseMotto(row.motto),
     abbreviation: text(row.abbreviation, 8).toUpperCase(),
     park: text(row.park),
+    parkId: row.parkId == null || row.parkId === '' ? null : text(row.parkId),
+    parkRevision: optionalRevision(row.parkRevision),
+    parkProposal: row.parkProposal === undefined ? undefined : parkProposal(row.parkProposal),
     cityId: text(row.cityId),
     cityRevision: optionalRevision(row.cityRevision),
     primaryColor: displayColor(row.primaryColor),
@@ -85,7 +128,7 @@ function season(input: unknown): LeagueCreation['season'] {
     rules = object(row.rules);
   if (
     !schedulingModes.includes(row.mode as SeasonDraft['mode']) ||
-    (row.preset !== 'full' && row.preset !== 'short')
+    (row.preset !== 'full' && row.preset !== 'short' && row.preset !== 'quarter')
   )
     invalid('Choose a supported season format.');
   for (const key of [

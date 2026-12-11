@@ -111,6 +111,8 @@ export interface ManagedTeam extends Required<ClubUniform> {
   readonly name: string;
   readonly abbreviation: string;
   readonly park: string;
+  readonly parkId: string | null;
+  readonly parkRevision?: number | null;
   readonly cityId: string;
   readonly primaryColor: string;
   readonly secondaryColor: string;

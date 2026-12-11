@@ -167,10 +167,11 @@ export function saveEnrichedCity(db: DatabaseSync, id: string | undefined, input
           );
         }
       }
-      db.prepare('UPDATE teams SET location=?,revision=revision+1 WHERE city_id=?').run(
-        value.name,
-        key,
-      );
+      if (!before || before.name !== value.name)
+        db.prepare('UPDATE teams SET location=?,revision=revision+1 WHERE city_id=?').run(
+          value.name,
+          key,
+        );
     }
     refreshMixedCities(db);
     return readCity(db, key)!;

@@ -30,8 +30,26 @@ export interface ManagerStrategyTuning {
   readonly slumpDeficit: number;
   readonly slumpValueDrop: number;
   readonly slumpCooldown: number;
+  readonly game?: ManagerGameDecisionTuning;
   readonly rotation?: RotationStrategyTuning;
   readonly orderRoles: readonly (readonly [number, number])[];
+}
+
+export interface ManagerGameDecisionTuning {
+  readonly tacticsScale: number;
+  readonly staffManagementScale: number;
+  readonly leadershipRecoveryScale: number;
+  readonly leadershipResponseScale: number;
+  readonly maximumLeadershipResponseBias: number;
+}
+
+export interface ManagerGameEffects {
+  readonly tactics: number;
+  readonly staffManagement: number;
+  readonly leadership: number;
+  readonly leadershipRecovery: number;
+  readonly leadershipResponse: number;
+  readonly maximumLeadershipResponseBias: number;
 }
 
 export interface StrategyPolicy {
@@ -47,12 +65,14 @@ export interface StrategyPolicy {
   readonly changeThreshold: number;
   readonly maxOrderPasses: number;
   readonly reversalMargin: number;
+  readonly game?: ManagerGameEffects;
 }
 export interface ManagerWorkingPlan {
   readonly version: 1;
   readonly baseline: string;
   readonly managerId: string | null;
   readonly managerRevision: number;
+  readonly workingRevision?: number;
   readonly completedGames: number;
   readonly lineup: readonly PreferredPlayer[];
   readonly rotation: readonly string[];

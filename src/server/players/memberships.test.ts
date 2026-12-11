@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { initializeLeague, readTeamRoster } from '#server/league/repository';
 import { placeOnInjuredList, readInjuredList } from '#server/league/workload/injured-list';
 import { openLeagueDatabase } from '#server/storage/database';
+import { readTemporaryEvents } from '#server/temporary-events/repository';
 import { associatePlayer } from './memberships.ts';
 import { detachClubInjuries, rebasePlayerInjuries } from './injury-membership.ts';
 
@@ -51,6 +52,14 @@ it('keeps one identity and unserved injury games through a cross-league move, re
   complete(db, target!);
   complete(db, target!);
   associatePlayer(db, player.id, target!, 100, 10);
+  expect(readTemporaryEvents(db, 'team', target!, 'player', 10).get(player.id)?.[0]).toMatchObject({
+    metadata: {
+      direction: 'down',
+      fromSection: 'lineup',
+      toSection: 'bench',
+      move: 'lineupDemotion',
+    },
+  });
   expect(readInjuredList(db, source!)).toEqual([]);
   expect(readInjuredList(db, target!)).toEqual([
     expect.objectContaining({ id: player.id, gamesRemaining: 2 }),

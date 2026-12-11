@@ -7,8 +7,10 @@ import {
   defaultLeagueTuning,
 } from '#data/generation/league-defaults';
 import { clubNicknames, coastalLocations, locationNames } from '#data/generation/name-pools';
+import { pickAbbreviation } from '#helpers/generation/abbreviation';
 import { generateLocations } from '#helpers/generation/names';
 import { randomFor, sampleDistinct } from '#helpers/generation/selection';
+import { clubNicknameWithAdjective } from './club-name.ts';
 import type {
   ClubStyle,
   LeagueOverview,
@@ -26,7 +28,7 @@ export interface LeagueSeedOptions {
   readonly league?: LeaguePreset;
   readonly mode?: SchedulingMode;
   readonly openingDate?: string;
-  readonly monthlyCalendar?: 'recurring-v1';
+  readonly monthlyCalendar?: 'recurring-v1' | 'isle-weekly-v1' | 'isle-full-v1';
   readonly calendarTimeZone?: string;
   readonly originFor?: (id: string) => PlayerOrigin | undefined;
 }
@@ -61,6 +63,7 @@ export function generateLeague({
   );
   const nicknames = sampleDistinct(clubNicknames, totalClubs, randomFor(seed, 'club-names'));
   const rosters: SeededTeam[] = [];
+  const usedAbbreviations = new Set<string>();
   const divisions = divisionNames.map((name, divisionIndex) => {
     const id = coastal ? `${leagueId}-${name.toLowerCase()}` : name.toLowerCase();
     const available = Object.keys(clubStyles) as ClubStyle[];
@@ -69,11 +72,21 @@ export function generateLeague({
     const teams = styles.map((style, clubIndex) => {
       const index = divisionIndex * clubsPerDivision + clubIndex;
       const location = locations[index];
+      const name = `${location.name} ${clubNicknameWithAdjective(
+        nicknames[index],
+        randomFor(seed, `club-nickname-adjective/${index}`),
+      )}`;
+      const abbreviation = pickAbbreviation(
+        name,
+        (candidate) => usedAbbreviations.has(candidate),
+        location.abbreviation,
+      );
+      usedAbbreviations.add(abbreviation);
       const team = {
         id: `${id}-${clubIndex + 1}`,
-        name: `${location.name} ${nicknames[index]}`,
+        name,
         location: location.name,
-        abbreviation: location.abbreviation,
+        abbreviation,
         leagueId,
         timeZone: calendarTimeZone,
       };

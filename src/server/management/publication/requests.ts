@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { PublicationPeriod, PublicationSummary, DatedMode } from '#models/season-publication';
-import { requestedOpeningDate, resolvePublicationDate } from '#helpers/calendar/publication-period';
+import {
+  resolveCalendarOpeningDate,
+  requestedCalendarOpeningDate,
+} from './isle-quarter-calendar.ts';
 import {
   managedLeague,
   readDraft,
@@ -119,13 +122,7 @@ function requestPublication(
   const zone = readWorld(db).timeZone;
   let opening: string;
   try {
-    opening = requestedOpeningDate(
-      mode,
-      command.period,
-      command.now,
-      zone,
-      first.draft.openingDate,
-    );
+    opening = requestedCalendarOpeningDate(first.draft, command.period, command.now, zone);
   } catch (error) {
     invalid((error as Error).message);
   }
@@ -225,7 +222,7 @@ function targetsReady(db: DatabaseSync, row: RequestRow, targets: Target[]) {
 }
 function resolveRequest(row: RequestRow, now: number, previous: string[]) {
   try {
-    return resolvePublicationDate(
+    return resolveCalendarOpeningDate(
       row.mode,
       row.period,
       row.requested_opening_date,

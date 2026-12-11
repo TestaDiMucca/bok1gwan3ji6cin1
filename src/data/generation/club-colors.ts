@@ -1,42 +1,34 @@
+import { colord, extend } from 'colord';
+import harmonies from 'colord/plugins/harmonies';
+import a11y from 'colord/plugins/a11y';
 import type { Random } from '#helpers/random';
 import { randomInteger } from '#helpers/generation/selection';
 
-export function generateClubColors(random: Random) {
-  const hue = randomInteger(random, 0, 359);
-  const complement = (hue + randomInteger(random, 150, 210)) % 360;
-  return {
-    primaryColor: hslHex(hue, randomInteger(random, 46, 68), randomInteger(random, 26, 37)),
-    secondaryColor: hslHex(
-      complement,
-      randomInteger(random, 48, 77),
-      randomInteger(random, 67, 80),
-    ),
-  };
-}
+extend([harmonies, a11y]);
 
-function hslHex(hue: number, saturation: number, lightness: number) {
-  const light = lightness / 100;
-  const chroma = (saturation / 100) * Math.min(light, 1 - light);
-  function channel(offset: number) {
-    const sector = (offset + hue / 30) % 12;
-    const value = light - chroma * Math.max(-1, Math.min(sector - 3, 9 - sector, 1));
-    return Math.round(255 * value)
-      .toString(16)
-      .padStart(2, '0');
-  }
-  return '#' + [0, 8, 4].map(channel).join('');
+export function generateClubColors(random: Random) {
+  let primary = colord({
+    h: randomInteger(random, 0, 359),
+    s: randomInteger(random, 46, 68),
+    l: randomInteger(random, 26, 37),
+  });
+  const harmony = random() < 0.5 ? 'complementary' : 'split-complementary';
+  const partnerHue = primary.harmonies(harmony)[1].toHsl().h;
+  let secondary = colord({
+    h: partnerHue,
+    s: randomInteger(random, 48, 77),
+    l: randomInteger(random, 67, 80),
+  });
+  // Keep the secondary readable against the primary.
+  while (secondary.contrast(primary) < 4.5 && secondary.toHsl().l < 85)
+    secondary = secondary.lighten(0.02);
+  while (secondary.contrast(primary) < 4.5 && primary.toHsl().l > 12)
+    primary = primary.darken(0.02);
+  return { primaryColor: primary.toHex(), secondaryColor: secondary.toHex() };
 }
 
 export function complementaryClubColor(primary: string) {
-  const channels = primary
-    .slice(1)
-    .match(/../g)
-    ?.map((part) => parseInt(part, 16) / 255) ?? [0, 0, 0];
-  const [r, g, b] = channels;
-  const max = Math.max(r, g, b),
-    min = Math.min(r, g, b),
-    delta = max - min;
-  if (delta < 0.05) return max > 0.5 ? '#000000' : '#ffffff';
-  const hue = max === r ? (g - b) / delta : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
-  return hslHex((hue * 60 + 540) % 360, 62, 74);
+  const base = colord(primary);
+  if (base.toHsl().s < 5) return base.isLight() ? '#000000' : '#ffffff';
+  return colord({ h: base.rotate(180).toHsl().h, s: 62, l: 74 }).toHex();
 }

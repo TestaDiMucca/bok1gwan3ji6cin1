@@ -13,7 +13,11 @@ export function strategyPreparationWrites(frozen: FrozenGame): WriteStatement[] 
     if (!strategy || !season) return [];
     return [
       {
-        sql: "INSERT INTO manager_working_plans(season_id,team_id,plan) VALUES(?,?,?) ON CONFLICT(season_id,team_id) DO UPDATE SET plan=excluded.plan WHERE json_extract(manager_working_plans.plan,'$.completedGames')=json_extract(excluded.plan,'$.completedGames') AND manager_working_plans.plan<>excluded.plan",
+        sql: `INSERT INTO manager_working_plans(season_id,team_id,plan) VALUES(?,?,?)
+          ON CONFLICT(season_id,team_id) DO UPDATE SET plan=excluded.plan
+          WHERE json_extract(manager_working_plans.plan,'$.completedGames')=json_extract(excluded.plan,'$.completedGames')
+          AND coalesce(json_extract(manager_working_plans.plan,'$.workingRevision'),0)=coalesce(json_extract(excluded.plan,'$.workingRevision'),0)
+          AND manager_working_plans.plan<>excluded.plan`,
         values: [season, frozen.fixture[side].id, JSON.stringify(strategy.plan)],
       },
     ];
@@ -50,6 +54,15 @@ export function commitManagerStrategy(
       current.completedGames !== strategy.plan.completedGames
     )
       continue;
+    if ((current.workingRevision ?? 0) !== (strategy.plan.workingRevision ?? 0)) {
+      // Keep the reset plan while still advancing the clock for this completed game.
+      db.prepare('UPDATE manager_working_plans SET plan=? WHERE season_id=? AND team_id=?').run(
+        JSON.stringify({ ...current, completedGames: current.completedGames + 1 }),
+        season,
+        team.id,
+      );
+      continue;
+    }
     const countsStats = result.forfeit?.countsStats !== false;
     const review = finalPitching(strategy, result, side, countsStats);
     const next = completedPlan({ ...strategy, plan: review.plan }, countsStats);

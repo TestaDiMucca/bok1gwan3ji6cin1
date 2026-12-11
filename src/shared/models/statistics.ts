@@ -64,6 +64,10 @@ export const pitchingStats = [
   'strikePct',
   'kPer9',
   'bbPer9',
+  'cg',
+  'sho',
+  'nh',
+  'pg',
 ] as const;
 export type StatsMetric = (typeof hittingStats)[number] | (typeof pitchingStats)[number];
 export interface StatsQuery {

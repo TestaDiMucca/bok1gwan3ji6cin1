@@ -34,7 +34,7 @@ function seasonYearAndMonth(
 ) {
   const match =
     mode === 'monthly'
-      ? /^(\d{4})-(\d{2})$/.exec(openingDate ?? '')
+      ? /^(\d{4})-(\d{2})(?:-\d{2})?$/.exec(openingDate ?? '')
       : /^(\d{4})-(\d{2})-\d{2}$/.exec(openingDate ?? '');
   const month = match ? Number(match[2]) : 0;
   if (!match || month < 1 || month > 12)

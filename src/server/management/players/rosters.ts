@@ -10,6 +10,8 @@ import { inTransaction } from '#server/storage/database';
 import { writeRerolledPlayer } from '#server/management/players/generation/player-draft';
 import { managedTeam } from '#server/management/leagues/clubs';
 import { conflict, invalid, missing, object, validateText } from '#server/management/errors';
+import { recordTemporaryEvent } from '#server/temporary-events/repository';
+import { rosterMoveMetadata } from '#server/players/roster-movement';
 
 const positions = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
 const playerQuery = 'SELECT id,role,slot,player,revision,retired FROM club_roster';
@@ -278,13 +280,13 @@ function bumpRoster(db: DatabaseSync, team: string) {
   db.prepare('UPDATE teams SET revision=revision+1 WHERE id=?').run(team);
 }
 
-export function reorderRoster(db: DatabaseSync, team: string, input: unknown) {
+export function reorderRoster(db: DatabaseSync, team: string, input: unknown, now = Date.now()) {
   const row = object(input);
   return inTransaction(db, () => {
     if (managedTeam(db, team).revision !== row.revision) conflict();
     const active = managedPlayers(db, team).filter(({ retired }) => !retired);
-    reorderRole(db, active, 'batter', row.lineup, 9);
-    reorderRole(db, active, 'pitcher', row.rotation, 5);
+    reorderRole(db, team, active, 'batter', row.lineup, 9, now);
+    reorderRole(db, team, active, 'pitcher', row.rotation, 5, now);
     validateActiveRoster(db, team);
     bumpRoster(db, team);
     return managedPlayers(db, team);
@@ -293,13 +295,16 @@ export function reorderRoster(db: DatabaseSync, team: string, input: unknown) {
 
 function reorderRole(
   db: DatabaseSync,
+  team: string,
   active: ManagedPlayer[],
   role: ManagedPlayer['role'],
   requested: unknown,
   size: number,
+  now: number,
 ) {
   const players = active.filter((player) => player.role === role);
   const ids = players.map(({ id }) => id);
+  const previousSlots = new Map(players.map(({ id, slot }) => [id, slot]));
   if (
     !Array.isArray(requested) ||
     requested.length !== size ||
@@ -314,6 +319,24 @@ function reorderRole(
   const high = Number(db.prepare('SELECT max(slot) AS slot FROM club_roster').get()?.slot ?? 0);
   ordered.forEach((id, index) => move.run(high + 1 + index, id));
   ordered.forEach((id, index) => move.run(index + 1, id));
+  ordered.forEach((id, index) => {
+    const previousSlot = previousSlots.get(id)!;
+    const nextSlot = index + 1;
+    const metadata = rosterMoveMetadata(role, previousSlot, nextSlot);
+    if (metadata)
+      recordTemporaryEvent(
+        db,
+        {
+          ownerType: 'team',
+          ownerId: team,
+          subjectType: 'player',
+          subjectId: id,
+          eventType: 'roster-move',
+          metadata,
+        },
+        now,
+      );
+  });
   const bump = db.prepare('UPDATE players SET revision=revision+1 WHERE id=?');
   ordered.forEach((id) => bump.run(id));
 }

@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { defaultLeagueRules } from '#data/generation/league-defaults';
 import { currentSeasonEngine } from '#data/simulation/season-engine';
+import { leagueTuningProfiles } from '#data/simulation/league-tuning';
 import { randomFor } from '#helpers/generation/selection';
 import type { ExhibitionUpdate } from '#models/exhibition';
 import type { GameEvent, TeamLineScore } from '#models/game-result';
@@ -9,9 +10,14 @@ import type { PlayoffGame, PlayoffSeed } from '#models/league/playoffs';
 import { pitchDelay } from '#server/games/pacing';
 import { createPlayback } from '#server/games/playback';
 import { leagueGameInputs } from '#server/league/game/game-inputs';
-import { generateLeague, type LeagueSeed } from '#server/seeding/league';
+import { isBracketSize, type BracketSize } from '#helpers/bracket/seeded-bracket';
+import { generateTournamentClubs, type TournamentClub } from './tournament-clubs.ts';
 import { projectPlayoffs } from '#simulation/league/postseason/playoff-bracket';
 import { seasonFormat } from '#simulation/league/season-format';
+import { differentiationPolicy } from '#data/differentiation/policy';
+import { freezeMomentum, gameMomentum } from '#server/league/analysis/momentum-history';
+import type { PlayerMomentum } from '#models/exhibition';
+import type { SimulationTuning } from '#simulation/models/tuning';
 
 type TournamentState = 'waiting' | 'playing' | 'complete' | 'failed';
 
@@ -23,6 +29,7 @@ interface TournamentGame {
 }
 
 const seed = 4100;
+const defaultTeams: BracketSize = 4;
 const format = seasonFormat('short');
 const rules = { ...defaultLeagueRules, regulationInnings: 3 };
 
@@ -31,13 +38,9 @@ export function createExhibitionTournament(
   onError: (error: unknown) => void,
   paused: () => boolean = () => false,
 ) {
-  const { rosters } = generateLeague({ seed, preset: 'short' });
-  const clubs = [rosters[0], rosters[5], rosters[1], rosters[6]];
-  const seeds = clubs.map(({ team }, index): PlayoffSeed => ({
-    team,
-    seed: index + 1,
-    berth: 'exhibition',
-  }));
+  let teams: BracketSize = defaultTeams;
+  let clubs = generateTournamentClubs(seed, teams);
+  let seeds = clubSeeds(clubs);
   const abort = new AbortController();
   const games = new Map<string, TournamentGame>();
   let state: TournamentState = 'waiting';
@@ -52,7 +55,15 @@ export function createExhibitionTournament(
   }
 
   function read() {
-    return { state, bracket: project().bracket };
+    return { state, teams, bracket: project().bracket };
+  }
+
+  function setTeams(count: number) {
+    if (state !== 'waiting' || !isBracketSize(count)) return undefined;
+    teams = count;
+    clubs = generateTournamentClubs(seed, teams);
+    seeds = clubSeeds(clubs);
+    return read();
   }
 
   function readGame(id: string, after?: number): ExhibitionUpdate | undefined {
@@ -105,21 +116,33 @@ export function createExhibitionTournament(
     await task;
   }
 
-  return { read, readGame, start, close };
+  return { read, readGame, setTeams, start, close };
 }
 
 function openGame(
   fixture: PlayoffGame,
   games: Map<string, TournamentGame>,
-  clubs: readonly LeagueSeed['rosters'][number][],
+  clubs: readonly TournamentClub[],
 ): TournamentGame {
+  const tuning: SimulationTuning = leagueTuningProfiles[currentSeasonEngine.tuningProfile];
+  const enabled = Boolean(tuning.v3?.extendedQuirks?.momentum && tuning.differentiation?.quirks);
+  const history = enabled ? tournamentMomentum(games) : {};
   function participant(teamId: string) {
     const roster = clubs.find(({ team }) => team.id === teamId);
     if (!roster) throw new Error(`No exhibition roster for ${teamId}.`);
     const prior = [...games.values()].filter(
       ({ fixture }) => fixture.away.id === teamId || fixture.home.id === teamId,
     ).length;
-    return { roster, gameNumber: prior + 1 };
+    return {
+      roster: {
+        ...roster,
+        lineup: freezeMomentum(roster.lineup, history),
+        bench: freezeMomentum(roster.bench, history),
+        rotation: freezeMomentum(roster.rotation, history),
+        bullpen: freezeMomentum(roster.bullpen, history),
+      },
+      gameNumber: prior + 1,
+    };
   }
 
   const inputs = leagueGameInputs({
@@ -130,13 +153,36 @@ function openGame(
     phase: 'postseason',
     ...currentSeasonEngine,
   });
+  const fixtureWithPolicy = enabled
+    ? {
+        ...inputs.fixture,
+        differentiation: tuning.differentiation,
+        differentiationPolicy,
+      }
+    : inputs.fixture;
   const game = {
     fixture,
-    playback: createPlayback({ ...inputs, ...currentSeasonEngine }),
+    playback: createPlayback({ ...inputs, fixture: fixtureWithPolicy, ...currentSeasonEngine }),
     events: [],
   };
   games.set(fixture.id, game);
   return game;
+}
+
+export function tournamentMomentum(games: ReadonlyMap<string, TournamentGame>) {
+  const history: Record<string, PlayerMomentum> = {};
+  for (const [id, game] of games) {
+    const snapshot = game.playback.snapshot();
+    if (snapshot.status !== 'final') continue;
+    Object.assign(
+      history,
+      gameMomentum(id, snapshot.result.away, snapshot.result.home, snapshot.result.forfeit, {
+        fixture: snapshot,
+        engine: currentSeasonEngine.engine,
+      }),
+    );
+  }
+  return history;
 }
 
 async function playGame(
@@ -173,4 +219,12 @@ function gameScore({ playback }: TournamentGame): LeagueGameScore {
 
 function line({ runs, hits, errors, innings }: TeamLineScore): TeamLineScore {
   return { runs, hits, errors, innings };
+}
+
+function clubSeeds(clubs: readonly TournamentClub[]) {
+  return clubs.map(({ team }, index): PlayoffSeed => ({
+    team,
+    seed: index + 1,
+    berth: 'exhibition',
+  }));
 }

@@ -49,6 +49,42 @@ it('rolls back a failed migration and can retry from the same schema version', (
   }
 });
 
+it('adds the Quarter preset without losing existing seasons or foreign-key references', () => {
+  using database = new DatabaseSync(':memory:');
+  const previousMigrations = migrations.slice(0, -1);
+  applyMigrations(database, previousMigrations);
+  database.exec(`
+    INSERT INTO leagues(id,name) VALUES('league','League');
+    INSERT INTO seasons(id,league_id,number,seed,preset,rules,tuning_profile)
+      VALUES('full-season','league',1,1,'full','{}','standard-v1'),
+            ('short-season','league',2,1,'short','{}','standard-v1');
+    INSERT INTO season_playoffs(season_id,seeds) VALUES('full-season','{}');
+  `);
+
+  applyMigrations(database);
+
+  expect(
+    database
+      .prepare('SELECT id,preset,preset_override AS presetOverride FROM seasons ORDER BY number')
+      .all(),
+  ).toEqual([
+    { id: 'full-season', preset: 'full', presetOverride: null },
+    { id: 'short-season', preset: 'short', presetOverride: null },
+  ]);
+  expect(database.prepare('SELECT season_id FROM season_playoffs').get()).toEqual({
+    season_id: 'full-season',
+  });
+  database
+    .prepare(
+      `INSERT INTO seasons(id,league_id,number,seed,preset,rules,tuning_profile)
+       VALUES('quarter-season','league',3,1,'full','{}','standard-v1')`,
+    )
+    .run();
+  database.prepare("UPDATE seasons SET preset_override='quarter' WHERE id='quarter-season'").run();
+  expect(readSeason(database, 'league', 3)?.preset).toBe('quarter');
+  expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+});
+
 it('upgrades an early slate-runner save and retains its live and final inning totals', () => {
   const database = new DatabaseSync(':memory:');
   try {

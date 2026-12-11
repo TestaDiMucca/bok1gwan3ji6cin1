@@ -124,7 +124,7 @@ it('rolls back slot consumption and frozen inputs when the start transaction fai
 it('checks signings at committed start and keeps a frozen person after a later signing', () => {
   using db = fixture();
   db.exec(
-    "INSERT INTO leagues(id,name) VALUES('l','L'); INSERT INTO divisions VALUES('d','l','D',1); INSERT INTO teams(id,division_id,ordinal,name,location,abbreviation,park,style) VALUES('t','d',1,'T','C','TT','P','balanced');",
+    "INSERT INTO leagues(id,name) VALUES('l','L'); INSERT INTO divisions VALUES('d','l','D',1);     INSERT INTO teams(id,division_id,ordinal,name,location,abbreviation,style) VALUES('t','d',1,'T','C','TT','balanced');",
   );
   const person = db.prepare('SELECT id,role FROM players LIMIT 1').get()!;
   associatePlayer(db, String(person.id), 't', 1);

@@ -6,6 +6,7 @@ import type { CreationTeam, LeagueCreation } from '#models/league/creation';
 import { cityCanHost } from '#models/league/classification';
 import { inTransaction } from '#server/storage/database';
 import { conflict, invalid, object, validateText } from '#server/management/errors';
+import { randomFor } from '#helpers/generation/selection';
 import { readCity, readWorld } from '#server/management/world/world';
 import { managedLeague } from '#server/management/leagues/drafts';
 import { readDraft, writeDraft } from '#server/management/leagues/drafts';
@@ -19,6 +20,12 @@ import { associatePlayer } from '#server/players/memberships';
 import { validateCalendarOptions } from '#server/league/season-publication';
 import { readCreation, storeCreation } from './repository.ts';
 import { validateCreation } from './validation.ts';
+import { parkForTeam, readPark, parkInput } from '#server/cities/parks/repository';
+import { generateParkProposal } from '#data/generation/park-venues';
+import {
+  isEligibleIsles,
+  seasonPresetOptions,
+} from '#helpers/league-season-eligibility';
 
 function validateSetup(db: DatabaseSync, config: LeagueCreation) {
   validateText(config.name, 'league name');
@@ -26,13 +33,16 @@ function validateSetup(db: DatabaseSync, config: LeagueCreation) {
   const sizes = config.divisions.map(
     (division) => config.teams.filter((team) => team.divisionId === division.id).length,
   );
+  const isles = isEligibleIsles(sizes);
   if (
     sizes.length < 1 ||
     sizes.some((size) => size < 1 || size > 12) ||
     config.teams.length < 4 ||
-    config.teams.length % 2 !== 0
+    (config.teams.length % 2 !== 0 && !(isles && config.teams.length === 5)) ||
+    !seasonPresetOptions(sizes, Boolean(config.season.partner)).includes(config.season.preset) ||
+    (isles && config.season.mode === 'real-time')
   )
-    invalid('Use one to four nonempty divisions and an even total of 4 to 24 clubs.');
+    invalid('Choose a supported season format for one to four nonempty divisions and 4 to 24 clubs.');
   const usedPeople = new Set<string>(),
     usedManagers = new Set<string>(),
     abbreviations = new Set<string>();
@@ -73,6 +83,38 @@ function validateHost(db: DatabaseSync, team: CreationTeam, config: LeagueCreati
     invalid(`Choose an eligible city for ${team.name}.`);
   if (city.revision !== team.cityRevision)
     conflict(`The host city for ${team.name} changed. Refresh the setup choices.`);
+  validateParkSelection(db, team, city, config.seed);
+  validateManagerSelection(db, team);
+}
+
+function validateParkSelection(
+  db: DatabaseSync,
+  team: CreationTeam,
+  city: NonNullable<ReturnType<typeof readCity>>,
+  seed: number,
+) {
+  if (team.parkId) {
+    const park = readPark(db, team.parkId);
+    if (!park || park.cityId !== city.id || park.revision !== team.parkRevision)
+      conflict(`The selected park for ${team.name} changed. Refresh the setup choices.`);
+    if (park.name !== team.park)
+      conflict(`The selected park for ${team.name} was renamed. Refresh the setup choices.`);
+  } else {
+    const proposal =
+      team.parkProposal ??
+      generateParkProposal(city.tier, randomFor(seed, `park-walls/${team.id}`));
+    const park = parkInput(db, city.id, {
+      name: team.park,
+      capacity: proposal.capacity,
+      wallDistances: proposal.wallDistances,
+      quirks: proposal.quirks,
+    });
+    if (park.tier !== proposal.tier)
+      invalid(`The proposed park tier for ${team.name} does not match its capacity.`);
+  }
+}
+
+function validateManagerSelection(db: DatabaseSync, team: CreationTeam) {
   if (team.managerId) {
     const manager = db.prepare('SELECT revision FROM managers WHERE id=?').get(team.managerId);
     if (
@@ -112,11 +154,24 @@ function storeTeam(
 ) {
   const id = randomUUID();
   const city = readCity(db, team.cityId)!;
+  const proposal =
+    team.parkProposal ??
+    generateParkProposal(city.tier, randomFor(config.seed, `park-walls/${team.id}`));
+  const park = parkForTeam(
+    db,
+    city.id,
+    team.park,
+    config.classification,
+    id,
+    team.parkId,
+    proposal,
+    team.parkRevision,
+  );
   const logo =
     artworkSelection(db, 'logo', team.logoId, null) ??
     (config.defaultLetterLogos ? defaultLetterLogo(db, team.name) : null);
   db.prepare(
-    `INSERT INTO teams(id,division_id,ordinal,name,location,abbreviation,park,style,time_zone,city_id,primary_color,secondary_color,motto,logo_id,cap_style,jersey_style)
+    `INSERT INTO teams(id,division_id,ordinal,name,location,abbreviation,style,time_zone,city_id,primary_color,secondary_color,motto,logo_id,cap_style,jersey_style,park_id)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   ).run(
     id,
@@ -125,7 +180,6 @@ function storeTeam(
     team.name,
     city.name,
     team.abbreviation,
-    team.park,
     team.style,
     readWorld(db).timeZone,
     city.id,
@@ -135,6 +189,7 @@ function storeTeam(
     logo,
     team.capStyle,
     team.jerseyStyle,
+    park.id,
   );
   const generatedManagerId = createClubManagers(db, id, config.seed, config.locale);
   for (const player of team.players) {

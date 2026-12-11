@@ -11,6 +11,7 @@ import {
   fr,
   it,
   pt_BR,
+  ru,
   vi,
 } from '@faker-js/faker';
 import { romanizedNames } from '#data/generation/romanized-names';
@@ -32,6 +33,7 @@ const locales = [
   { pools: romanizedNames.korean, familyFirst: true },
   { locale: vi, familyFirst: true },
   { pools: romanizedNames.chinese, familyFirst: true },
+  { locale: ru },
 ];
 
 export function rosterPlayerName(

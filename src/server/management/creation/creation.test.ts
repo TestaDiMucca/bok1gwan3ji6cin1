@@ -1,14 +1,20 @@
 import { expect, it } from 'vitest';
 import { openLeagueDatabase } from '#server/storage/database';
-import { initializeLeague } from '#server/league/repository';
+import { initializeLeague, readSeason } from '#server/league/repository';
 import { draftPlayer } from '#server/management/players/player-directory';
 import { associatePlayer } from '#server/players/memberships';
 import { readReadiness } from '#server/players/readiness/repository';
 import { randomFor } from '#helpers/generation/selection';
-import { readDraft, previewDraft, publishDraft } from '#server/management/leagues/drafts';
+import {
+  readDraft,
+  previewDraft,
+  publishDraft,
+  saveDraft,
+} from '#server/management/leagues/drafts';
 import { creationOptions, previewCreation, previewTeam } from './generation.ts';
 import { storeCreation, readCreation, listCreations, deleteCreation } from './repository.ts';
 import { completeCreation } from './completion.ts';
+import { complete as completeSeason } from '#server/offseason/market/tests/market-fixture';
 import {
   stageArtwork,
   cleanupArtwork,
@@ -83,7 +89,7 @@ it('completes atomically with new permanent IDs and stable generated potential, 
   });
   const saved = storeCreation(db, 'complete-1', 0, {
     ...config,
-    season: { ...config.season, preset: 'short' },
+    season: { ...config.season, preset: 'full' },
   });
   const league = completeCreation(db, saved.id, {
     revision: saved.revision,
@@ -215,13 +221,80 @@ it.each([2, 3, 4])(
       teams: base.teams
         .slice(0, count === 3 ? 6 : 4)
         .map((team, i) => ({ ...team, divisionId: divisions[i % count].id })),
-      season: { ...base.season, preset: 'short' as const },
+      season: { ...base.season, preset: 'full' as const },
     };
     const league = completeCreation(db, 'format', { revision: 0, configuration: config });
     expect(readDraft(db, league.id).draft.divisions).toHaveLength(count);
     expect(previewDraft(db, league.id).ready).toBe(true);
   },
 );
+
+it('publishes a five-club monthly Quarter season with persisted format and byes', () => {
+  using db = fixture();
+  const base = previewCreation(db, {
+    id: 'isles',
+    seed: 91,
+    template: 'continental',
+    name: 'Isles',
+  });
+  const division = { id: 'isles-division', name: 'Isles' };
+  const configuration = {
+    ...base,
+    divisions: [division],
+    teams: base.teams.slice(0, 5).map((team) => ({ ...team, divisionId: division.id })),
+    season: { ...base.season, preset: 'quarter' as const, mode: 'monthly' as const },
+  };
+  const league = completeCreation(db, 'isles', { revision: 0, configuration });
+  const draft = readDraft(db, league.id);
+  expect(draft.draft).toMatchObject({ preset: 'quarter', mode: 'monthly', partner: '' });
+  const now = Date.parse('2027-01-15T12:00:00Z');
+  expect(previewDraft(db, league.id, now).ready).toBe(true);
+
+  publishDraft(db, league.id, draft.revision, null, now);
+
+  const season = readSeason(db, league.id)!;
+  expect(season.preset).toBe('quarter');
+  expect(season.openingDate).toBeTruthy();
+  expect(JSON.parse(season.rules).monthlyCalendar).toBe('isle-weekly-v1');
+  expect(
+    db.prepare('SELECT count(*) AS games FROM scheduled_games WHERE season_id=?').get(season.id)
+      ?.games,
+  ).toBe(100);
+  expect(
+    db
+      .prepare(
+        'SELECT count(*) AS games FROM scheduled_games WHERE season_id=? GROUP BY slate ORDER BY slate',
+      )
+      .all(season.id)
+      .map(({ games }) => games),
+  ).toEqual(Array.from({ length: 50 }, () => 2));
+  expect(
+    db
+      .prepare(
+        `SELECT team_id,count(*) AS games FROM (
+          SELECT home_team_id AS team_id FROM scheduled_games WHERE season_id=?
+          UNION ALL
+          SELECT away_team_id AS team_id FROM scheduled_games WHERE season_id=?
+        ) GROUP BY team_id ORDER BY team_id`,
+      )
+      .all(season.id, season.id)
+      .map(({ games }) => games),
+  ).toEqual([40, 40, 40, 40, 40]);
+
+  db.prepare('UPDATE player_contracts SET seasons=5').run();
+  const renewalNow = Date.parse('2027-02-10T12:00:00Z');
+  completeSeason(db, league.id, renewalNow);
+  db.prepare("UPDATE offseason_windows SET phase='repair',next_due=NULL WHERE season_id=?").run(
+    season.id,
+  );
+  const renewalDraft = readDraft(db, league.id);
+  const updatedDraft = saveDraft(db, league.id, {
+    revision: renewalDraft.revision,
+    draft: { ...renewalDraft.draft, preset: 'full' },
+  });
+  publishDraft(db, league.id, updatedDraft.revision, null, renewalNow);
+  expect(readSeason(db, league.id, 2)?.openingDate).toBe('2027-03');
+});
 
 it('rechecks source revisions and preserves a selected world identity on successful completion', () => {
   using db = fixture();
@@ -478,7 +551,6 @@ it('creates and publishes two compatible four-club Isles leagues', async () => {
 });
 
 it('applies the two-team format to current four-club seasons before playoffs only', async () => {
-  const { applyMigrations } = await import('#server/storage/database');
   const { migrations } = await import('#server/storage/migrations');
   using db = fixture();
   const config = previewCreation(db, {
@@ -500,16 +572,19 @@ it('applies the two-team format to current four-club seasons before playoffs onl
   publishDraft(db, league.id, draft.revision, undefined);
   const id = `${league.id}-1`;
   db.prepare("UPDATE seasons SET rules=json_remove(rules,'$.playoffFormat') WHERE id=?").run(id);
-  db.exec(`PRAGMA user_version=${migrations.length - 1}`);
-  applyMigrations(db);
+  const playoffMigration = migrations.find(
+    (migration) =>
+      typeof migration === 'string' && migration.includes('single-division-final-three'),
+  );
+  if (typeof playoffMigration !== 'string') throw new Error('Playoff migration not found.');
+  db.exec(playoffMigration);
   expect(
     db.prepare("SELECT rules ->> '$.playoffFormat' AS format FROM seasons WHERE id=?").get(id)
       ?.format,
   ).toBe('single-division-final-three');
   db.prepare("UPDATE seasons SET rules=json_remove(rules,'$.playoffFormat') WHERE id=?").run(id);
   db.prepare("INSERT INTO season_playoffs(season_id,seeds) VALUES(?, '[]')").run(id);
-  db.exec(`PRAGMA user_version=${migrations.length - 1}`);
-  applyMigrations(db);
+  db.exec(playoffMigration);
   expect(
     db.prepare("SELECT rules ->> '$.playoffFormat' AS format FROM seasons WHERE id=?").get(id)
       ?.format,

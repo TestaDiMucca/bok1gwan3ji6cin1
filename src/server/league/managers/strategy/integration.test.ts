@@ -4,14 +4,15 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { openLeagueDatabase, inTransaction } from '#server/storage/database';
 import { createWriteQueue } from '#server/storage/write-queue';
-import { initializeLeague, readSeason } from '#server/league/repository';
+import { initializeLeague, readSeason, readTeamRoster } from '#server/league/repository';
 import { freezeGame } from '#server/league/analysis/freeze-game';
 import { reorderRoster } from '#server/management/players/rosters';
 import { managedTeam } from '#server/management/leagues/clubs';
-import { readTeamRoster } from '#server/league/repository';
 import { createLeaguePlayback } from '#server/league/running/league-playback';
 import { startGameWrite, checkpointWrites } from '#server/league/history/game-checkpoints';
 import { readManagedManager, saveManagedManager } from '#server/management/managers/editor';
+import { readSeasonManager } from '#server/league/managers/assignments';
+import { resetManagerWorkingPlan } from './repository.ts';
 import type { ManagerWorkingPlan } from '#models/league/manager-strategy';
 import { strategyPreparationWrites, commitManagerStrategy } from './commits.ts';
 
@@ -38,6 +39,8 @@ it('freezes traits and strategies without writes and preserves the old policy pa
   void database;
   expect(db.prepare('SELECT * FROM manager_working_plans').all()).toEqual([]);
   expect(frozen.fixture.away.managerStrategy?.policy.version).toBe(1);
+  const frozenEffects = frozen.fixture.away.managerStrategy?.policy.game;
+  expect(frozenEffects?.leadership).toBe(frozen.fixture.away.managerStrategy?.traits.leadership);
   const id = frozen.fixture.away.managerStrategy!.managerId!;
   const manager = readManagedManager(db, id),
     saved = saveManagedManager(db, id, {
@@ -48,13 +51,17 @@ it('freezes traits and strategies without writes and preserves the old policy pa
   const updated = freezeGame(db, new Map([[season.id, season]]), game, 1);
   expect(updated.fixture.away.managerStrategy?.traits.tactics).toBe(1);
   expect(frozen.fixture.away.managerStrategy?.traits).toEqual(manager.traits);
+  expect(frozen.fixture.away.managerStrategy?.policy.game).toEqual(frozenEffects);
+  expect(updated.fixture.away.managerStrategy?.policy.game?.tactics).toBe(0.1);
+  const standardV14 = freezeGame(db, new Map([[season.id, season]]), game, 1, 'standard-v14');
+  expect(standardV14.fixture.away.managerStrategy?.policy.game).toBeUndefined();
   const legacy = freezeGame(db, new Map([[season.id, season]]), game, 1, 'standard-v12');
   expect(legacy.fixture.away.managerStrategy).toBeUndefined();
   expect(freezeGame(db, new Map([[season.id, season]]), game, 1, 'standard-v12')).toEqual(legacy);
 });
 it('atomically saves preparation, commits a club final once through the writer, and survives restart', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'manager-strategy-'));
-  const { db, game, frozen } = setup(directory),
+  const { db, season, game, frozen } = setup(directory),
     writer = createWriteQueue(join(directory, 'world.sqlite'));
   try {
     const short = {
@@ -74,6 +81,19 @@ it('atomically saves preparation, commits a club final once through the writer, 
     ).rejects.toThrow();
     expect(db.prepare('SELECT * FROM manager_working_plans').all()).toEqual([]);
     await writer.write(preparation);
+    const teamId = short.fixture.away.id;
+    const previous = plan(db, teamId);
+    const roster = readTeamRoster(db, teamId)!;
+    const manager = readSeasonManager(db, season.id, teamId)!;
+    const reset = resetManagerWorkingPlan(roster, manager, previous);
+    await writer.write([
+      {
+        sql: 'UPDATE manager_working_plans SET plan=? WHERE season_id=? AND team_id=? AND plan=?',
+        values: [JSON.stringify(reset), season.id, teamId, JSON.stringify(previous)],
+      },
+    ]);
+    await writer.write(strategyPreparationWrites(short));
+    expect(plan(db, teamId)).toEqual(reset);
     const events = [];
     while (playback.snapshot().status !== 'final') {
       const event = playback.advance();
@@ -87,15 +107,22 @@ it('atomically saves preparation, commits a club final once through the writer, 
     ).rejects.toThrow();
     expect(plan(db, short.fixture.away.id).completedGames).toBe(0);
     await writer.write(final);
-    expect(plan(db, short.fixture.away.id).completedGames).toBe(1);
+    expect(plan(db, teamId)).toMatchObject({
+      completedGames: 1,
+      workingRevision: 1,
+      lineup: roster.lineup.map(({ id, position }) => ({ id, position })),
+      rotation: roster.rotation.map(({ id }) => id),
+      nextDue: roster.rotation.map(({ id }) => id),
+    });
+    expect(plan(db, teamId).pitchingEvidence).toBeUndefined();
     await writer.write([{ statsGameId: game.id }]);
-    expect(plan(db, short.fixture.away.id).completedGames).toBe(1);
+    expect(plan(db, teamId).completedGames).toBe(1);
     expect(db.prepare('SELECT count(*) AS n FROM manager_strategy_receipts').get()!.n).toBe(2);
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     await writer.close();
     db.close();
     using reopened = openLeagueDatabase(directory);
-    expect(plan(reopened, short.fixture.away.id).completedGames).toBe(1);
+    expect(plan(reopened, teamId).completedGames).toBe(1);
   } finally {
     await writer.close();
     if (db.isOpen) db.close();
@@ -154,4 +181,54 @@ it('persists a repaired preference even when its original editor baseline is unc
     db.prepare(write.sql).run(...write.values);
   expect(plan(db, frozen.fixture.away.id).lineup).toEqual(before.lineup);
   expect(plan(db, frozen.fixture.away.id).completedGames).toBe(6);
+});
+
+it('resets strategy preferences to the roster baseline without clearing game count', () => {
+  const { db, season, frozen } = setup();
+  using database = db;
+  void database;
+  for (const write of strategyPreparationWrites(frozen)) db.prepare(write.sql).run(...write.values);
+  const teamId = frozen.fixture.away.id;
+  const roster = readTeamRoster(db, teamId)!;
+  const manager = readSeasonManager(db, season.id, teamId)!;
+  const saved = plan(db, teamId);
+  const changed: ManagerWorkingPlan = {
+    ...saved,
+    completedGames: 4,
+    lineup: [...saved.lineup].reverse(),
+    rotation: [...saved.rotation].reverse(),
+    nextDue: [...saved.nextDue].reverse(),
+    changedAt: { [saved.lineup[0].id]: 3 },
+    temporaryAt: { [saved.lineup[0].id]: 4 },
+    deferredStarts: { [saved.rotation[0]]: 2 },
+    pitchingEvidence: {
+      [saved.rotation[0]]: {
+        starts: 1,
+        batters: 4,
+        outs: 3,
+        runs: 1,
+        walks: 0,
+        strikeouts: 1,
+        homeRuns: 0,
+        pitches: 15,
+      },
+    },
+  };
+  db.prepare('UPDATE manager_working_plans SET plan=? WHERE season_id=? AND team_id=?').run(
+    JSON.stringify(changed),
+    season.id,
+    teamId,
+  );
+  const reset = resetManagerWorkingPlan(roster, manager, changed);
+  expect(reset).toMatchObject({
+    completedGames: 4,
+    workingRevision: 1,
+    lineup: roster.lineup.map(({ id, position }) => ({ id, position })),
+    rotation: roster.rotation.map(({ id }) => id),
+    nextDue: roster.rotation.map(({ id }) => id),
+    changedAt: {},
+  });
+  expect(reset.pitchingEvidence).toBeUndefined();
+  expect(reset.temporaryAt).toBeUndefined();
+  expect(reset.deferredStarts).toBeUndefined();
 });

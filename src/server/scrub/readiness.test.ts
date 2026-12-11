@@ -113,7 +113,7 @@ it('reads the latest committed state and keeps mid-game signings independent of 
   const { db: opened, frozen, result } = setup();
   using db = opened;
   db.exec(
-    "INSERT INTO leagues(id,name) VALUES('l','L'); INSERT INTO divisions VALUES('d','l','D',1); INSERT INTO teams(id,division_id,ordinal,name,location,abbreviation,park,style) VALUES('t','d',1,'T','C','TT','P','balanced'); INSERT INTO player_memberships(player_id,team_id,role,slot) VALUES('grow','t','batter',1)",
+    "INSERT INTO leagues(id,name) VALUES('l','L'); INSERT INTO divisions VALUES('d','l','D',1);     INSERT INTO teams(id,division_id,ordinal,name,location,abbreviation,style) VALUES('t','d',1,'T','C','TT','balanced'); INSERT INTO player_memberships(player_id,team_id,role,slot) VALUES('grow','t','batter',1)",
   );
   db.prepare(
     'UPDATE player_readiness SET readiness=-0.2,peak=0,revision=revision+1 WHERE player_id=?',

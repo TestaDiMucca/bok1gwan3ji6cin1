@@ -286,3 +286,47 @@ it('shows available situational counts across stints when earlier games lack the
       .gf,
   ).toBe(1);
 });
+
+it('returns stored pitching milestones and marks backfilled historical milestones unknown', () => {
+  const f = fixture();
+  using db = f.db;
+  f.player(
+    'known-milestones',
+    f.teams[0],
+    {},
+    { g: 1, outs: 27, cg: 1, sho: 1, nh: 1, pg: 1 },
+    'P',
+  );
+  f.player('historical-milestones', f.teams[0], {}, { g: 1, outs: 27 }, 'P');
+  db.prepare(
+    `UPDATE stats_player_totals SET pitching_missing='{"cg":1,"sho":1,"nh":1,"pg":1}'
+     WHERE player_id='historical-milestones'`,
+  ).run();
+  db.prepare(
+    `UPDATE stats_team_totals
+     SET pitching=json_set(pitching,'$.cg',2,'$.sho',1,'$.nh',1,'$.pg',1)
+     WHERE team_id=?`,
+  ).run(f.teams[0]);
+
+  const reader = createStatsReader(db);
+  const players = reader(parseStatsQuery({ discipline: 'pitching' }));
+  expect(players.rows.find((row) => row.id === 'known-milestones')?.values).toMatchObject({
+    cg: 1,
+    sho: 1,
+    nh: 1,
+    pg: 1,
+  });
+  expect(players.rows.find((row) => row.id === 'historical-milestones')?.values).toMatchObject({
+    cg: null,
+    sho: null,
+    nh: null,
+    pg: null,
+  });
+  const teams = reader(parseStatsQuery({ discipline: 'pitching', view: 'teams' }));
+  expect(teams.rows.find((row) => row.id === f.teams[0])?.values).toMatchObject({
+    cg: 2,
+    sho: 1,
+    nh: 1,
+    pg: 1,
+  });
+});

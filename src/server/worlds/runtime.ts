@@ -7,6 +7,10 @@ import type { openInstallation, WorldStorage } from './installation.ts';
 import { catalogWorlds } from './catalog.ts';
 import { removeWorldFiles } from './deletion.ts';
 import { conflict } from '#server/management/errors';
+import {
+  cleanupExpiredTemporaryEvents,
+  nightlyCleanupDelay,
+} from '#server/temporary-events/repository';
 
 type Installation = ReturnType<typeof openInstallation>;
 export interface RuntimeOptions {
@@ -27,6 +31,7 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
   >();
   const pending = new Set<string>();
   const now = options.pacing?.now ?? Date.now;
+  let temporaryEventCleanup: ReturnType<typeof setTimeout>;
   function phase(id: string, status: string, pausedAt?: number) {
     installation.catalog
       .prepare(
@@ -38,6 +43,7 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
       .run(status === 'running' ? 'running' : status === 'deleting' ? 'deleting' : 'paused', id);
   }
   async function open(context: WorldStorage) {
+    cleanupExpiredTemporaryEvents(context.database);
     const child = Fastify({ logger: options.logger ?? false });
     const host = createHostPlayback(
       context.database,
@@ -72,6 +78,20 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
       await child.close();
       throw error;
     }
+    function scheduleTemporaryEventCleanup() {
+      temporaryEventCleanup = setTimeout(() => {
+        for (const runtime of runtimes.values()) {
+          try {
+            cleanupExpiredTemporaryEvents(runtime.context.database);
+          } catch (error) {
+            runtime.app.log.error({ err: error }, 'Temporary event cleanup failed.');
+          }
+        }
+        scheduleTemporaryEventCleanup();
+      }, nightlyCleanupDelay());
+      temporaryEventCleanup.unref();
+    }
+    scheduleTemporaryEventCleanup();
   }
   async function exclusive<T>(id: string, work: () => Promise<T>) {
     if (pending.has(id)) conflict('A world operation is already in progress.');
@@ -132,6 +152,7 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
       for (const context of [...installation.worlds]) await open(context);
     },
     async close() {
+      clearTimeout(temporaryEventCleanup);
       const results = await Promise.allSettled(
         [...runtimes.values()].map((runtime) => runtime.app.close()),
       );

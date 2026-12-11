@@ -26,6 +26,11 @@ export function startStatsBackfill(
           .prepare(
             'SELECT 1 FROM league_game_results r JOIN stats_receipts s ON s.game_id=r.game_id LEFT JOIN stats_situational_receipts x ON x.game_id=r.game_id WHERE x.game_id IS NULL LIMIT 1',
           )
+          .get() ||
+        db
+          .prepare(
+            'SELECT 1 FROM league_game_results r LEFT JOIN stats_pitching_milestone_receipts m ON m.game_id=r.game_id WHERE m.game_id IS NULL LIMIT 1',
+          )
           .get())
     ) {
       try {

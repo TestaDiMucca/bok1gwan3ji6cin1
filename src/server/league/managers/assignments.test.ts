@@ -112,7 +112,9 @@ it('includes recorded tactical changes in a team season manager summary', () => 
     rotationChanges: 1,
     tacticalMoves: 3,
     substitutions: 4,
+    mandatoryChanges: 1,
   });
+  expect(readManagerProfile(db, manager.id)?.assignments[0].regular.mandatoryChanges).toBe(1);
   expect(team.manager?.seasonStats.postseason.games).toBe(0);
   db.exec('DELETE FROM manager_stats; DELETE FROM manager_stats_receipts');
   expect(inTransaction(db, () => backfillManagerStats(db, 1))).toBe(1);

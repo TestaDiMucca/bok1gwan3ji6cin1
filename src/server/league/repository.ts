@@ -30,8 +30,11 @@ import {
 import { generateLeague, type LeagueSeed, type LeagueSeedOptions } from '#server/seeding/league';
 import type { ScorerVersion } from '#simulation/scoring/score-game';
 import { readInjuredList } from '#server/league/workload/injured-list';
+import { readTemporaryEvents } from '#server/temporary-events/repository';
+import type { TemporaryEvent } from '#models/temporary-event';
 import { insertRosterPlayers } from '#server/seeding/players/store-roster';
 import { ensureCity } from '#server/management/world/world';
+import { parkForTeam } from '#server/cities/parks/repository';
 import { inTransaction } from '#server/storage/database';
 import { displayPlayerName } from '#server/players/display-name';
 import { readProgress } from './clock-repository.ts';
@@ -84,7 +87,7 @@ export interface StoredSeason {
 const seasonQuery = `
   SELECT s.classification, CASE WHEN s.number=(SELECT max(number) FROM seasons WHERE league_id=l.id)
          THEN l.motto ELSE coalesce(b.motto,'') END AS motto, l.id AS leagueId, l.name AS leagueName, CASE WHEN s.schedule_published=1 THEN b.logo_id ELSE l.logo_id END AS logoId,
-         coalesce(b.accent,l.accent) AS accent, coalesce(b.color,l.color) AS color, s.id, s.number, s.seed, s.preset, s.rules, s.display_name AS displayName, s.abbreviation,
+         coalesce(b.accent,l.accent) AS accent, coalesce(b.color,l.color) AS color, s.id, s.number, s.seed, coalesce(s.preset_override,s.preset) AS preset, s.rules, s.display_name AS displayName, s.abbreviation,
          s.tuning_profile AS tuningProfile, s.schedule_published AS schedulePublished, s.engine, s.scorer_version AS scorerVersion,
          s.scheduling_mode AS mode, s.opening_date AS openingDate, s.published_at AS publishedAt, s.started_at AS startedAt, s.calendar_time_zone AS calendarTimeZone,
          s.partner_season_id AS partnerSeasonId, s.playback_paused AS playbackPaused
@@ -140,8 +143,8 @@ export function readLeague(
 ): LeagueOverview | null {
   const season = readSeason(database, leagueId, number);
   if (!season) return null;
-  const gamesPerClub =
-    regularScheduleLength(database, season.id) || seasonFormat(season.preset).gamesPerClub;
+  const gamesPerClub = seasonFormat(season.preset).gamesPerClub;
+  const regularSlates = regularScheduleLength(database, season.id) || gamesPerClub;
   const currentProgress = seasonProgress(database, season.id, now);
   const progress =
     season.playbackPaused && currentProgress.state !== 'complete'
@@ -185,7 +188,7 @@ export function readLeague(
         gamesPerClub,
       },
       progress,
-      phase: progress.slate > gamesPerClub ? 'postseason' : 'regular',
+      phase: progress.slate > regularSlates ? 'postseason' : 'regular',
     },
   };
 }
@@ -313,9 +316,10 @@ export function readTeamRoster(
   const row = database
     .prepare(
       `
-    SELECT t.motto,(SELECT classification FROM leagues WHERE id=d.league_id) AS classification,t.id, t.name, t.abbreviation, t.location, t.time_zone AS timeZone, t.park, t.style,
+    SELECT t.motto,(SELECT classification FROM leagues WHERE id=d.league_id) AS classification,t.id, t.name, t.abbreviation, t.location, t.time_zone AS timeZone, coalesce(p.name,'') AS park, t.park_id AS parkId, p.revision AS parkRevision, t.style,
            d.name AS divisionName, d.league_id AS leagueId, t.primary_color AS primaryColor, t.secondary_color AS secondaryColor
-    FROM teams AS t JOIN divisions AS d ON d.id = t.division_id WHERE t.id = ?
+    FROM teams AS t JOIN divisions AS d ON d.id = t.division_id
+    LEFT JOIN world_parks p ON p.id=t.park_id WHERE t.id = ?
   `,
     )
     .get(id) as TeamRow | undefined;
@@ -345,6 +349,7 @@ export function readTeam(
   id: string,
   leagueId = 'continental',
   seasonNumber?: number,
+  now = Date.now(),
 ): LeagueTeamDetail | null {
   const roster = readTeamRoster(database, id, true);
   if (!roster || roster.team.leagueId !== leagueId) return null;
@@ -357,6 +362,7 @@ export function readTeam(
   const { wins = 0, losses = 0 } = division.teams.find((team) => team.id === id)?.record ?? {};
   const branding = readSeasonClubBranding(database, season.id, id);
   const historical = historicalRoster(database, season.id);
+  const temporaryEvents = teamTemporaryEvents(database, id, historical, now);
   const selectedRoster = historical
     ? {
         ...roster,
@@ -377,25 +383,48 @@ export function readTeam(
       record: { wins, losses },
     },
     manager: teamManager(database, season.id, id, manager),
-    injuredList: historical ? [] : readInjuredList(database, id),
+    injuredList: historical
+      ? []
+      : readInjuredList(database, id).map((player) => ({
+          ...player,
+          ...playerTemporaryEventFields(temporaryEvents, player.id),
+        })),
     lineup: selectedRoster.lineup.map((player) => ({
       ...displayPlayerName(player),
+      ...playerTemporaryEventFields(temporaryEvents, player.id),
       seasonStats: seasonStats.get(player.id)?.batting,
     })),
     bench: selectedRoster.bench.map((player) => ({
       ...displayPlayerName(player),
+      ...playerTemporaryEventFields(temporaryEvents, player.id),
       seasonStats: seasonStats.get(player.id)?.batting,
     })),
     rotation: selectedRoster.rotation.map((player) => ({
       ...displayPlayerName(player),
+      ...playerTemporaryEventFields(temporaryEvents, player.id),
       seasonStats: seasonStats.get(player.id)?.pitching,
     })),
     bullpen: selectedRoster.bullpen.map((player) => ({
       ...displayPlayerName(player),
+      ...playerTemporaryEventFields(temporaryEvents, player.id),
       seasonStats: seasonStats.get(player.id)?.pitching,
     })),
     ...teamSchedule(database, season, id),
   };
+}
+
+function teamTemporaryEvents(
+  database: DatabaseSync,
+  teamId: string,
+  historical: boolean,
+  now: number,
+): Map<string, TemporaryEvent[]> {
+  return historical ? new Map() : readTemporaryEvents(database, 'team', teamId, 'player', now);
+}
+
+function playerTemporaryEventFields(events: Map<string, TemporaryEvent[]>, playerId: string) {
+  const temporaryEvents = events.get(playerId);
+  return temporaryEvents?.length ? { temporaryEvents } : {};
 }
 
 function teamSchedule(database: DatabaseSync, season: StoredSeason, id: string) {
@@ -442,7 +471,7 @@ export function provisionStandaloneLeague(database: DatabaseSync, options: Leagu
       name: existing.leagueName,
       seed: existing.seed,
       preset: existing.preset,
-      gamesPerClub: regularScheduleLength(database, existing.id),
+      gamesPerClub: seasonFormat(existing.preset).gamesPerClub,
     };
   }
   const calendar = worldCalendarOptions(options);
@@ -522,8 +551,8 @@ function insertLeague(database: DatabaseSync, league: LeagueSeed): void {
   database
     .prepare(
       `
-    INSERT INTO seasons (id, league_id, number, seed, preset, rules, tuning_profile, engine, scorer_version, scheduling_mode, opening_date, calendar_time_zone, published_at, display_name, abbreviation)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO seasons (id, league_id, number, seed, preset, preset_override, rules, tuning_profile, engine, scorer_version, scheduling_mode, opening_date, calendar_time_zone, published_at, display_name, abbreviation)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
     )
     .run(
@@ -531,7 +560,8 @@ function insertLeague(database: DatabaseSync, league: LeagueSeed): void {
       league.id,
       number,
       league.seed,
-      preset,
+      preset === 'quarter' ? 'full' : preset,
+      preset === 'quarter' ? 'quarter' : null,
       JSON.stringify({ ...rules, disengagementLimit: 2 }),
       tuningProfile,
       engine,
@@ -548,7 +578,7 @@ function insertLeague(database: DatabaseSync, league: LeagueSeed): void {
     'INSERT INTO divisions (id, league_id, name, ordinal) VALUES (?, ?, ?, ?)',
   );
   const teamInsert = database.prepare(`
-    INSERT INTO teams (id, division_id, ordinal, name, location, abbreviation, park, style, time_zone, city_id, primary_color, secondary_color, jersey_style) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO teams (id, division_id, ordinal, name, location, abbreviation, style, time_zone, city_id, primary_color, secondary_color, jersey_style,park_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?)
   `);
   const seasonDivision = database.prepare('INSERT INTO season_divisions VALUES (?,?,?,?)');
   const seasonClub = database.prepare('INSERT INTO season_clubs VALUES (?,?,?,?,?)');
@@ -560,6 +590,8 @@ function insertLeague(database: DatabaseSync, league: LeagueSeed): void {
       const roster = rosters.get(team.id);
       if (!roster) throw new Error(`Missing seeded roster for ${team.id}.`);
       const zone = team.timeZone ?? 'America/New_York';
+      const cityId = ensureCity(database, team.location);
+      const park = parkForTeam(database, cityId, roster.park, 'sun', team.id);
       const colors = generateClubColors(randomFor(league.seed, `club-colors/${team.id}`));
       const jerseyStyle = pick(jerseyStyles, randomFor(league.seed, `club-jersey/${team.id}`));
       teamInsert.run(
@@ -569,13 +601,13 @@ function insertLeague(database: DatabaseSync, league: LeagueSeed): void {
         team.name,
         team.location,
         team.abbreviation,
-        roster.park,
         roster.style,
         zone,
-        ensureCity(database, team.location),
+        cityId,
         colors.primaryColor,
         colors.secondaryColor,
         jerseyStyle,
+        park.id,
       );
       createClubManagers(database, team.id, league.seed);
       seasonClub.run(id, division.id, team.id, teamIndex + 1, zone);

@@ -1,6 +1,9 @@
 import type { PlayerQuirk, TemporaryModifier } from './differentiation.ts';
 import type { BoxSeasonTotals } from '#models/league/league-stats';
-import type { ManagerPersonalityPolicy, ManagerQuirk } from '#models/league/manager';
+import type { ManagerPersonalityPolicy } from '#models/league/manager';
+import type { ManagerQuirkTuning } from '#models/manager-quirks';
+import type { ManagerQuirk } from '#models/manager-quirks';
+import type { FrozenParkContext } from '#models/park';
 import type { PitchingDecisions } from './game-result.ts';
 import type { ClubUniform, PlayerAppearance, PlayerArtwork } from './artwork.ts';
 import type {
@@ -24,7 +27,14 @@ export type Position = 'C' | '1B' | '2B' | '3B' | 'SS' | 'LF' | 'CF' | 'RF' | 'D
 export type FieldingPosition = Exclude<Position, 'DH'> | 'P';
 export type ThrowingHand = 'left' | 'right';
 
+export interface PlayerMomentum {
+  readonly gameId: string;
+  readonly battingHit?: boolean;
+  readonly pitchingShutout?: boolean;
+}
+
 export interface Player {
+  readonly momentum?: PlayerMomentum;
   readonly throws?: ThrowingHand;
   readonly superUtilityActive?: boolean;
   readonly birthplace?: import('./birthplace.ts').Birthplace;
@@ -101,6 +111,7 @@ export interface ExhibitionTeam extends ClubUniform {
   readonly intentionalWalkCareful?: number;
   readonly modifiers?: readonly TemporaryModifier[];
   readonly managerQuirks?: readonly ManagerQuirk[];
+  readonly managerQuirkTuning?: ManagerQuirkTuning;
   readonly managerPersonalityPolicy?: ManagerPersonalityPolicy;
   readonly managerPitchingResearch?: Readonly<
     Record<
@@ -139,6 +150,7 @@ export interface ExhibitionTeam extends ClubUniform {
 export interface ExhibitionFixture {
   readonly competitionPhase?: 'regular' | 'postseason';
   readonly gameModifier?: import('./game-modifiers.ts').GameModifier;
+  readonly parkContext?: FrozenParkContext;
   readonly differentiationPolicy?: import('./differentiation.ts').DifferentiationPolicy;
   readonly differentiation?: import('./differentiation.ts').DifferentiationSwitches;
   readonly lifecycle?: 'warming' | 'wrapping';

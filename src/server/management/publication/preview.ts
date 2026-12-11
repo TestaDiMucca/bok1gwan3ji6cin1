@@ -1,10 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { PublicationPeriod, PublicationPreview } from '#models/season-publication';
-import { requestedOpeningDate, resolvePublicationDate } from '#helpers/calendar/publication-period';
 import { readDraft, previewDraft } from '#server/management/leagues/drafts';
 import { readSeason } from '#server/league/repository';
 import { hostTimeZone } from '#server/worlds/host-time-zone';
 import { conflict, invalid } from '#server/management/errors';
+import {
+  requestedCalendarOpeningDate,
+  resolveCalendarOpeningDate,
+} from './isle-quarter-calendar.ts';
 
 export function previewSelectedPublication(
   db: DatabaseSync,
@@ -24,8 +27,15 @@ export function previewSelectedPublication(
   if (draft.mode !== 'constant') {
     if (period !== 'current' && period !== 'next') invalid('Choose a calendar period.');
     try {
-      requested = requestedOpeningDate(draft.mode, period, now, zone, draft.openingDate);
-      opening = resolvePublicationDate(draft.mode, period, requested, now, zone, dates).openingDate;
+      requested = requestedCalendarOpeningDate(draft, period, now, zone);
+      opening = resolveCalendarOpeningDate(
+        draft.mode,
+        period,
+        requested,
+        now,
+        zone,
+        dates,
+      ).openingDate;
     } catch (error) {
       invalid((error as Error).message);
     }

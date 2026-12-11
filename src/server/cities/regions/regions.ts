@@ -17,7 +17,9 @@ export function readRegions(db: DatabaseSync): WorldRegion[] {
     return {
       id,
       name: row ? String(row.name) : regionNames[id],
-      localeWeights: row ? JSON.parse(String(row.locale_weights)) : defaultLocaleWeights(id),
+      localeWeights: row
+        ? validateLocaleWeights(JSON.parse(String(row.locale_weights)), defaultLocaleWeights(id))
+        : defaultLocaleWeights(id),
       revision: Number(row?.revision ?? 0),
     };
   });

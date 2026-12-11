@@ -17,7 +17,7 @@ export const regionDefaults: Record<
   RegionId,
   { locales: Partial<Record<GenerationLocale, number>> }
 > = {
-  northWest: { locales: { fi: 6, de: 4, fr: 2, 'en-US': 1 } },
+  northWest: { locales: { fi: 6, de: 4, fr: 2, ru: 2, 'en-US': 1 } },
   southWest: {
     locales: { 'es-VE': 6, 'es-CO': 6, 'es-MX': 2, 'pt-BR': 2 },
   },

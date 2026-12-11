@@ -52,6 +52,10 @@ export function careerSummaryCredits(db: DatabaseSync, playerId: string) {
       ? {
           appearances: count(p, 'g'),
           gamesFinished: optional(p, pm, 'gf'),
+          completeGames: optional(p, pm, 'cg'),
+          shutouts: optional(p, pm, 'sho'),
+          noHitters: optional(p, pm, 'nh'),
+          perfectGames: optional(p, pm, 'pg'),
           starts: count(p, 'gs'),
           outs: count(p, 'outs'),
           hits: count(p, 'h'),

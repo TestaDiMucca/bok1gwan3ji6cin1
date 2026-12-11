@@ -117,12 +117,12 @@ export function prepareCatchUp(
       const moved = { ...season, openingDate: month };
       const games = db
         .prepare(
-          "SELECT id, slate, home_time_zone AS zone FROM scheduled_games WHERE season_id=? AND phase='regular'",
+          "SELECT id, slate, slot, home_time_zone AS zone FROM scheduled_games WHERE season_id=? AND phase='regular'",
         )
         .all(season.id);
       for (const game of games)
         updateGame.run(
-          calendarGameStart(moved, Number(game.slate), String(game.zone), total),
+          calendarGameStart(moved, Number(game.slate), String(game.zone), total, Number(game.slot)),
           String(game.id),
         );
       if (Number(updateSeason.run(month, season.id, season.openingDate).changes) !== 1)

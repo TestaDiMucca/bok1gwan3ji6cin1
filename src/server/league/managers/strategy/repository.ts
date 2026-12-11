@@ -3,8 +3,16 @@ import { pitcherProjection } from '#simulation/decisions/managers/strategy/rotat
 import { reconcilePlan } from '#simulation/decisions/managers/strategy/state';
 import type { DatabaseSync } from 'node:sqlite';
 import type { LeagueTeamDetail } from '#models/league/league';
-import { neutralManagerTraits, type ManagerIdentity } from '#models/league/manager';
-import type { ManagerWorkingPlan, ManagerStrategyTuning } from '#models/league/manager-strategy';
+import {
+  neutralManagerTraits,
+  type ManagerIdentity,
+  type ManagerTraits,
+} from '#models/league/manager';
+import type {
+  ManagerWorkingPlan,
+  ManagerStrategyTuning,
+  StrategyPolicy,
+} from '#models/league/manager-strategy';
 import type { LineupPolicy } from '#simulation/models/lineup-policy';
 import { strategyPolicy } from '#simulation/decisions/managers/strategy/policy';
 
@@ -20,6 +28,7 @@ export function prepareManagerStrategy<T extends Roster>(
   policy: LineupPolicy | undefined,
   quirks: boolean,
   tuning?: ManagerStrategyTuning,
+  composedPolicy?: StrategyPolicy,
 ) {
   if (!tuning || !policy) return roster;
   let plan = workingPlan(db, roster, season, manager);
@@ -36,7 +45,13 @@ export function prepareManagerStrategy<T extends Roster>(
     };
   const traits = manager?.traits ?? neutralManagerTraits;
   const strategy = {
-    policy: strategyPolicy(policy, tuning, traits, quirks ? manager?.quirks : undefined),
+    policy: frozenPolicy(
+      composedPolicy,
+      policy,
+      tuning,
+      traits,
+      quirks ? manager?.quirks : undefined,
+    ),
     managerId: manager?.id ?? null,
     managerRevision: manager?.revision ?? 0,
     traits,
@@ -59,6 +74,36 @@ export function prepareManagerStrategy<T extends Roster>(
     bench: pool.filter((p) => !used.has(p.id)),
     team: { ...roster.team, managerStrategy: strategy },
   };
+}
+
+export function resetManagerWorkingPlan(
+  roster: Roster,
+  manager: ManagerIdentity,
+  previous?: ManagerWorkingPlan,
+): ManagerWorkingPlan {
+  const baseline = reconcilePlan(undefined, {
+    lineup: roster.lineup.map(({ id, position }) => ({ id, position })),
+    rotation: roster.rotation.map((p) => p.id),
+    pool: [...roster.lineup, ...roster.bench],
+    managerId: manager.id,
+    managerRevision: manager.revision ?? 0,
+  });
+  // The next preparation rebuilds this derived evidence from committed game history.
+  return {
+    ...baseline,
+    completedGames: previous?.completedGames ?? 0,
+    workingRevision: (previous?.workingRevision ?? 0) + 1,
+  };
+}
+
+function frozenPolicy(
+  prepared: StrategyPolicy | undefined,
+  base: LineupPolicy,
+  tuning: ManagerStrategyTuning,
+  traits: ManagerTraits,
+  quirks: ManagerIdentity['quirks'],
+): StrategyPolicy {
+  return prepared ?? strategyPolicy(base, tuning, traits, quirks);
 }
 
 function workingPlan(

@@ -129,6 +129,8 @@ function isNoticeEvent(event: import('#models/game-result').GameEvent) {
     event.runnerPlay ||
     event.incident ||
     event.substitutions?.length ||
-    event.injuries?.length,
+    event.injuries?.length ||
+    event.ejection ||
+    event.managerEjection,
   );
 }

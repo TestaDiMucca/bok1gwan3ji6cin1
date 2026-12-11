@@ -15,6 +15,7 @@ import { locationNames } from '#data/generation/name-pools';
 import { rosterPlayerName } from '#server/seeding/players/localized-player-names';
 import { inTransaction } from '#server/storage/database';
 import { conflict, invalid, missing, object, validateText } from '#server/management/errors';
+import { readParks } from '#server/cities/parks/repository';
 
 const poolKinds = ['city', 'league', 'first', 'last'] as const;
 
@@ -109,6 +110,8 @@ export function saveCity(db: DatabaseSync, id: string | undefined, value: unknow
 export function deleteCity(db: DatabaseSync, id: string, revision: number) {
   inTransaction(db, () => {
     if (!readCity(db, id)) missing('City not found.');
+    if (db.prepare('SELECT 1 FROM world_parks WHERE city_id=? LIMIT 1').get(id))
+      conflict('Delete or move the city parks before deleting this city.');
     if (
       db
         .prepare(

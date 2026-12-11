@@ -3,13 +3,17 @@ import { projectRoster, type FrozenReadiness } from '#server/players/readiness/r
 import type { ExhibitionTeam, Player } from '#models/exhibition';
 import { differentiationPolicy } from '#data/differentiation/policy';
 import { readClubAnalysis, freezeClubAnalysis, clubPlayers } from '#server/league/analysis/pregame';
+import { freezeMomentum, readPlayerMomentum } from '#server/league/analysis/momentum-history';
 import { readSeasonManager } from '#server/league/managers/assignments';
 import { managerPersonalityTuning } from '#data/simulation/managers/personalities';
+import { neutralManagerTraits } from '#models/league/manager';
+import { strategyPolicy } from '#simulation/decisions/managers/strategy/policy';
 import { leagueTuningProfiles, type LeagueTuningId } from '#data/simulation/league-tuning';
 import { tuningForNewGame } from '#data/simulation/season-engine';
 import { randomFor } from '#helpers/generation/selection';
 import type { SimulationTuning } from '#simulation/models/tuning';
 import type { LineupPolicy } from '#simulation/models/lineup-policy';
+import type { StrategyPolicy } from '#models/league/manager-strategy';
 import { leagueGameInputs } from '#server/league/game/game-inputs';
 import { teamGameNumber } from '#server/league/scheduling/schedule-repository';
 import { readInjuredList } from '#server/league/workload/injured-list';
@@ -17,6 +21,10 @@ import { recentPitching } from '#server/league/workload/recent-pitching';
 import { pitcherBattingExperience } from '#server/league/game/pitcher-batting-experience';
 import { recentLineupWorkload } from '#server/league/workload/lineup-workload';
 import { readRotationWorkload } from '#server/league/workload/rotation-workload';
+import { readPark } from '#server/cities/parks/repository';
+import { readCity } from '#server/cities/repository';
+import { parkEffectPolicy } from '#data/simulation/park-effects';
+import type { FrozenParkContext } from '#models/park';
 import type { DatabaseSync } from 'node:sqlite';
 import type { DifferentiationSwitches } from '#models/differentiation';
 import type { GamePhase, LeagueRules } from '#models/league/league';
@@ -55,6 +63,7 @@ function freezeInputs(
   slate: number,
   tuningOverride?: LeagueTuningId,
   differentiation?: DifferentiationSwitches,
+  frozenAt = Date.now(),
 ): FrozenGame {
   const season = seasons.get(fixture.seasonId);
   const away = readTeamRoster(database, fixture.awayId);
@@ -67,10 +76,11 @@ function freezeInputs(
   const scheduledAt = season.mode === 'real-time' ? (fixture.scheduledAt ?? undefined) : undefined;
   const seed = Math.floor(randomFor(season.seed, fixture.id)() * 2 ** 32);
   const readiness: Record<string, FrozenReadiness['players'][string]> = {};
+  const history = momentumHistory(database, [away, home], switches, tuning, fixture.id, frozenAt);
   const inputs = (roster: typeof away, seasonId: string) =>
     freezeClub(
       database,
-      projectRoster(database, roster, seasonId, readiness),
+      momentumRoster(projectRoster(database, roster, seasonId, readiness), history),
       seasonId,
       slate,
       season.engine,
@@ -79,9 +89,11 @@ function freezeInputs(
       season.engine >= 7 ? switches : { modifiers: false, quirks: false },
       seed,
       tuning.managerStrategy,
+      tuning.managerQuirkTuning,
     );
   const awayInput = inputs(away, fixture.awaySeasonId ?? season.id);
-  const homeInput = inputs(home, season.id);
+  const parkContext = frozenParkContext(database, home.team.parkId);
+  const homeInput = { ...inputs(home, season.id), parkContext };
   const base = leagueGameInputs({
     away: awayInput,
     home: homeInput,
@@ -91,9 +103,7 @@ function freezeInputs(
     tuningProfile,
     engine: season.engine,
     lineupPolicy,
-    utilityEnabled: Boolean(
-      tuning.v3?.extendedQuirks?.superUtilityFieldingPenalty && switches.quirks,
-    ),
+    utilityEnabled: utilityAvailable(tuning, switches),
   });
   if (season.engine < 7)
     return {
@@ -114,6 +124,65 @@ function freezeInputs(
   };
 }
 
+function utilityAvailable(tuning: SimulationTuning, switches: DifferentiationSwitches) {
+  return Boolean(tuning.v3?.extendedQuirks?.superUtilityFieldingPenalty && switches.quirks);
+}
+
+function momentumHistory(
+  database: DatabaseSync,
+  clubs: readonly NonNullable<ReturnType<typeof readTeamRoster>>[],
+  switches: DifferentiationSwitches,
+  tuning: SimulationTuning,
+  gameId: string,
+  frozenAt: number,
+) {
+  if (!switches.quirks || !tuning.v3?.extendedQuirks?.momentum) return undefined;
+  const ids = clubs.flatMap((club) =>
+    [...club.lineup, ...club.bench, ...club.rotation, ...club.bullpen]
+      .filter(({ quirks }) => quirks?.some(({ key }) => key === 'momentum'))
+      .map(({ id }) => id),
+  );
+  return readPlayerMomentum(database, ids, { gameId, completedBefore: frozenAt });
+}
+
+function momentumRoster(
+  roster: NonNullable<ReturnType<typeof readTeamRoster>>,
+  history: ReturnType<typeof readPlayerMomentum> | undefined,
+) {
+  if (!history) return roster;
+  return {
+    ...roster,
+    lineup: freezeMomentum(roster.lineup, history),
+    bench: freezeMomentum(roster.bench, history),
+    rotation: freezeMomentum(roster.rotation, history),
+    bullpen: freezeMomentum(roster.bullpen, history),
+  };
+}
+
+function frozenParkContext(
+  database: DatabaseSync,
+  parkId?: string | null,
+): FrozenParkContext | undefined {
+  const park = parkId ? readPark(database, parkId) : undefined;
+  const city = park ? readCity(database, park.cityId) : undefined;
+  if (!park || !city) return undefined;
+  return {
+    id: park.id,
+    revision: park.revision,
+    cityId: park.cityId,
+    city: city.name,
+    name: park.name,
+    capacity: park.capacity,
+    tier: park.tier,
+    wallDistances: { ...park.wallDistances },
+    quirks: park.quirks.map((quirk) => ({ ...quirk })),
+    policy: {
+      ...parkEffectPolicy,
+      neutralWalls: { ...parkEffectPolicy.neutralWalls },
+    },
+  };
+}
+
 function freezeClub(
   database: DatabaseSync,
   roster: NonNullable<ReturnType<typeof readTeamRoster>>,
@@ -125,6 +194,7 @@ function freezeClub(
   switches: DifferentiationSwitches,
   seed: number,
   strategyEnabled: SimulationTuning['managerStrategy'],
+  managerQuirkTuning: SimulationTuning['managerQuirkTuning'],
 ) {
   const clubId = roster.team.id;
   const active = engine >= 5;
@@ -134,23 +204,28 @@ function freezeClub(
     : undefined;
   const observations = readClubAnalysis(database, clubId, seasonId, workload);
   const manager = readSeasonManager(database, seasonId, clubId);
-  const managedTeam = {
-    ...roster.team,
-    ...(manager ? {} : { managerAbsent: true }),
-    ...intentionalManager(engine, manager),
-    managerQuirks: switches.quirks ? manager?.quirks : undefined,
-    managerPersonalityPolicy: managerPersonalityTuning,
-    managerPitchingResearch: Object.fromEntries(
-      Object.entries(observations.samples).filter(([, sample]) => sample.role === 'pitcher'),
-    ),
-    managerResearch: workload ? Object.fromEntries(workload.seasonBatting) : undefined,
-  };
+  const composedPolicy = composeManagerPolicy(
+    lineupPolicy,
+    strategyEnabled,
+    manager,
+    switches.quirks,
+  );
+  const managedTeam = managerTeam(
+    roster.team,
+    manager,
+    engine,
+    switches.quirks,
+    observations,
+    workload,
+    managerQuirkTuning,
+  );
   const frozen = freezeRoster(
     database,
     { ...roster, team: managedTeam },
     observations,
     seed,
     switches,
+    composedPolicy,
   );
   roster = frozen.roster;
   const analysis = frozen.analysis;
@@ -162,32 +237,63 @@ function freezeClub(
     lineupPolicy,
     switches.quirks,
     strategyEnabled,
+    composedPolicy,
   );
   applyRecommendations(workload, analysis.recommendations, lineupPolicy);
   return {
     analysis,
     roster,
     gameNumber: teamGameNumber(database, seasonId, slate, clubId),
-    ...(active && { recentPitches: recentPitching(database, clubId) }),
-    ...(engine >= 7 && {
-      pitcherBatting: pitcherBattingExperience(database, clubId),
-      nonDhHome:
-        (
-          JSON.parse(
-            readSeason(database, roster.team.leagueId)?.rules ?? '{}',
-          ) as Partial<LeagueRules>
-        ).designatedHitter === false,
-    }),
-    ...(lineupPolicy && { lineupWorkload: workload }),
-    ...(lineupPolicy?.rotation && {
-      rotationWorkload: readRotationWorkload(
-        database,
-        clubId,
-        seasonId,
-        lineupPolicy.rotation,
-        scheduledAt,
-      ),
-    }),
+    ...frozenClubWorkload(
+      database,
+      roster,
+      seasonId,
+      clubId,
+      active,
+      engine,
+      scheduledAt,
+      lineupPolicy,
+      workload,
+    ),
+  };
+}
+
+function composeManagerPolicy(
+  lineupPolicy: LineupPolicy | undefined,
+  tuning: SimulationTuning['managerStrategy'],
+  manager: ReturnType<typeof readSeasonManager>,
+  quirksEnabled: boolean,
+): StrategyPolicy | undefined {
+  return lineupPolicy && tuning
+    ? strategyPolicy(
+        lineupPolicy,
+        tuning,
+        manager?.traits ?? neutralManagerTraits,
+        quirksEnabled ? manager?.quirks : undefined,
+      )
+    : undefined;
+}
+
+function managerTeam(
+  team: NonNullable<ReturnType<typeof readTeamRoster>>['team'],
+  manager: ReturnType<typeof readSeasonManager>,
+  engine: number,
+  quirksEnabled: boolean,
+  observations: ReturnType<typeof readClubAnalysis>,
+  workload: ReturnType<typeof recentLineupWorkload> | undefined,
+  managerQuirkTuning: SimulationTuning['managerQuirkTuning'],
+) {
+  return {
+    ...team,
+    ...(manager ? {} : { managerAbsent: true }),
+    ...(quirksEnabled ? intentionalManager(engine, manager) : {}),
+    managerQuirks: quirksEnabled ? manager?.quirks : undefined,
+    ...(manager && managerQuirkTuning && { managerQuirkTuning }),
+    managerPersonalityPolicy: managerPersonalityTuning,
+    managerPitchingResearch: Object.fromEntries(
+      Object.entries(observations.samples).filter(([, sample]) => sample.role === 'pitcher'),
+    ),
+    managerResearch: workload ? Object.fromEntries(workload.seasonBatting) : undefined,
   };
 }
 
@@ -222,6 +328,7 @@ function freezeRoster(
   observations: ReturnType<typeof readClubAnalysis>,
   seed: number,
   switches: DifferentiationSwitches,
+  composedPolicy?: StrategyPolicy,
 ) {
   const pool: ExhibitionTeam = {
     ...roster.team,
@@ -237,7 +344,14 @@ function freezeRoster(
   };
   const samples = { ...observations.samples };
   for (const { id } of roster.injuredList ?? []) delete samples[id];
-  const frozen = freezeClubAnalysis(db, pool, { ...observations, samples }, seed, switches);
+  const frozen = freezeClubAnalysis(
+    db,
+    pool,
+    { ...observations, samples },
+    seed,
+    switches,
+    composedPolicy,
+  );
   const profiles = new Map(clubPlayers(frozen.club).map((player) => [player.id, player]));
   const project = <T extends Player>(player: T): T => ({ ...player, ...profiles.get(player.id) });
   return {
@@ -250,5 +364,40 @@ function freezeRoster(
       rotation: roster.rotation.map(project),
       bullpen: roster.bullpen.map(project),
     },
+  };
+}
+
+function frozenClubWorkload(
+  database: DatabaseSync,
+  roster: NonNullable<ReturnType<typeof readTeamRoster>>,
+  seasonId: string,
+  clubId: string,
+  active: boolean,
+  engine: number,
+  scheduledAt: number | undefined,
+  lineupPolicy: LineupPolicy | undefined,
+  workload: ReturnType<typeof recentLineupWorkload> | undefined,
+) {
+  return {
+    ...(active && { recentPitches: recentPitching(database, clubId) }),
+    ...(engine >= 7 && {
+      pitcherBatting: pitcherBattingExperience(database, clubId),
+      nonDhHome:
+        (
+          JSON.parse(
+            readSeason(database, roster.team.leagueId)?.rules ?? '{}',
+          ) as Partial<LeagueRules>
+        ).designatedHitter === false,
+    }),
+    ...(lineupPolicy && { lineupWorkload: workload }),
+    ...(lineupPolicy?.rotation && {
+      rotationWorkload: readRotationWorkload(
+        database,
+        clubId,
+        seasonId,
+        lineupPolicy.rotation,
+        scheduledAt,
+      ),
+    }),
   };
 }

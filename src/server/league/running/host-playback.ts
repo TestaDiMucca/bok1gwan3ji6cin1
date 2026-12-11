@@ -10,7 +10,7 @@ import {
   creditCompletedContracts,
   pendingContractSeasons,
 } from '#server/offseason/finance/ordinals';
-import { createWriteQueue } from '#server/storage/write-queue';
+import { createWriteQueue, type WriteStatement } from '#server/storage/write-queue';
 import { startScrubRunner } from '#server/scrub/runtime/runner';
 import {
   applyScrubWrite,
@@ -183,11 +183,23 @@ export function createHostPlayback(
     else inTransaction(database, () => applyOffseasonWrite(database, command));
   }
 
+  async function writeManagerPlan(statement: WriteStatement) {
+    await scrubReady;
+    if (writer) await writer.write([statement]);
+    else
+      inTransaction(database, () => {
+        const { changes } = database.prepare(statement.sql).run(...statement.values);
+        if (statement.expectChanges !== undefined && changes !== statement.expectChanges)
+          throw new Error('The manager plan changed before it could be saved.');
+      });
+  }
+
   return {
     directory,
     scrubReady,
     scrubFailed: () => scrub?.failed() ?? false,
     writeOffseason,
+    writeManagerPlan,
     now,
     writePublication: async (command: PublicationWrite) => {
       await scrubReady;

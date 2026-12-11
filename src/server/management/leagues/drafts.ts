@@ -1,8 +1,11 @@
+import { interleagueSlots } from '#server/league/scheduling/fixture-slots';
 import { verifyMonthlyReadiness } from '#server/offseason/windows/monthly-readiness';
 import { rebaseCityBudget } from '#server/offseason/finance/city-budget';
+import { parkForTeam } from '#server/cities/parks/repository';
 import { readOffseason } from '#server/offseason/windows/repository';
 import { cityCanHost } from '#models/league/classification';
-import { recurringSeasonMonth } from '#simulation/league/calendar';
+import { recurringIsleSeasonDate, recurringSeasonMonth } from '#simulation/league/calendar';
+import { isEligibleIsles, normalizeSeasonOptions } from '#helpers/league-season-eligibility';
 import { randomUUID } from 'node:crypto';
 import { clubManagerOptions, freezeSeasonManagers } from '#server/league/managers/assignments';
 import type { DatabaseSync } from 'node:sqlite';
@@ -81,8 +84,26 @@ export function readDraft(db: DatabaseSync, id: string): DraftRecord {
   if (row)
     return {
       revision: Number(row.revision),
-      draft: JSON.parse(String(row.configuration)) as SeasonDraft,
+      draft: normalizeDraft(JSON.parse(String(row.configuration)) as SeasonDraft),
     };
+  return { revision: 0, draft: normalizeDraft(initialDraft(db, id)) };
+}
+
+function normalizeDraft(draft: SeasonDraft): SeasonDraft {
+  const options = normalizeSeasonOptions(
+    draft.divisions.map(({ teams }) => teams.length),
+    draft.preset,
+    draft.mode,
+    Boolean(draft.partner),
+  );
+  return {
+    ...draft,
+    ...options,
+    openingDate: options.mode === 'real-time' ? draft.openingDate : '',
+  };
+}
+
+function initialDraft(db: DatabaseSync, id: string): SeasonDraft {
   managedLeague(db, id);
   const season = readSeason(db, id);
   const cities = db.prepare('SELECT city_id FROM teams WHERE id=?');
@@ -94,18 +115,16 @@ export function readDraft(db: DatabaseSync, id: string): DraftRecord {
       cityId: String(cities.get(team.id)?.city_id ?? ''),
     })),
   }));
-  return {
-    revision: 0,
-    draft: {
-      divisions,
-      seed: season?.mode === 'monthly' ? season.seed : 2000,
-      preset: season?.preset ?? 'full',
-      mode: season?.mode ?? 'constant',
-      openingDate: season?.mode === 'real-time' ? (season.openingDate ?? '') : '',
-      partner: partnerLeague(db, season?.partnerSeasonId),
-      rules: season ? (JSON.parse(season.rules) as LeagueRules) : defaultLeagueRules,
-    },
+  const initialDraft: SeasonDraft = {
+    divisions,
+    seed: season?.mode === 'monthly' ? season.seed : 2000,
+    preset: season?.preset ?? 'full',
+    mode: season?.mode ?? 'constant',
+    openingDate: season?.mode === 'real-time' ? (season.openingDate ?? '') : '',
+    partner: partnerLeague(db, season?.partnerSeasonId),
+    rules: season ? (JSON.parse(season.rules) as LeagueRules) : defaultLeagueRules,
   };
+  return initialDraft;
 }
 
 function partnerLeague(db: DatabaseSync, seasonId: string | null | undefined) {
@@ -195,9 +214,17 @@ export function addDraftDivision(db: DatabaseSync, id: string, input: unknown) {
     if (row.revision !== current.revision) conflict();
     if (current.draft.divisions.length >= 4) invalid('A league can have at most four divisions.');
     const division = { id: randomUUID(), name: validateText(row.name, 'division name'), teams: [] };
+    const divisions = [...current.draft.divisions, division];
+    const options = normalizeSeasonOptions(
+      divisions.map(({ teams }) => teams.length),
+      current.draft.preset,
+      current.draft.mode,
+      Boolean(current.draft.partner),
+    );
     return writeDraft(db, id, current.revision, {
       ...current.draft,
-      divisions: [...current.draft.divisions, division],
+      divisions,
+      ...options,
     });
   });
 }
@@ -208,20 +235,27 @@ export function saveDraft(db: DatabaseSync, id: string, value: unknown) {
   const mode = config.mode as SchedulingMode;
   if (mode !== 'constant' && mode !== 'monthly' && mode !== 'real-time')
     invalid('Choose a scheduling mode.');
-  if (config.preset !== 'full' && config.preset !== 'short') invalid('Choose a season length.');
+  if (config.preset !== 'full' && config.preset !== 'short' && config.preset !== 'quarter')
+    invalid('Choose a season length.');
   const seed = Number(config.seed);
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
     invalid('Seed must be an unsigned 32-bit integer.');
   const partner = config.partner === '' ? '' : validateText(config.partner, 'partner league ID');
   if (partner === id) invalid('Choose another league as the interleague partner.');
-  const draft: SeasonDraft = {
-    divisions: parseDivisions(db, id, config.divisions),
-    seed,
+  const divisions = parseDivisions(db, id, config.divisions);
+  const options = normalizeSeasonOptions(
+    divisions.map(({ teams }) => teams.length),
+    config.preset as SeasonDraft['preset'],
     mode,
-    preset: config.preset,
+    Boolean(partner),
+  );
+  const draft: SeasonDraft = {
+    divisions,
+    seed,
+    ...options,
     partner,
     openingDate:
-      typeof config.openingDate === 'string' && mode === 'real-time'
+      typeof config.openingDate === 'string' && options.mode === 'real-time'
         ? config.openingDate.trim()
         : '',
     rules: parseRules(config.rules),
@@ -271,11 +305,18 @@ function seasonOpeningDate(
   if (openingOverride !== undefined) return openingOverride;
   if (draft.mode !== 'monthly') return draft.openingDate;
   const previous = league.season ? readSeason(db, league.id, league.season) : undefined;
-  return recurringSeasonMonth(
-    now,
-    timeZone,
-    previous?.mode === 'monthly' ? previous.openingDate : undefined,
-  );
+  if (
+    draft.preset === 'quarter' &&
+    isEligibleIsles(draft.divisions.map(({ teams }) => teams.length))
+  )
+    return recurringIsleSeasonDate(
+      now,
+      timeZone,
+      previous?.mode === 'monthly' ? previous.openingDate : undefined,
+    );
+  const previousMonth =
+    previous?.mode === 'monthly' ? previous.openingDate?.slice(0, 7) : undefined;
+  return recurringSeasonMonth(now, timeZone, previousMonth);
 }
 
 function prepare(
@@ -289,46 +330,19 @@ function prepare(
   const number = (league.season ?? 0) + 1;
   const calendarTimeZone = readWorld(db).timeZone;
   const openingDate = seasonOpeningDate(db, league, draft, now, calendarTimeZone, openingOverride);
+  const monthlyCalendar = monthlyCalendarFor(draft);
   try {
     validateCalendarOptions({
       ...draft,
       openingDate: openingDate || undefined,
+      monthlyCalendar,
       calendarTimeZone,
     });
   } catch (error) {
     invalid(error instanceof Error ? error.message : 'Invalid calendar.');
   }
-  const team = db.prepare('SELECT id,name,abbreviation FROM teams WHERE id=?');
-  const divisions: LeagueDivision[] = draft.divisions.map(({ id, name, teams }) => ({
-    id,
-    name,
-    teams: teams.map(({ id, cityId }) => {
-      const club = team.get(id);
-      const city = readCity(db, cityId);
-      if (!club || !city) invalid('Each club needs a city and a complete roster.');
-      if (!cityCanHost(league.classification ?? 'sun', city.hostTier))
-        invalid('Each club needs a city eligible to host this classification before publication.');
-      return {
-        id,
-        name: String(club.name),
-        abbreviation: String(club.abbreviation),
-        location: city.name,
-        timeZone: calendarTimeZone,
-        leagueId: league.id,
-      };
-    }),
-  }));
-  const clubCount = divisions.reduce((total, division) => total + division.teams.length, 0);
-  if (
-    divisions.length < 1 ||
-    divisions.length > 4 ||
-    divisions.some(({ teams }) => teams.length === 0) ||
-    clubCount < 4 ||
-    clubCount > 24 ||
-    clubCount % 2 !== 0
-  ) {
-    invalid('Use one to four nonempty divisions and an even total of 4 to 24 clubs.');
-  }
+  const divisions = prepareDivisions(db, league, draft, calendarTimeZone);
+  validateSeasonDraft(divisions, draft);
   return {
     league,
     draft,
@@ -344,9 +358,9 @@ function prepare(
       rules: JSON.stringify({
         ...draft.rules,
         playoffSeeding: 'wins',
-        ...playoffRules(divisions.length, clubCount),
+        ...playoffRules(divisions),
         disengagementLimit: 2,
-        ...(draft.mode === 'monthly' && { monthlyCalendar: 'recurring-v1' }),
+        ...(monthlyCalendar && { monthlyCalendar }),
       }),
       ...currentSeasonEngine,
       mode: draft.mode,
@@ -358,10 +372,71 @@ function prepare(
   };
 }
 
-function playoffRules(divisions: number, clubs: number) {
+function prepareDivisions(
+  db: DatabaseSync,
+  league: ManagedLeague,
+  draft: SeasonDraft,
+  calendarTimeZone: string,
+): LeagueDivision[] {
+  const team = db.prepare('SELECT id,name,abbreviation FROM teams WHERE id=?');
+  const currentPlacement = db.prepare('SELECT city_id,park_id FROM teams WHERE id=?');
+  const parkCity = db.prepare('SELECT city_id FROM world_parks WHERE id=?');
+  return draft.divisions.map(({ id, name, teams }) => ({
+    id,
+    name,
+    teams: teams.map(({ id, cityId }) => {
+      const club = team.get(id);
+      const city = readCity(db, cityId);
+      if (!club || !city) invalid('Each club needs a city and a complete roster.');
+      const current = currentPlacement.get(id);
+      if (current?.city_id === cityId) {
+        const venue = current.park_id ? parkCity.get(current.park_id) : undefined;
+        if (venue?.city_id !== cityId)
+          invalid('Assign this club to a park in its city before publication.');
+      }
+      if (!cityCanHost(league.classification ?? 'sun', city.hostTier))
+        invalid('Each club needs a city eligible to host this classification before publication.');
+      return {
+        id,
+        name: String(club.name),
+        abbreviation: String(club.abbreviation),
+        location: city.name,
+        timeZone: calendarTimeZone,
+        leagueId: league.id,
+      };
+    }),
+  }));
+}
+
+function validateSeasonDraft(divisions: readonly LeagueDivision[], draft: SeasonDraft) {
+  const sizes = divisions.map(({ teams }) => teams.length);
+  const clubCount = sizes.reduce((total, size) => total + size, 0);
+  const options = normalizeSeasonOptions(sizes, draft.preset, draft.mode, Boolean(draft.partner));
+  if (divisions.length < 1 || divisions.length > 4)
+    invalid('Use a supported season format for one to four nonempty divisions and 4 to 24 clubs.');
+  if (sizes.some((size) => size === 0))
+    invalid('Use a supported season format for one to four nonempty divisions and 4 to 24 clubs.');
+  if (clubCount < 4 || clubCount > 24)
+    invalid('Use a supported season format for one to four nonempty divisions and 4 to 24 clubs.');
+  if (clubCount % 2 !== 0 && !(isEligibleIsles(sizes) && clubCount === 5))
+    invalid('Use a supported season format for one to four nonempty divisions and 4 to 24 clubs.');
+  if (options.preset !== draft.preset || options.mode !== draft.mode)
+    invalid('Use a supported season format for one to four nonempty divisions and 4 to 24 clubs.');
+}
+
+function playoffRules(divisions: readonly LeagueDivision[]) {
+  const isles = isEligibleIsles(divisions.map(({ teams }) => teams.length));
   return {
-    playoffFormat: divisions === 1 && clubs === 4 ? 'single-division-final-three' : undefined,
+    playoffFormat: isles ? 'single-division-final-three' : undefined,
   };
+}
+
+function monthlyCalendarFor(draft: SeasonDraft) {
+  if (draft.mode !== 'monthly') return undefined;
+  const sizes = draft.divisions.map(({ teams }) => teams.length);
+  if (draft.preset === 'quarter' && isEligibleIsles(sizes)) return 'isle-weekly-v1';
+  if (draft.preset === 'full' && isEligibleIsles(sizes) && sizes[0] === 5) return 'isle-full-v1';
+  return 'recurring-v1';
 }
 
 function interleagueDivisions(divisions: readonly LeagueDivision[]) {
@@ -438,19 +513,24 @@ export function previewDraft(
       ),
     ),
   );
+  const previewGames = second
+    ? interleagueSlots(games as ReturnType<typeof generateInterleagueSchedule>).map(
+        ({ game, homeSlot }) => ({ ...game, calendarSlot: homeSlot }),
+      )
+    : games.map((game) => ({ ...game, calendarSlot: game.slot }));
   return {
     games: games.length,
     slates: total,
     ready: calendars.every(({ league }) => league.canPublish),
     partner: second?.league.name,
-    preview: games.slice(0, 10).map(({ awayId, homeId, slate }) => {
+    preview: previewGames.slice(0, 10).map(({ awayId, homeId, slate, calendarSlot }) => {
       const home = clubs.get(homeId)!;
       return {
         slate,
         away: clubs.get(awayId)!.name,
         home: home.name,
         timeZone: home.timeZone,
-        scheduledAt: calendarGameStart(home.season, slate, home.timeZone!, total),
+        scheduledAt: calendarGameStart(home.season, slate, home.timeZone!, total, calendarSlot),
       };
     }),
   };
@@ -539,14 +619,15 @@ function insertSeason(db: DatabaseSync, { season, draft, divisions }: DraftSeaso
     season.openingDate,
   );
   db.prepare(
-    `INSERT INTO seasons (id,league_id,number,seed,preset,rules,tuning_profile,engine,scorer_version,scheduling_mode,opening_date,calendar_time_zone,published_at,display_name,abbreviation)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO seasons (id,league_id,number,seed,preset,preset_override,rules,tuning_profile,engine,scorer_version,scheduling_mode,opening_date,calendar_time_zone,published_at,display_name,abbreviation)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   ).run(
     season.id,
     season.leagueId,
     season.number,
     season.seed,
-    season.preset,
+    season.preset === 'quarter' ? 'full' : season.preset,
+    season.preset === 'quarter' ? 'quarter' : null,
     season.rules,
     season.tuningProfile,
     season.engine,
@@ -564,14 +645,24 @@ function insertSeason(db: DatabaseSync, { season, draft, divisions }: DraftSeaso
   const insertDivision = db.prepare('INSERT INTO season_divisions VALUES (?,?,?,?)');
   const insertClub = db.prepare('INSERT INTO season_clubs VALUES (?,?,?,?,?)');
   const updateClub = db.prepare(
-    'UPDATE teams SET location=?,time_zone=?,city_id=?,revision=revision+1 WHERE id=?',
+    'UPDATE teams SET location=?,time_zone=?,city_id=?,park_id=?,revision=revision+1 WHERE id=?',
   );
+  const currentPlacement = db.prepare('SELECT city_id,park_id FROM teams WHERE id=?');
   divisions.forEach(({ id, name, teams }, division) => {
     insertDivision.run(season.id, id, name, division);
     teams.forEach(({ id: teamId, location, timeZone }, index) => {
       insertClub.run(season.id, id, teamId, index, timeZone ?? season.calendarTimeZone);
-      const oldCityId = db.prepare('SELECT city_id FROM teams WHERE id=?').get(teamId)?.city_id;
+      const current = currentPlacement.get(teamId);
+      const oldCityId = current?.city_id;
       const newCityId = draft.divisions[division].teams[index].cityId;
+      const venue = parkForTeam(
+        db,
+        newCityId,
+        `${location} Ballpark`,
+        managedLeague(db, season.leagueId).classification ?? 'sun',
+        teamId,
+        oldCityId === newCityId && typeof current?.park_id === 'string' ? current.park_id : null,
+      );
       if (oldCityId && newCityId && oldCityId !== newCityId) {
         const oldCity = readCity(db, String(oldCityId));
         const newCity = readCity(db, newCityId);
@@ -585,12 +676,7 @@ function insertSeason(db: DatabaseSync, { season, draft, divisions }: DraftSeaso
           );
         }
       }
-      updateClub.run(
-        location,
-        timeZone ?? season.calendarTimeZone,
-        draft.divisions[division].teams[index].cityId,
-        teamId,
-      );
+      updateClub.run(location, timeZone ?? season.calendarTimeZone, newCityId, venue.id, teamId);
     });
   });
 }

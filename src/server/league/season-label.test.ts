@@ -41,6 +41,10 @@ it('uses the opening month for monthly season labels', () => {
       openingDate: '2027-01',
     }).name,
   ).toBe("Jan '27 Season");
+  expect(generateSeasonName('monthly-1', 42, 'monthly', '2027-01-08')).toEqual({
+    name: "Jan '27 Season",
+    abbreviation: 'JAN27',
+  });
 });
 
 it('uses the opening year for real-time season labels', () => {

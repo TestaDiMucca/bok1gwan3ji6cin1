@@ -34,7 +34,7 @@ it('moves a pending season and simulates only games through the fixed cutoff, in
         slatePauseMs: 0,
       });
     expect(await advance(firstDay)).toBe(0);
-    expect(await advance(first)).toBe(5);
+    expect(await advance(first)).toBe(2);
     const retry = prepareCatchUp(db, 'continental', 'continental-1', first);
     expect(retry.cutoff).toBe(firstDay);
     expect(await advance(first)).toBe(0);

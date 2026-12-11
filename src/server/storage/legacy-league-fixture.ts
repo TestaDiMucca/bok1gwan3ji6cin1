@@ -1,17 +1,23 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { generateLeague } from '#server/seeding/league';
+import { generateLeague, type LeagueSeedOptions } from '#server/seeding/league';
 import { insertRosterPlayers } from '#server/seeding/players/store-roster';
 import { generateRegularSchedule } from '#simulation/league/regular-schedule';
 
-export function seedLegacyLeague(database: DatabaseSync, seed: number) {
-  const league = generateLeague({ seed, preset: 'short' });
+export function seedLegacyLeague(
+  database: DatabaseSync,
+  seed: number,
+  leagueId?: LeagueSeedOptions['league'],
+) {
+  const league = generateLeague({ seed, preset: 'short', league: leagueId });
   const { id, number, preset, rules } = league.season;
   database.prepare('INSERT INTO leagues VALUES (?, ?)').run(league.id, league.name);
   database
     .prepare('INSERT INTO seasons VALUES (?, ?, ?, ?, ?, ?, ?, 1)')
     .run(id, league.id, number, seed, preset, JSON.stringify(rules), 'standard-v1');
   const insertDivision = database.prepare('INSERT INTO divisions VALUES (?, ?, ?, ?)');
-  const insertTeam = database.prepare('INSERT INTO teams VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  const insertTeam = database.prepare(
+    'INSERT INTO teams (id,division_id,ordinal,name,location,abbreviation,park,style) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+  );
   for (const [divisionIndex, { id, name, teams }] of league.divisions.entries()) {
     insertDivision.run(id, league.id, name, divisionIndex + 1);
     for (const [index, team] of teams.entries()) {

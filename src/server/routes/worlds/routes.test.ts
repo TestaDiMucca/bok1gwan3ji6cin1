@@ -308,6 +308,17 @@ it('returns a safe SVG preview with the location of an invalid land intersection
   }
 });
 
+it('reports normal application status by default', async () => {
+  const app = buildApp();
+  try {
+    const status = await app.inject('/api/status');
+    expect(status.json()).toEqual({ maintenanceMode: false });
+    expect(status.headers['cache-control']).toBe('no-store');
+  } finally {
+    await app.close();
+  }
+});
+
 it('starts maintenance mode without advancing games or changing the saved world state', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'world-maintenance-mode-'));
   setup(directory);
@@ -318,6 +329,9 @@ it('starts maintenance mode without advancing games or changing the saved world 
   });
   try {
     await app.ready();
+    const status = await app.inject('/api/status');
+    expect(status.json()).toEqual({ maintenanceMode: true });
+    expect(status.headers['cache-control']).toBe('no-store');
     expect((await app.inject('/api/worlds')).json()[0].status).toBe('running');
     expect((await app.inject('/api/league')).json().season.progress.state).toBe('paused');
     expect((await app.inject({ method: 'POST', url: '/api/exhibition/start' })).statusCode).toBe(

@@ -47,6 +47,7 @@ it('serves an empty league, then reads the same roster after setup reruns and ho
     const finalSlate = (await app.inject(finalSlateUrl)).json<LeagueSlate>();
     expect(finalSlate.games).toHaveLength(5);
     expect((await app.inject('/api/league/schedule?slate=163')).statusCode).toBe(404);
+    expect((await app.inject('/api/league/schedule/calendar')).json()).toEqual({ games: [] });
     expect((await app.inject('/api/league/schedule?slate=2.5')).statusCode).toBe(400);
     const path = `/api/league/teams/${league.divisions[0].teams[0].id}`;
     const team = (await app.inject(path)).json<LeagueTeamDetail>();

@@ -4,6 +4,15 @@ import { registerPublicationRoutes } from '#server/routes/management/publication
 import { previewPublication } from '#server/management/publication/options';
 import { checkPublicationPreview } from '#server/management/publication/preview';
 import { saveRegion } from '#server/cities/regions/regions';
+import {
+  assignTeamToPark,
+  createPark,
+  deletePark,
+  readAllParks,
+  readCityTeams,
+  readParks,
+  savePark,
+} from '#server/cities/parks/repository';
 import { addSetupPlayer } from '#server/management/players/team-setup';
 import { registerManagerManagement } from './managers.ts';
 import { registerArtworkManagement } from './artwork.ts';
@@ -11,6 +20,10 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
 import type { HostPlayback } from '#server/league/running/host-playback';
 import { activity } from '#server/management/accounts';
+import { readSeasonManager } from '#server/league/managers/assignments';
+import { readTeamRoster } from '#server/league/repository';
+import { resetManagerWorkingPlan } from '#server/league/managers/strategy/repository';
+import type { ManagerWorkingPlan } from '#models/league/manager-strategy';
 import {
   createManagedLeague,
   createManagedTeam,
@@ -53,6 +66,7 @@ import { registerEditorAuth, requireSession } from './auth.ts';
 import { registerWorldAdministration } from './admin.ts';
 
 type Params = { id: string };
+type ParkParams = { id: string; parkId: string };
 type PlayerParams = { id: string; player: string };
 
 export function registerManagement(
@@ -91,7 +105,7 @@ export function registerManagement(
     registerLeagues(scope, db, host);
     registerOffseason(scope, db, host);
     registerPublicationRoutes(scope, db, host);
-    registerClubs(scope, db);
+    registerClubs(scope, db, host);
     registerPlayerDirectory(scope, db);
     registerManagerManagement(scope, db);
   });
@@ -136,7 +150,7 @@ function registerWorld(app: FastifyInstance, db: DatabaseSync) {
     requireSession(db, req, true);
     const city = readCity(db, req.params.id);
     if (!city) return reply.code(404).send({ error: 'City not found.' });
-    return { city };
+    return { city, parks: readParks(db, city.id), teams: readCityTeams(db, city.id) };
   });
   app.post(`${path}/cities`, (req) => {
     const { account } = requireSession(db, req, true);
@@ -155,6 +169,31 @@ function registerWorld(app: FastifyInstance, db: DatabaseSync) {
     deleteCity(db, req.params.id, Number(object(req.body).revision));
     activity(db, account.username, 'Deleted city', req.params.id);
     return reply.code(204).send();
+  });
+  app.post<{ Params: Params }>(`${path}/cities/:id/parks`, (req, reply) => {
+    const { account } = requireSession(db, req, true);
+    const park = createPark(db, req.params.id, req.body);
+    activity(db, account.username, 'Created park', `${park.name} · ${req.params.id}`);
+    return reply.code(201).send(park);
+  });
+  app.put<{ Params: ParkParams }>(`${path}/cities/:id/parks/:parkId`, (req) => {
+    const { account } = requireSession(db, req, true);
+    const park = savePark(db, req.params.id, req.params.parkId, req.body);
+    activity(db, account.username, 'Updated park', park.name);
+    return park;
+  });
+  app.delete<{ Params: ParkParams }>(`${path}/cities/:id/parks/:parkId`, (req, reply) => {
+    const { account } = requireSession(db, req, true);
+    deletePark(db, req.params.id, req.params.parkId, Number(object(req.body).revision));
+    activity(db, account.username, 'Deleted park', req.params.parkId);
+    return reply.code(204).send();
+  });
+  app.post<{ Params: ParkParams }>(`${path}/cities/:id/parks/:parkId/teams`, (req) => {
+    const { account } = requireSession(db, req, true);
+    const body = object(req.body);
+    assignTeamToPark(db, req.params.id, req.params.parkId, body);
+    activity(db, account.username, 'Assigned team to park', String(body.teamId));
+    return { ok: true };
   });
 }
 
@@ -178,6 +217,7 @@ function registerLeagues(app: FastifyInstance, db: DatabaseSync, host: HostPlayb
       draft: readDraft(db, id),
       clubs: managedTeams(db, id),
       cities: readWorld(db).cities,
+      parks: readAllParks(db),
       compatible: compatibleLeagueDraft(db, id),
     };
   });
@@ -251,7 +291,7 @@ function registerLeagues(app: FastifyInstance, db: DatabaseSync, host: HostPlayb
   });
 }
 
-function registerClubs(app: FastifyInstance, db: DatabaseSync) {
+function registerClubs(app: FastifyInstance, db: DatabaseSync, host: HostPlayback) {
   const path = '/api/manage/teams/:id';
   app.get<{ Params: Params }>(path, (req) => {
     requireSession(db, req);
@@ -263,15 +303,18 @@ function registerClubs(app: FastifyInstance, db: DatabaseSync) {
         .prepare(
           `SELECT m.id,m.name FROM season_managers a
         JOIN seasons s ON s.id=a.season_id JOIN managers m ON m.id=a.manager_id
-        WHERE a.team_id=? AND s.schedule_published=1 ORDER BY s.number DESC LIMIT 1`,
+        WHERE a.team_id=? AND s.id=(
+          SELECT id FROM seasons WHERE league_id=? AND schedule_published=1 ORDER BY number DESC LIMIT 1
+        )`,
         )
-        .get(team.id),
+        .get(team.id, team.leagueId),
       players: managedPlayers(db, team.id),
       draftRevision: draft.revision,
       draftManager: draft.draft.divisions
         .flatMap(({ teams }) => teams)
         .find(({ id }) => id === team.id)?.managerId,
       cities: readWorld(db).cities,
+      parks: readAllParks(db),
       draftDivisions: draft.draft.divisions.map(({ id, name }) => ({ id, name })),
       draftDivision: draft.draft.divisions.find(({ teams }) =>
         teams.some(({ id }) => id === team.id),
@@ -286,6 +329,10 @@ function registerClubs(app: FastifyInstance, db: DatabaseSync) {
     const team = saveManagedTeam(db, req.params.id, req.body);
     activity(db, account.username, 'Updated club', team.name);
     return team;
+  });
+  app.post<{ Params: Params }>(`${path}/manager-plan/reset`, async (req) => {
+    const { account } = requireSession(db, req);
+    return resetClubManagerPlan(db, host, req.params.id, account.username);
   });
   app.delete<{ Params: Params }>(path, (req) => {
     const { account } = requireSession(db, req);
@@ -336,4 +383,49 @@ function registerClubs(app: FastifyInstance, db: DatabaseSync) {
     activity(db, account.username, 'Retired or replaced player', req.params.player);
     return players;
   });
+}
+
+async function resetClubManagerPlan(
+  db: DatabaseSync,
+  host: HostPlayback,
+  teamId: string,
+  username: string,
+) {
+  const team = managedTeam(db, teamId);
+  const season = db
+    .prepare(
+      'SELECT id FROM seasons WHERE league_id=? AND schedule_published=1 ORDER BY number DESC LIMIT 1',
+    )
+    .get(team.leagueId) as { id: string } | undefined;
+  if (!season) conflict('This club has no active published season.');
+  const manager = readSeasonManager(db, season.id, team.id);
+  if (!manager) conflict('Assign a manager in the active season before resetting the plan.');
+  const roster = readTeamRoster(db, team.id);
+  if (!roster) conflict('This club has no active roster to use as a baseline.');
+  const row = db
+    .prepare('SELECT plan FROM manager_working_plans WHERE season_id=? AND team_id=?')
+    .get(season.id, team.id) as { plan: string } | undefined;
+  const previous = row ? (JSON.parse(row.plan) as ManagerWorkingPlan) : undefined;
+  const reset = resetManagerWorkingPlan(roster, manager, previous);
+  const plan = JSON.stringify(reset);
+  await host.writeManagerPlan(
+    row
+      ? {
+          sql: 'UPDATE manager_working_plans SET plan=? WHERE season_id=? AND team_id=? AND plan=?',
+          values: [plan, season.id, team.id, row.plan],
+        }
+      : {
+          sql: 'INSERT INTO manager_working_plans(season_id,team_id,plan) VALUES(?,?,?) ON CONFLICT DO NOTHING',
+          values: [season.id, team.id, plan],
+        },
+  );
+  const current = db
+    .prepare('SELECT plan FROM manager_working_plans WHERE season_id=? AND team_id=?')
+    .get(season.id, team.id) as { plan: string } | undefined;
+  if (!current) conflict('The manager plan changed before it could be reset. Try again.');
+  const currentPlan = JSON.parse(current.plan) as ManagerWorkingPlan;
+  if (currentPlan.workingRevision !== reset.workingRevision)
+    conflict('The manager plan changed before it could be reset. Try again.');
+  activity(db, username, 'Reset manager plan', team.name);
+  return { reset: true };
 }

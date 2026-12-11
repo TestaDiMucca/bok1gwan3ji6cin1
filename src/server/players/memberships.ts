@@ -4,6 +4,8 @@ import { changeMembershipContract, type ContractTerms } from '#server/offseason/
 import type { DatabaseSync } from 'node:sqlite';
 import { inTransaction } from '#server/storage/database';
 import { conflict, missing } from '#server/management/errors';
+import { rosterMoveMetadata } from './roster-movement.ts';
+import { recordTemporaryEvent } from '#server/temporary-events/repository';
 
 /** Membership changes keep the person, profile and injury clock intact. Slot legality remains a caller responsibility. */
 export function associatePlayer(
@@ -21,7 +23,9 @@ export function associatePlayer(
     if (teamId && (!Number.isSafeInteger(slot) || slot! < 1))
       conflict('Choose a valid roster slot.');
     const previous = db
-      .prepare('SELECT team_id FROM player_memberships WHERE player_id=? AND ended_at IS NULL')
+      .prepare(
+        'SELECT team_id,role,slot FROM player_memberships WHERE player_id=? AND ended_at IS NULL',
+      )
       .get(playerId);
     const previousTeam = previous?.team_id ?? null;
     if (previousTeam === teamId) return;
@@ -43,8 +47,37 @@ export function associatePlayer(
       db.prepare(
         'INSERT INTO player_memberships(player_id,team_id,role,slot,started_at) VALUES(?,?,?,?,?)',
       ).run(playerId, teamId, player.role, slot!, now);
+    recordMembershipRosterMove(db, playerId, player.role, previous, teamId, slot!, now);
     db.prepare('UPDATE players SET revision=revision+1 WHERE id=?').run(playerId);
     db.prepare('UPDATE teams SET revision=revision+1 WHERE id IN (?,?)').run(previousTeam, teamId);
   };
   return db.isTransaction ? change() : inTransaction(db, change);
+}
+
+function recordMembershipRosterMove(
+  database: DatabaseSync,
+  playerId: string,
+  role: unknown,
+  previous: Record<string, unknown> | undefined,
+  teamId: string | null,
+  slot: number,
+  now: number,
+) {
+  if (!previous || typeof previous.team_id !== 'string' || !teamId) return;
+  if (role !== 'batter' && role !== 'pitcher')
+    throw new Error(`Invalid roster role for player ${playerId}.`);
+  const metadata = rosterMoveMetadata(role, Number(previous.slot), slot);
+  if (!metadata) return;
+  recordTemporaryEvent(
+    database,
+    {
+      ownerType: 'team',
+      ownerId: teamId,
+      subjectType: 'player',
+      subjectId: playerId,
+      eventType: 'roster-move',
+      metadata,
+    },
+    now,
+  );
 }

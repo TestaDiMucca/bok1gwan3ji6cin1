@@ -43,6 +43,7 @@ function reviewClub(
   const innings = played ? playedInnings(result) : 0;
   const won =
     played && !result.forfeit && result[side].runs > result[side === 'away' ? 'home' : 'away'].runs;
+  const managerLeadership = team.managerStrategy?.policy.game?.leadershipRecovery ?? 0;
   const extended = frozen.fixture.differentiation?.quirks
     ? frozen.tuning.v3?.extendedQuirks
     : undefined;
@@ -54,7 +55,14 @@ function reviewClub(
           state,
           innings,
           appeared.has(id),
-          teammateLeadership(players, appeared, id, Boolean(extended && won)),
+          Math.max(
+            0,
+            Math.min(
+              1,
+              teammateLeadership(players, appeared, id, Boolean(extended && won)) +
+                (id === 'team' ? 0 : managerLeadership),
+            ),
+          ),
         ),
         players.find((player) => player.id === id),
         frozen.fixture.seed,

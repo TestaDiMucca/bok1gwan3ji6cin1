@@ -71,6 +71,62 @@ it('drains a warming game, stays paused through restart and preserves its remain
   }
 });
 
+it.each([
+  { mode: 'constant' as const, randomValue: 0, gap: 60000 },
+  { mode: 'constant' as const, randomValue: 1 - Number.EPSILON, gap: 300000 },
+  { mode: 'monthly' as const, randomValue: 0, gap: 0 },
+])(
+  'staggers new $mode game starts within the configured range',
+  async ({ mode, randomValue, gap }) => {
+    const directory = mkdtempSync(join(tmpdir(), 'baseball-start-stagger-'));
+    let host: ReturnType<typeof createHostPlayback> | undefined;
+    const random = vi.spyOn(Math, 'random').mockReturnValue(randomValue);
+    try {
+      using db = openLeagueDatabase(directory);
+      initializeLeague(db, { seed: 82, preset: 'short', mode });
+      db.exec('UPDATE scheduled_games SET scheduled_at=NULL');
+      let time = 0;
+      const pacing = {
+        pitchMs: 2000,
+        slatePauseMs: 30000,
+        now: () => time,
+        wait: (ms: number, signal: AbortSignal) => sleep(Math.min(ms, 2), undefined, { signal }),
+      };
+      const readStarts = () =>
+        db
+          .prepare(
+            `SELECT r.stage_until AS deadline FROM scheduled_games g
+           JOIN league_game_runs r ON r.game_id=g.id
+           WHERE g.slate=1 AND r.stage='warming' ORDER BY g.season_id,g.slot`,
+          )
+          .all() as { deadline: number }[];
+      const errors: unknown[] = [];
+      const startHost = () =>
+        createHostPlayback(db, directory, pacing, 1500, (error) => errors.push(error));
+      host = startHost();
+      await vi.waitFor(() => expect(readStarts().length).toBeGreaterThan(1));
+
+      const deadlines = readStarts().map(({ deadline }) => deadline);
+      expect(deadlines[0]).toBe(10000);
+      expect(deadlines.slice(1).map((deadline, index) => deadline - deadlines[index]!)).toEqual(
+        Array.from({ length: deadlines.length - 1 }, () => gap),
+      );
+      const randomCalls = random.mock.calls.length;
+      await host.close();
+      time = 5000;
+      host = startHost();
+      await sleep(10);
+      expect(readStarts().map(({ deadline }) => deadline)).toEqual(deadlines);
+      expect(random).toHaveBeenCalledTimes(randomCalls);
+      expect(errors).toEqual([]);
+    } finally {
+      await host?.close();
+      random.mockRestore();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+);
+
 it('uses the resume instant for dated catch-up without shifting published starts', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-dated-resume-'));
   let host: ReturnType<typeof createHostPlayback> | undefined;

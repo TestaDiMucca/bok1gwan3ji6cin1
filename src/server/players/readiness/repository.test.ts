@@ -25,7 +25,7 @@ it('initializes class readiness through roster storage without altering raw prof
       classification,
     );
     db.exec(
-      "INSERT INTO divisions VALUES('d','l','D',1); INSERT INTO teams(id,division_id,ordinal,name,location,abbreviation,park,style) VALUES('stable','d',1,'T','C','TT','P','balanced')",
+      "INSERT INTO divisions VALUES('d','l','D',1); INSERT INTO teams(id,division_id,ordinal,name,location,abbreviation,style) VALUES('stable','d',1,'T','C','TT','balanced')",
     );
     insertRosterPlayers(db, 'stable', roster.lineup, roster.rotation, roster.bench, roster.bullpen);
     snapshots.push(db.prepare('SELECT id,player FROM players ORDER BY id').all());

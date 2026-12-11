@@ -12,6 +12,7 @@ export const foreignPlaces: Record<GenerationLocale, readonly string[]> = {
   ko: ['Cheongha', 'Sanmae', 'Haneul', 'Nokcheon'],
   vi: ['An Bình', 'Tân Phú', 'Bình Minh', 'Thanh Sơn'],
   zh: ['Qingshan', 'Haiwan', 'Songlin', 'Minghe'],
+  ru: ['Сосновка', 'Берёзовка', 'Новолесск', 'Озёрный'],
   fi: ['Koivula', 'Järvilahti', 'Mäntylä', 'Kallioniemi'],
   'yue-HK': ['Ching Wan', 'Shek Lam', 'Hoi Shan', 'Pak Tin'],
   'yue-MO': ['Nam Wan', 'Chuk Lam', 'San Hoi', 'Ching Ho'],

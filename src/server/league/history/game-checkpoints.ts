@@ -164,7 +164,7 @@ export function checkpointWrites(
     writes.push(resultWrite(id, snapshot.result, now, decisions, snapshot), scoutingWrite(id), {
       readinessGameId: id,
     });
-    writes.push({ statsGameId: id, situational });
+    writes.push({ statsGameId: id, situational, notables });
     if (notables) writes.push(...notableGameWrites(id, notables));
   }
   for (const { injuries = [] } of events) {

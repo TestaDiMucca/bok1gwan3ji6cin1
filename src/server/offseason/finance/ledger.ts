@@ -4,6 +4,11 @@ import { initialFinancialPolicy as policy } from '#data/offseason/financial-poli
 import { conflict } from '#server/management/errors';
 import { contractBuckets } from './allocation.ts';
 import { signingOrdinal, creditCompletedContracts } from './ordinals.ts';
+import {
+  budgetForClubSeason,
+  type OfferBudgetProjection,
+  readOfferBudgetProjection,
+} from './funding.ts';
 
 export interface ContractTerms {
   readonly salary: number;
@@ -46,6 +51,7 @@ export function assertAffordable(
   salary: number,
   seasons: number,
   incomingPlayerId?: string,
+  projection?: readonly OfferBudgetProjection[],
 ) {
   const budget = db
     .prepare(
@@ -62,7 +68,7 @@ export function assertAffordable(
       : 0;
     if (
       committedSalary(db, teamId, bucket.clubSeasonOrdinal) + salary + vacancyReserve >
-      Number(budget.annual_budget)
+      budgetForClubSeason(db, teamId, bucket.clubSeasonOrdinal, projection)
     )
       conflict('The contract exceeds an available club-season budget.');
   }
@@ -82,7 +88,7 @@ export function affordableSalary(
   return Math.min(
     ...contractBuckets(start, seasons, policy.minimumSalary).map(
       (bucket) =>
-        Number(budget.annual_budget) -
+        budgetForClubSeason(db, teamId, bucket.clubSeasonOrdinal) -
         committedSalary(db, teamId, bucket.clubSeasonOrdinal) -
         minimumVacancies(db, teamId, playerId, bucket.clubSeasonOrdinal) * policy.minimumSalary,
     ),
@@ -188,7 +194,8 @@ export function signContract(
       terms.offerId,
     );
   }
-  assertAffordable(db, teamId, start, terms.salary, terms.seasons, playerId);
+  const projection = terms.offerId ? readOfferBudgetProjection(db, terms.offerId) : undefined;
+  assertAffordable(db, teamId, start, terms.salary, terms.seasons, playerId, projection);
   db.prepare(
     `INSERT INTO player_contracts(id,player_id,team_id,salary,seasons,start_club_season_ordinal,status,policy_version,provenance)
     VALUES(?,?,?,?,?,?,'active',?,?)`,

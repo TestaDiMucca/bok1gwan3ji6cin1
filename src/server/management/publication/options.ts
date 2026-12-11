@@ -1,11 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { PublicationOptions, PublicationChoice } from '#models/season-publication';
-import { requestedOpeningDate } from '#helpers/calendar/publication-period';
 import { readDraft, previewDraft } from '#server/management/leagues/drafts';
 import { readWorld } from '#server/management/world/world';
 import { readPublication } from './requests.ts';
 import { readRetractableSeason } from './retraction.ts';
 import { readSeason } from '#server/league/repository';
+import { requestedCalendarOpeningDate } from './isle-quarter-calendar.ts';
 
 export function publicationOptions(
   db: DatabaseSync,
@@ -21,13 +21,7 @@ export function publicationOptions(
           try {
             return {
               period,
-              openingDate: requestedOpeningDate(
-                draft.mode as 'monthly' | 'real-time',
-                period,
-                now,
-                timeZone,
-                draft.openingDate,
-              ),
+              openingDate: requestedCalendarOpeningDate(draft, period, now, timeZone),
               valid: true,
             };
           } catch {

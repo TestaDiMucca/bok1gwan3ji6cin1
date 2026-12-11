@@ -14,6 +14,7 @@ import { openWithLineup, StartingCardUnavailable, startingCard } from './startin
 import { emergencyStartingCard } from './emergency-card.ts';
 import type { StaffTuning } from '#simulation/models/manager-policy';
 import type { RotationWorkload } from '#server/league/workload/rotation-workload';
+import type { FrozenParkContext } from '#models/park';
 
 interface ClubGame {
   readonly roster: Pick<LeagueTeamDetail, 'team' | 'lineup' | 'rotation' | 'park'> &
@@ -25,6 +26,7 @@ interface ClubGame {
   readonly lineupWorkload?: LineupWorkload;
   readonly rotationWorkload?: RotationWorkload;
   readonly staffTuning?: StaffTuning;
+  readonly parkContext?: FrozenParkContext;
 }
 
 interface LeagueGame {
@@ -82,6 +84,7 @@ export function leagueGameInputs({
     seed,
     competitionPhase: phase,
     park: home.roster.park,
+    ...(home.parkContext && { parkContext: home.parkContext }),
     away: awayCard.club,
     home: homeCard.club,
     rules: gameRules(rules, phase, engine),

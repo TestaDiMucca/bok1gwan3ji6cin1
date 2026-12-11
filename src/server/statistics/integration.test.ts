@@ -80,15 +80,37 @@ it('commits summaries with accelerated finals, retains them through pruning, and
         .get()?.n,
     );
     expect(before.rows.reduce((sum, row) => sum + (row.values.r ?? 0), 0)).toBe(scored);
+    const workingPlans = db
+      .prepare('SELECT season_id,team_id,plan FROM manager_working_plans ORDER BY season_id,team_id')
+      .all();
+    const strategyReceipts = db
+      .prepare('SELECT game_id,team_id FROM manager_strategy_receipts ORDER BY game_id,team_id')
+      .all();
+    expect(workingPlans.length).toBeGreaterThan(0);
+    expect(strategyReceipts.length).toBeGreaterThan(0);
     for (const write of pruneHistoryWrites())
       db.prepare(write.sql).run(...write.values.map(() => 0));
     expect(db.prepare('SELECT min(detail_retained) AS n FROM league_game_results').get()?.n).toBe(
       0,
     );
+    expect(
+      db
+        .prepare(
+          'SELECT season_id,team_id,plan FROM manager_working_plans ORDER BY season_id,team_id',
+        )
+        .all(),
+    ).toEqual(workingPlans);
+    expect(
+      db
+        .prepare('SELECT game_id,team_id FROM manager_strategy_receipts ORDER BY game_id,team_id')
+        .all(),
+    ).toEqual(strategyReceipts);
     expect(read(parseStatsQuery({ view: 'teams' }))).toEqual(before);
     resetCurrentSeasons(db, 1000);
     expect(db.prepare('SELECT count(*) AS n FROM stats_receipts').get()?.n).toBe(0);
     expect(db.prepare('SELECT count(*) AS n FROM manager_stats_receipts').get()?.n).toBe(0);
+    expect(db.prepare('SELECT count(*) AS n FROM manager_working_plans').get()?.n).toBe(0);
+    expect(db.prepare('SELECT count(*) AS n FROM manager_strategy_receipts').get()?.n).toBe(0);
     expect(db.prepare('SELECT count(*) AS n FROM stats_situational_receipts').get()?.n).toBe(0);
     expect(db.prepare('SELECT count(*) AS n FROM manager_stats').get()?.n).toBe(0);
     expect(read(parseStatsQuery({})).total).toBe(0);
@@ -97,6 +119,8 @@ it('commits summaries with accelerated finals, retains them through pruning, and
     reseedLeagues(db, 82, 'short');
     expect(db.prepare('SELECT count(*) AS n FROM stats_receipts').get()?.n).toBe(0);
     expect(db.prepare('SELECT count(*) AS n FROM manager_stats_receipts').get()?.n).toBe(0);
+    expect(db.prepare('SELECT count(*) AS n FROM manager_working_plans').get()?.n).toBe(0);
+    expect(db.prepare('SELECT count(*) AS n FROM manager_strategy_receipts').get()?.n).toBe(0);
     expect(db.prepare('SELECT count(*) AS n FROM manager_stats').get()?.n).toBe(0);
     expect(read(parseStatsQuery({})).total).toBe(0);
   } finally {

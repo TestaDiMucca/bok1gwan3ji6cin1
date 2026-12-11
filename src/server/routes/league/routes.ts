@@ -22,6 +22,7 @@ import {
 import { readGameUpdate } from '#server/league/history/game-checkpoints';
 import {
   readSchedulePage,
+  readScheduleCalendar,
   readScheduleWindow,
   readSlate,
   scheduledGameContext,
@@ -286,6 +287,17 @@ function registerSchedule(
   path: string,
   now: () => number,
 ): void {
+  app.get<{ Params: LeagueParams; Querystring: SeasonQuery & { team?: string } }>(
+    `${path}/schedule/calendar`,
+    ({ params, query }, reply) => {
+      const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
+      if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
+      if (!season?.schedulePublished) return reply.header('cache-control', 'no-store').send(null);
+      return reply
+        .header('cache-control', 'no-store')
+        .send(readScheduleCalendar(database, season.id, query.team));
+    },
+  );
   app.get<{ Params: LeagueParams; Querystring: ScheduleQuery }>(
     `${path}/schedule`,
     ({ params, query }, reply) => {

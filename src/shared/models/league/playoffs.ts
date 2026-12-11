@@ -7,11 +7,11 @@ export interface PlayoffSeed {
   readonly tiebreak?: 'headToHead' | 'division' | 'recent' | 'draw';
 }
 
-export type PlayoffSeriesId = 'semifinal-1' | 'semifinal-2' | 'final';
-export type PlayoffRound = 'semifinal' | 'final';
+export type PlayoffSeriesId = string;
+export type PlayoffRound = 'round-of-32' | 'round-of-16' | 'quarterfinal' | 'semifinal' | 'final';
 
 export interface PlayoffFormat {
-  readonly teams?: 2 | 4;
+  readonly teams?: 2 | 4 | 8 | 16 | 32;
   readonly semifinalGames: number;
   readonly finalGames: number;
 }

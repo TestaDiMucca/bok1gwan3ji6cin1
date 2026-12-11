@@ -34,6 +34,14 @@ export function closeClubFinance(
   for (const row of roster) associatePlayer(db, String(row.player_id), null, undefined, now);
   const ledger = {
     budget: db.prepare('SELECT * FROM club_budgets WHERE team_id=?').get(teamId),
+    allocations: db
+      .prepare('SELECT * FROM club_season_allocations WHERE team_id=? ORDER BY club_season_ordinal')
+      .all(teamId),
+    budgetAdjustments: db
+      .prepare(
+        'SELECT * FROM club_budget_adjustments WHERE team_id=? ORDER BY occurred_at,operation_key',
+      )
+      .all(teamId),
     contracts: db.prepare('SELECT * FROM player_contracts WHERE team_id=?').all(teamId),
     obligations: db
       .prepare(
@@ -59,6 +67,8 @@ export function closeClubFinance(
     'offseason_valuations',
     'player_contracts',
     'club_season_ordinals',
+    'club_season_allocations',
+    'club_budget_adjustments',
     'club_budgets',
   ])
     db.prepare(`DELETE FROM ${table} WHERE team_id=?`).run(teamId);

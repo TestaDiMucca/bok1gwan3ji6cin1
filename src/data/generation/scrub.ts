@@ -1,7 +1,7 @@
 /** Sets Scrub's schedule, park, rules, and team identities without creating league records. */
 export const scrubDefaults = {
   schedule: { enabled: true, time: '18:00', lineupLeadMs: 3_600_000 },
-  park: 'Scrub Park',
+  park: 'A Local Ballpark',
   rules: {
     regulationInnings: 9,
     designatedHitter: false,
@@ -10,14 +10,14 @@ export const scrubDefaults = {
   },
   away: {
     id: 'scrub-away',
-    name: 'Scrub Away',
+    name: 'Scrub League Away',
     abbreviation: 'SCA',
     primaryColor: '#295444',
     secondaryColor: '#dce3c6',
   },
   home: {
     id: 'scrub-home',
-    name: 'Scrub Home',
+    name: 'Scrub League Home',
     abbreviation: 'SCH',
     primaryColor: '#285d83',
     secondaryColor: '#d8e6ed',

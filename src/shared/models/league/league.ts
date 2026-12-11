@@ -6,8 +6,9 @@ import type { ClubUniform } from '#models/artwork';
 import type { BattingSide, TeamLineScore } from '#models/game-result';
 import type { LineupPlayer, Player, Position, ThrowingHand } from '#models/exhibition';
 import type { BatterProfile, PitcherProfile, PitchRepertoire } from '#models/player-profile';
+import type { TemporaryEvent } from '#models/temporary-event';
 
-export type SeasonPreset = 'full' | 'short';
+export type SeasonPreset = 'full' | 'short' | 'quarter';
 export const leaguePresets = ['continental', 'coastal'] as const;
 export type LeaguePreset = (typeof leaguePresets)[number];
 export const schedulingModes = ['constant', 'real-time', 'monthly'] as const;
@@ -19,6 +20,8 @@ export type ClubStyle = 'balanced' | 'contact' | 'power' | 'groundBall' | 'strik
 export interface LeagueTeamSummary extends ClubUniform {
   readonly classification?: LeagueClass;
   readonly motto?: string;
+  readonly parkId?: string | null;
+  readonly parkRevision?: number | null;
   readonly seasonNumber?: number;
   readonly logoId?: string | null;
   readonly portraitCaps?: boolean;
@@ -41,7 +44,7 @@ export interface LeagueDivision {
 }
 
 export interface LeagueRules {
-  readonly monthlyCalendar?: 'recurring-v1';
+  readonly monthlyCalendar?: 'recurring-v1' | 'isle-weekly-v1' | 'isle-full-v1';
   readonly playoffSeeding?: 'wins';
   readonly playoffFormat?: 'single-division-final-three';
   readonly disengagementLimit?: 2;
@@ -105,12 +108,14 @@ export interface LeagueDirectoryEntry {
 }
 
 interface NamedPlayer extends Player {
+  readonly temporaryEvents?: readonly TemporaryEvent[];
   readonly firstName: string;
   readonly lastName: string;
   readonly age?: number;
 }
 
 export interface LeagueBatter extends LineupPlayer {
+  readonly temporaryEvents?: readonly TemporaryEvent[];
   readonly seasonStats?: SeasonBatting | null;
   readonly firstName: string;
   readonly lastName: string;
@@ -194,6 +199,10 @@ export interface LeagueScheduleWindow extends LeagueSchedulePage {
 
 export const slatesPerPage = 3;
 
+export interface LeagueScheduleCalendar {
+  readonly games: readonly LeagueScheduledGame[];
+}
+
 export interface LeagueSeasonFormat {
   readonly gamesPerClub: number;
   readonly semifinalGames: number;
@@ -213,7 +222,7 @@ export interface LeagueLiveScorebug {
 export interface LeagueGameScore {
   readonly liveScorebug?: LeagueLiveScorebug;
   readonly forfeitingSide?: BattingSide;
-  readonly state: 'live' | 'final';
+  readonly state: 'warming' | 'live' | 'final';
   readonly inning: number;
   readonly batting: BattingSide;
   readonly away: TeamLineScore;

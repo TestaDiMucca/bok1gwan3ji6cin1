@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import { readCity } from '#server/cities/repository';
 import { readInterests } from '#server/players/interests';
+import { readParks } from '#server/cities/parks/repository';
 import { readCityPlayers } from '#server/players/directory';
 import type { PlayerClub } from '#models/player-directory';
 export function registerCities(app: FastifyInstance, db: DatabaseSync) {
@@ -48,6 +49,7 @@ export function registerCities(app: FastifyInstance, db: DatabaseSync) {
       return {
         city,
         teams,
+        parks: readParks(db, city.id, false),
         players: players.slice(0, 48),
         hasNext: players.length > 48,
         playerCount,

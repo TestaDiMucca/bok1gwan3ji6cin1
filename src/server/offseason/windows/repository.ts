@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { OffseasonSummary } from '#models/offseason';
 import { marketPolicy, defaultClubPolicy, type ClubPolicy } from '#data/offseason/market-policy';
 import { creditCompletedContracts } from '#server/offseason/finance/ordinals';
+import { freezeSeasonFunding } from '#server/offseason/finance/funding';
 import { conflict, invalid, object, missing } from '#server/management/errors';
 import type { WindowRow, OffseasonWrite } from '#server/offseason/market/models';
 
@@ -52,6 +53,7 @@ export function openOffseason(db: DatabaseSync, seasonId: string, now: number) {
   if (!season || db.prepare('SELECT 1 FROM offseason_windows WHERE season_id=?').get(seasonId))
     return;
   creditCompletedContracts(db, seasonId);
+  freezeSeasonFunding(db, seasonId);
   const clock = db.prepare('SELECT next_due FROM offseason_clock WHERE id=1').get()!;
   const hasActive = db
     .prepare("SELECT 1 FROM offseason_windows WHERE phase IN ('renewing','market') LIMIT 1")

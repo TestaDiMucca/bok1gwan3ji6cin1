@@ -8,6 +8,7 @@ import { registerEditorAuth } from '#server/routes/management/auth';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyServerOptions } from 'fastify';
 import type { LeaguePacing } from '#server/league/running/slate-runner';
+import type { AppStatus } from '#models/app-status';
 
 interface AppOptions {
   webRoot?: string;
@@ -64,6 +65,10 @@ export function buildApp({
     }
   });
   app.get('/api/health', () => ({ status: 'ok' }));
+  app.get('/api/status', (_request, reply): AppStatus => {
+    reply.header('Cache-Control', 'no-store');
+    return { maintenanceMode };
+  });
   registerWorldAdministration(app, installation, manager, authDb);
   app.all<{ Params: { worldId: string } }>(
     '/api/worlds/:worldId/*',

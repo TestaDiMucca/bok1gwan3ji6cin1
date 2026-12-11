@@ -1,4 +1,4 @@
-import { gameModifierPolicy } from '#data/simulation/game-modifiers';
+import { gameModifierPolicyV2 } from '#data/simulation/game-modifiers';
 import { chooseGameModifier } from '#simulation/differentiation/game-modifiers';
 import { spectatorFixture } from '#server/games/spectator-fixture';
 import { standardV2 } from '#data/simulation/profiles/standard-v2';
@@ -57,7 +57,7 @@ export function createExhibitionSession(
     home: { ...base.home, primaryColor: '#7e3929', secondaryColor: '#f4c786' },
   };
   const gameModifier =
-    !scenario && engine >= 7 ? chooseGameModifier(initialFixture, gameModifierPolicy) : undefined;
+    !scenario && engine >= 7 ? chooseGameModifier(initialFixture, gameModifierPolicyV2) : undefined;
   const fixture = gameModifier ? { ...initialFixture, gameModifier } : initialFixture;
   const playback = createPlayback({
     fixture,

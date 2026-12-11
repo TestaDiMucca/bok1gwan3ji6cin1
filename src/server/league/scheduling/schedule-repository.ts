@@ -1,5 +1,10 @@
 import type { SeasonRecord } from '#models/league/league-stats';
-import type { GamePhase, LeagueScheduleWindow, ScheduleView } from '#models/league/league';
+import type {
+  GamePhase,
+  LeagueScheduleCalendar,
+  LeagueScheduleWindow,
+  ScheduleView,
+} from '#models/league/league';
 import type { PlayoffGame, PlayoffSeriesId } from '#models/league/playoffs';
 import { readRecords } from '#server/league/stats/stats-repository';
 import type { DatabaseSync } from 'node:sqlite';
@@ -43,6 +48,7 @@ interface GameRow {
   homeLinkSeason: number | null;
   awayLinkSeason: number | null;
   state: 'live' | 'final' | null;
+  stage: string | null;
   snapshot: string | null;
   forfeitingSide: 'away' | 'home' | null;
   winningName: string | null;
@@ -62,7 +68,7 @@ interface GameRow {
 
 const gamesQuery = `
   SELECT g.id, g.slate, g.phase, g.scheduled_at AS scheduledAt, g.home_time_zone AS homeTimeZone,
-         g.away_season_id AS awaySeasonId, hd.league_id AS homeLeagueId, ad.league_id AS awayLeagueId, g.playoff_series AS seriesId, g.playoff_game AS gameNumber, r.status AS state, r.inning, r.batting,
+         g.away_season_id AS awaySeasonId, hd.league_id AS homeLeagueId, ad.league_id AS awayLeagueId, g.playoff_series AS seriesId, g.playoff_game AS gameNumber, r.status AS state, r.stage, r.inning, r.batting,
          CASE WHEN r.status = 'live' THEN r.snapshot END AS snapshot,
          f.forfeiting_side AS forfeitingSide,w.player ->> '$.name' AS winningName,
          l.player ->> '$.name' AS losingName,sv.player ->> '$.name' AS saveName,
@@ -105,6 +111,7 @@ function gameFromRow(
   records: ReadonlyMap<string, SeasonRecord>,
   database: DatabaseSync,
 ): LeagueScheduledGame {
+  const state = row.state === 'live' && row.stage === 'warming' ? 'warming' : row.state;
   return {
     id: row.id,
     slate: row.slate,
@@ -113,12 +120,12 @@ function gameFromRow(
     pitcherDecisions: scheduleDecisions(row),
     homeTimeZone: row.homeTimeZone ?? undefined,
     interleague: row.awaySeasonId !== null || undefined,
-    status: row.state
+    status: state
       ? {
-          state: row.state,
+          state,
           inning: row.inning,
           batting: row.batting,
-          ...(row.state === 'live' && {
+          ...(state === 'live' && {
             liveScorebug: liveScorebug(row.snapshot, (game) =>
               game.boxScore ? scorebugSeasonReader(database)(row.id, game).seasonBox : undefined,
             ),
@@ -383,6 +390,23 @@ function readSlateRange(
           games: full.games.filter(({ away, home }) => away.id === teamId || home.id === teamId),
         };
   });
+}
+
+export function readScheduleCalendar(
+  database: DatabaseSync,
+  seasonId: string,
+  teamId?: string,
+): LeagueScheduleCalendar {
+  const rows = database
+    .prepare(
+      `${gamesQuery} WHERE g.calendar_season_id = ? AND g.scheduled_at IS NOT NULL ORDER BY g.scheduled_at, g.calendar_slot`,
+    )
+    .all(seasonId) as unknown as GameRow[];
+  const records = calendarRecords(database, seasonId);
+  const games = rows
+    .map((row) => gameFromRow(row, records, database))
+    .filter(({ away, home }) => teamId === undefined || away.id === teamId || home.id === teamId);
+  return { games };
 }
 
 export function readTeamGames(

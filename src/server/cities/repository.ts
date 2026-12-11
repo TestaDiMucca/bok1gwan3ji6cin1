@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { WorldCity, WorldRegion, RegionId, CityTier } from '#models/world-enrichment';
 import { populationTier, defaultLocaleWeights } from '#data/generation/city-regions';
-import { readRegions } from './regions/regions.ts';
+import { readRegions, validateLocaleWeights } from './regions/regions.ts';
 export const citySelect =
   'SELECT id,name,x,y,revision,population,region,host_override AS hostOverride,locale_weights AS localeWeights,locale_inherited AS localeInherited,mixed,scene,skyline FROM world_cities';
 function cityRow(row: Record<string, unknown>, regions: readonly WorldRegion[]): WorldCity {
@@ -9,6 +9,7 @@ function cityRow(row: Record<string, unknown>, regions: readonly WorldRegion[]):
   const settings = regions.find((item) => item.id === region)!;
   const tier = populationTier(Number(row.population));
   const payload = JSON.parse(String(row.localeWeights));
+  const defaults = defaultLocaleWeights(region, Boolean(row.mixed), settings.localeWeights);
   return {
     ...row,
     id: String(row.id),
@@ -25,8 +26,8 @@ function cityRow(row: Record<string, unknown>, regions: readonly WorldRegion[]):
     localeInherited: Boolean(row.localeInherited),
     mixed: Boolean(row.mixed),
     localeWeights: Object.keys(payload.weights).length
-      ? payload
-      : defaultLocaleWeights(region, Boolean(row.mixed), settings.localeWeights),
+      ? validateLocaleWeights(payload, defaults)
+      : defaults,
     scene: JSON.parse(String(row.scene)),
     skyline: row.skyline ? JSON.parse(String(row.skyline)) : null,
   };

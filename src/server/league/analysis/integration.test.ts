@@ -21,6 +21,96 @@ import { workloadInjury } from '#simulation/differentiation/review';
 import { freezeClubAnalysis, readClubAnalysis } from './pregame.ts';
 import { postgameReviewWrites } from './postgame.ts';
 import { freezeGame } from './freeze-game.ts';
+import { readPark } from '#server/cities/parks/repository';
+
+it('freezes starter-bid protection when manager quirks are disabled', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 24, preset: 'short' });
+  const season = readSeason(db)!;
+  const game = db
+    .prepare(
+      'SELECT id,slate,away_team_id AS away,home_team_id AS home FROM scheduled_games ORDER BY slate,slot LIMIT 1',
+    )
+    .get()!;
+  const frozen = freezeGame(
+    db,
+    new Map([[season.id, season]]),
+    {
+      id: String(game.id),
+      seasonId: season.id,
+      awaySeasonId: null,
+      homeId: String(game.home),
+      awayId: String(game.away),
+      scheduledAt: null,
+      phase: 'regular',
+    },
+    Number(game.slate),
+    'standard-v16',
+    { modifiers: false, quirks: false },
+  );
+  expect(frozen.fixture.home.managerAbsent).not.toBe(true);
+  expect(frozen.fixture.home.managerQuirks).toBeUndefined();
+  expect(frozen.fixture.home.managerQuirkTuning?.starterProtection).toBeDefined();
+});
+
+it('freezes the scheduled home park identity, dimensions, quirks, and policy', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 24, preset: 'short' });
+  const season = readSeason(db)!;
+  const scheduled = db
+    .prepare(
+      `SELECT g.id,g.slate,g.phase,g.away_team_id AS away,g.home_team_id AS home
+       FROM scheduled_games g JOIN teams t ON t.id=g.home_team_id
+       JOIN world_parks p ON p.id=t.park_id WHERE p.tier='sun'
+       ORDER BY g.slate,g.slot LIMIT 1`,
+    )
+    .get()!;
+  const home = readTeamRoster(db, String(scheduled.home))!;
+  const eventVenue = [{ key: 'eventVenue', strength: 0.75 }];
+  db.prepare('UPDATE world_parks SET quirks=?,revision=revision+1 WHERE id=?').run(
+    JSON.stringify(eventVenue),
+    String(home.team.parkId),
+  );
+  const park = readPark(db, String(home.team.parkId))!;
+  const frozen = freezeGame(
+    db,
+    new Map([[season.id, season]]),
+    {
+      id: String(scheduled.id),
+      seasonId: season.id,
+      awaySeasonId: null,
+      homeId: String(scheduled.home),
+      awayId: String(scheduled.away),
+      scheduledAt: null,
+      phase: String(scheduled.phase) as 'regular' | 'postseason',
+    },
+    Number(scheduled.slate),
+  );
+
+  expect(frozen.fixture.park).toBe(park.name);
+  expect(park.tier).toBe('sun');
+  expect(frozen.fixture.parkContext).toMatchObject({
+    id: park.id,
+    revision: park.revision,
+    cityId: park.cityId,
+    city: expect.any(String),
+    name: park.name,
+    capacity: park.capacity,
+    tier: park.tier,
+    wallDistances: park.wallDistances,
+    quirks: park.quirks,
+    policy: { version: 1 },
+  });
+  const saved = JSON.stringify(frozen);
+  db.prepare(
+    "UPDATE world_parks SET name=?,left_field_feet=250,quirks='[]',revision=revision+1 WHERE id=?",
+  ).run('Changed after preparation', park.id);
+  expect(JSON.stringify(frozen)).toBe(saved);
+  const restored = createPlayback(JSON.parse(saved) as FrozenGame).snapshot();
+  expect(restored.parkContext?.wallDistances).toEqual(park.wallDistances);
+  expect(restored.parkContext?.quirks).toEqual(eventVenue);
+  expect(restored.park).toBe(park.name);
+});
 
 it('atomically commits frozen modifiers, workload review and one injury, then revalidates the next card', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-analysis-'));

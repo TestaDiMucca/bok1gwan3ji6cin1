@@ -18,6 +18,7 @@ import { readSeasonManager } from '#server/league/managers/assignments';
 import { managerPersonalityTuning } from '#data/simulation/managers/personalities';
 import { differentiationPolicy } from '#data/differentiation/policy';
 import { managerPepTalk } from '#simulation/decisions/managers/personalities/policy';
+import type { StrategyPolicy } from '#models/league/manager-strategy';
 import { recentPerformanceSamples, teamPerformanceSample } from './recent-performance.ts';
 
 export interface ClubAnalysis {
@@ -62,6 +63,7 @@ export function freezeClubAnalysis(
   input: ClubAnalysis,
   seed: number,
   switches: DifferentiationSwitches,
+  managerPolicy?: StrategyPolicy,
 ) {
   const manager = readSeasonManager(db, input.seasonId, team.id);
   const managerQuirks = switches.quirks ? manager?.quirks : undefined;
@@ -74,10 +76,14 @@ export function freezeClubAnalysis(
       ({ opportunities, production, expected }) =>
         opportunities >= 20 && production < expected - 0.05,
     ).length >= 5;
+  const gameEffects = managerPolicy?.game;
   const talk =
-    switches.quirks && switches.modifiers
+    switches.modifiers && (switches.quirks || gameEffects)
       ? managerPepTalk({
           quirks: managerQuirks,
+          leadership: gameEffects?.leadership,
+          leadershipResponse: gameEffects?.leadershipResponse,
+          maximumLeadershipResponseBias: gameEffects?.maximumLeadershipResponseBias,
           poorForm,
           cooldownEligible: input.pepTalkCooldown === 0,
           players: unique,

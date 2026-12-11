@@ -1,6 +1,8 @@
 import { cityHostPenalty, type LeagueClass } from '#models/league/classification';
+import type { ParkQuirk } from '#models/park-quirks';
 import type { CityTier } from '#models/world-enrichment';
-import type { FinancialPolicy } from '#data/offseason/financial-policy';
+import { initialFinancialPolicy, type FinancialPolicy } from '#data/offseason/financial-policy';
+import { parkTierForCapacity } from '#data/generation/park-venues';
 import { randomFor } from '#helpers/generation/selection';
 
 export function initialBudget(
@@ -8,25 +10,56 @@ export function initialBudget(
   classification: LeagueClass,
   policy: FinancialPolicy,
   city?: { population: number; hostTier: CityTier },
+  assignedCapacity?: number,
+  parkQuirks: readonly ParkQuirk[] = [],
 ) {
-  const draw = randomFor(68441, `${policy.version}/${teamId}/budget`)();
+  const draw = randomFor(68441, `${policy.budgetDrawVersion}/${teamId}/budget`)();
+  const capacityFactor = assignedCapacity
+    ? parkCapacityBudgetFactor(classification, assignedCapacity, policy)
+    : 1;
+  const eventVenueStrength =
+    assignedCapacity && parkTierForCapacity(assignedCapacity) === 'sun'
+      ? (parkQuirks.find(({ key }) => key === 'eventVenue')?.strength ?? 0)
+      : 0;
+  const eventVenueFactor =
+    1 + Math.max(0, Math.min(1, eventVenueStrength)) * policy.eventVenueRevenueBonus;
   return Math.round(
     policy.baseBudgets[classification] *
       (1 + (draw * 2 - 1) * policy.budgetVariation) *
-      (city ? cityBudgetFactor(classification, city) : 1),
+      (city ? cityBudgetFactor(classification, city, policy) : 1) *
+      capacityFactor *
+      eventVenueFactor,
   );
 }
 
 export function cityBudgetFactor(
   classification: LeagueClass,
   city: { population: number; hostTier: CityTier },
+  policy: FinancialPolicy = initialFinancialPolicy,
 ) {
-  const reference = { sun: 100000, earth: 32000, moon: 4000 }[classification];
-  const populationFactor = Math.max(
-    0.75,
-    Math.min(1.25, 1 + 0.1 * Math.log10(city.population / reference)),
+  const reference = policy.populationReference[classification];
+  const populationFactor = boundedFactor(
+    1 + policy.populationElasticity * Math.log10(Math.max(1, city.population) / reference),
+    policy.populationBounds,
   );
   return populationFactor * cityHostPenalty(classification, city.hostTier);
+}
+
+export function parkCapacityBudgetFactor(
+  classification: LeagueClass,
+  capacity: number,
+  policy: FinancialPolicy = initialFinancialPolicy,
+) {
+  if (!Number.isSafeInteger(capacity) || capacity < 1)
+    throw new Error('Assigned park capacity must be a positive whole number.');
+  return boundedFactor(
+    1 + policy.capacityElasticity * Math.log10(capacity / policy.capacityReference[classification]),
+    policy.capacityBounds,
+  );
+}
+
+function boundedFactor(value: number, bounds: readonly [number, number]) {
+  return Math.max(bounds[0], Math.min(bounds[1], value));
 }
 
 export function initialTerms(

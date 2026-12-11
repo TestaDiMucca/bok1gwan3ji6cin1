@@ -24,6 +24,8 @@ export type PlayerQuirkKey =
   | 'defensiveSpecialist'
   | 'fullTwp'
   | 'kbSpecialist'
+  | 'hothead'
+  | 'momentum'
   | 'loveForTheGame';
 
 export interface PlayerQuirk {

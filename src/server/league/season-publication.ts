@@ -1,3 +1,4 @@
+import { interleagueSlots } from '#server/league/scheduling/fixture-slots';
 import { hostTimeZone } from '#server/worlds/host-time-zone';
 import { syncClubSeasons } from '#server/offseason/finance/ordinals';
 import { closeExcludedClubFinance } from '#server/offseason/finance/maintenance';
@@ -11,7 +12,9 @@ import {
   monthlyStartAt,
   realTimeStartAt,
   recurringMonthlyStartAt,
+  recurringIsleSeasonDate,
   recurringSeasonMonth,
+  weeklyStartAt,
 } from '#simulation/league/calendar';
 import { generateInterleagueSchedule } from '#simulation/league/interleague-schedule';
 import { generateRegularSchedule } from '#simulation/league/regular-schedule';
@@ -23,13 +26,19 @@ export function worldCalendarOptions(
 ): LeagueSeedOptions {
   // Explicit options inject a clock zone for deterministic fixtures. Production uses the host.
   const calendarTimeZone = options.calendarTimeZone ?? hostTimeZone();
-  if (options.mode === 'monthly')
+  if (options.mode === 'monthly') {
+    const monthlyCalendar = options.monthlyCalendar ?? 'recurring-v1';
     return {
       ...options,
       calendarTimeZone,
-      openingDate: options.openingDate ?? recurringSeasonMonth(now, calendarTimeZone),
-      monthlyCalendar: 'recurring-v1',
+      openingDate:
+        options.openingDate ??
+        (monthlyCalendar === 'isle-weekly-v1'
+          ? recurringIsleSeasonDate(now, calendarTimeZone)
+          : recurringSeasonMonth(now, calendarTimeZone)),
+      monthlyCalendar,
     };
+  }
   return { ...options, calendarTimeZone };
 }
 
@@ -37,6 +46,7 @@ export function validateCalendarOptions({
   mode = 'constant',
   openingDate,
   calendarTimeZone = 'UTC',
+  monthlyCalendar,
 }: LeagueSeedOptions): void {
   new Intl.DateTimeFormat('en', { timeZone: calendarTimeZone });
   if (mode === 'constant') {
@@ -46,6 +56,10 @@ export function validateCalendarOptions({
   if (!openingDate && mode === 'monthly') return;
   if (!openingDate) throw new Error('Set an opening date for real-time play.');
   if (mode === 'real-time') realTimeStartAt(openingDate, 1, calendarTimeZone);
+  else if (monthlyCalendar === 'isle-weekly-v1')
+    weeklyStartAt(openingDate, 1, calendarTimeZone, 50);
+  else if (monthlyCalendar === 'isle-full-v1')
+    recurringMonthlyStartAt(openingDate, calendarTimeZone, 1, 203, 9);
   else monthlyStartAt(openingDate, calendarTimeZone, 1);
 }
 
@@ -54,15 +68,28 @@ export function calendarGameStart(
   slate: number,
   timeZone: string,
   regularSlates: number,
+  slot = 1,
 ): number | null {
   if (season.mode === 'constant') return null;
+  if (!Number.isSafeInteger(slot) || slot < 1) throw new Error('Invalid game slot.');
+  const offset = (slot - 1) % 4;
   if (!season.openingDate) throw new Error(`No opening date for ${season.id}.`);
   if (season.mode === 'real-time')
-    return realTimeStartAt(season.openingDate, slate, timeZone, regularSlates);
+    return (
+      realTimeStartAt(season.openingDate, slate, timeZone, regularSlates) +
+      (offset * 2 - 1) * 60 * 60_000
+    );
   const rules = JSON.parse(season.rules) as { monthlyCalendar?: string };
-  return rules.monthlyCalendar === 'recurring-v1'
-    ? recurringMonthlyStartAt(season.openingDate, season.calendarTimeZone, slate, regularSlates)
-    : monthlyStartAt(season.openingDate, season.calendarTimeZone, slate, regularSlates);
+  if (rules.monthlyCalendar === 'isle-weekly-v1')
+    return weeklyStartAt(season.openingDate, slate, season.calendarTimeZone, regularSlates) +
+      offset * 30 * 60_000;
+  const start =
+    rules.monthlyCalendar === 'isle-full-v1'
+      ? recurringMonthlyStartAt(season.openingDate, season.calendarTimeZone, slate, regularSlates, 9)
+      : rules.monthlyCalendar === 'recurring-v1'
+        ? recurringMonthlyStartAt(season.openingDate, season.calendarTimeZone, slate, regularSlates)
+      : monthlyStartAt(season.openingDate, season.calendarTimeZone, slate, regularSlates);
+  return start + offset * 30 * 60_000;
 }
 
 export function publishRegularSchedule(
@@ -84,7 +111,7 @@ export function publishRegularSchedule(
       slot,
       awayId,
       homeId,
-      calendarGameStart(season, slate, zone, total),
+      calendarGameStart(season, slate, zone, total, slot),
       zone,
       null,
       null,
@@ -120,20 +147,15 @@ export function publishInterleague(
   const hosts = venueZones(divisions.flat());
   const insert = prepareFixtureInsert(database);
   const byLeague = new Map(seasons.map((season) => [season.leagueId, season]));
-  const nextSlot = new Map<string, number>();
   const total = games.at(-1)?.slate ?? 0;
 
-  function slot(seasonId: string, slate: number) {
-    const key = `${seasonId}/${slate}`;
-    const number = (nextSlot.get(key) ?? 0) + 1;
-    nextSlot.set(key, number);
-    return number;
-  }
-
-  for (const { homeLeagueId, awayLeagueId, slate, homeId, awayId } of games) {
+  for (const {
+    game: { homeLeagueId, awayLeagueId, slate, homeId, awayId },
+    homeSlot,
+    awaySlot,
+  } of interleagueSlots(games)) {
     const home = byLeague.get(homeLeagueId)!;
     const away = homeLeagueId === awayLeagueId ? null : byLeague.get(awayLeagueId)!;
-    const homeSlot = slot(home.id, slate);
     const zone = hosts.get(homeId)!;
     insert.run(
       `${home.id}-regular-${slate}-${homeSlot}`,
@@ -142,10 +164,10 @@ export function publishInterleague(
       homeSlot,
       awayId,
       homeId,
-      calendarGameStart(home, slate, zone, total),
+      calendarGameStart(home, slate, zone, total, homeSlot),
       zone,
       away?.id ?? null,
-      away ? slot(away.id, slate) : null,
+      awaySlot,
     );
   }
 

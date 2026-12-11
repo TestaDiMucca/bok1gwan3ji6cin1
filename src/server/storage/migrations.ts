@@ -9,6 +9,7 @@ import type { LeagueClass } from '#models/league/classification';
 import type { SchedulingMode } from '#models/league/league';
 import { statsSchema } from '#server/storage/schema/stats-schema';
 import { offseasonFinanceSchema } from '#server/storage/schema/offseason/finance-schema';
+import { activateFundingSnapshots } from '#server/storage/schema/offseason/funding-schema';
 import { activateOffseason } from '#server/storage/schema/offseason/activation';
 import { offseasonMarketSchema } from '#server/storage/schema/offseason/market-schema';
 import { publicationSchema } from '#server/storage/schema/offseason/publication-schema';
@@ -45,6 +46,9 @@ import { managementSchema } from '#server/storage/schema/management-schema';
 import { backfillWorld } from '#server/storage/world/backfill-world';
 import { backfillReserves } from '#server/seeding/players/store-roster';
 import { generateSeasonName } from '#server/league/season-label';
+import { parkVenueTuning, parkTierForCapacity } from '#data/generation/park-venues';
+import { populationTier } from '#data/generation/city-regions';
+import { temporaryEventSchema } from '#server/storage/schema/temporary-event-schema';
 
 export const migrations = [
   `
@@ -359,7 +363,87 @@ export const migrations = [
   managerStrategySchema,
   interestRaritySchema,
   `CREATE TABLE stats_situational_receipts(game_id TEXT PRIMARY KEY REFERENCES league_game_results(game_id) ON DELETE CASCADE) STRICT;`,
+  migrateWorldParks,
+  activateFundingSnapshots,
+  allowQuarterSeasonPreset,
+  temporaryEventSchema,
+  `CREATE TABLE stats_pitching_milestone_receipts (
+     game_id TEXT PRIMARY KEY REFERENCES league_game_results(game_id) ON DELETE CASCADE
+   ) STRICT;
+   UPDATE stats_progress SET ready=0 WHERE singleton=1;`,
 ] as const;
+
+function allowQuarterSeasonPreset(database: DatabaseSync): void {
+  const columns = new Set(
+    database
+      .prepare('PRAGMA table_info(seasons)')
+      .all()
+      .map(({ name }) => String(name)),
+  );
+  if (columns.size === 0) throw new Error('The seasons table does not exist.');
+  if (!columns.has('preset_override'))
+    database.exec(
+      "ALTER TABLE seasons ADD COLUMN preset_override TEXT CHECK(preset_override IS NULL OR preset_override='quarter')",
+    );
+}
+
+function migrateWorldParks(database: DatabaseSync): void {
+  database.exec(`
+    CREATE TABLE world_parks (
+      id TEXT PRIMARY KEY,
+      city_id TEXT NOT NULL REFERENCES world_cities(id),
+      name TEXT NOT NULL,
+      capacity INTEGER NOT NULL CHECK (capacity BETWEEN 1000 AND 100000),
+      tier TEXT NOT NULL CHECK (tier IN ('moon', 'earth', 'sun')),
+      left_field_feet INTEGER NOT NULL CHECK (left_field_feet BETWEEN 250 AND 500),
+      center_field_feet INTEGER NOT NULL CHECK (center_field_feet BETWEEN 250 AND 500),
+      right_field_feet INTEGER NOT NULL CHECK (right_field_feet BETWEEN 250 AND 500),
+      quirks TEXT NOT NULL CHECK (json_valid(quirks)),
+      revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0)
+    ) STRICT;
+    ALTER TABLE teams ADD COLUMN park_id TEXT REFERENCES world_parks(id);
+    CREATE INDEX world_parks_by_city ON world_parks(city_id, name, id);
+    CREATE INDEX teams_by_park ON teams(park_id);
+  `);
+  const teams = database
+    .prepare(
+      `SELECT t.id,t.city_id,t.park,c.population
+       FROM teams t JOIN world_cities c ON c.id=t.city_id
+       WHERE t.park_id IS NULL ORDER BY t.city_id,t.id`,
+    )
+    .all();
+  const parkByCityAndName = new Map<string, string>();
+  const create = database.prepare(
+    `INSERT INTO world_parks(id,city_id,name,capacity,tier,left_field_feet,center_field_feet,right_field_feet,quirks)
+     VALUES(?,?,?,?,?,?,?,?, '[]')`,
+  );
+  const assign = database.prepare('UPDATE teams SET park_id=? WHERE id=?');
+  for (const team of teams) {
+    const cityId = String(team.city_id);
+    const name = String(team.park).trim().replace(/\s+/g, ' ') || 'Ballpark';
+    const normalizedName = name.normalize('NFKC').toLocaleLowerCase('en-US');
+    const key = `${cityId}\0${normalizedName}`;
+    let parkId = parkByCityAndName.get(key);
+    if (!parkId) {
+      const cityTier = populationTier(Number(team.population));
+      const capacity = parkVenueTuning.capacity.defaults[cityTier];
+      parkId = `legacy-park:${String(team.id)}`;
+      create.run(
+        parkId,
+        cityId,
+        name,
+        capacity,
+        parkTierForCapacity(capacity),
+        parkVenueTuning.neutralWalls.leftField,
+        parkVenueTuning.neutralWalls.centerField,
+        parkVenueTuning.neutralWalls.rightField,
+      );
+      parkByCityAndName.set(key, parkId);
+    }
+    assign.run(parkId, team.id);
+  }
+  database.exec('ALTER TABLE teams DROP COLUMN park');
+}
 
 function repairLifecycleColumns(database: DatabaseSync): void {
   // A running dev server could apply the timing migration before the lifecycle fields were added.

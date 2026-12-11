@@ -80,7 +80,7 @@ function schedulePlayoffGame(
       game.away.id,
       game.seriesId,
       game.gameNumber,
-      calendarGameStart(season, slate, zone, regularSlates),
+      calendarGameStart(season, slate, zone, regularSlates, slot),
       zone,
     ],
     expectChanges: 1,

@@ -1,8 +1,12 @@
 import { validateManagerTraits } from '#server/league/managers/strategy/traits';
 import { ageOverlayStyles, type AgeOverlayStyle } from '#models/artwork';
 import type { DatabaseSync } from 'node:sqlite';
-import type { ManagedManager, ManagerQuirk } from '#models/league/manager';
-import { managerQuirkKeys } from '#models/league/manager';
+import type { ManagedManager } from '#models/league/manager';
+import {
+  managerQuirkCatalog,
+  managerQuirksConflict,
+  type ManagerQuirk,
+} from '#models/manager-quirks';
 import { managerIdentity } from '#server/league/managers/assignments';
 import { conflict, invalid, missing, object, validateText } from '#server/management/errors';
 import { validatedArtwork } from '#server/management/portraits';
@@ -59,17 +63,19 @@ function validateManagerQuirks(input: unknown): readonly ManagerQuirk[] {
   const seen = new Set<string>();
   const quirks = input.map((value): ManagerQuirk => {
     const { key, strength } = object(value);
-    if (
-      typeof key !== 'string' ||
-      !managerQuirkKeys.includes(key as ManagerQuirk['key']) ||
-      seen.has(key)
-    )
-      invalid('Choose distinct manager personalities.');
+    const definition =
+      typeof key === 'string' ? managerQuirkCatalog.find((quirk) => quirk.key === key) : undefined;
+    if (!definition || seen.has(definition.key)) invalid('Choose distinct manager personalities.');
     if (typeof strength !== 'number' || !Number.isFinite(strength) || strength < 0 || strength > 1)
       invalid('Personality strength must be between zero and one.');
-    seen.add(key);
-    return { key: key as ManagerQuirk['key'], strength };
+    seen.add(definition.key);
+    return { key: definition.key, strength };
   });
-  if (seen.has('careful') && seen.has('risky')) invalid('Careful and Risky cannot be combined.');
+  if (
+    quirks.some(({ key }, index) =>
+      quirks.slice(index + 1).some(({ key: other }) => managerQuirksConflict(key, other)),
+    )
+  )
+    invalid('Conflicting manager personalities cannot be combined.');
   return quirks;
 }

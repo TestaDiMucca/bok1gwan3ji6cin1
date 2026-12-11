@@ -1,6 +1,7 @@
 import type { ScrubWrite } from '#server/scrub/runtime/repository';
 import type { OffseasonWrite } from '#server/offseason/market/models';
 import type { PublicationWrite } from '#server/management/publication/requests';
+import type { NotableGameTracking } from '#models/game-result';
 import type { SQLInputValue } from 'node:sqlite';
 import { MessageChannel, Worker, type MessagePort } from 'node:worker_threads';
 import { restoreWriteError, serializeWriteError, type WriteReply } from './write-errors.ts';
@@ -17,6 +18,7 @@ export type WriteOperation =
   | {
       readonly statsGameId: string;
       readonly situational?: import('#server/statistics/summaries/situational').SituationalStats;
+      readonly notables?: NotableGameTracking;
     }
   | {
       readonly statsSituational: {

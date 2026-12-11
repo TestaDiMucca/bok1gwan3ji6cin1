@@ -1,15 +1,6 @@
 import type { AgeOverlayStyle } from '#models/artwork';
 import type { PortraitRecipe } from '#data/portraits/catalog';
-
-export const managerQuirkKeys = [
-  'careful',
-  'risky',
-  'shortLeash',
-  'passive',
-  'wellResearched',
-  'noFilter',
-] as const;
-export type ManagerQuirkKey = (typeof managerQuirkKeys)[number];
+import type { ManagerQuirk } from '#models/manager-quirks';
 export const managerTraitKeys = [
   'evaluation',
   'tactics',
@@ -27,11 +18,6 @@ export const neutralManagerTraits: ManagerTraits = {
 };
 export interface ManagedManager extends ManagerIdentity {
   readonly revision: number;
-}
-
-export interface ManagerQuirk {
-  readonly key: ManagerQuirkKey;
-  readonly strength: number;
 }
 
 export interface ManagerIdentity {
@@ -53,6 +39,7 @@ export interface ManagerRecord {
   readonly rotationChanges: number;
   readonly tacticalMoves: number;
   readonly substitutions: number;
+  readonly mandatoryChanges: number;
 }
 
 export interface ManagerSeasonStats {

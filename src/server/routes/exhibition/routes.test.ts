@@ -97,7 +97,9 @@ describe('the test exhibition', () => {
       expected.runnerPlays,
     );
     expect(
-      final.events.every(({ contact, pitch }) => Boolean(contact) === (pitch?.outcome === 'inPlay')),
+      final.events.every(
+        ({ contact, pitch }) => Boolean(contact) === (pitch?.outcome === 'inPlay'),
+      ),
     ).toBe(true);
     expect(final.events.some(({ contact }) => contact !== undefined)).toBe(true);
     expect(final.events.map(({ sequence }) => sequence)).toEqual(

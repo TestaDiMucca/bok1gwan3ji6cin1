@@ -15,14 +15,17 @@ import { eligibleLeagueCities } from '#server/management/leagues/league-cities';
 import { compatibleLeagueDraft } from '#server/management/leagues/compatible';
 import { generateClubColors } from '#data/generation/club-colors';
 import { clubStyles, defaultLeagueRules } from '#data/generation/league-defaults';
-import { localizedClubNames } from '#data/generation/localized-club-names';
+import { localizedClubNamesFor } from '#data/generation/localized-club-names';
 import { pick, randomFor, sampleDistinct } from '#helpers/generation/selection';
+import { clubNicknameWithAdjective } from '#server/seeding/club-name';
 import { jerseyStyles } from '#models/artwork';
 import { previewNames, readWorld } from '#server/management/world/world';
 import { clubManagerOptions } from '#server/league/managers/assignments';
 import { object, invalid, conflict } from '#server/management/errors';
 import { parseClass } from '#server/management/leagues/classification';
 import { validateCreation } from './validation.ts';
+import { readAllParks, findParkForTeam } from '#server/cities/parks/repository';
+import { generateParkProposal } from '#data/generation/park-venues';
 
 export function creationOptions(db: DatabaseSync): CreationOptions {
   const world = readWorld(db);
@@ -36,6 +39,7 @@ export function creationOptions(db: DatabaseSync): CreationOptions {
         return partner ? [{ ...partner, id: String(league.id), name: String(league.name) }] : [];
       }),
     cities: world.cities,
+    parks: readAllParks(db),
     worldRevision: world.revision,
     managers: db
       .prepare('SELECT id,name,revision FROM managers ORDER BY name,id')
@@ -94,9 +98,14 @@ export function previewCreation(db: DatabaseSync, input: unknown): LeagueCreatio
   const cities = eligibleLeagueCities(db, classification);
   const count = templateClubCount(template, partner);
   const names = sampleDistinct(
-    localizedClubNames[locale] ?? localizedClubNames['en-US'],
+    localizedClubNamesFor(locale),
     count,
     randomFor(seed, 'localized-clubs'),
+  ).map((nickname, index) =>
+    clubNicknameWithAdjective(
+      nickname,
+      randomFor(seed, `localized-club-nickname-adjective/${index}`),
+    ),
   );
   const divisions = (template === 'isles' ? ['Isles'] : ['North', 'South']).map((name, index) => ({
     id: `${id}-d${index + 1}`,
@@ -133,15 +142,24 @@ export function previewCreation(db: DatabaseSync, input: unknown): LeagueCreatio
   const abbreviations = new Set<string>();
   const teams = names.map((nickname, index): CreationTeam => {
     const city = cities[index % Math.max(1, cities.length)];
-    const abbreviation = uniqueAbbreviation(db, `T${index + 1}`, abbreviations);
+    const park = city ? findParkForTeam(db, city.id, classification) : undefined;
+    const teamId = `${id}-t${index + 1}`;
+    const teamName = city ? `${city.name} ${nickname}` : nickname;
+    const abbreviation = uniqueAbbreviation(db, teamName, `T${index + 1}`, abbreviations);
     abbreviations.add(abbreviation);
     const team: CreationTeam = {
-      id: `${id}-t${index + 1}`,
+      id: teamId,
       divisionId: divisions[divisions.length === 1 ? 0 : Math.floor(index / (count / 2))].id,
-      name: city ? `${city.name} ${nickname}` : nickname,
+      name: teamName,
       motto: '',
       abbreviation,
-      park: city ? `${city.name} Ballpark` : '',
+      park: park?.name ?? (city ? `${city.name} Ballpark` : ''),
+      parkId: park?.id ?? null,
+      parkRevision: park?.revision,
+      parkProposal:
+        city && !park
+          ? generateParkProposal(city.tier, randomFor(seed, `park-walls/${teamId}`))
+          : undefined,
       cityId: city?.id ?? '',
       cityRevision: city?.revision,
       ...generateClubColors(randomFor(seed, `club-colors/${index}`)),

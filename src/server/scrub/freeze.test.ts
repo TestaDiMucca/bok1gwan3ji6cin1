@@ -27,7 +27,7 @@ it('reads only healthy, active unsigned people in this world and does not advanc
   using db = openLeagueDatabase();
   seedPool(db, 22);
   db.exec(
-    "INSERT INTO leagues(id,name) VALUES('l','L'); INSERT INTO divisions VALUES('d','l','D',1); INSERT INTO teams(id,division_id,ordinal,name,location,abbreviation,park,style) VALUES('t','d',1,'T','C','TT','P','balanced');",
+    "INSERT INTO leagues(id,name) VALUES('l','L'); INSERT INTO divisions VALUES('d','l','D',1);     INSERT INTO teams(id,division_id,ordinal,name,location,abbreviation,style) VALUES('t','d',1,'T','C','TT','balanced');",
   );
   db.prepare(
     "INSERT INTO player_memberships(player_id,team_id,role,slot) VALUES('person-0','t','pitcher',1)",

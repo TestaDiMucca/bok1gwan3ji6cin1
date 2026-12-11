@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { bracketSizes } from '#helpers/bracket/seeded-bracket';
 import { createExhibitionTournament } from '#server/exhibition/tournament';
 
 export function registerTournament(
@@ -16,6 +17,24 @@ export function registerTournament(
 
   app.get('/api/exhibition/tournament', (_request, reply) =>
     reply.header('cache-control', 'no-store').send(tournament().read()),
+  );
+  app.put<{ Body: { teams: number } }>(
+    '/api/exhibition/tournament',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['teams'],
+          properties: { teams: { type: 'integer', enum: [...bracketSizes] } },
+          additionalProperties: false,
+        },
+      },
+    },
+    ({ body }, reply) => {
+      const update = tournament().setTeams(body.teams);
+      if (!update) return reply.code(409).send({ error: 'teams-not-changeable' });
+      return reply.header('cache-control', 'no-store').send(update);
+    },
   );
   app.post('/api/exhibition/tournament/start', (_request, reply) =>
     reply.header('cache-control', 'no-store').send(tournament().start()),

@@ -93,6 +93,10 @@ export interface CareerBatting extends SeasonBatting {
 
 export interface CareerPitching extends SeasonPitching {
   readonly gamesFinished?: number | null;
+  readonly completeGames?: number | null;
+  readonly shutouts?: number | null;
+  readonly noHitters?: number | null;
+  readonly perfectGames?: number | null;
   readonly appearances: number;
   readonly homeRunsAllowed: number | null;
   readonly battersFaced: number | null;

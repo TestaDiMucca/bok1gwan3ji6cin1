@@ -2,6 +2,7 @@ import type { ClubUniform } from '#models/artwork';
 import type { ClubStyle, LeagueAccent } from './league.ts';
 import type { LeagueClass } from './classification.ts';
 import type { PlayerDraft, SeasonDraft, ManagedTeam, WorldCity } from '#models/management';
+import type { ParkProposal, WorldPark } from '#models/park';
 
 export type CreationPlayer = {
   readonly key: string;
@@ -18,13 +19,15 @@ export type CreationPlayer = {
 );
 export interface CreationTeam extends Pick<
   ManagedTeam,
-  'name' | 'abbreviation' | 'park' | 'cityId' | 'primaryColor' | 'secondaryColor'
+  'name' | 'abbreviation' | 'park' | 'parkId' | 'cityId' | 'primaryColor' | 'secondaryColor'
 > {
   readonly id: string;
   readonly divisionId: string;
   readonly motto: string;
   readonly style: ClubStyle;
   readonly cityRevision?: number;
+  readonly parkRevision?: number;
+  readonly parkProposal?: ParkProposal;
   readonly logoId: string | null;
   readonly capStyle: '1' | '2';
   readonly jerseyStyle: NonNullable<ClubUniform['jerseyStyle']>;
@@ -70,6 +73,7 @@ export interface CreationOptions {
     readonly name: string;
   })[];
   readonly cities: readonly WorldCity[];
+  readonly parks: readonly WorldPark[];
   readonly worldRevision: number;
   readonly managers: readonly {
     readonly id: string;

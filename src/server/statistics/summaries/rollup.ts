@@ -1,10 +1,25 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { ExhibitionFixture } from '#models/exhibition';
-import type { GameEvent, GameResult, PitchingDecisions, TeamBoxScore } from '#models/game-result';
+import type {
+  BattingSide,
+  GameEvent,
+  GameResult,
+  NotableGameTracking,
+  NotablePlay,
+  PitchingDecisions,
+  TeamBoxScore,
+} from '#models/game-result';
 import { inTransaction } from '#server/storage/database';
 import { playerSummary, teamSummary, type CreditContext } from './credits.ts';
 import { participation } from './participation.ts';
-import { emptySummary, mergeSummary, type SummaryPayload } from './summary-model.ts';
+import { individualPitchingMilestones } from '#helpers/statistics/pitching-milestones';
+import {
+  addMetrics,
+  emptySummary,
+  mergeSummary,
+  type MetricCounts,
+  type SummaryPayload,
+} from './summary-model.ts';
 
 /** Run after final insertion, inside the caller's SQLite writer transaction. */
 export function rollupGame(db: DatabaseSync, gameId: string): boolean {
@@ -26,6 +41,250 @@ export function rollupGame(db: DatabaseSync, gameId: string): boolean {
   if (row.counts_stats) writeGame(db, row, gameId);
   db.prepare('UPDATE stats_progress SET revision=revision+1 WHERE singleton=1').run();
   return true;
+}
+
+export function rollupPitchingMilestones(
+  db: DatabaseSync,
+  gameId: string,
+  tracking?: NotableGameTracking,
+): boolean {
+  if (!db.isTransaction) throw new Error('Statistics rollups require a transaction.');
+  const row = db
+    .prepare(
+      `SELECT g.season_id,g.away_season_id,g.phase,g.away_team_id,g.home_team_id,
+    r.box_score,r.counts_stats,run.inputs,run.snapshot
+    FROM league_game_results r JOIN scheduled_games g ON g.id=r.game_id
+    JOIN league_game_runs run ON run.game_id=r.game_id WHERE r.game_id=?`,
+    )
+    .get(gameId);
+  if (!row) return false;
+  if (
+    !db
+      .prepare(
+        'INSERT INTO stats_pitching_milestone_receipts(game_id) VALUES(?) ON CONFLICT DO NOTHING',
+      )
+      .run(gameId).changes
+  )
+    return false;
+  if (row.counts_stats) {
+    const frozen = JSON.parse(String(row.inputs)) as { fixture: ExhibitionFixture };
+    const boxes = JSON.parse(String(row.box_score)) as { away: TeamBoxScore; home: TeamBoxScore };
+    const result = (JSON.parse(String(row.snapshot)) as { result?: GameResult }).result;
+    const savedTracking = tracking ?? readNotableTracking(db, gameId);
+    for (const side of ['away', 'home'] as const) {
+      const opponentSide = side === 'away' ? 'home' : 'away';
+      rollupSidePitchingMilestones(db, {
+        side,
+        team: boxes[side],
+        opponent: boxes[opponentSide],
+        playerIds: boxes[side].pitchingAppearances?.map(({ playerId }) => playerId) ?? [
+          frozen.fixture[side].startingPitcher.id,
+        ],
+        keys: [
+          String(side === 'away' ? (row.away_season_id ?? row.season_id) : row.season_id),
+          String(row.phase),
+          String(side === 'away' ? row.away_team_id : row.home_team_id),
+        ],
+        result,
+        tracking: savedTracking,
+      });
+    }
+  }
+  db.prepare('UPDATE stats_progress SET revision=revision+1 WHERE singleton=1').run();
+  return true;
+}
+
+interface MilestoneContext {
+  completeGame: ReturnType<typeof individualPitchingMilestones>;
+  tracking?: NotableGameTracking;
+  side: BattingSide;
+  forfeited: boolean;
+}
+
+function rollupSidePitchingMilestones(
+  db: DatabaseSync,
+  input: {
+    side: BattingSide;
+    team: TeamBoxScore;
+    opponent: TeamBoxScore;
+    playerIds: readonly string[];
+    keys: readonly string[];
+    result?: GameResult;
+    tracking?: NotableGameTracking;
+  },
+) {
+  const context: MilestoneContext = {
+    completeGame: individualPitchingMilestones(input.team, input.opponent, input.result?.forfeit),
+    tracking: input.tracking,
+    side: input.side,
+    forfeited: Boolean(input.result?.forfeit || input.tracking?.status === 'forfeit'),
+  };
+  for (const playerId of input.playerIds)
+    rollupPlayerMilestones(db, input.team, input.opponent, playerId, input.keys, context);
+  updateMilestoneSummary(
+    db,
+    'stats_team_totals',
+    input.keys,
+    teamMilestoneMetrics(input.team, input.opponent, context),
+  );
+}
+
+function rollupPlayerMilestones(
+  db: DatabaseSync,
+  team: TeamBoxScore,
+  opponent: TeamBoxScore,
+  playerId: string,
+  keys: readonly string[],
+  context: MilestoneContext,
+) {
+  const player = db
+    .prepare(
+      'SELECT pitching FROM stats_player_totals WHERE season_id=? AND phase=? AND team_id=? AND player_id=?',
+    )
+    .get(...keys, playerId);
+  if (!player) return;
+  const line = JSON.parse(String(player.pitching)) as MetricCounts;
+  if (!line.g) return;
+  updateMilestoneSummary(
+    db,
+    'stats_player_totals',
+    [...keys, playerId],
+    milestoneMetrics(team, opponent, playerId, context),
+  );
+}
+
+function milestoneMetrics(
+  team: TeamBoxScore,
+  opponent: TeamBoxScore,
+  playerId: string,
+  context: MilestoneContext,
+): Record<'cg' | 'sho' | 'nh' | 'pg', number | null> {
+  if (context.forfeited) return { cg: 0, sho: 0, nh: 0, pg: 0 };
+  if (!team.pitchingAppearances || context.completeGame === undefined)
+    return { cg: null, sho: null, nh: null, pg: null };
+  const appearance = team.pitchingAppearances.find(({ playerId: id }) => id === playerId);
+  if (!appearance) return { cg: 0, sho: 0, nh: 0, pg: 0 };
+  const complete = context.completeGame?.pitcherId === playerId;
+  return {
+    cg: Number(complete),
+    sho: Number(complete && context.completeGame?.shutout),
+    nh: Number(isIndividualNoHitter(opponent, appearance.outs, complete, playerId, context)),
+    pg: individualPerfectGame(team, opponent, appearance.outs, complete, playerId, context),
+  };
+}
+
+function isIndividualNoHitter(
+  opponent: TeamBoxScore,
+  outs: number,
+  complete: boolean,
+  playerId: string,
+  context: MilestoneContext,
+) {
+  if (context.tracking)
+    return context.tracking.plays.some(
+      (play) =>
+        play.kind === 'noHitter' && play.side === context.side && play.playerId === playerId,
+    );
+  return complete && outs >= 27 && opponent.hits === 0;
+}
+
+function individualPerfectGame(
+  team: TeamBoxScore,
+  opponent: TeamBoxScore,
+  outs: number,
+  complete: boolean,
+  playerId: string,
+  context: MilestoneContext,
+): number | null {
+  if (context.tracking)
+    return Number(
+      context.tracking.plays.some(
+        (play) =>
+          play.kind === 'perfectGame' && play.side === context.side && play.playerId === playerId,
+      ),
+    );
+  return complete && outs >= 27 && opponent.hits === 0 && team.runs > opponent.runs ? null : 0;
+}
+
+function teamMilestoneMetrics(
+  team: TeamBoxScore,
+  opponent: TeamBoxScore,
+  context: MilestoneContext,
+): Record<'cg' | 'sho' | 'nh' | 'pg', number | null> {
+  if (context.forfeited) return { cg: 0, sho: 0, nh: 0, pg: 0 };
+  const noHitter =
+    context.tracking === undefined
+      ? Number(opponent.hits === 0 && team.pitching.outs >= 27)
+      : Number(
+          context.tracking.plays.some(
+            (play) => play.kind === 'noHitter' && play.side === context.side,
+          ),
+        );
+  const canBePerfect = team.runs > opponent.runs && opponent.hits === 0 && team.pitching.outs >= 27;
+  const perfect =
+    context.tracking === undefined
+      ? canBePerfect
+        ? null
+        : 0
+      : Number(
+          context.tracking.plays.some(
+            (play) => play.kind === 'perfectGame' && play.side === context.side,
+          ),
+        );
+  return {
+    cg: context.completeGame === undefined ? null : Number(context.completeGame !== null),
+    sho: Number(opponent.runs === 0),
+    nh: noHitter,
+    pg: perfect,
+  };
+}
+
+function updateMilestoneSummary(
+  db: DatabaseSync,
+  table: 'stats_player_totals' | 'stats_team_totals',
+  keys: readonly string[],
+  additions: Record<'cg' | 'sho' | 'nh' | 'pg', number | null>,
+) {
+  const identity =
+    table === 'stats_player_totals'
+      ? 'season_id=? AND phase=? AND team_id=? AND player_id=?'
+      : 'season_id=? AND phase=? AND team_id=?';
+  const prior = db
+    .prepare(`SELECT pitching,pitching_missing FROM ${table} WHERE ${identity}`)
+    .get(...keys);
+  if (!prior) return;
+  const pitching = JSON.parse(String(prior.pitching)) as MetricCounts;
+  const missing = JSON.parse(String(prior.pitching_missing)) as MetricCounts;
+  addMetrics(pitching, missing, additions);
+  db.prepare(`UPDATE ${table} SET pitching=?,pitching_missing=? WHERE ${identity}`).run(
+    JSON.stringify(pitching),
+    JSON.stringify(missing),
+    ...keys,
+  );
+}
+
+function readNotableTracking(db: DatabaseSync, gameId: string): NotableGameTracking | undefined {
+  const row = db
+    .prepare(
+      'SELECT status,fielders_complete AS fieldersComplete FROM notable_game_tracking WHERE game_id=?',
+    )
+    .get(gameId);
+  if (!row) return undefined;
+  const plays = db
+    .prepare(
+      'SELECT kind,side,team_id AS teamId,sequence,inning,player_id AS playerId,pitcher_ids AS pitcherIds FROM notable_plays WHERE game_id=?',
+    )
+    .all(gameId) as unknown as (Omit<NotablePlay, 'pitcherIds'> & {
+    pitcherIds: string | null;
+  })[];
+  return {
+    status: String(row.status) as NotableGameTracking['status'],
+    fieldersComplete: Boolean(row.fieldersComplete),
+    plays: plays.map(({ pitcherIds, ...play }) => ({
+      ...play,
+      ...(pitcherIds && { pitcherIds: JSON.parse(pitcherIds) as string[] }),
+    })),
+  };
 }
 
 function writeGame(db: DatabaseSync, row: Record<string, SQLInputValue>, gameId: string) {
@@ -142,13 +401,24 @@ export function backfill(db: DatabaseSync, limit = 50) {
   const work = () => {
     const rows = db
       .prepare(
-        'SELECT r.game_id FROM league_game_results r LEFT JOIN stats_receipts s ON s.game_id=r.game_id WHERE s.game_id IS NULL ORDER BY r.completed_at,r.game_id LIMIT ?',
+        `SELECT r.game_id FROM league_game_results r
+         LEFT JOIN stats_receipts s ON s.game_id=r.game_id
+         LEFT JOIN stats_pitching_milestone_receipts m ON m.game_id=r.game_id
+         WHERE s.game_id IS NULL OR m.game_id IS NULL
+         ORDER BY r.completed_at,r.game_id LIMIT ?`,
       )
       .all(limit);
-    for (const row of rows) rollupGame(db, String(row.game_id));
+    for (const row of rows) {
+      const gameId = String(row.game_id);
+      rollupGame(db, gameId);
+      rollupPitchingMilestones(db, gameId);
+    }
     const ready = !db
       .prepare(
-        'SELECT 1 FROM league_game_results r LEFT JOIN stats_receipts s ON s.game_id=r.game_id WHERE s.game_id IS NULL LIMIT 1',
+        `SELECT 1 FROM league_game_results r
+         LEFT JOIN stats_receipts s ON s.game_id=r.game_id
+         LEFT JOIN stats_pitching_milestone_receipts m ON m.game_id=r.game_id
+         WHERE s.game_id IS NULL OR m.game_id IS NULL LIMIT 1`,
       )
       .get();
     db.prepare(

@@ -5,6 +5,7 @@ import { conflict } from '#server/management/errors';
 import { activeContract, signContract, assertAffordable, type ContractTerms } from './ledger.ts';
 import { freezePlayerSnapshot } from '#server/offseason/snapshots/player';
 import { signingOrdinal, creditCompletedContracts } from './ordinals.ts';
+import { budgetProjectionForOffer } from './funding.ts';
 
 function atomic<T>(db: DatabaseSync, work: () => T): T {
   return db.isTransaction ? work() : inTransaction(db, work);
@@ -146,15 +147,17 @@ export function reserveOffer(
     const player = db.prepare('SELECT retired FROM players WHERE id=?').get(playerId);
     if (!player || player.retired) conflict('This player cannot receive an offer.');
     const start = signingOrdinal(db, teamId);
-    assertAffordable(db, teamId, start, terms.salary, terms.seasons, playerId);
+    const projection = budgetProjectionForOffer(db, teamId, start, terms.seasons);
+    assertAffordable(db, teamId, start, terms.salary, terms.seasons, playerId, projection);
     const result = db
       .prepare('UPDATE club_budgets SET revision=revision+1 WHERE team_id=? AND revision=?')
       .run(teamId, budgetRevision);
     if (result.changes !== 1) conflict();
     freezePlayerSnapshot(db, terms.operationKey, playerId, teamId);
     db.prepare(
-      `INSERT INTO offseason_offers(id,operation_key,player_id,team_id,salary,seasons,start_club_season_ordinal,status)
-      VALUES(?,?,?,?,?,?,?,'live')`,
+      `INSERT INTO offseason_offers(id,operation_key,player_id,team_id,salary,seasons,
+        start_club_season_ordinal,status,budget_projection)
+      VALUES(?,?,?,?,?,?,?,'live',?)`,
     ).run(
       terms.operationKey,
       terms.operationKey,
@@ -163,6 +166,7 @@ export function reserveOffer(
       terms.salary,
       terms.seasons,
       start,
+      JSON.stringify(projection),
     );
     db.prepare('INSERT INTO contract_operations(operation_key,payload) VALUES(?,?)').run(
       terms.operationKey,

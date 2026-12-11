@@ -89,6 +89,8 @@ export function reseedLeagues(db: DatabaseSync, seed: number, preset: SeasonPres
       DELETE FROM contract_season_credits;
       DELETE FROM player_contracts;
       DELETE FROM club_season_ordinals;
+      DELETE FROM club_season_allocations;
+      DELETE FROM club_budget_adjustments;
       DELETE FROM club_budgets;
       DELETE FROM player_injuries;
       DELETE FROM scouting_evaluations;

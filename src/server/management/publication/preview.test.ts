@@ -7,6 +7,8 @@ import { previewSelectedPublication, checkPublicationPreview } from './preview.t
 import { publicationOptions } from './options.ts';
 import { retractSeason } from './retraction.ts';
 import { applyPublicationWrite, readPublication } from './requests.ts';
+import { previewCreation } from '#server/management/creation/generation';
+import { completeCreation } from '#server/management/creation/completion';
 
 const now = Date.parse('2026-12-09T12:00:00Z');
 it.each(['monthly', 'real-time'] as const)(
@@ -55,6 +57,57 @@ it.each(['monthly', 'real-time'] as const)(
   },
 );
 
+it('previews and publishes a four-club monthly Quarter calendar using weekly dates', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 81, preset: 'short' });
+  db.exec("UPDATE world_cities SET host_override='topLevel'");
+  const creation = previewCreation(db, {
+    id: 'quarter-monthly',
+    seed: 91,
+    template: 'isles',
+    name: 'Quarter Isles',
+    classification: 'moon',
+  });
+  const configuration = {
+    ...creation,
+    season: { ...creation.season, preset: 'quarter' as const, mode: 'monthly' as const },
+  };
+  const league = completeCreation(db, 'quarter-monthly', { revision: 0, configuration });
+  const options = publicationOptions(db, league.id, now);
+  expect(options.choices.map(({ openingDate }) => openingDate)).toEqual([
+    expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+  ]);
+  const preview = previewSelectedPublication(db, league.id, now, 'next');
+  expect(preview).toMatchObject({ games: 80, slates: 40 });
+  expect(preview.openingDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+  inTransaction(db, () =>
+    applyPublicationWrite(db, {
+      kind: 'request',
+      id: 'quarter-monthly-preview',
+      leagueId: league.id,
+      revision: preview.revision,
+      partnerRevision: preview.partnerRevision,
+      period: 'next',
+      previewKey: preview.previewKey,
+      actor: 'tester',
+      now,
+    }),
+  );
+  expect(readPublication(db, league.id)).toMatchObject({
+    state: 'published',
+    resolvedOpeningDate: preview.openingDate,
+  });
+  expect(db.prepare('SELECT preset FROM seasons WHERE league_id=?').get(league.id)?.preset).toBe(
+    'full',
+  );
+  expect(
+    db.prepare('SELECT preset_override FROM seasons WHERE league_id=?').get(league.id)
+      ?.preset_override,
+  ).toBe('quarter');
+});
+
 it('uses both paired season bounds and rejects changed revisions, source calendars, and periods', () => {
   using db = openLeagueDatabase();
   initializeInterleague(db, { seed: 21, preset: 'full', mode: 'monthly', openingDate: '2027-01' });
@@ -100,4 +153,46 @@ it('reports the earliest recorded pending game across a paired group', () => {
   ).run();
   expect(publicationOptions(db, 'continental', now).nextGame?.scheduledAt).toBe(10);
   expect(publicationOptions(db, 'coastal', now).nextGame?.scheduledAt).toBe(10);
+});
+
+it('matches paired league preview times with the games that are published', () => {
+  using db = openLeagueDatabase();
+  initializeInterleague(db, {
+    seed: 21,
+    preset: 'full',
+    mode: 'monthly',
+    openingDate: '2027-01',
+    calendarTimeZone: 'UTC',
+  });
+  db.exec(
+    "UPDATE world_cities SET host_override='topLevel'; UPDATE player_contracts SET seasons=5",
+  );
+  retractSeason(db, 'continental', 'continental-1', now);
+  const preview = previewSelectedPublication(db, 'continental', now, 'next');
+  inTransaction(db, () =>
+    applyPublicationWrite(db, {
+      kind: 'request',
+      id: 'paired-preview',
+      leagueId: 'continental',
+      revision: preview.revision,
+      partnerRevision: preview.partnerRevision,
+      period: 'next',
+      previewKey: preview.previewKey,
+      actor: 'tester',
+      now,
+    }),
+  );
+  const games = db
+    .prepare(
+      `SELECT g.slate,away.name AS away,home.name AS home,g.scheduled_at AS time
+    FROM scheduled_games g JOIN teams away ON away.id=g.away_team_id JOIN teams home ON home.id=g.home_team_id`,
+    )
+    .all();
+  for (const expected of preview.preview) {
+    const game = games.find(
+      (row) =>
+        row.slate === expected.slate && row.away === expected.away && row.home === expected.home,
+    );
+    expect(game?.time).toBe(expected.scheduledAt);
+  }
 });

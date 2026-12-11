@@ -1,5 +1,6 @@
 import type { GenerationLocale } from './generation-locales.ts';
 import type { PlayerCardData, PlayerClub } from './player-directory.ts';
+import type { WorldPark } from './park.ts';
 export const regionIds = ['northWest', 'southWest', 'northEast', 'southEast', 'island'] as const;
 export type RegionId = (typeof regionIds)[number];
 export const cityTiers = ['topLevel', 'lowerLevel', 'moonLevel', 'hometownOnly'] as const;
@@ -92,6 +93,7 @@ export interface CityAffinity {
 export interface CityDetail {
   readonly city: WorldCity;
   readonly teams: readonly PlayerClub[];
+  readonly parks: readonly WorldPark[];
   readonly players: readonly (PlayerCardData & { readonly affinity: CityAffinity })[];
   readonly playerCount: number;
   readonly hasNext: boolean;
