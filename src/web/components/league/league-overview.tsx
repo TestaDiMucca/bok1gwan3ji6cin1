@@ -79,7 +79,9 @@ function OverviewSlates({ league }: { league: LeagueOverview }) {
   const { previous, upcoming, season } = league;
   const currentLive =
     season.progress?.state === 'live' &&
-    upcoming?.games.some((game) => game.status?.state === 'live');
+    upcoming?.games.some(
+      (game) => game.status?.state === 'live' || game.status?.state === 'warming',
+    );
   return (
     <>
       {previous && !currentLive && (

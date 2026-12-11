@@ -11,14 +11,19 @@ export function TabBlock<Key extends string>({
   onSelect,
   controls,
   trailingControls,
+  afterTabs,
   variant = 'segmented',
+  bare = false,
 }: {
   label: string;
   variant?: 'segmented' | 'underline' | 'subtle';
+  /** Renders only the tab buttons, for toggles whose content lives elsewhere. */
+  bare?: boolean;
   tabs: readonly Tab<Key>[];
   selected?: Key;
   controls?: ReactNode;
   trailingControls?: ReactNode;
+  afterTabs?: ReactNode;
   onSelect: (id: Key) => void;
 }) {
   const prefix = useId();
@@ -76,6 +81,8 @@ export function TabBlock<Key extends string>({
     </div>
   );
 
+  if (bare) return buttonsView;
+
   return (
     <div className={`tab-block${variant === 'segmented' ? '' : ` tab-block-${variant}`}`}>
       {controls || trailingControls ? (
@@ -87,6 +94,7 @@ export function TabBlock<Key extends string>({
       ) : (
         buttonsView
       )}
+      {afterTabs}
       {tabs.map(({ id, content }) => (
         <div
           key={id}

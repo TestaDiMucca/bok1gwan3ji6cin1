@@ -6,6 +6,8 @@ import { expect, test } from '@playwright/test';
 import { buildApp } from '#server/app';
 import { initializeLeague } from '#server/league/repository';
 import { openLeagueDatabase } from '#server/storage/database';
+import { defaultArtwork } from '#server/management/portraits';
+import { generatedManagerTraits } from '#server/league/managers/strategy/traits';
 
 test('admin opens a manager editor, saves identity and personalities, and sees them on the public profile', async ({
   page,
@@ -13,6 +15,14 @@ test('admin opens a manager editor, saves identity and personalities, and sees t
   const directory = mkdtempSync(join(tmpdir(), 'baseball-manager-editor-'));
   const db = openLeagueDatabase(directory);
   initializeLeague(db, { seed: 2000, preset: 'short' });
+  const unassignedId = 'unassigned-manager-fixture';
+  db.prepare('INSERT INTO managers(id,name,portrait,age_lines,traits) VALUES(?,?,?,?,?)').run(
+    unassignedId,
+    'Unassigned Manager',
+    JSON.stringify(defaultArtwork(unassignedId, 'en-US').recipe),
+    1,
+    JSON.stringify(generatedManagerTraits(unassignedId)),
+  );
   db.exec("UPDATE managers SET portrait=json_set(portrait,'$.cap','1','$.accessory','1')");
   const app = buildApp({
     dataDirectory: directory,
@@ -33,6 +43,12 @@ test('admin opens a manager editor, saves identity and personalities, and sees t
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByRole('img', { name: 'Manager portrait' })).toBeVisible();
     await page.getByLabel('Name', { exact: true }).fill('Test Manager');
+    const evaluation = page.getByLabel('Evaluation', { exact: true });
+    await evaluation.focus();
+    await evaluation.fill('5');
+    await page.keyboard.press('Tab');
+    await expect(evaluation).toHaveValue('5');
+    await page.getByLabel('Leadership', { exact: true }).fill('10');
     const layers = page.getByRole('group', { name: 'Portrait layers', exact: true });
     const age = layers.getByLabel('Age overlay', { exact: true });
     await expect(age.locator('option')).toHaveText([
@@ -88,16 +104,38 @@ test('admin opens a manager editor, saves identity and personalities, and sees t
     await page.goto(`${url}/managers/${id}`);
     await expect(page.locator('[data-portrait-age="3"]')).toHaveCount(1);
     await expect(page.getByRole('heading', { name: 'Test Manager', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Manager traits' })).toBeVisible();
+    await expect(page.locator('.scouting-chart')).toHaveAttribute(
+      'aria-label',
+      'Manager traits on a scale from 1 to 10',
+    );
+    await expect(page.getByRole('row', { name: 'Evaluation 5' })).toBeVisible();
+    await expect(page.getByRole('row', { name: 'Leadership 10' })).toBeVisible();
+    await expect(page.locator('.scouting-scores tbody th')).toHaveText([
+      'Evaluation',
+      'Tactics',
+      'Staff Management',
+      'Adaptability',
+      'Leadership',
+    ]);
+    await expect(page.locator('.scouting-scores')).toContainText('Staff Management');
     await expect(page.locator('.quirk-badges')).toContainText(checked ? '' : 'Passive');
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${url}/managers/${unassignedId}`);
+    await expect(page.getByText('This manager has no published assignments.')).toBeVisible();
+    await expect(page.locator('.scouting-chart')).toBeVisible();
     await page.goto(`${url}/manage/world`);
     const warmup = page.getByLabel('Pregame warmup (s)');
     await expect(warmup).toHaveValue('10');
     await expect(warmup).toHaveAttribute('min', '5');
     await expect(warmup).toHaveAttribute('max', '60');
     await warmup.fill('60');
-    const pacing = page.locator('form').filter({ has: warmup });
-    await pacing.getByRole('button', { name: 'Save changes' }).click();
-    await expect(pacing.getByRole('status')).toContainText('Saved');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByRole('status').last()).toContainText('Saved');
     await page.reload();
     await expect(page.getByLabel('Pregame warmup (s)')).toHaveValue('60');
   } finally {

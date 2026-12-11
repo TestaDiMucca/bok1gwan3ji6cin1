@@ -1,5 +1,38 @@
 import { expect, test } from '@playwright/test';
 
+test('header indicates maintenance mode on sign-in and hides it in normal mode', async ({
+  page,
+}) => {
+  let maintenanceMode = true;
+  await page.route('**/api/status', (route) => route.fulfill({ json: { maintenanceMode } }));
+  await page.goto('/sign-in');
+  const brand = page.locator('.site-wordmark');
+  await expect(brand.getByRole('img', { name: 'Maintenance mode' })).toBeVisible();
+  await expect(brand).toHaveText(/^The Baseball/);
+  maintenanceMode = false;
+  const statusResponse = page.waitForResponse('**/api/status');
+  await page.reload();
+  await statusResponse;
+  await expect(brand.getByLabel('Maintenance mode')).toHaveCount(0);
+});
+
+test('header reports an unavailable application status and allows retry', async ({ page }) => {
+  let unavailable = true;
+  await page.route('**/api/status', (route) =>
+    unavailable
+      ? route.fulfill({ status: 503 })
+      : route.fulfill({ json: { maintenanceMode: true } }),
+  );
+  await page.goto('/sign-in');
+  await expect(page.getByRole('alert')).toContainText(
+    'The application status could not be loaded.',
+  );
+  unavailable = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('.site-wordmark').getByLabel('Maintenance mode')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 for (const width of [390, 1280]) {
   test(`spectator pages share a focusable page layout at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });

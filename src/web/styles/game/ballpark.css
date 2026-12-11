@@ -2,6 +2,77 @@
   position: relative;
 }
 
+.field-home-logo {
+  fill: var(--field-marking);
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.field-distance {
+  position: absolute;
+  inset-inline-start: var(--space-sm);
+  inset-block-end: var(--space-sm);
+  display: grid;
+  color: var(--foreground);
+  font-size: var(--font-size-sm);
+  pointer-events: none;
+}
+
+.pitch-interval {
+  position: absolute;
+  inset-inline-end: var(--space-sm);
+  inset-block-end: var(--space-sm);
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0.25rem;
+  border: 1px solid var(--primary);
+  border-radius: 50%;
+  background: var(--diagram-background);
+  animation: pitch-interval-fade-in 180ms ease-out both;
+  pointer-events: none;
+}
+
+.pitch-interval svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.pitch-interval-track,
+.pitch-interval-progress {
+  fill: none;
+  stroke-width: 2;
+}
+
+.pitch-interval-track {
+  stroke: var(--border-strong);
+}
+
+.pitch-interval-progress {
+  stroke: var(--primary);
+  stroke-dasharray: 56.55;
+  stroke-dashoffset: 0;
+  stroke-linecap: round;
+  animation: pitch-interval-countdown var(--pitch-interval-duration) linear forwards;
+}
+
+@keyframes pitch-interval-countdown {
+  to {
+    stroke-dashoffset: 56.55;
+  }
+}
+
+@keyframes pitch-interval-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .ballpark-header {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -167,6 +238,13 @@
 @media (prefers-reduced-motion: reduce) {
   .ball-trail-playing {
     animation: none;
+  }
+  .pitch-interval {
+    animation: none;
+  }
+  .pitch-interval-progress {
+    animation: none;
+    stroke-dashoffset: 0;
   }
   .actor-playing > .actor-rest {
     display: inline;

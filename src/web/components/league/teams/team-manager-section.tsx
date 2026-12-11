@@ -3,7 +3,13 @@ import { managerCopy as copy } from '#copy/en/manager';
 import type { TeamManager } from '#models/league/manager';
 import { PlayerPortrait } from '#components/portraits/player-portrait';
 
-const fields = ['lineupChanges', 'rotationChanges', 'substitutions', 'tacticalMoves'] as const;
+const fields = [
+  'lineupChanges',
+  'rotationChanges',
+  'substitutions',
+  'tacticalMoves',
+  'mandatoryChanges',
+] as const;
 
 export function TeamManagerSection({ manager }: { manager: TeamManager }) {
   return (

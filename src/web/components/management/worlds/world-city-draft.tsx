@@ -8,6 +8,7 @@ import { type CityTier } from '#models/world-enrichment';
 import type { WorldDraftCity } from '#models/world';
 import type { WorldMapData } from '#models/world-map';
 import { QuickCityFields } from './quick-city-fields.tsx';
+import { Notify } from '#components/ui/notify';
 
 type Point = { x: number; y: number; left: number; top: number; editing: boolean };
 
@@ -122,7 +123,7 @@ export function WorldCityDraft({
           </div>
         )}
       </WorldMap>
-      {error && <p role="alert">{error}</p>}
+      <Notify kind="error" message={error || undefined} />
       {cities.length > 0 && (
         <ul className="world-city-list">
           {cities.map((city) => (

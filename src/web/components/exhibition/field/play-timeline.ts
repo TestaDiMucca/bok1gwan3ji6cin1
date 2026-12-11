@@ -9,8 +9,16 @@ import type {
   GamePitchEvent,
   RunnerMove,
 } from '#models/game-result';
+import type { FrozenParkContext } from '#models/park';
 import type { ContactTrail, MotionStep, MotionTrack } from './field-motion.ts';
-import { fieldBases, fielders, homePlate, mound, projectField } from './field-projection.ts';
+import {
+  fieldBases,
+  fielders,
+  homePlate,
+  mound,
+  projectField,
+  projectedFielders,
+} from './field-projection.ts';
 import {
   backupStep,
   coverageDestination,
@@ -38,12 +46,19 @@ export interface RunnerTrack {
   readonly track: MotionTrack & { readonly steps: MotionStep[] };
 }
 
-export function playTimeline(event: GamePitchEvent): ReturnType<typeof timeline>;
-export function playTimeline(event: GameEvent): ReturnType<typeof timeline>;
-export function playTimeline(event: GameEvent) {
-  return timeline(event);
+export function playTimeline(
+  event: GamePitchEvent,
+  context?: FrozenParkContext,
+): ReturnType<typeof timeline>;
+export function playTimeline(
+  event: GameEvent,
+  context?: FrozenParkContext,
+): ReturnType<typeof timeline>;
+export function playTimeline(event: GameEvent, context?: FrozenParkContext) {
+  return timeline(event, context);
 }
-function timeline(event: GameEvent) {
+function timeline(event: GameEvent, context?: FrozenParkContext) {
+  const starts = projectedFielders(context);
   const plate = {
     x: homePlate.x + (event.pitch?.x ?? 0) * 3,
     y: homePlate.y - (event.pitch?.y ?? 0) * 1.5,
@@ -54,12 +69,12 @@ function timeline(event: GameEvent) {
     : [];
   const arrivals: TouchArrival[] = [];
   const contactTrail = event.contact
-    ? appendContact(event, event.contact, plate, steps, arrivals)
-    : appendPitchOrIncident(event, steps, arrivals);
+    ? appendContact(event, event.contact, plate, steps, arrivals, starts, context)
+    : appendPitchOrIncident(event, steps, arrivals, starts);
 
-  const tracks = fielderTracks(arrivals);
+  const tracks = fielderTracks(arrivals, starts);
   const coverage = event.contact
-    ? appendCoverage(event.play?.coverage ?? [], arrivals, tracks)
+    ? appendCoverage(event.play?.coverage ?? [], arrivals, tracks, starts, context)
     : undefined;
   const runners = eventRunnerTracks(event, arrivals);
   if (event.contact) {
@@ -84,20 +99,18 @@ function appendContact(
   plate: FieldPoint,
   steps: MotionStep[],
   arrivals: TouchArrival[],
+  starts: typeof fielders,
+  context?: FrozenParkContext,
 ): ContactTrail {
   const defense = event.play?.defense ?? [];
-  const flight = contactFlight(contact, plate, defense[0]);
+  const flight = contactFlight(contact, plate, defense[0], context);
   steps.push(...flight.steps);
-  appendDefense(
-    defense,
-    flight.pickup,
-    steps,
-    arrivals,
-    pitchTime,
-    contact.fielding,
-    flight.steps.length > 1,
-    contact.forceRace,
-  );
+  appendDefense(defense, flight.pickup, steps, arrivals, pitchTime, {
+    timing: contact.fielding,
+    rolled: flight.steps.length > 1,
+    forceRace: contact.forceRace,
+    starts,
+  });
   return {
     path: flight.path,
     start: pitchTime,
@@ -109,10 +122,13 @@ function appendPitchOrIncident(
   event: GameEvent,
   steps: MotionStep[],
   arrivals: TouchArrival[],
+  starts: typeof fielders,
 ): undefined {
   if (!event.pitch) {
     if (event.incident?.defense.length)
-      appendDefense(event.incident.defense, { at: 0, point: mound }, steps, arrivals, 0);
+      appendDefense(event.incident.defense, { at: 0, point: mound }, steps, arrivals, 0, {
+        starts,
+      });
     return undefined;
   }
   if (event.pitch.outcome === 'foul' || event.pitch.outcome === 'hitByPitch') return undefined;
@@ -121,7 +137,7 @@ function appendPitchOrIncident(
   const defense = event.incident?.defense.length
     ? event.incident.defense
     : event.runnerPlay?.defense;
-  if (defense) appendDefense(defense, reception, steps, arrivals, catcherTime);
+  if (defense) appendDefense(defense, reception, steps, arrivals, catcherTime, { starts });
   return undefined;
 }
 
@@ -194,11 +210,18 @@ function timedFielding(elapsed: number) {
   return pitchTime + elapsed * playTimeScale;
 }
 
-function contactFlight(contact: BattedBall, plate: FieldPoint, first?: DefensiveTouch) {
+function contactFlight(
+  contact: BattedBall,
+  plate: FieldPoint,
+  first?: DefensiveTouch,
+  context?: FrozenParkContext,
+) {
   const point = projectField(contact);
   const angle = (Math.max(0, contact.launchAngle) * Math.PI) / 180;
   const height = (Math.tan(angle) * Math.hypot(contact.x, contact.y)) / 2;
-  const control = projectField({ x: contact.x / 2, y: contact.y / 2 }, height);
+  const projectedControl = projectField({ x: contact.x / 2, y: contact.y / 2 }, height);
+  // Keep high flies visible without changing their landing point or modeled carry.
+  const control = { ...projectedControl, y: Math.max(60, projectedControl.y) };
   const at = contact.fielding
     ? timedFielding(contact.fielding.ballArrivalMs)
     : pitchTime + (contact.kind === 'groundBall' ? 350 : 540);
@@ -210,6 +233,7 @@ function contactFlight(contact: BattedBall, plate: FieldPoint, first?: Defensive
     first,
     (at - pitchTime) / (1000 * playTimeScale),
     possession === undefined ? undefined : possession / 1000,
+    context,
   );
   if (!recovery) return { steps: [landing], pickup: landing, path };
 
@@ -231,9 +255,17 @@ function appendDefense(
   steps: MotionStep[],
   arrivals: TouchArrival[],
   start: number,
-  timing?: FieldingTiming,
-  rolled = false,
-  forceRace?: BattedBall['forceRace'],
+  {
+    timing,
+    rolled = false,
+    forceRace,
+    starts = fielders,
+  }: {
+    timing?: FieldingTiming;
+    rolled?: boolean;
+    forceRace?: BattedBall['forceRace'];
+    starts?: typeof fielders;
+  } = {},
 ) {
   if (!first) return;
   let lastPoint = hit.point;
@@ -244,7 +276,7 @@ function appendDefense(
   if (possession > hit.at) steps.push({ at: possession, point: hit.point });
   arrivals.push({
     touch: first,
-    point: touchPoint(first, hit.point),
+    point: touchPoint(first, hit.point, starts),
     arrival: possession,
     departure: firstDeparture(start, hit.at, timing, rolled),
     movementEnd: timing && !rolled ? timedFielding(timing.arrivalMs) : undefined,
@@ -253,7 +285,7 @@ function appendDefense(
   let holder = first.fielder;
 
   for (const [index, touch] of later.entries()) {
-    const point = touchPoint(touch, hit.point);
+    const point = touchPoint(touch, hit.point, starts);
     const { departure, arrival } = defenseThrowTimes(lastTime, index, timing, forceRace);
     steps.push({ at: departure, point: lastPoint });
     const control =
@@ -310,19 +342,23 @@ function throwTimes(possession: number, timing?: FieldingTiming) {
   };
 }
 
-function touchPoint({ at, fielder }: DefensiveAssignment, contact: FieldPoint): FieldPoint {
+function touchPoint(
+  { at, fielder }: DefensiveAssignment,
+  contact: FieldPoint,
+  starts: typeof fielders,
+): FieldPoint {
   if (at.kind === 'base') return fieldBases[at.base];
   if (at.kind === 'point') return projectField(at.point);
-  return at.kind === 'contact' ? contact : fielders[fielder];
+  return at.kind === 'contact' ? contact : starts[fielder];
 }
 
 type FielderTracks = Map<FieldingPosition, { start: FieldPoint; steps: MotionStep[] }>;
 
-function fielderTracks(arrivals: readonly TouchArrival[]): FielderTracks {
+function fielderTracks(arrivals: readonly TouchArrival[], starts: typeof fielders): FielderTracks {
   const tracks: FielderTracks = new Map();
 
   for (const { touch, point, departure, arrival, movementEnd } of arrivals) {
-    const track = tracks.get(touch.fielder) ?? { start: fielders[touch.fielder], steps: [] };
+    const track = tracks.get(touch.fielder) ?? { start: starts[touch.fielder], steps: [] };
     const previous = track.steps.at(-1);
     if (departure > (previous?.at ?? 0))
       track.steps.push({ at: departure, point: previous?.point ?? track.start });
@@ -336,6 +372,8 @@ function appendCoverage(
   coverage: readonly DefensiveAssignment[],
   arrivals: readonly TouchArrival[],
   tracks: FielderTracks,
+  starts: typeof fielders,
+  context?: FrozenParkContext,
 ) {
   const backups = new Set<FieldingPosition>();
   const shades = new Set<FieldingPosition>();
@@ -345,8 +383,8 @@ function appendCoverage(
     const destination = coverageDestination(assignment);
     if (!destination) continue;
     const deadline = arrivalAtBase(arrivals, destination.base);
-    const reach = timedFielding(fielderTravelSeconds(fielder, destination.point) * 1000);
-    const start = fielders[fielder];
+    const reach = timedFielding(fielderTravelSeconds(fielder, destination.point, context) * 1000);
+    const start = starts[fielder];
     if (reach <= deadline) {
       tracks.set(fielder, {
         start,
@@ -361,6 +399,7 @@ function appendCoverage(
         fielder,
         destination.point,
         (deadline - pitchTime) / (1000 * playTimeScale),
+        context,
       );
       if (!step) continue;
       tracks.set(fielder, {

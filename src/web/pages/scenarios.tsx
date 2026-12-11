@@ -6,6 +6,7 @@ import { Breadcrumb } from '#components/navigation/breadcrumb';
 import { exhibitionCopy as copy } from '#copy/en/exhibition';
 import { usePollingRead } from '#hooks/use-polling-read';
 import '#styles/league.css';
+import { LoadingStatus } from '#components/ui/loading-status';
 
 export function ExhibitionScenariosPage() {
   const { result, retry } = usePollingRead(readScenarios, 5000);
@@ -18,7 +19,7 @@ export function ExhibitionScenariosPage() {
         />
         <h1>{copy.playScenarios}</h1>
       </PageHeader>
-      {result.status === 'loading' && <p role="status">{copy.loadingScenarios}</p>}
+      {result.status === 'loading' && <LoadingStatus>{copy.loadingScenarios}</LoadingStatus>}
       {result.status === 'error' && <ReadError message={copy.scenariosError} retry={retry} />}
       {result.status === 'ready' && (
         <ul className="league-list league-division-grid">

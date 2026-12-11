@@ -3,6 +3,7 @@ import type { PlayoffBracket } from '#models/league/playoffs';
 
 export interface TournamentUpdate {
   readonly state: 'waiting' | 'playing' | 'complete' | 'failed';
+  readonly teams: number;
   readonly bracket: PlayoffBracket;
 }
 
@@ -18,4 +19,12 @@ export function readTournament(signal: AbortSignal) {
 
 export function startTournament() {
   return requestTournament('/start', { method: 'POST' });
+}
+
+export function setTournamentTeams(teams: number) {
+  return requestTournament('', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ teams }),
+  });
 }

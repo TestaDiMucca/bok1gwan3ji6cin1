@@ -17,11 +17,8 @@ export function SubstitutionLog({
             names.get(outgoingId) ?? outgoingId,
             position,
           )}
-      {reason === 'emergencyPitcher' && <> · {copy.emergencyPitching}</>}
-      {reason === 'injuredPitcher' && <> · {copy.injuredPitching}</>}
-      {reason === 'injuredPositionPlayer' && <> · {copy.injuryReplacement}</>}
-      {reason === 'dhLost' && <> · {copy.lostDesignatedHitter}</>}
-      {reason === 'doubleSwitch' && <> · {copy.doubleSwitch}</>}
+      {' · '}
+      {copy.substitutionReason[reason]}
     </div>
   ));
 }

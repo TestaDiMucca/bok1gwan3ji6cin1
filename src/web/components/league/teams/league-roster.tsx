@@ -8,78 +8,90 @@ import type {
 } from '#models/league/league';
 import { PlayerLink } from '#components/league/player/league-stats';
 import { displayPositions } from '#components/players/position-display';
-import {
-  battingAverage,
-  earnedRunAverage,
-  formatInnings,
-  onBasePlusSlugging,
-  whip,
-} from '#helpers/statistics/stat-rates';
-import { rate } from '#components/league/player/league-stats';
+import { BatterRosterStats, PitcherRosterStats } from './roster-stats.tsx';
+import { ArrowDown, ArrowUp } from 'lucide-react';
+import { FieldTooltip, TooltipScope } from '#components/ui/menu-controls';
+import type { RosterSection, TemporaryEvent } from '#models/temporary-event';
 
 export function LeagueRoster({ detail }: { detail: LeagueTeamDetail }) {
   return (
-    <div className="league-roster-grid">
-      <PositionPlayers
-        id="lineup"
-        title={copy.battingOrder}
-        identity={detail.team}
-        players={detail.lineup}
-      />
-      <Pitchers
-        id="rotation"
-        title={copy.startingRotation}
-        identity={detail.team}
-        players={detail.rotation}
-      />
-      <PositionPlayers
-        id="bench"
-        title={copy.bench}
-        identity={detail.team}
-        players={detail.bench}
-      />
-      <Pitchers id="bullpen" title={copy.bullpen} identity={detail.team} players={detail.bullpen} />
-      {Boolean(detail.injuredList?.length) && (
-        <section className="league-panel league-roster" aria-labelledby="injured-list">
-          <h3 id="injured-list">{copy.injuredList}</h3>
-          <table aria-labelledby="injured-list">
-            <thead>
-              <tr>
-                <th scope="col">{copy.player}</th>
-                <th scope="col">{copy.position}</th>
-                <th scope="col">{copy.gamesRemaining}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {detail.injuredList?.map((player) => (
-                <tr key={player.id}>
-                  <th scope="row">
-                    <PlayerLink player={player} />
-                  </th>
-                  <td>
-                    {displayPositions([
-                      player.position ?? 'P',
-                      ...(player.secondaryPositions ?? []),
-                    ]).join(' / ')}
-                  </td>
-                  <td>{player.gamesRemaining}</td>
+    <TooltipScope>
+      <div className="league-roster-grid">
+        <PositionPlayers
+          id="lineup"
+          section="lineup"
+          title={copy.battingOrder}
+          identity={detail.team}
+          players={detail.lineup}
+        />
+        <Pitchers
+          id="rotation"
+          section="rotation"
+          title={copy.startingRotation}
+          identity={detail.team}
+          players={detail.rotation}
+        />
+        <PositionPlayers
+          id="bench"
+          section="bench"
+          title={copy.bench}
+          identity={detail.team}
+          players={detail.bench}
+        />
+        <Pitchers
+          id="bullpen"
+          section="bullpen"
+          title={copy.bullpen}
+          identity={detail.team}
+          players={detail.bullpen}
+        />
+        {Boolean(detail.injuredList?.length) && (
+          <section className="league-panel league-roster" aria-labelledby="injured-list">
+            <h3 id="injured-list">{copy.injuredList}</h3>
+            <table aria-labelledby="injured-list">
+              <thead>
+                <tr>
+                  <th scope="col">{copy.player}</th>
+                  <th scope="col">{copy.position}</th>
+                  <th scope="col">{copy.gamesRemaining}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      )}
-    </div>
+              </thead>
+              <tbody>
+                {detail.injuredList?.map((player) => (
+                  <tr key={player.id}>
+                    <th scope="row">
+                      <span className="league-roster-name">
+                        <PlayerLink player={player} />
+                        <RosterMovement events={player.temporaryEvents} section="injuredList" />
+                      </span>
+                    </th>
+                    <td>
+                      {displayPositions([
+                        player.position ?? 'P',
+                        ...(player.secondaryPositions ?? []),
+                      ]).join(' / ')}
+                    </td>
+                    <td>{player.gamesRemaining}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
+      </div>
+    </TooltipScope>
   );
 }
 
 function PositionPlayers({
   id,
+  section,
   title,
   players,
   identity,
 }: {
   id: string;
+  section: RosterSection;
   title: string;
   identity: LeagueTeamSummary;
   players: readonly LeagueBatter[];
@@ -104,18 +116,11 @@ function PositionPlayers({
                 <span className="portrait-identity roster-portrait">
                   <PlayerThumbnail player={player} identity={identity} />
                   <span className="league-roster-identity">
-                    <PlayerLink player={player} />
-                    <span className="league-roster-stats">
-                      {copy.statsColumns.atBats[0]} {player.seasonStats?.atBats ?? '–'} ·{' '}
-                      {copy.statsColumns.average[0]}{' '}
-                      {rate(player.seasonStats ? battingAverage(player.seasonStats) : null)} ·{' '}
-                      {copy.statsColumns.ops[0]}{' '}
-                      {rate(
-                        player.seasonStats
-                          ? onBasePlusSlugging(player.seasonStats, player.seasonStats.totalBases)
-                          : null,
-                      )}
+                    <span className="league-roster-name">
+                      <PlayerLink player={player} />
+                      <RosterMovement events={player.temporaryEvents} section={section} />
                     </span>
+                    <BatterRosterStats stats={player.seasonStats} />
                   </span>
                 </span>
               </th>
@@ -138,11 +143,13 @@ function PositionPlayers({
 
 function Pitchers({
   id,
+  section,
   title,
   players,
   identity,
 }: {
   id: string;
+  section: RosterSection;
   title: string;
   identity: LeagueTeamSummary;
   players: readonly LeaguePitcher[];
@@ -164,15 +171,11 @@ function Pitchers({
                 <span className="portrait-identity roster-portrait">
                   <PlayerThumbnail player={player} identity={identity} />
                   <span className="league-roster-identity">
-                    <PlayerLink player={player} />
-                    <span className="league-roster-stats">
-                      {copy.statsColumns.inningsPitched[0]}{' '}
-                      {player.seasonStats ? formatInnings(player.seasonStats.outs) : '–'} ·{' '}
-                      {copy.statsColumns.era[0]}{' '}
-                      {rate(player.seasonStats ? earnedRunAverage(player.seasonStats) : null)} ·{' '}
-                      {copy.statsColumns.whip[0]}{' '}
-                      {rate(player.seasonStats ? whip(player.seasonStats) : null)}
+                    <span className="league-roster-name">
+                      <PlayerLink player={player} />
+                      <RosterMovement events={player.temporaryEvents} section={section} />
                     </span>
+                    <PitcherRosterStats stats={player.seasonStats} />
                   </span>
                 </span>
               </th>
@@ -182,5 +185,40 @@ function Pitchers({
         </tbody>
       </table>
     </section>
+  );
+}
+
+export function RosterMovement({
+  events,
+  section,
+}: {
+  events: readonly TemporaryEvent[] | undefined;
+  section: RosterSection;
+}) {
+  const movement = events?.find(
+    (event) => event.eventType === 'roster-move' && event.metadata.toSection === section,
+  );
+  const direction = movement?.metadata.direction;
+  const move = movement?.metadata.move;
+  const label =
+    typeof move === 'string'
+      ? (copy.rosterMoves as Readonly<Record<string, string>>)[move]
+      : undefined;
+  if ((direction !== 'up' && direction !== 'down') || !label) return null;
+  const Icon = direction === 'up' ? ArrowUp : ArrowDown;
+  return (
+    <FieldTooltip
+      label={label}
+      text={label}
+      children={
+        <span
+          className={`league-roster-move league-roster-move-${direction}`}
+          aria-label={label}
+          tabIndex={0}
+        >
+          <Icon aria-hidden="true" size={14} strokeWidth={2.5} />
+        </span>
+      }
+    />
   );
 }

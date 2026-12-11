@@ -104,7 +104,7 @@ test('admin can save pacing and confirm a backed-up reset and reseed while the h
     );
     await pitchDelay.fill('50');
     await page.getByRole('button', { name: 'Save changes' }).click();
-    await expect(globalPlayback.getByText('Saved.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
     await page.reload();
     await expect(pitchDelay).toHaveValue('50');
     await expect(

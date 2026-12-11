@@ -1,0 +1,6 @@
+.ui-toaster {
+  --normal-bg: var(--card, #fff);
+  --normal-text: var(--foreground, inherit);
+  --normal-border: var(--border, currentColor);
+  font-family: inherit;
+}

@@ -6,48 +6,67 @@ import type { WorldCity } from '#models/management';
 import type { WorldRegion } from '#models/world-enrichment';
 import { CityFields } from './city-fields.tsx';
 import { SkylineEditor } from './skyline-editor.tsx';
+import { ParkManager } from './parks/manager.tsx';
+import type { WorldPark } from '#models/park';
 export function CityForm({
   city,
+  parks,
+  teams,
   point,
   regions,
   changed,
   saved,
+  refresh,
 }: {
   city?: WorldCity;
+  parks: readonly WorldPark[];
+  teams: readonly {
+    id: string;
+    name: string;
+    parkId: string | null;
+    revision: number;
+    logoId: string | null;
+    primaryColor: string;
+    secondaryColor: string;
+  }[];
   point?: { x: number; y: number };
   regions: readonly WorldRegion[];
   changed: (dirty: boolean) => void;
   saved: (id: string) => void;
+  refresh: () => void;
 }) {
   const form = useManagementWrite();
   const [population, setPopulation] = useState(city?.population ?? 100000);
   const path = '/api/manage/world/cities';
   const coordinates = point ?? city;
   return (
-    <FormPanel
-      note={cityCoordinates(coordinates)}
-      change={() => changed(true)}
-      submit={(data) => void saveCity(form.write, path, city, data, saved)}
-      pending={form.pending}
-      secondaryAction={
-        <CityDeleteAction
+    <>
+      <FormPanel
+        note={cityCoordinates(coordinates)}
+        change={() => changed(true)}
+        submit={(data) => void saveCity(form.write, path, city, data, saved)}
+        pending={form.pending}
+        secondaryAction={
+          <CityDeleteAction
+            city={city}
+            pending={form.pending}
+            remove={(currentCity) => deleteCity(form.write, path, currentCity, saved)}
+          />
+        }
+        status={<SaveStatus {...form} />}
+      >
+        <CityFormFields city={city} point={point} />
+        <CityFields
           city={city}
-          pending={form.pending}
-          remove={(currentCity) => deleteCity(form.write, path, currentCity, saved)}
+          point={point}
+          regions={regions}
+          changed={() => changed(true)}
+          populationChanged={setPopulation}
         />
-      }
-      status={<SaveStatus {...form} />}
-    >
-      <CityFormFields city={city} point={point} />
-      <CityFields
-        city={city}
-        point={point}
-        regions={regions}
-        changed={() => changed(true)}
-        populationChanged={setPopulation}
-      />
-      <SkylineEditor city={city} population={population} changed={() => changed(true)} />
-    </FormPanel>
+        <SkylineEditor city={city} population={population} changed={() => changed(true)} />
+      </FormPanel>
+      {city && <ParkManager city={city} parks={parks} teams={teams} refresh={refresh} />}
+    </>
   );
 }
 

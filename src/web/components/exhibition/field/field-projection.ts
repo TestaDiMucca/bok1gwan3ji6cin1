@@ -1,8 +1,15 @@
 import { baseCoordinates, startingFieldCoordinates } from '#helpers/field-layout';
 import type { FieldingPosition } from '#models/exhibition';
 import type { FieldPoint } from '#models/game-result';
+import type { FrozenParkContext } from '#models/park';
+import { parkFielderPoint } from '#helpers/parks/geometry';
 
 export function projectField({ x, y }: FieldPoint, height = 0): FieldPoint {
+  const radius = Math.hypot(x, y);
+  // Keep the infield fixed and distant walls/flight endpoints inside the same camera.
+  const scale = radius > 1 ? (1 + 0.15 * Math.tanh((radius - 1) / 0.15)) / radius : 1;
+  x *= scale;
+  y *= scale;
   return { x: 320 + x * 345 + y * 34, y: 434 - y * 260 - height * 275 };
 }
 
@@ -23,3 +30,13 @@ export const fielders = Object.fromEntries(
     projectField(point),
   ]),
 ) as Readonly<Record<FieldingPosition, FieldPoint>>;
+
+export function projectedFielders(context?: FrozenParkContext): typeof fielders {
+  if (!context) return fielders;
+  return Object.fromEntries(
+    (Object.keys(fielders) as FieldingPosition[]).map((position) => [
+      position,
+      projectField(parkFielderPoint(position, context)),
+    ]),
+  ) as typeof fielders;
+}

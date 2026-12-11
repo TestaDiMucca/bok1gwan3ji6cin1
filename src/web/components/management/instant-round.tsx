@@ -3,6 +3,7 @@ import { adminCopy as copy } from '#copy/en/admin';
 import { useManagementWrite } from '#hooks/use-management';
 import type { SimulatableRound } from '#models/admin';
 import { ManagementToolRow, SaveStatus } from './forms.tsx';
+import { Notify } from '#components/ui/notify';
 
 export function InstantRoundForm({
   rounds,
@@ -27,7 +28,7 @@ export function InstantRoundForm({
     refresh();
   }
   const status = result ? (
-    <p role="status">{copy.simulated(result.slate, result.finalized)}</p>
+    <Notify message={copy.simulated(result.slate, result.finalized)} />
   ) : (
     <SaveStatus {...form} />
   );

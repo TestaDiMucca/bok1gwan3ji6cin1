@@ -1,7 +1,8 @@
-import { Baseball } from 'lucide-react';
+import { Baseball, Construction } from 'lucide-react';
 import { statsCopy } from '#copy/en/statistics';
 import { useCallback, useEffect } from 'react';
 import { usePollingRead } from '#hooks/use-polling-read';
+import { readAppStatus } from '#api/app-status';
 import { worldBasePath } from '#api/world-scope';
 import type { WorldSummary } from '#models/world';
 import { worldCopy } from '#copy/en/worlds';
@@ -13,6 +14,7 @@ import { useManagementWrite } from '#hooks/use-management';
 import { leagueCopy as copy } from '#copy/en/league';
 import { exhibitionCopy } from '#copy/en/exhibition';
 import '#styles/controls/site-header.css';
+import { Notify } from '#components/ui/notify';
 
 export function SiteHeader({
   exhibition,
@@ -60,9 +62,7 @@ export function SiteHeader({
       <header className="site-header">
         <div className="site-header-inner">
           <div className="site-branding">
-            <Link className="site-wordmark" to="/" aria-current={home ? 'page' : undefined}>
-              {copy.brand}
-            </Link>
+            <SiteWordmark home={home} />
             <CurrentWorldLabel name={currentWorldName} />
           </div>
           <nav aria-label={copy.mainNavigation}>
@@ -126,9 +126,33 @@ export function SiteHeader({
               signOut={session ? () => void signOut() : undefined}
             />
           </nav>
-          {form.error && <p role="alert">{form.error}</p>}
+          <Notify kind="error" message={form.error ?? undefined} />
         </div>
       </header>
+    </>
+  );
+}
+
+function SiteWordmark({ home }: { home: boolean }) {
+  const appStatus = usePollingRead(readAppStatus, 30000);
+  return (
+    <>
+      <Link className="site-wordmark" to="/" aria-current={home ? 'page' : undefined}>
+        {appStatus.result.status === 'ready' && appStatus.result.value?.maintenanceMode && (
+          <span role="img" aria-label={copy.maintenanceMode} title={copy.maintenanceMode}>
+            <Construction size={18} aria-hidden="true" />
+          </span>
+        )}
+        {copy.brand}
+      </Link>
+      {appStatus.result.status === 'error' && (
+        <p role="alert">
+          {copy.appStatusError}{' '}
+          <button type="button" onClick={appStatus.retry}>
+            {copy.retry}
+          </button>
+        </p>
+      )}
     </>
   );
 }

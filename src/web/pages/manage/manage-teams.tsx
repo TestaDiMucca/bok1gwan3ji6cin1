@@ -19,6 +19,7 @@ import { FormPanel, ManagementPage, ReadStatus, SaveStatus } from '#components/m
 import { managementCopy as copy } from '#copy/en/management';
 import { useManagementRead, useManagementWrite } from '#hooks/use-management';
 import type { ManagedPlayer, ManagedTeam, WorldCity } from '#models/management';
+import type { WorldPark } from '#models/park';
 import type { DirectoryLeague } from '#models/league/team-directory';
 
 type TeamEditorData = {
@@ -31,6 +32,7 @@ type TeamEditorData = {
   draftDivision?: string;
   draftDivisions: { id: string; name: string }[];
   cities: WorldCity[];
+  parks: WorldPark[];
 };
 
 export function ManageTeamsPage() {
@@ -145,6 +147,7 @@ export function ManageTeamPage() {
           >
             <RosterForm
               data={data}
+              currentManager={data.currentManager}
               refresh={read.refresh}
               changed={(dirty) => changes.mark('roster', dirty)}
             />
@@ -194,7 +197,7 @@ function TeamIdentity({
   const form = useManagementWrite();
   const editor = useEditorNavigation();
   const navigate = useNavigate();
-  const { team, draftRevision, draftCity, draftDivision, draftDivisions, cities } = data;
+  const { team, draftRevision, draftCity, draftDivision, draftDivisions, cities, parks } = data;
   const [logoId, setLogoId] = useState(team.logoId);
   const [name, setName] = useState(team.name);
   const debouncedName = useDebouncedValue(name);
@@ -238,6 +241,7 @@ function TeamIdentity({
         club={team}
         onNameChange={setName}
         cities={cities}
+        parks={parks}
         city={draftCity}
         colors={colors}
         changeColors={setColors}
@@ -288,16 +292,19 @@ function TeamIdentity({
 
 function RosterForm({
   data,
+  currentManager,
   changed,
   refresh,
 }: {
   data: TeamEditorData;
+  currentManager?: { id: string; name: string };
   changed: (dirty: boolean) => void;
   refresh: () => void;
 }) {
   const form = useManagementWrite();
   const editor = useEditorNavigation();
   const [revision, setRevision] = useState(data.team.revision);
+  const [dirty, setDirty] = useState(false);
   // Advance for our confirmed child write only. Unrelated edits must still conflict.
   const playerSaved = () => setRevision((current) => current + 1);
   const batters = data.players.filter(({ role, retired }) => role === 'batter' && !retired);
@@ -311,6 +318,21 @@ function RosterForm({
       rotation: slots('p', 5),
     });
     if (result.ok) {
+      setDirty(false);
+      changed(false);
+      refresh();
+      editor?.saved();
+    }
+  }
+  async function resetManagerPlan() {
+    if (!window.confirm(copy.resetManagerPlanConfirm)) return;
+    const result = await form.write(
+      `/api/manage/teams/${data.team.id}/manager-plan/reset`,
+      'POST',
+      {},
+    );
+    if (result.ok) {
+      setDirty(false);
       changed(false);
       refresh();
       editor?.saved();
@@ -321,9 +343,23 @@ function RosterForm({
       title={copy.roster}
       note={copy.rosterTiming}
       submit={(fields) => void submit(fields)}
-      change={() => changed(true)}
+      change={() => {
+        setDirty(true);
+        changed(true);
+      }}
       pending={form.pending}
       status={<SaveStatus {...form} />}
+      secondaryAction={
+        currentManager && (
+          <button
+            type="button"
+            disabled={form.pending || dirty}
+            onClick={() => void resetManagerPlan()}
+          >
+            {copy.resetManagerPlan}
+          </button>
+        )
+      }
     >
       {data.team.setupOpen ? (
         <div className="management-wide management-inline">

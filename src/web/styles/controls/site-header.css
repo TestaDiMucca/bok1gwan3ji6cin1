@@ -49,6 +49,11 @@
 .site-wordmark {
   font: 700 1.4rem/1.15 var(--font-display);
 }
+.site-wordmark [role='img'] {
+  display: inline-flex;
+  margin-right: var(--space-xs);
+  vertical-align: -0.12em;
+}
 .site-utility {
   display: inline-block;
   padding: var(--space-sm) 0;

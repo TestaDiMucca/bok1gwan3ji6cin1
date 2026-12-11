@@ -10,7 +10,7 @@
 .playoff-rounds {
   --bracket-column-gap: clamp(1rem, 4vw, 2.5rem);
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--bracket-rounds, 2), minmax(0, 1fr));
   gap: var(--space-lg) var(--bracket-column-gap);
 }
 
@@ -143,39 +143,43 @@
 
 @supports (grid-template-rows: subgrid) {
   @media (min-width: 44.01rem) {
-    .playoff-rounds {
+    .playoff-rounds-classic {
       grid-template-rows: auto auto auto;
     }
-    .playoff-round {
+    .playoff-rounds-classic .playoff-round {
       grid-row: 1 / 4;
     }
-    .playoff-round[data-round] {
+    .playoff-rounds-classic .playoff-round[data-round] {
       grid-template-rows: subgrid;
     }
-    .playoff-round[data-round='semifinal'] > .playoff-series {
+    .playoff-rounds-classic .playoff-round[data-round='semifinal'] > .playoff-series {
       position: relative;
       align-self: stretch;
     }
-    .playoff-round[data-round='final'] > .playoff-series {
+    .playoff-rounds-classic .playoff-round[data-round='final'] > .playoff-series {
       position: relative;
       grid-row: 2 / 4;
     }
-    .playoff-round[data-round='semifinal'] > .playoff-series::after {
+    .playoff-rounds-classic .playoff-round[data-round='semifinal'] > .playoff-series::after {
       position: absolute;
       inset-inline-start: 100%;
       width: calc(var(--bracket-column-gap) / 2);
       border-inline-end: 1px solid var(--border-strong);
       content: '';
     }
-    .playoff-round[data-round='semifinal'] > .playoff-series:first-of-type::after {
+    .playoff-rounds-classic
+      .playoff-round[data-round='semifinal']
+      > .playoff-series:first-of-type::after {
       inset-block: 50% calc(var(--space-lg) / -2);
       border-block-start: 1px solid var(--border-strong);
     }
-    .playoff-round[data-round='semifinal'] > .playoff-series:last-of-type::after {
+    .playoff-rounds-classic
+      .playoff-round[data-round='semifinal']
+      > .playoff-series:last-of-type::after {
       inset-block: calc(var(--space-lg) / -2) 50%;
       border-block-end: 1px solid var(--border-strong);
     }
-    .playoff-round[data-round='final'] > .playoff-series::before {
+    .playoff-rounds-classic .playoff-round[data-round='final'] > .playoff-series::before {
       position: absolute;
       inset-block-start: 50%;
       inset-inline-end: 100%;

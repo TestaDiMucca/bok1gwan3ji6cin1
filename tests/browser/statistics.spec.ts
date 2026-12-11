@@ -127,6 +127,9 @@ test('world statistics keep independent player columns, URL filters, qualificati
     await expect(pitching.locator('tbody tr')).toHaveCount(32);
     await extra.click();
     await expect(pitching.getByRole('button', { name: 'Sort by Games finished' })).toBeVisible();
+    await expect(pitching.getByRole('button', { name: 'Sort by Shutouts' })).toBeVisible();
+    await expect(pitching.getByRole('button', { name: 'Sort by No-hitters' })).toBeVisible();
+    await expect(pitching.getByRole('button', { name: 'Sort by Perfect games' })).toBeVisible();
     await extra.click();
     await page.getByRole('switch', { name: 'Hide no stats', exact: true }).click();
     await expect(pitching.locator('tbody tr')).toHaveCount(11);

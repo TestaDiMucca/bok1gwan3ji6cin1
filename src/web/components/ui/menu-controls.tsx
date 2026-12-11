@@ -67,7 +67,7 @@ export function SiteMenu({
   exhibitionTournamentLabel: string;
   exhibitionCurrent?: 'page' | 'location';
   exhibitionTournamentCurrent: boolean;
-  manageLabel: string;
+  manageLabel?: string;
   current: boolean;
   signOutLabel?: string;
   signOut?: () => void;
@@ -120,16 +120,6 @@ export function SiteMenu({
               </DropdownMenu.SubContent>
             </DropdownMenu.Portal>
           </DropdownMenu.Sub>
-          <DropdownMenu.Item asChild>
-            <Link
-              className="ui-dropdown-item ui-dropdown-link"
-              to="/manage"
-              aria-current={current ? 'location' : undefined}
-            >
-              <span aria-hidden="true" />
-              {manageLabel}
-            </Link>
-          </DropdownMenu.Item>
           {worldChoices && (
             <DropdownMenu.Sub>
               <DropdownMenu.SubTrigger className="ui-dropdown-item ui-dropdown-world-trigger">
@@ -154,6 +144,21 @@ export function SiteMenu({
                 </DropdownMenu.SubContent>
               </DropdownMenu.Portal>
             </DropdownMenu.Sub>
+          )}
+          {manageLabel && (
+            <>
+              <DropdownMenu.Separator className="ui-dropdown-separator" />
+              <DropdownMenu.Item asChild>
+                <Link
+                  className="ui-dropdown-item ui-dropdown-link"
+                  to="/manage"
+                  aria-current={current ? 'location' : undefined}
+                >
+                  <span aria-hidden="true" />
+                  {manageLabel}
+                </Link>
+              </DropdownMenu.Item>
+            </>
           )}
           {signOut && (
             <>

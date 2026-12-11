@@ -149,6 +149,9 @@
   align-items: start;
   gap: var(--space-xl);
 }
+.manager-traits-report {
+  grid-template-columns: minmax(0, 1.4fr) minmax(12rem, 0.85fr);
+}
 .scouting-performance {
   min-width: 0;
 }
@@ -658,6 +661,24 @@
   display: grid;
   min-inline-size: 0;
   gap: 0.1rem;
+}
+.league-roster-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-inline-size: 0;
+}
+.league-roster-move {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  cursor: help;
+}
+.league-roster-move-up {
+  color: var(--stat-positive);
+}
+.league-roster-move-down {
+  color: var(--stat-negative);
 }
 .league-roster-stats {
   color: var(--muted-foreground);

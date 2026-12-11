@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '#server/app';
-import { initializeLeague } from '#server/league/repository';
+import { initializeLeague, readTeamRoster } from '#server/league/repository';
+import { readSeasonManager } from '#server/league/managers/assignments';
+import type { ManagerWorkingPlan } from '#models/league/manager-strategy';
 import { openLeagueDatabase } from '#server/storage/database';
 import { hashPassword } from '#server/management/passwords';
 
@@ -75,6 +77,67 @@ test('shows the four manager counters and preserves frozen trait values during i
       page.getByRole('heading', { name: 'Strategy Manager', exact: true }),
     ).toBeVisible();
     expect(db.prepare('SELECT traits FROM managers WHERE id=?').get(id)!.traits).toBe(traits);
+    const teamId = String(assignment.team_id);
+    const seasonId = String(assignment.season_id);
+    const roster = readTeamRoster(db, teamId)!;
+    const currentManager = readSeasonManager(db, seasonId, teamId)!;
+    const baselineLineup = roster.lineup.map(({ id, position }) => ({ id, position }));
+    const baselineRotation = roster.rotation.map(({ id }) => id);
+    const modified: ManagerWorkingPlan = {
+      version: 1,
+      baseline: JSON.stringify([
+        baselineLineup.map(({ id, position }) => [id, position]),
+        baselineRotation,
+      ]),
+      managerId: currentManager.id,
+      managerRevision: currentManager.revision ?? 0,
+      workingRevision: 0,
+      completedGames: 3,
+      lineup: [...baselineLineup].reverse(),
+      rotation: [...baselineRotation].reverse(),
+      nextDue: [...baselineRotation].reverse(),
+      changedAt: { [baselineLineup[0].id]: 2 },
+      pitchingEvidence: {
+        [baselineRotation[0]]: {
+          starts: 1,
+          batters: 4,
+          outs: 3,
+          runs: 1,
+          walks: 0,
+          strikeouts: 1,
+          homeRuns: 0,
+          pitches: 15,
+        },
+      },
+    };
+    db.prepare('INSERT INTO manager_working_plans(season_id,team_id,plan) VALUES(?,?,?)').run(
+      seasonId,
+      teamId,
+      JSON.stringify(modified),
+    );
+    await page.goto(`${url}/manage/teams/${teamId}`);
+    await page.getByRole('button', { name: /Edit roster/i }).click();
+    const reset = page.getByRole('button', { name: 'Reset manager plan', exact: true });
+    await expect(reset).toBeVisible();
+    const resetResponse = page.waitForResponse((response) =>
+      response.url().includes('/manager-plan/reset'),
+    );
+    page.once('dialog', (dialog) => void dialog.accept());
+    await reset.click();
+    expect((await resetResponse).status()).toBe(200);
+    const saved = JSON.parse(
+      String(db.prepare('SELECT plan FROM manager_working_plans WHERE season_id=? AND team_id=?')
+        .get(seasonId, teamId)!.plan),
+    ) as ManagerWorkingPlan;
+    expect(saved).toMatchObject({
+      completedGames: 3,
+      workingRevision: 1,
+      lineup: baselineLineup,
+      rotation: baselineRotation,
+      nextDue: baselineRotation,
+      changedAt: {},
+    });
+    expect(saved.pitchingEvidence).toBeUndefined();
     await page.goto(`${url}/teams/${assignment.team_id}`);
     const manager = page.getByRole('region', { name: 'Manager', exact: true });
     for (const label of ['Lineup changes', 'Rotation changes', 'Substitutions', 'In-game tactics'])

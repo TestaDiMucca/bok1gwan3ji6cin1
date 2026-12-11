@@ -13,6 +13,18 @@ import {
   type StatsQuery,
 } from '#models/statistics';
 
+const extraPitchingStats = [
+  'cg',
+  'sho',
+  'nh',
+  'pg',
+  'gf',
+  'pPerPa',
+  'strikePct',
+  'kPer9',
+  'bbPer9',
+] as const;
+
 export function StatisticsTable({
   data,
   query,
@@ -34,10 +46,25 @@ export function StatisticsTable({
   const columns: readonly StatsMetric[] = extra
     ? query.discipline === 'hitting'
       ? ['g', 'pa', 'ab', 'ops', 'lob', 'rispAvg', 'gidp', 'sh', 'sf', 'tb']
-      : ['g', 'outs', 'era', 'whip', 'wp', 'gf', 'pPerPa', 'strikePct', 'kPer9', 'bbPer9']
+      : [
+          'g',
+          'outs',
+          'era',
+          'whip',
+          'wp',
+          'gf',
+          'pPerPa',
+          'strikePct',
+          'kPer9',
+          'bbPer9',
+          'cg',
+          'sho',
+          'nh',
+          'pg',
+        ]
     : query.discipline === 'hitting'
       ? hittingStats.slice(0, -6)
-      : pitchingStats.slice(0, -5);
+      : pitchingStats.filter((key) => !(extraPitchingStats as readonly string[]).includes(key));
   return (
     <div
       className="table-scroll stats-table-scroll"

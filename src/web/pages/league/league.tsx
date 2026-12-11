@@ -21,6 +21,7 @@ import { LeadersContent, PlayerContent, StandingsContent } from './league-stats.
 import { LeagueScheduleView, type ScheduleRoute } from './league-schedule.tsx';
 import { EmptyLeagueDirectory } from './league-directory.tsx';
 import '#styles/league.css';
+import { LoadingStatus } from '#components/ui/loading-status';
 
 export type LeagueRoute =
   | { kind: 'overview' }
@@ -42,7 +43,7 @@ export function LeaguePage({ route }: { route: LeagueRoute }) {
           <h1>{copy.leagueTitle}</h1>
         </PageHeader>
         {!current || result.status === 'loading' ? (
-          <p role="status">{copy.loading}</p>
+          <LoadingStatus>{copy.loading}</LoadingStatus>
         ) : (
           <ReadError message={copy.error} retry={retry} />
         )}
@@ -113,7 +114,7 @@ function LeaguePanels({
   if (route.kind === 'schedule')
     return <LeagueScheduleView route={route} league={league} switchingSeason={switchingSeason} />;
   if (route.kind === 'standings') return <StandingsContent switchingSeason={switchingSeason} />;
-  if (switchingSeason) return <p role="status">{copy.loading}</p>;
+  if (switchingSeason) return <LoadingStatus>{copy.loading}</LoadingStatus>;
   return (
     <>
       {league.season.progress?.state === 'paused' && (
@@ -224,7 +225,7 @@ export function TeamContent({
     return (
       <>
         {header}
-        <p role="status">{copy.loadingTeam}</p>
+        <LoadingStatus>{copy.loadingTeam}</LoadingStatus>
       </>
     );
   if (result.status === 'error')

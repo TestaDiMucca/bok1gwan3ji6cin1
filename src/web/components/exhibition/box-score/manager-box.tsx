@@ -3,6 +3,7 @@ import { ManagerPreview } from '#components/players/manager-preview';
 import { useBoxManager } from '#hooks/use-box-manager';
 import { ReadError } from '#components/league/read-error';
 import { scoreCopy as copy } from '#copy/en/exhibition';
+import { LoadingStatus } from '#components/ui/loading-status';
 
 export function ManagerBox({
   team,
@@ -29,7 +30,7 @@ export function ManagerBox({
                 {result.status === 'error' ? (
                   <ReadError message={copy.managerError} retry={retry} />
                 ) : result.status === 'loading' && context ? (
-                  <span role="status">{copy.loadingManager}</span>
+                  <LoadingStatus>{copy.loadingManager}</LoadingStatus>
                 ) : assignment?.manager ? (
                   <ManagerPreview
                     manager={assignment.manager}

@@ -10,6 +10,7 @@ import { LeagueScope } from '#hooks/use-league-scope';
 import { Breadcrumb } from '#components/navigation/breadcrumb';
 import { TeamContent } from '#pages/league/league';
 import '#styles/league.css';
+import { LoadingStatus } from '#components/ui/loading-status';
 
 export function TeamsPage() {
   const { result, retry } = usePollingRead(readTeamsDirectory, 30_000);
@@ -18,7 +19,7 @@ export function TeamsPage() {
       <PageHeader>
         <h1>{copy.teams}</h1>
       </PageHeader>
-      {result.status === 'loading' && <p role="status">{copy.teamsLoading}</p>}
+      {result.status === 'loading' && <LoadingStatus>{copy.teamsLoading}</LoadingStatus>}
       {result.status === 'error' && <ReadError message={copy.teamsError} retry={retry} />}
       {result.status === 'ready' &&
         (result.value?.length ? (
@@ -49,7 +50,7 @@ export function TeamPage() {
     );
   return (
     <PageLayout className="league-page">
-      {result.status === 'loading' && <p role="status">{copy.loadingTeam}</p>}
+      {result.status === 'loading' && <LoadingStatus>{copy.loadingTeam}</LoadingStatus>}
       {result.status === 'error' && <ReadError message={copy.teamError} retry={retry} />}
       {result.status === 'ready' && <h1>{copy.teamNotFound}</h1>}
     </PageLayout>
@@ -70,7 +71,7 @@ function ScopedTeamPage({ id }: { id: string }) {
             : copy.loadingTeam
         }
       />
-      {result.status === 'loading' && <p role="status">{copy.loadingTeam}</p>}
+      {result.status === 'loading' && <LoadingStatus>{copy.loadingTeam}</LoadingStatus>}
       {result.status === 'error' && <ReadError message={copy.teamError} retry={retry} />}
       {result.status === 'ready' && result.value && (
         <TeamContent teamId={id} mode={result.value.season.mode} standalone />

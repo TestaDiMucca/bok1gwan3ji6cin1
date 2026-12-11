@@ -1,6 +1,6 @@
 import { IdentityMark } from '#components/portraits/appearance';
 import { Link } from 'react-router';
-import { useId } from 'react';
+import { useId, type CSSProperties } from 'react';
 import { leaguePath, teamPath } from '#api/league-path';
 import { leagueCopy } from '#copy/en/league';
 import { playoffCopy as copy } from '#copy/en/playoffs';
@@ -17,7 +17,13 @@ import '#styles/playoff-bracket.css';
 
 export type BracketScope = 'league' | 'tournament';
 
-const roundTitles = { semifinal: copy.semifinals, final: copy.championship };
+const roundOrder = [
+  'round-of-32',
+  'round-of-16',
+  'quarterfinal',
+  'semifinal',
+  'final',
+] as const satisfies readonly PlayoffRound[];
 
 export function PlayoffBracket({
   bracket,
@@ -38,9 +44,12 @@ export function PlayoffBracket({
         </section>
       )}
       <div
-        className={series.length === 1 ? 'playoff-rounds playoff-rounds-single' : 'playoff-rounds'}
+        className={roundsClass(series.length)}
+        style={
+          { '--bracket-rounds': new Set(series.map(({ round }) => round)).size } as CSSProperties
+        }
       >
-        {(['semifinal', 'final'] as const)
+        {roundOrder
           .filter((round) => series.some((entry) => entry.round === round))
           .map((round) => (
             <RoundColumn
@@ -54,6 +63,11 @@ export function PlayoffBracket({
       </div>
     </div>
   );
+}
+
+function roundsClass(seriesCount: number) {
+  if (seriesCount === 1) return 'playoff-rounds playoff-rounds-single';
+  return seriesCount === 3 ? 'playoff-rounds playoff-rounds-classic' : 'playoff-rounds';
 }
 
 function RoundColumn({
@@ -70,7 +84,7 @@ function RoundColumn({
   const heading = useId();
   return (
     <section className="playoff-round" data-round={round} aria-labelledby={heading}>
-      <h3 id={heading}>{roundTitles[round]}</h3>
+      <h3 id={heading}>{copy.rounds[round]}</h3>
       {series.map((entry) => (
         <SeriesCard key={entry.id} series={entry} scope={scope} paused={paused} />
       ))}
@@ -92,7 +106,7 @@ function SeriesCard({
   return (
     <article className="league-panel playoff-series" aria-labelledby={heading}>
       <header className="playoff-series-heading">
-        <h4 id={heading}>{copy.seriesName[series.id]}</h4>
+        <h4 id={heading}>{copy.seriesName[series.round](Number(series.id.split('-').at(-1)))}</h4>
         <p>{copy.bestOf(series.bestOf)}</p>
       </header>
       <ul className="league-list playoff-seeds">

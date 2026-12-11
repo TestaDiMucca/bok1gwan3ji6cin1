@@ -10,6 +10,7 @@ import type { WorldMapData } from '#models/world-map';
 import type { WorldCity } from '#models/management';
 import type { WorldRegion } from '#models/world-enrichment';
 import '#styles/cities.css';
+import type { WorldPark } from '#models/park';
 
 function queryPoint(query: URLSearchParams, map?: WorldMapData | null) {
   if (!query.has('x') || !query.has('y')) return undefined;
@@ -20,9 +21,19 @@ function queryPoint(query: URLSearchParams, map?: WorldMapData | null) {
 export function ManageCityPage() {
   const { id = 'new' } = useParams();
   const [query] = useSearchParams();
-  const read = useManagementRead<{ city?: WorldCity }>(
-    id === 'new' ? '/api/manage/world' : `/api/manage/world/cities/${encodeURIComponent(id)}`,
-  );
+  const read = useManagementRead<{
+    city?: WorldCity;
+    parks?: WorldPark[];
+    teams?: {
+      id: string;
+      name: string;
+      parkId: string | null;
+      revision: number;
+      logoId: string | null;
+      primaryColor: string;
+      secondaryColor: string;
+    }[];
+  }>(id === 'new' ? '/api/manage/world' : `/api/manage/world/cities/${encodeURIComponent(id)}`);
   const mapRead = useManagementRead<{ map?: WorldMapData | null; regions: WorldRegion[] }>(
     '/api/manage/world',
   );
@@ -35,6 +46,8 @@ export function ManageCityPage() {
         <CityEditor
           key={`${id}:${read.data.city?.revision ?? 0}`}
           city={read.data.city}
+          parks={read.data.parks ?? []}
+          teams={read.data.teams ?? []}
           initialPoint={queryPoint(query, mapRead.data.map)}
           map={mapRead.data.map}
           regions={mapRead.data.regions}
@@ -54,12 +67,24 @@ export function ManageCityPage() {
 }
 function CityEditor({
   city,
+  parks,
+  teams,
   map,
   regions,
   initialPoint,
   refresh,
 }: {
   city?: WorldCity;
+  parks: readonly WorldPark[];
+  teams: readonly {
+    id: string;
+    name: string;
+    parkId: string | null;
+    revision: number;
+    logoId: string | null;
+    primaryColor: string;
+    secondaryColor: string;
+  }[];
   map?: WorldMapData | null;
   regions: WorldRegion[];
   initialPoint?: { x: number; y: number };
@@ -97,6 +122,8 @@ function CityEditor({
       <EditPrompt blocker={changes.blocker} />
       <CityForm
         city={city}
+        parks={parks}
+        teams={teams}
         point={point}
         regions={regions}
         changed={(dirty) => changes.mark('city', dirty)}
@@ -104,6 +131,7 @@ function CityEditor({
           changes.mark('city', false);
           setSavedId(id);
         }}
+        refresh={refresh}
       />
     </>
   );

@@ -18,6 +18,7 @@ import { playerCopy as copy } from '#copy/en/players';
 import { leagueCopy } from '#copy/en/league';
 import type { WorldPlayer } from '#models/player-directory';
 import '#styles/league.css';
+import { LoadingStatus } from '#components/ui/loading-status';
 
 export function WorldPlayerPage() {
   const { id = '' } = useParams();
@@ -29,7 +30,7 @@ export function WorldPlayerPage() {
   }, [player]);
   return (
     <PageLayout className="league-page">
-      {result.status === 'loading' && <p role="status">{copy.loading}</p>}
+      {result.status === 'loading' && <LoadingStatus>{copy.loading}</LoadingStatus>}
       {result.status === 'error' && <ReadError message={copy.failed} retry={retry} />}
       {result.status === 'ready' &&
         (player ? <PlayerContent player={player} /> : <h1>{copy.missing}</h1>)}

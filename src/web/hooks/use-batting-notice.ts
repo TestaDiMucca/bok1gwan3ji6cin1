@@ -22,6 +22,10 @@ export function useBattingNotice(
       ({ id }) => id === live.position.batterId,
     );
     if (batter)
-      show({ sequence: (live.latest?.sequence ?? 0) + 0.5, message: copy.nowBatting(batter.name) });
+      show({
+        kind: 'batter',
+        sequence: (live.latest?.sequence ?? 0) + 0.5,
+        message: copy.nowBatting(batter.name),
+      });
   }, [key, live, ready, show, connected]);
 }

@@ -3,7 +3,8 @@ import { FieldTooltip, MultiSelectDropdown } from '#components/ui/menu-controls'
 import { useState } from 'react';
 import { CityOptions } from '#components/management/club-fields';
 import { batterPositions, PlayerCoreFields } from './player-core-fields.tsx';
-import { traitRating, traitScale, traitScore } from '#helpers/trait-scale';
+import { traitRating, traitScale } from '#helpers/trait-scale';
+import { TraitRatingFields } from '#components/management/trait-rating-fields';
 import type { PlayerTraits } from '#models/player-profile';
 import { managementCopy as copy } from '#copy/en/management';
 import type { ManagedPlayer, WorldCity } from '#models/management';
@@ -148,10 +149,24 @@ export function RatingFields({
   values?: Record<string, number>;
 }) {
   const isTrait = group === 'traits';
+  if (isTrait)
+    return (
+      <>
+        <TraitRatingFields
+          legend={copy.profileGroups[group]}
+          description={copy.traitScaleHelp}
+          fields={Object.keys(fields).map((rating) => ({
+            key: rating,
+            label: copy.ratingLabels[rating as keyof typeof copy.ratingLabels],
+          }))}
+          values={values}
+          namePrefix={group}
+        />
+      </>
+    );
   return (
     <fieldset className="management-fields">
       <legend>{copy.profileGroups[group]}</legend>
-      {isTrait && <p className="management-wide management-subtext">{copy.traitScaleHelp}</p>}
       {Object.entries(fields).map(([rating, [min, max]]) => {
         const field = rating as keyof typeof copy.ratingLabels;
         return (
@@ -160,10 +175,10 @@ export function RatingFields({
             <input
               name={`${group}.${rating}`}
               type="number"
-              step={isTrait ? '0.01' : 'any'}
+              step="any"
               min={min}
               max={max}
-              defaultValue={isTrait ? traitScore(values?.[rating]) : values?.[rating]}
+              defaultValue={values?.[rating]}
             />
           </label>
         );

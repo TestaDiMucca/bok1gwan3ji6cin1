@@ -8,6 +8,7 @@ import { useStatistics } from '#hooks/use-statistics';
 import { statsCopy as copy } from '#copy/en/statistics';
 import '#styles/statistics.css';
 import '#styles/league.css';
+import { LoadingStatus } from '#components/ui/loading-status';
 
 export function StatsPage() {
   const [extra, setExtra] = useState(false);
@@ -21,7 +22,7 @@ export function StatsPage() {
           {copy.error} <button onClick={stats.retry}>{copy.retry}</button>
         </p>
       ) : !stats.current || !data ? (
-        <p role="status">{copy.loading}</p>
+        <LoadingStatus>{copy.loading}</LoadingStatus>
       ) : data.status === 'preparing' ? (
         <p role="status">{copy.preparing}</p>
       ) : (

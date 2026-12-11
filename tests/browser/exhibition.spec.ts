@@ -219,6 +219,78 @@ test('the strike zone follows the latest pitch and substitutions announce who le
   await expect(result).toHaveAttribute('data-stale', 'true');
 });
 
+test('the field pitch timer starts on an update and does not resync on later polls', async ({
+  page,
+}) => {
+  const batter = exhibitionFixture.away.lineup[0];
+  const pitch = {
+    kind: 'fastball',
+    velocity: 92,
+    x: 0,
+    y: 0,
+    outcome: 'ball',
+    countBefore: { balls: 0, strikes: 0 },
+  } as const;
+  const event: GamePitchEvent = {
+    sequence: 1,
+    inning: 1,
+    batting: 'away',
+    batterId: batter.id,
+    pitch,
+  };
+  const score: TeamBoxScore = {
+    innings: [],
+    runs: 0,
+    hits: 0,
+    errors: 0,
+    fairContacts: 0,
+    groundBalls: 0,
+    batting: [],
+    pitching: { outs: 0, hits: 0, runs: 0, walks: 0, strikeouts: 0, pitches: 0 },
+  };
+  const snapshot: ExhibitionSnapshot = {
+    ...exhibitionFixture,
+    status: 'playing',
+    boxScore: { away: score, home: score },
+    lineScore: { away: score, home: score },
+    position: {
+      inning: 1,
+      batting: 'away',
+      batterId: batter.id,
+      outs: 0,
+      count: { balls: 1, strikes: 0 },
+      bases: [null, null, null],
+      runs: { away: 0, home: 0 },
+    },
+    latest: event,
+    lastBallInPlay: null,
+    recentPlays: [],
+    atBat: { batterId: batter.id, pitches: [pitch] },
+  };
+  let requests = 0;
+  await page.route('**/api/exhibition*', (route) =>
+    route.fulfill({
+      json: {
+        snapshot,
+        cursor: 1,
+        events: [],
+        fieldResumeInMs: requests++ === 0 ? 1800 : 300,
+      },
+    }),
+  );
+  await page.goto('/exhibition');
+
+  const indicator = page.locator('.pitch-interval');
+  await expect(indicator).toHaveAttribute('style', /1800ms/);
+  await expect(indicator).toHaveCSS('animation-name', 'pitch-interval-fade-in');
+  await expect(indicator.locator('.pitch-interval-progress')).toHaveCSS(
+    'animation-name',
+    'pitch-interval-countdown',
+  );
+  await expect.poll(() => requests).toBeGreaterThan(1);
+  await expect(indicator).toHaveAttribute('style', /1800ms/);
+});
+
 test('the exhibition keeps playing when viewers leave and shares the final box score', async ({
   page,
   context,

@@ -5,13 +5,12 @@ import { ProfileBio } from '#components/layout/profile-bio';
 import { quirkCopy } from '#copy/en/quirks';
 import type { PlayerQuirk } from '#models/differentiation';
 import { leagueCopy as copy } from '#copy/en/league';
-import { scoutingCopy } from '#copy/en/scouting';
-import { traitScale, traitScore } from '#helpers/trait-scale';
 import type { PlayerBiography, PlayerCareerStats } from '#models/league/league-stats';
 import { playerTraitKeys, type PlayerTraits } from '#models/player-profile';
 import { displayPositions } from '#components/players/position-display';
 import { ScoutingPerformance } from './scouting-performance.tsx';
 import type { WorldPlayer } from '#models/player-directory';
+import { TraitChart } from '#components/league/trait-chart';
 
 export function PlayerBio({
   player,
@@ -100,22 +99,6 @@ export function PlayerProfileBio({
   );
 }
 
-const center = { x: 170, y: 111 };
-const radius = 83;
-const rings = [2, 4, 6, 8, 10];
-const axes = playerTraitKeys.map((key, index) => ({
-  key,
-  angle: (index * 2 * Math.PI) / playerTraitKeys.length - Math.PI / 2,
-}));
-
-function point(angle: number, radius: number) {
-  return { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius };
-}
-
-function polygon(points: readonly (typeof center)[]) {
-  return points.map(({ x, y }) => `${x},${y}`).join(' ');
-}
-
 export function ScoutingReport({
   traits,
   grade,
@@ -127,77 +110,19 @@ export function ScoutingReport({
   report?: PlayerCareerStats['scouting'];
   hasLeague?: boolean;
 }) {
-  const entries = axes.map(({ key, angle }) => {
-    const rating = traits?.[key];
-    const score = traitScore(Number.isFinite(rating) ? rating : undefined);
-    return {
-      key,
-      score,
-      end: point(angle, radius),
-      label: point(angle, radius + 12),
-      value: point(angle, (radius * score) / traitScale.maximum),
-    };
-  });
   return (
     <section className="league-panel" aria-labelledby="scouting-report-heading">
       <h3 id="scouting-report-heading">{copy.scoutingReport}</h3>
       {hasLeague && grade && !report && <p>{copy.scoutingGrade(grade)}</p>}
       <div className="scouting-report">
-        <svg
-          className="scouting-chart"
-          viewBox="0 0 340 214"
-          role="img"
-          aria-label={copy.scoutingScale}
-        >
-          <g className="scouting-grid">
-            {rings.map((ring) => (
-              <polygon
-                key={ring}
-                points={polygon(
-                  axes.map(({ angle }) => point(angle, (radius * ring) / traitScale.maximum)),
-                )}
-              />
-            ))}
-            {entries.map(({ key, end }) => (
-              <line key={key} x1={center.x} y1={center.y} x2={end.x} y2={end.y} />
-            ))}
-          </g>
-          <polygon className="scouting-area" points={polygon(entries.map(({ value }) => value))} />
-          {entries.map(({ key, label, value }) => (
-            <g key={key}>
-              <circle className="scouting-point" cx={value.x} cy={value.y} r="3.5" />
-              <text
-                x={label.x}
-                y={label.y + 4}
-                textAnchor={
-                  label.x < center.x - 1 ? 'end' : label.x > center.x + 1 ? 'start' : 'middle'
-                }
-              >
-                {copy.traits[key]}
-              </text>
-            </g>
-          ))}
-        </svg>
-        <table className="scouting-scores">
-          <colgroup>
-            <col />
-            <col className="scouting-rating-column" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th scope="col">{scoutingCopy.trait}</th>
-              <th scope="col">{scoutingCopy.rating}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {entries.map(({ key, score }) => (
-              <tr key={key}>
-                <th scope="row">{copy.traits[key]}</th>
-                <td>{score}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <TraitChart
+          axes={playerTraitKeys.map((key) => ({
+            key,
+            label: copy.traits[key],
+            rating: traits?.[key],
+          }))}
+          label={copy.scoutingScale}
+        />
         <ScoutingPerformance report={report} hasLeague={hasLeague} />
       </div>
     </section>

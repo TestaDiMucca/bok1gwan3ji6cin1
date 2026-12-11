@@ -1,6 +1,11 @@
 import { expect, it } from 'vitest';
 import type { GamePitchEvent, PlayOutcome } from '#models/game-result';
-import { fieldPlayLabel } from './baseball.ts';
+import { baseballCopy, fieldPlayLabel } from './baseball.ts';
+
+it('formats pitch speeds to one decimal place throughout pitch descriptions', () => {
+  expect(baseballCopy.pitchSpeed(94.25)).toBe('94.3 mph');
+  expect(baseballCopy.pitchDescription(pitch.pitch)).toContain('90.0 mph');
+});
 
 const pitch: GamePitchEvent = {
   sequence: 1,

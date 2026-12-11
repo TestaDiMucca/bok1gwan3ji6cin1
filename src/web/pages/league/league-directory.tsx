@@ -4,6 +4,7 @@ import { ReadError } from '#components/league/read-error';
 import { leagueCopy as copy } from '#copy/en/league';
 import { useLeagueDirectory } from '#hooks/use-league';
 import '#styles/league.css';
+import { LoadingStatus } from '#components/ui/loading-status';
 
 export function LeagueDirectoryPage() {
   const { result, retry } = useLeagueDirectory();
@@ -13,7 +14,7 @@ export function LeagueDirectoryPage() {
       <PageHeader>
         <h1>{copy.directory}</h1>
       </PageHeader>
-      {result.status === 'loading' && <p role="status">{copy.loadingDirectory}</p>}
+      {result.status === 'loading' && <LoadingStatus>{copy.loadingDirectory}</LoadingStatus>}
       {result.status === 'error' && <ReadError message={copy.directoryError} retry={retry} />}
       {result.status === 'ready' && <DirectoryLeagues leagues={leagues} />}
     </PageLayout>

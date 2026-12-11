@@ -1,19 +1,20 @@
 import { siteTitle } from '#models/site-title';
+import type { SubstitutionReason } from '#models/game-result';
+import type { PitchingPlan } from '#models/league/manager-strategy';
 
 export const exhibitionCopy = {
+  projectedDistance: (feet: number) => `Projected distance: ${feet} ft`,
+  directionalWallDistance: (feet: number) => `Fence: ${feet} ft`,
   nowBatting: (name: string) => `Now batting: ${name}`,
   forfeitResult: (winner: string, loser: string) =>
     `${winner} wins 9–0 by forfeit. ${loser} could not field a legal lineup.`,
   forfeitPregame: 'Forfeit before first pitch',
   forfeitInning: (inning: number, away: number, home: number) =>
     `Forfeit in inning ${inning}. Score at the stoppage: ${away}–${home}.`,
-  emergencyPitching: 'Position player pitching',
-  injuredPitching: 'Injury exception',
-  injuryReplacement: 'Injury replacement',
-  doubleSwitch: 'Double switch',
   gameInjury: (name: string, games: number) =>
     `${name} injured · out ${games} ${games === 1 ? 'game' : 'games'}`,
-  lostDesignatedHitter: 'Designated hitter lost',
+  gameEjection: (name: string) => `${name} ejected`,
+  gameManagerEjection: 'Manager ejected',
   brand: siteTitle,
   title: 'Exhibition',
   single: 'Single',
@@ -54,6 +55,21 @@ export const exhibitionCopy = {
   battingOrder: (team: string) => `${team} batting order`,
   startingPitcher: 'Starting pitcher',
   openingLineupNotes: 'Starting lineup changes',
+  pitchingPlanLabel: 'Pitching plan',
+  pitchingPlanKind: {
+    rotation: 'Rotation start',
+    alternative: 'Alternative starter',
+    opener: 'Opener',
+    bullpen: 'Bullpen game',
+    shortage: 'Staff-shortage fallback',
+  } satisfies Record<PitchingPlan['kind'], string>,
+  pitchingPlanReason: {
+    due: 'Scheduled turn',
+    injury: 'Injury',
+    rest: 'Rest',
+    performance: 'Performance',
+    staffShortage: 'Staff shortage',
+  } satisfies Record<PitchingPlan['reason'], string>,
   openingChange: {
     injury: (name: string, position: string, outgoing: string) =>
       `${name} starts at ${position} in place of injured ${outgoing}.`,
@@ -71,6 +87,22 @@ export const exhibitionCopy = {
   },
   substitution: (incoming: string, outgoing: string, role: string) =>
     `${incoming} replaces ${outgoing} · ${role}`,
+  substitutionReason: {
+    workload: 'Workload',
+    command: 'Command',
+    pitcherSlot: 'Pitcher batting slot',
+    pinchHit: 'Pinch hit',
+    pinchRun: 'Pinch run',
+    defense: 'Defensive replacement',
+    emergencyPitcher: 'Position player pitching',
+    injuredPitcher: 'Injury exception',
+    injuredPositionPlayer: 'Injury replacement',
+    ejectedPitcher: 'Ejection replacement',
+    ejectedPositionPlayer: 'Ejection replacement',
+    reassignment: 'Defensive reassignment',
+    dhLost: 'Designated hitter lost',
+    doubleSwitch: 'Double switch',
+  } satisfies Record<SubstitutionReason, string>,
   positionChange: (name: string, position: string) => `${name} moves to ${position}`,
   substitutionOut: (name: string) => `OUT: ${name}`,
   substitutionIn: (name: string) => `IN: ${name}`,

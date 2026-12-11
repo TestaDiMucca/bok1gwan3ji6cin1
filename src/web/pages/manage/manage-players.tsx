@@ -1,5 +1,5 @@
 import { EditorSection } from '#components/management/editors/editor-section';
-import { Form, Link, useSearchParams } from 'react-router';
+import { Form, Link, useNavigate, useSearchParams } from 'react-router';
 import { useState } from 'react';
 import { MultiSelectDropdown } from '#components/ui/menu-controls';
 import { SelectField } from '#components/ui/controls';
@@ -12,11 +12,13 @@ import {
   directoryPositions,
   type PlayerDirectoryEntry,
 } from '#models/management';
+import { Notify } from '#components/ui/notify';
 
 const path = '/api/manage/players';
 
 export function ManagePlayersPage() {
   const [query] = useSearchParams();
+  const navigate = useNavigate();
   const [created, setCreated] = useState<number>();
   const read = useManagementRead<{
     entries: PlayerDirectoryEntry[];
@@ -87,12 +89,13 @@ export function ManagePlayersPage() {
           </>
         )}
       </section>
-      {created && (
-        <p role="status">
-          {copy.playerBatchSaved(created)}{' '}
-          <Link to="/manage/players?unsigned=1">{copy.viewUnsignedReserve}</Link>
-        </p>
-      )}
+      <Notify
+        message={created ? copy.playerBatchSaved(created) : undefined}
+        action={{
+          label: copy.viewUnsignedReserve,
+          onClick: () => navigate('/manage/players?unsigned=1'),
+        }}
+      />
     </ManagementPage>
   );
 }

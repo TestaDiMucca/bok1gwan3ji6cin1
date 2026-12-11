@@ -36,7 +36,9 @@ export const baseballCopy = {
     `Count ${balls} ${balls === 1 ? 'ball' : 'balls'}, ${strikes} ${strikes === 1 ? 'strike' : 'strikes'}`,
   outs: (outs: number) => `${outs} ${outs === 1 ? 'out' : 'outs'}`,
   multiRunHomer: (runs: number) => (runs === 4 ? 'Grand slam' : `${runs}R home run`),
-  pitchSpeed: (velocity: number) => `${velocity} mph`,
+  calledStrikeout: 'Called strikeout',
+  swingingStrikeout: 'Swinging strikeout',
+  pitchSpeed: (velocity: number) => `${velocity.toFixed(1)} mph`,
   intentionalBall: 'Intentional Ball',
   intentionalWalk: 'Intentional walk',
   pitchDescription: (pitch: PitchEvent) =>
@@ -86,6 +88,15 @@ export function playLabel({
   if (force?.type === 'out') return `Force out at ${baseNames[force.base]}`;
   if (!actions && target?.kind === 'base') return `Force out at ${baseNames[target.base]}`;
   return playLabels[outcome];
+}
+
+export function plateAppearanceLabel(play: PlateAppearanceEvent): string {
+  const finalPitch = play.pitches.at(-1);
+  if (play.outcome === 'strikeout' && finalPitch?.outcome === 'calledStrike')
+    return baseballCopy.calledStrikeout;
+  if (play.outcome === 'strikeout' && finalPitch?.outcome === 'swingingStrike')
+    return baseballCopy.swingingStrikeout;
+  return playLabel(play);
 }
 
 export function runnerPlayLabel({ outcome, to, thrown }: RunnerPlayEvent): string {

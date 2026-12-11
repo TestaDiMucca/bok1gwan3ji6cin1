@@ -1,14 +1,18 @@
+import type { CSSProperties } from 'react';
 import { InlineToast, type ToastNotice } from '#components/ui/inline-toast';
 import { baseballCopy } from '#copy/en/baseball/baseball';
 import { exhibitionCopy as copy } from '#copy/en/exhibition';
-import type { FieldAnimation } from '#hooks/use-exhibition';
+import type { FieldAnimation, PitchIntervalSignal } from '#hooks/use-exhibition';
 import { gamePlayers } from '#helpers/game-players';
 import type { ExhibitionSnapshot, ExhibitionTeam, FieldingPosition } from '#models/exhibition';
 import type { ActiveFielders, FieldPoint, GameEvent, GamePosition } from '#models/game-result';
 import '#styles/game/ballpark.css';
 import { Ball, Fielder, Runner } from './field-actors.tsx';
-import { fieldBases, fielders, homePlate, mound } from './field-projection.ts';
+import { fieldBases, fielders, mound, projectedFielders } from './field-projection.ts';
+import type { FrozenParkContext } from '#models/park';
 import { playTimeline, type RunnerTrack } from './play-timeline.ts';
+import { ParkSurface } from './park/surface.tsx';
+import { FlyBallDistance } from './park/distance-readout.tsx';
 
 type FieldExhibition = Extract<ExhibitionSnapshot, { status: 'playing' | 'final' }>;
 const bases = [
@@ -27,17 +31,21 @@ interface OccupiedBase extends FieldPoint {
 interface BallparkProps {
   exhibition: FieldExhibition;
   animation: FieldAnimation | null;
+  pitchInterval?: PitchIntervalSignal | null;
   fieldReady: boolean;
   fieldInactiveDelayMs: number;
-  fieldPlay: ToastNotice | null;
+  fieldNotices: readonly ToastNotice[];
+  onFieldNoticeExpire?: (notice: ToastNotice) => void;
 }
 
 export function Ballpark({
   exhibition,
   animation,
+  pitchInterval,
   fieldReady,
   fieldInactiveDelayMs,
-  fieldPlay,
+  fieldNotices,
+  onFieldNoticeExpire,
 }: BallparkProps) {
   const { position } = exhibition;
   const { defending, latest, assignments, animate, halfComplete } = fieldView(
@@ -78,14 +86,7 @@ export function Ballpark({
           role="img"
           aria-label={copy.diamond}
         >
-          <path className="field-wall" d="M96 245Q343 64 592 245V229Q343 48 96 229Z" />
-          <path className="field-warning-track" d="M320 454 96 245Q343 64 592 245Z" />
-          <path className="field-grass" d="M320 449 107 251Q343 83 580 251Z" />
-          <path className="field-stripe" d="M320 434 165 216Q194 199 228 187Z" />
-          <path className="field-stripe" d="M320 434 438 182Q480 196 515 213Z" />
-          <path className="field-dirt" d="M320 460 217 374Q253 315 337 283Q416 313 442 374Z" />
-          <path className="field-grass" d="M321 419 267 371 335 322 390 370Z" />
-          <path className="foul-lines" d={`M96 245 ${homePlate.x} ${homePlate.y} 592 245`} />
+          <ParkSurface context={exhibition.parkContext} home={exhibition.home} />
           <ellipse className="field-dirt" cx={mound.x} cy={mound.y} rx="19" ry="11" />
           <path className="home-plate" d="M314 430H326V435L320 440 314 435Z" />
           {occupiedBases.map(({ label, x, y, runnerId, runner }) => (
@@ -107,6 +108,7 @@ export function Ballpark({
               animate={animate}
               animateRunners={animation?.animateRunners ?? false}
               halfComplete={halfComplete}
+              parkContext={exhibition.parkContext}
               half={`${position.inning}-${position.batting}`}
               bases={occupiedBases}
               batterNames={allBatters}
@@ -114,7 +116,18 @@ export function Ballpark({
             />
           )}
         </svg>
-        <InlineToast label={copy.fieldResult} notice={fieldPlay} />
+        {pitchInterval && exhibition.status === 'playing' && (
+          <PitchIntervalIndicator key={pitchInterval.key} durationMs={pitchInterval.durationMs} />
+        )}
+        <FlyBallDistance
+          contact={fieldReady ? undefined : exhibition.lastBallInPlay?.contact}
+          context={exhibition.parkContext}
+        />
+        <InlineToast
+          label={copy.fieldResult}
+          notices={fieldNotices}
+          onExpire={onFieldNoticeExpire}
+        />
       </div>
       <dl className="visually-hidden">
         {occupiedBases.map(({ label, runner }) => (
@@ -125,6 +138,23 @@ export function Ballpark({
         ))}
       </dl>
     </section>
+  );
+}
+
+function PitchIntervalIndicator({ durationMs }: { durationMs: number }) {
+  return (
+    <div
+      className="pitch-interval"
+      style={{ '--pitch-interval-duration': `${durationMs}ms` } as CSSProperties}
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 24 24">
+        <g transform="rotate(-90 12 12)">
+          <circle className="pitch-interval-track" cx="12" cy="12" r="9" />
+          <circle className="pitch-interval-progress" cx="12" cy="12" r="9" />
+        </g>
+      </svg>
+    </div>
   );
 }
 
@@ -145,7 +175,7 @@ function fieldView(
   );
   return {
     defending,
-    latest: displayedEvent(latest, ready && ended, displayPlay || !halfComplete),
+    latest: displayedEvent(latest, ready, displayPlay || !halfComplete),
     assignments,
     animate,
     halfComplete,
@@ -164,8 +194,8 @@ function fieldAlignment(
   };
 }
 
-function displayedEvent(latest: GameEvent | null, preparedHalf: boolean, visible: boolean) {
-  return !preparedHalf && visible ? latest : null;
+function displayedEvent(latest: GameEvent | null, fieldReady: boolean, visible: boolean) {
+  return !fieldReady && visible ? latest : null;
 }
 
 function endedFieldingHalf(latest: GameEvent | null, position: GamePosition) {
@@ -201,6 +231,7 @@ function FieldPlayers({
   bases,
   batterNames,
   fielderNames,
+  parkContext,
 }: {
   latest: GameEvent | null;
   animate: boolean;
@@ -210,9 +241,11 @@ function FieldPlayers({
   bases: readonly OccupiedBase[];
   batterNames: ReadonlyMap<string, string>;
   fielderNames: ReadonlyMap<string, string>;
+  parkContext?: FrozenParkContext;
 }) {
   const sequence = latest?.sequence;
-  const timeline = latest ? playTimeline(latest) : undefined;
+  const timeline = latest ? playTimeline(latest, parkContext) : undefined;
+  const starts = projectedFielders(parkContext);
   const ballHandlers = new Set(
     (latest?.play?.defense ?? latest?.runnerPlay?.defense)?.map(({ fielder }) => fielder),
   );
@@ -227,7 +260,7 @@ function FieldPlayers({
             key={`${code}-${track ? sequence : 'ready'}`}
             code={code}
             name={fielderNames.get(code)}
-            track={track ?? { start: fielders[code], steps: [] }}
+            track={track ?? { start: starts[code], steps: [] }}
             animate={animate}
             handledBall={ballHandlers.has(code)}
             backingUp={timeline?.backups?.has(code) ?? false}

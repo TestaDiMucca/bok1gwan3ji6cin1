@@ -12,6 +12,11 @@ import { useManagementRead, useManagementWrite } from '#hooks/use-management';
 import type { ManagedLeague, ManagedTeam, SeasonDraft, WorldCity } from '#models/management';
 import { FormPanel, ReadStatus, SaveStatus } from './forms.tsx';
 import { CityOptions } from './club-fields.tsx';
+import {
+  isEligibleIsles,
+  normalizeSeasonOptions,
+  seasonPresetOptions,
+} from '#helpers/league-season-eligibility';
 
 type SeasonFormData = {
   league: ManagedLeague;
@@ -162,11 +167,15 @@ function CalendarFields({
   retryPartners: () => void;
 }) {
   const [mode, setMode] = useState(draft.mode);
+  const [preset, setPreset] = useState(draft.preset);
   const [partner, setPartner] = useState(draft.partner);
   const [dates, setDates] = useState({
     'real-time': draft.mode === 'real-time' ? draft.openingDate : '',
     monthly: draft.mode === 'monthly' ? draft.openingDate : '',
   });
+  const sizes = draft.divisions.map(({ teams }) => teams.length);
+  const presets = seasonPresetOptions(sizes, Boolean(partner));
+  const selected = normalizeSeasonOptions(sizes, preset, mode, Boolean(partner));
   const missingPartner = partner && !partners?.some(({ id }) => id === partner);
   return (
     <>
@@ -183,20 +192,27 @@ function CalendarFields({
       </label>
       <label>
         {copy.seasonLength}
-        <select name="preset" defaultValue={draft.preset}>
+        <select
+          name="preset"
+          value={selected.preset}
+          onChange={(event) => setPreset(event.target.value as SeasonDraft['preset'])}
+        >
           <option value="full">{copy.full}</option>
-          <option value="short">{copy.short}</option>
+          {presets.includes('short') && <option value="short">{copy.short}</option>}
+          {presets.includes('quarter') && <option value="quarter">{copy.quarter}</option>}
         </select>
       </label>
       <label>
         {copy.mode}
         <select
           name="mode"
-          value={mode}
+          value={selected.mode}
           onChange={(event) => setMode(event.target.value as SeasonDraft['mode'])}
         >
           <option value="constant">{copy.constant}</option>
-          <option value="real-time">{copy.realTime}</option>
+          <option value="real-time" disabled={isEligibleIsles(sizes)}>
+            {copy.realTime}
+          </option>
           <option value="monthly">{copy.monthly}</option>
         </select>
       </label>
@@ -217,7 +233,18 @@ function CalendarFields({
       )}
       <label>
         {copy.partner}
-        <select name="partner" value={partner} onChange={(event) => setPartner(event.target.value)}>
+        <select
+          name="partner"
+          value={partner}
+          onChange={(event) => {
+            const value = event.target.value;
+            const selectedPartner = partners?.find(({ id }) => id === value);
+            setPartner(value);
+            if (selectedPartner) {
+              setPreset('full');
+            }
+          }}
+        >
           <option value="">{copy.standalone}</option>
           {missingPartner && (
             <option value={partner}>
@@ -309,7 +336,10 @@ function DivisionFields({
               requiresClean
               title={copy.createClub}
               label={copy.createClub}
-              disabled={dirty}
+              disabled={
+                dirty ||
+                (isEligibleIsles(divisions.map(({ teams }) => teams.length)) && clubs.length >= 6)
+              }
             >
               {createClub}
             </EditorDrillIn>

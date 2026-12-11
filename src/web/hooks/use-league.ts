@@ -5,6 +5,7 @@ import {
   readLeagueDirectory,
   readLeaguePlayoffs,
   readLeagueSchedule,
+  readLeagueScheduleCalendar,
   readLeagueSeasons,
   readLeagueTeam,
   readLeagueTeamForm,
@@ -72,6 +73,15 @@ export function useLeagueSchedule(
     [view, page, slate, team, enabled],
   );
   return useScopedRead(read, 5000);
+}
+
+export function useLeagueScheduleCalendar(team: string | null, enabled = true) {
+  const read = useCallback(
+    (id: string | undefined, signal: AbortSignal, season?: string) =>
+      enabled ? readLeagueScheduleCalendar(id, team, signal, season) : Promise.resolve(null),
+    [team, enabled],
+  );
+  return useScopedRead(read, 15000);
 }
 
 export function useLeaguePlayoffs() {

@@ -14,10 +14,16 @@ import { LiveGame, RecentPlays } from '#components/exhibition/live-game';
 import { PlayLog } from '#components/exhibition/play-log/play-log';
 import { Breadcrumb, type BreadcrumbLink } from '#components/navigation/breadcrumb';
 import { exhibitionCopy as copy } from '#copy/en/exhibition';
-import { useExhibition, type FieldAnimation } from '#hooks/use-exhibition';
+import {
+  useExhibition,
+  type FieldAnimation,
+  type PitchIntervalSignal,
+} from '#hooks/use-exhibition';
 import type { ExhibitionSnapshot } from '#models/exhibition';
 import type { GamePhase } from '#models/league/league';
 import '#styles/game/connection-overlay.css';
+import { LoadingStatus } from '#components/ui/loading-status';
+import { Notify } from '#components/ui/notify';
 
 export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
   const {
@@ -25,9 +31,11 @@ export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
     phase,
     seasonNumber,
     animation,
+    pitchInterval,
     fieldReady,
     fieldInactiveDelayMs,
-    fieldPlay,
+    fieldNotices,
+    expireFieldNotice,
     connectionError,
     starting,
     startError,
@@ -64,18 +72,23 @@ export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
                   {copy.status[exhibition.lifecycle ?? exhibition.status]}
                 </p>
               )}
-              {startError && exhibition.status === 'waiting' && (
-                <p role="alert">{copy.startError}</p>
-              )}
+              <Notify
+                kind="error"
+                message={
+                  startError && exhibition.status === 'waiting' ? copy.startError : undefined
+                }
+              />
             </div>
           </section>
 
           <ExhibitionContent
             exhibition={exhibition}
             animation={animation}
+            pitchInterval={pitchInterval}
             fieldReady={fieldReady}
             fieldInactiveDelayMs={fieldInactiveDelayMs}
-            fieldPlay={fieldPlay}
+            fieldNotices={fieldNotices}
+            onFieldNoticeExpire={expireFieldNotice}
             historyAvailable={historyAvailable}
             league={game?.source === 'league' ? game : undefined}
           />
@@ -161,7 +174,7 @@ function GamePlaceholder({
 }) {
   if (missing) return <p role="status">{leagueCopy.gameNotFound}</p>;
   if (scheduled) return <p role="status">{leagueCopy.gameScheduled}</p>;
-  return <p role="status">{saved ? leagueCopy.loadingGame : copy.loading}</p>;
+  return <LoadingStatus>{saved ? leagueCopy.loadingGame : copy.loading}</LoadingStatus>;
 }
 
 function ConnectionOverlay() {
@@ -178,18 +191,22 @@ function ConnectionOverlay() {
 export function ExhibitionContent({
   exhibition,
   animation,
+  pitchInterval,
   fieldReady,
   fieldInactiveDelayMs,
-  fieldPlay,
+  fieldNotices,
+  onFieldNoticeExpire,
   historyAvailable,
   league,
   worldPlayers,
 }: {
   exhibition: ExhibitionSnapshot;
   animation: FieldAnimation | null;
+  pitchInterval?: PitchIntervalSignal | null;
   fieldReady: boolean;
   fieldInactiveDelayMs: number;
-  fieldPlay: ToastNotice | null;
+  fieldNotices: readonly ToastNotice[];
+  onFieldNoticeExpire?: (notice: ToastNotice) => void;
   historyAvailable: boolean;
   league?: Pick<SavedGameRoute, 'leagueId'>;
   worldPlayers?: boolean;
@@ -206,7 +223,7 @@ export function ExhibitionContent({
           animation={null}
           fieldReady={fieldReady}
           fieldInactiveDelayMs={0}
-          fieldPlay={null}
+          fieldNotices={[]}
         />
       </>
     );
@@ -233,9 +250,11 @@ export function ExhibitionContent({
           <GameViews
             exhibition={exhibition}
             animation={animation}
+            pitchInterval={pitchInterval}
             fieldReady={fieldReady}
             fieldInactiveDelayMs={fieldInactiveDelayMs}
-            fieldPlay={fieldPlay}
+            fieldNotices={fieldNotices}
+            onFieldNoticeExpire={onFieldNoticeExpire}
           />
           <BoxScore exhibition={exhibition} league={league} worldPlayers={worldPlayers} />
           {exhibition.status === 'playing' ? (

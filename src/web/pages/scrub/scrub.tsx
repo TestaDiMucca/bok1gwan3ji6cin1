@@ -62,7 +62,7 @@ export function ScrubPage() {
                 animation={null}
                 fieldReady
                 fieldInactiveDelayMs={0}
-                fieldPlay={null}
+                fieldNotices={[]}
                 historyAvailable
                 worldPlayers
               />

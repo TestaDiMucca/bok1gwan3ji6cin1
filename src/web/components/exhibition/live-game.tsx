@@ -1,7 +1,11 @@
 import type { PlayerAppearance } from '#models/artwork';
 import { PlayerPreview } from '#components/players/player-preview';
 import { gamePlayerCard } from '#components/players/game-player-card';
-import { JerseyColorContext, PortraitAppearance } from '#components/portraits/appearance';
+import {
+  IdentityMark,
+  JerseyColorContext,
+  PortraitAppearance,
+} from '#components/portraits/appearance';
 import {
   baseballCopy,
   incidentLabel,
@@ -9,9 +13,11 @@ import {
   runnerPlayLabel,
 } from '#copy/en/baseball/baseball';
 import { exhibitionCopy as copy } from '#copy/en/exhibition';
+import { BatterRosterStats, PitcherRosterStats } from '#components/league/teams/roster-stats';
 import { gamePitcher, gamePlayers } from '#helpers/game-players';
 import type { ExhibitionSnapshot, ExhibitionTeam } from '#models/exhibition';
 import type { ActiveFielders, PlateAppearanceEvent } from '#models/game-result';
+import type { ReactNode } from 'react';
 import { InningTag } from './inning-tag.tsx';
 import { Scorebug } from './scorebug.tsx';
 import { SubstitutionLog } from '#components/exhibition/play-log/substitution-log';
@@ -43,6 +49,7 @@ export function LiveGame({ exhibition, worldPlayers }: LiveGameProps) {
               player={batter}
               team={exhibition[batting]}
               appearance={exhibition.playerAppearance?.[batterId]}
+              stats={<BatterRosterStats stats={exhibition.seasonBox?.[batterId]?.batting} />}
             />
           </JerseyColorContext.Provider>
         </div>
@@ -54,6 +61,7 @@ export function LiveGame({ exhibition, worldPlayers }: LiveGameProps) {
               player={pitcher}
               team={defense}
               appearance={exhibition.playerAppearance?.[pitcher.id]}
+              stats={<PitcherRosterStats stats={exhibition.seasonBox?.[pitcher.id]?.pitching} />}
             />
           </JerseyColorContext.Provider>
         </div>
@@ -73,23 +81,31 @@ function MatchupPlayer({
   team,
   appearance,
   worldPlayers,
+  stats,
 }: {
   player?: Parameters<typeof gamePlayerCard>[0];
   team: ExhibitionTeam;
   appearance?: PlayerAppearance;
   worldPlayers?: boolean;
+  stats: ReactNode;
 }) {
   if (!player) return <dd>{copy.missing}</dd>;
   const card = gamePlayerCard(player, team, appearance);
   return (
     <dd className="portrait-identity">
       <PortraitAppearance player={card} identity={team} />
-      <PlayerPreview
-        player={card}
-        href={
-          worldPlayers || team.leagueId ? `/player/${encodeURIComponent(player.id)}` : undefined
-        }
-      />
+      <IdentityMark kind="club" identity={team} />
+      <span className="league-roster-identity">
+        <span className="league-roster-name">
+          <PlayerPreview
+            player={card}
+            href={
+              worldPlayers || team.leagueId ? `/player/${encodeURIComponent(player.id)}` : undefined
+            }
+          />
+        </span>
+        {stats}
+      </span>
     </dd>
   );
 }
@@ -120,6 +136,8 @@ export function RecentPlays({ exhibition }: Pick<LiveGameProps, 'exhibition'>) {
               substitutions,
               fielders,
               injuries,
+              ejection,
+              managerEjection,
             }) => (
               <li key={sequence}>
                 <InningTag batting={batting} inning={inning} />{' '}
@@ -150,6 +168,12 @@ export function RecentPlays({ exhibition }: Pick<LiveGameProps, 'exhibition'>) {
                     {copy.gameInjury(players.get(playerId) ?? playerId, gamesOut)}
                   </div>
                 ))}
+                {ejection && (
+                  <div>
+                    {copy.gameEjection(players.get(ejection.playerId) ?? ejection.playerId)}
+                  </div>
+                )}
+                {managerEjection && <div>{copy.gameManagerEjection}</div>}
               </li>
             ),
           )}

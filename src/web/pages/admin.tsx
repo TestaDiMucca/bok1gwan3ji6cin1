@@ -10,6 +10,7 @@ import { type WorldAdministration, type WorldMaintenanceResult } from '#models/a
 import { Link } from 'react-router';
 import { exhibitionCopy } from '#copy/en/exhibition';
 import { portraitCopy } from '#copy/en/portraits';
+import { Notify } from '#components/ui/notify';
 
 const path = '/api/manage/admin';
 type MaintenanceAction = keyof typeof copy.actions;
@@ -78,7 +79,7 @@ function BackfillPanel() {
       pending={form.pending}
       status={
         updated !== undefined ? (
-          <p role="status">{labels.backfilled(updated)}</p>
+          <Notify message={labels.backfilled(updated)} />
         ) : (
           <SaveStatus {...form} />
         )
@@ -104,7 +105,7 @@ function ClubColorMaintenance() {
       pending={form.pending}
       status={
         updated !== undefined ? (
-          <p role="status">{copy.updatedClubColors(updated)}</p>
+          <Notify message={copy.updatedClubColors(updated)} />
         ) : (
           <SaveStatus {...form} />
         )
@@ -140,11 +141,13 @@ function PlayerMaintenance() {
     updated === undefined ? (
       <SaveStatus {...form} />
     ) : (
-      <p role="status">
-        {updated.action === 'traits'
-          ? copy.regeneratedTraits(updated.count)
-          : copy.backfilledPositions(updated.count)}
-      </p>
+      <Notify
+        message={
+          updated.action === 'traits'
+            ? copy.regeneratedTraits(updated.count)
+            : copy.backfilledPositions(updated.count)
+        }
+      />
     );
   return (
     <ManagementToolRow
@@ -228,7 +231,7 @@ function SeasonMaintenance({
             />
           )}
           {backup !== undefined && (
-            <p role="status">{backup ? copy.completed(backup) : copy.resetWithoutBackup}</p>
+            <Notify message={backup ? copy.completed(backup) : copy.resetWithoutBackup} />
           )}
         </>
       }

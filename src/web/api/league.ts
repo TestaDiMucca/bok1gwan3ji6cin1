@@ -4,6 +4,7 @@ import type { ManagerProfile } from '#models/league/manager';
 import type {
   LeagueDirectoryEntry,
   LeagueOverview,
+  LeagueScheduleCalendar,
   LeagueScheduleWindow,
   LeagueTeamDetail,
   ScheduleView,
@@ -75,6 +76,16 @@ export function readLeagueSchedule(
   query.set(page === null && slate !== null ? 'slate' : 'page', String(number));
   if (team) query.set('team', team);
   return read(leagueApiPath(leagueId, `/schedule?${query}`), signal, season);
+}
+
+export function readLeagueScheduleCalendar(
+  leagueId: string | undefined,
+  team: string | null,
+  signal: AbortSignal,
+  season?: string,
+): Promise<LeagueScheduleCalendar | null> {
+  const query = team ? `?${new URLSearchParams({ team })}` : '';
+  return read(leagueApiPath(leagueId, `/schedule/calendar${query}`), signal, season);
 }
 
 export function readStandings(

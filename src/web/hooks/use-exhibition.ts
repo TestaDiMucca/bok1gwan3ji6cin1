@@ -19,13 +19,19 @@ export interface FieldAnimation {
   readonly animateRunners: boolean;
 }
 
+export interface PitchIntervalSignal {
+  readonly key: string;
+  readonly durationMs: number;
+}
+
 export function useExhibition(game?: SavedGameRoute) {
   const { id, source, leagueId } = game ?? {};
   const [exhibition, setExhibition] = useState<ExhibitionSnapshot | null>(null);
   const [phase, setPhase] = useState<GamePhase>();
   const [seasonNumber, setSeasonNumber] = useState<number>();
   const [fieldResumeInMs, setFieldResume] = useState<number>();
-  const [fieldPlay, setFieldPlay] = useState<ToastNotice | null>(null);
+  const [pitchInterval, setPitchInterval] = useState<PitchIntervalSignal | null>(null);
+  const [fieldNotices, setFieldNotices] = useState<ToastNotice[]>([]);
   const [animation, setAnimation] = useState<FieldAnimation | null>(null);
   const [fieldInactiveDelayMs, setFieldInactiveDelayMs] = useState(2_000);
   const [connectionError, setConnectionError] = useState(false);
@@ -39,6 +45,19 @@ export function useExhibition(game?: SavedGameRoute) {
   const cursor = useRef<number | undefined>(undefined);
   const reconnecting = useRef(false);
 
+  const showFieldNotice = useCallback((notice: ToastNotice) => {
+    setFieldNotices((current) =>
+      current.some(({ kind, sequence }) => kind === notice.kind && sequence === notice.sequence)
+        ? current
+        : [...current, notice],
+    );
+  }, []);
+  const expireFieldNotice = useCallback((notice: ToastNotice) => {
+    setFieldNotices((current) =>
+      current.filter(({ kind, sequence }) => kind !== notice.kind || sequence !== notice.sequence),
+    );
+  }, []);
+
   const applyUpdate = useCallback(
     ({
       snapshot,
@@ -51,6 +70,8 @@ export function useExhibition(game?: SavedGameRoute) {
       seasonNumber,
     }: SavedGameUpdate) => {
       const previousCursor = cursor.current;
+      const interval = pitchIntervalForUpdate(previousCursor, nextCursor, snapshot, resumeInMs);
+      if (interval !== undefined) setPitchInterval(interval);
       setAnimation((previous) => {
         if (snapshot?.status !== 'playing' && snapshot?.status !== 'final') return null;
         const sequence = snapshot.latest?.sequence;
@@ -68,7 +89,7 @@ export function useExhibition(game?: SavedGameRoute) {
           (previousCursor === undefined || nextCursor === previousCursor + 1);
         return { sequence, animateRunners };
       });
-      if (previousCursor !== undefined && nextCursor < previousCursor) setFieldPlay(null);
+      if (previousCursor !== undefined && nextCursor < previousCursor) setFieldNotices([]);
       if (
         snapshot &&
         !reconnecting.current &&
@@ -76,7 +97,7 @@ export function useExhibition(game?: SavedGameRoute) {
         nextCursor > previousCursor
       ) {
         const notice = fieldNotice(events, snapshot);
-        if (notice) setFieldPlay(notice);
+        if (notice) showFieldNotice(notice);
       }
       cursor.current = nextCursor;
       reconnecting.current = false;
@@ -89,7 +110,7 @@ export function useExhibition(game?: SavedGameRoute) {
       setScheduled(snapshot === null);
       setConnectionError(false);
     },
-    [],
+    [showFieldNotice],
   );
 
   useEffect(() => {
@@ -146,15 +167,17 @@ export function useExhibition(game?: SavedGameRoute) {
   }
 
   const fieldReady = useFieldPreparation(exhibition, fieldResumeInMs);
-  useBattingNotice(exhibition, fieldReady, setFieldPlay, !connectionError);
+  useBattingNotice(exhibition, fieldReady, showFieldNotice, !connectionError);
   return {
     fieldReady,
     exhibition,
     phase,
     seasonNumber,
+    pitchInterval,
     animation,
     fieldInactiveDelayMs,
-    fieldPlay,
+    fieldNotices,
+    expireFieldNotice,
     connectionError,
     starting,
     startError,
@@ -162,5 +185,22 @@ export function useExhibition(game?: SavedGameRoute) {
     missing,
     scheduled,
     historyAvailable,
+  };
+}
+
+function pitchIntervalForUpdate(
+  previousCursor: number | undefined,
+  nextCursor: number,
+  snapshot: ExhibitionSnapshot | null,
+  resumeInMs: number | undefined,
+): PitchIntervalSignal | null | undefined {
+  if (previousCursor !== undefined && nextCursor < previousCursor) return null;
+  if (!snapshot || snapshot.status !== 'playing' || !snapshot.latest) return null;
+  const isNewPitch = previousCursor === undefined ? nextCursor > 0 : nextCursor > previousCursor;
+  if (!isNewPitch) return undefined;
+  if (resumeInMs === undefined || !Number.isFinite(resumeInMs) || resumeInMs <= 0) return null;
+  return {
+    key: `${snapshot.seed}/${snapshot.latest.sequence}`,
+    durationMs: resumeInMs,
   };
 }

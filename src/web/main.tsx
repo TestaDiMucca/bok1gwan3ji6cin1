@@ -40,6 +40,8 @@ import { ExhibitionScenariosPage } from '#pages/scenarios';
 import { slatesPerPage } from '#models/league/league';
 import '#styles/tokens.css';
 import '#styles/base.css';
+import { AppToaster } from '#components/ui/notify';
+import { LoadingStatus } from '#components/ui/loading-status';
 
 const PortraitPreviewPage = lazy(() =>
   import('./pages/portrait-preview.tsx').then(({ PortraitPreviewPage }) => ({
@@ -77,6 +79,7 @@ const router = createBrowserRouter(
       element: (
         <SessionProvider>
           <App />
+          <AppToaster />
         </SessionProvider>
       ),
     },
@@ -110,7 +113,7 @@ function App() {
   return (
     <LeagueScope.Provider value={leagueId}>
       <SiteHeader exhibition={inExhibition} directory={directory} home={home} />
-      <Suspense fallback={<p role="status">{leagueCopy.loading}</p>}>
+      <Suspense fallback={<LoadingStatus>{leagueCopy.loading}</LoadingStatus>}>
         <Routes>
           <Route path="/stats" element={<StatsPage />} />
           <Route path="/scrub" element={<ScrubPage />} />
@@ -239,6 +242,7 @@ function scheduleRoute(path: string, search: string): LeagueRoute {
     page: olderPage ? null : page,
     slate: olderPage ? String((Number(page) - 1) * slatesPerPage + 1) : slate,
     team: query.get('team'),
+    layout: query.get('layout') === 'calendar' ? 'calendar' : 'gameday',
     view: view === 'past' || view === 'upcoming' ? view : 'current',
   };
 }

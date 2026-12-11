@@ -20,6 +20,7 @@ import { managementCopy } from '#copy/en/management';
 import { CreationIdentity, CreationFormat } from './setup-fields.tsx';
 import { CreationTeamEditor } from './team-editor.tsx';
 import { CreationRosterEditor } from './roster-editor.tsx';
+import { normalizeSeasonOptions } from '#helpers/league-season-eligibility';
 
 const path = '/api/manage/league-creations';
 export function CreationComposer({
@@ -40,19 +41,36 @@ export function CreationComposer({
   const [value, setValue] = useState(() => {
     const config = initial?.configuration ?? emptyLeagueCreation(id, initialOptions.worldRevision);
     const partner = initialOptions.partners.find((entry) => entry.id === partnerId);
-    return partner && !initial
-      ? {
-          ...config,
-          partnerRevision: partner.revision,
-          season: {
-            ...config.season,
-            partner: partner.id,
-            preset: partner.preset,
-            mode: partner.mode,
-            openingDate: partner.openingDate,
-          },
-        }
-      : config;
+    const selected =
+      partner && !initial
+        ? {
+            ...config,
+            partnerRevision: partner.revision,
+            season: {
+              ...config.season,
+              partner: partner.id,
+              preset: partner.preset,
+              mode: partner.mode,
+              openingDate: partner.openingDate,
+            },
+          }
+        : config;
+    const options = normalizeSeasonOptions(
+      selected.divisions.map(
+        ({ id }) => selected.teams.filter(({ divisionId }) => divisionId === id).length,
+      ),
+      selected.season.preset,
+      selected.season.mode,
+      Boolean(selected.season.partner),
+    );
+    return {
+      ...selected,
+      season: {
+        ...selected.season,
+        ...options,
+        openingDate: options.mode === 'real-time' ? selected.season.openingDate : '',
+      },
+    };
   });
   const [options, setOptions] = useState(initialOptions);
   const [mode, setMode] = useState<'direct' | 'wizard'>('direct'),
@@ -69,7 +87,25 @@ export function CreationComposer({
   const pending = form.pending || uploading;
   const visible = (index: number) => mode === 'direct' || step === index;
   function patch(next: Partial<LeagueCreation>) {
-    setValue((current) => ({ ...current, ...next }));
+    setValue((current) => {
+      const updated = { ...current, ...next };
+      const options = normalizeSeasonOptions(
+        updated.divisions.map(
+          ({ id }) => updated.teams.filter(({ divisionId }) => divisionId === id).length,
+        ),
+        updated.season.preset,
+        updated.season.mode,
+        Boolean(updated.season.partner),
+      );
+      return {
+        ...updated,
+        season: {
+          ...updated.season,
+          ...options,
+          openingDate: options.mode === 'real-time' ? updated.season.openingDate : '',
+        },
+      };
+    });
     editor?.markRoot();
   }
   const teamSaved = (team: CreationTeam) =>
@@ -150,6 +186,7 @@ export function CreationComposer({
     });
   }
   async function addTeam() {
+    if (value.divisions.length === 1 && value.teams.length >= 6) return;
     const teamId = crypto.randomUUID();
     const team: CreationTeam = {
       id: teamId,
@@ -157,6 +194,7 @@ export function CreationComposer({
       name: '',
       abbreviation: '',
       park: '',
+      parkId: null,
       motto: '',
       cityId: '',
       style: 'balanced',
@@ -266,7 +304,11 @@ export function CreationComposer({
         <h3>{copy.steps[2]}</h3>
         <button
           type="button"
-          disabled={value.teams.length >= 24 || value.divisions.length === 0}
+          disabled={
+            value.teams.length >= 24 ||
+            value.divisions.length === 0 ||
+            (value.divisions.length === 1 && value.teams.length >= 6)
+          }
           onClick={() => void addTeam()}
         >
           {copy.addTeam}

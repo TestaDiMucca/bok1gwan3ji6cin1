@@ -16,6 +16,7 @@ import { leagueCopy as copy } from '#copy/en/league';
 import { useLeaders, usePlayerCareer, useStandings, useTeamForm } from '#hooks/use-league';
 import { useLeagueId } from '#hooks/use-league-scope';
 import type { LeagueDivision, LeagueOverview } from '#models/league/league';
+import { LoadingStatus } from '#components/ui/loading-status';
 
 export function StandingsContent({ switchingSeason }: { switchingSeason: boolean }) {
   const { result, retry } = useStandings();
@@ -37,7 +38,7 @@ export function StandingsContent({ switchingSeason }: { switchingSeason: boolean
     <>
       {retryRead && <ReadError message={copy.statsError} retry={retryRead} />}
       {!retryRead && (result.status === 'loading' || form.result.status === 'loading') && (
-        <p role="status">{copy.loadingStats}</p>
+        <LoadingStatus>{copy.loadingStats}</LoadingStatus>
       )}
       {!switchingSeason && result.status === 'ready' && form.result.status === 'ready' && (
         <StandingsTables divisions={divisions} formByTeam={formByTeam} wildCard={wildCard} />
@@ -97,11 +98,12 @@ export function LeadersContent({
   const rows = teamRows ? teamLeaderTotals(players, divisions, teamEarnedRuns) : players;
   function board(selected: 'batting' | 'pitching') {
     if (switchingSeason || result.status === 'loading')
-      return <p role="status">{copy.loadingStats}</p>;
+      return <LoadingStatus>{copy.loadingStats}</LoadingStatus>;
     if (result.status === 'error') return <ReadError message={copy.statsError} retry={retry} />;
     if (teamRows && form.result.status === 'error')
       return <ReadError message={copy.statsError} retry={form.retry} />;
-    if (teamRows && form.result.status !== 'ready') return <p role="status">{copy.loadingStats}</p>;
+    if (teamRows && form.result.status !== 'ready')
+      return <LoadingStatus>{copy.loadingStats}</LoadingStatus>;
     return (
       <div className="league-sections">
         {teamRows && (
@@ -160,7 +162,7 @@ export function PlayerContent({
   }, [player]);
 
   if (result.status === 'error') return <ReadError message={copy.careerError} retry={retry} />;
-  if (result.status === 'loading') return <p role="status">{copy.loadingCareer}</p>;
+  if (result.status === 'loading') return <LoadingStatus>{copy.loadingCareer}</LoadingStatus>;
   if (!player) return <p>{copy.playerNotFound}</p>;
 
   return (

@@ -1,0 +1,116 @@
+.schedule-calendar {
+  position: relative;
+  overflow-x: auto;
+  --rdp-accent-color: var(--primary);
+  --rdp-day-height: auto;
+  --rdp-day-width: auto;
+}
+.schedule-calendar .rdp-root {
+  min-width: 44rem;
+  font: inherit;
+  color: var(--foreground);
+}
+.schedule-calendar .rdp-months,
+.schedule-calendar .rdp-month {
+  max-width: none;
+  width: 100%;
+}
+.schedule-calendar .rdp-month_grid {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.schedule-calendar .rdp-month_caption {
+  font: 700 var(--font-size-heading) var(--font-display);
+}
+.schedule-calendar .rdp-nav button {
+  border-radius: var(--radius-sm);
+  color: var(--primary);
+}
+.schedule-calendar .rdp-nav button:focus-visible {
+  outline: 2px solid var(--primary);
+}
+.schedule-calendar .rdp-weekday {
+  padding: var(--space-xs);
+  color: var(--muted-foreground);
+  font-size: var(--font-size-xs);
+  font-weight: 650;
+}
+.schedule-calendar .rdp-day {
+  height: 7.5rem;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  vertical-align: top;
+  text-align: start;
+  background: var(--card);
+}
+.schedule-calendar-cell-content {
+  box-sizing: border-box;
+  height: 7.5rem;
+  max-height: 7.5rem;
+  overflow: hidden;
+  padding: var(--space-xs);
+}
+.schedule-calendar .rdp-today .schedule-calendar-date {
+  color: var(--primary-foreground);
+  background: var(--primary);
+  border-radius: var(--radius-sm);
+}
+.schedule-calendar-date {
+  display: inline-block;
+  min-width: 1.5rem;
+  padding: 0 var(--space-xs);
+  font-size: var(--font-size-xs);
+  font-weight: 650;
+  text-align: center;
+}
+.schedule-calendar-games {
+  --schedule-calendar-game-height: 1.25rem;
+  display: grid;
+  gap: var(--space-xs);
+  max-height: calc(4 * var(--schedule-calendar-game-height) + 3 * var(--space-xs));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: var(--space-xs) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.schedule-calendar-games li {
+  height: var(--schedule-calendar-game-height);
+}
+.schedule-calendar-games a {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  align-items: center;
+  gap: var(--space-xs);
+  color: inherit;
+  font-size: var(--font-size-xs);
+  line-height: 1;
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+.schedule-calendar-games a:hover,
+.schedule-calendar-games a:focus-visible {
+  background: var(--accent);
+}
+.schedule-calendar-games .portrait-sample-mark {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+.schedule-calendar-games time {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+.schedule-calendar-final-score {
+  min-width: 2rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  text-align: center;
+}
+.schedule-calendar > .ui-control {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 5.5rem;
+}

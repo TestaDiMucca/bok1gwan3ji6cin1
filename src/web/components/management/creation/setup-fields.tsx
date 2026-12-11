@@ -10,6 +10,11 @@ import { FormPanel } from '#components/management/forms';
 import { managementCopy as copy } from '#copy/en/management';
 import { creationCopy as create } from '#copy/en/creation';
 import { generationLocales } from '#models/generation-locales';
+import {
+  isEligibleIsles,
+  normalizeSeasonOptions,
+  seasonPresetOptions,
+} from '#helpers/league-season-eligibility';
 
 type Patch = (update: Partial<LeagueCreation>) => void;
 export function CreationIdentity({
@@ -122,27 +127,52 @@ export function CreationFormat({
   options: CreationOptions;
 }) {
   const season = value.season;
-  const update = (next: Partial<LeagueCreation['season']>) =>
-    patch({ season: { ...season, ...next } });
+  const sizes = value.divisions.map(
+    ({ id }) => value.teams.filter(({ divisionId }) => divisionId === id).length,
+  );
+  const presets = seasonPresetOptions(sizes, Boolean(season.partner));
+  const selected = normalizeSeasonOptions(
+    sizes,
+    season.preset,
+    season.mode,
+    Boolean(season.partner),
+  );
+  const update = (next: Partial<LeagueCreation['season']>) => {
+    const candidate = { ...season, ...next };
+    const options = normalizeSeasonOptions(
+      sizes,
+      candidate.preset,
+      candidate.mode,
+      Boolean(candidate.partner),
+    );
+    patch({
+      season: {
+        ...candidate,
+        ...options,
+        openingDate: options.mode === 'real-time' ? candidate.openingDate : '',
+      },
+    });
+  };
   return (
     <div className="management-fields">
       <SelectField
         label={copy.seasonLength}
-        value={season.preset}
+        value={selected.preset}
         onChange={(event) => update({ preset: event.target.value as typeof season.preset })}
       >
         <option value="full">{copy.full}</option>
-        <option value="short">{copy.short}</option>
+        {presets.includes('short') && <option value="short">{copy.short}</option>}
+        {presets.includes('quarter') && <option value="quarter">{copy.quarter}</option>}
       </SelectField>
       <SelectField
         label={copy.mode}
-        value={season.mode}
+        value={selected.mode}
         onChange={(event) =>
           update({ mode: event.target.value as typeof season.mode, openingDate: '' })
         }
       >
         {(['constant', 'real-time', 'monthly'] as const).map((mode) => (
-          <option value={mode} key={mode}>
+          <option value={mode} key={mode} disabled={mode === 'real-time' && isEligibleIsles(sizes)}>
             {copy.modeLabels[mode]}
           </option>
         ))}

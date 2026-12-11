@@ -234,6 +234,73 @@
   display: grid;
   gap: var(--space-lg);
 }
+.city-park-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.city-park-list > li {
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--space-md);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  font-size: var(--font-size-sm);
+}
+.city-park-list > li > span,
+.city-park-list ul {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-xs);
+}
+.city-park-list ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+  margin: 0;
+  padding-inline-start: var(--space-md);
+}
+.city-park-manager {
+  display: grid;
+  gap: var(--space-md);
+  margin-block-start: var(--space-lg);
+}
+.city-park-affected-teams {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  margin-block-start: var(--space-md);
+}
+.city-park-affected-teams ul {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.city-park-tier {
+  margin-block: 0;
+  color: var(--muted-foreground);
+}
+.city-park-walls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-sm);
+}
+.city-park-quirks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+}
+.city-park-quirks label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
 
 .city-skyline-preview {
   min-height: 16rem;

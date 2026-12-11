@@ -12,6 +12,8 @@ import { AccordionGroup, AccordionSection } from '#components/ui/accordion';
 import { useEditorNavigation } from '#components/management/editors/editor-dialog';
 import { managementCopy as copy } from '#copy/en/management';
 import { editorCopy } from '#copy/en/editors';
+import { randomFor } from '#helpers/generation/selection';
+import { generateParkProposal } from '#data/generation/park-venues';
 
 export function CreationTeamEditor({
   team,
@@ -42,11 +44,20 @@ export function CreationTeamEditor({
   };
   function done(fields: FormData) {
     const cityId = String(fields.get('cityId'));
+    const parkId = String(fields.get('parkId')) || null;
+    const selectedPark = options.parks.find((park) => park.id === parkId && park.cityId === cityId);
+    const city = options.cities.find((entry) => entry.id === cityId);
     save({
       ...team,
       name: String(fields.get('name')),
       abbreviation: String(fields.get('abbreviation')),
-      park: String(fields.get('park')),
+      park: selectedPark?.name ?? `${city?.name ?? ''} Ballpark`,
+      parkId: selectedPark?.id ?? null,
+      parkRevision: selectedPark?.revision,
+      parkProposal:
+        selectedPark || !city
+          ? undefined
+          : generateParkProposal(city.tier, randomFor(config.seed, `park-walls/${team.id}`)),
       motto: String(fields.get('motto')),
       divisionId: String(fields.get('divisionId')),
       cityId,
@@ -65,6 +76,7 @@ export function CreationTeamEditor({
         club={managed}
         onNameChange={setName}
         cities={options.cities}
+        parks={options.parks}
         colors={colors}
         changeColors={setColors}
         division={

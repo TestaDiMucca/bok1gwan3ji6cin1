@@ -110,6 +110,35 @@ test('league home shows previous games and companion leagues before the rules', 
   await expect(page.getByRole('link', { name: 'Coastal Baseball League' })).toHaveCount(0);
 });
 
+test('team roster movement arrows show their description after the tooltip delay', async ({
+  page,
+}) => {
+  await page.route('**/api/**/teams/north-1*', async (route) => {
+    const response = await route.fetch();
+    const detail = await response.json();
+    detail.lineup[0].temporaryEvents = [
+      {
+        eventType: 'roster-move',
+        metadata: {
+          direction: 'up',
+          fromSection: 'bench',
+          toSection: 'lineup',
+          move: 'lineupPromotion',
+        },
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 86_400_000,
+      },
+    ];
+    await route.fulfill({ response, json: detail });
+  });
+  await page.goto('/league/teams/north-1');
+
+  const movement = page.locator('.league-roster-move-up').first();
+  await expect(movement).toHaveAttribute('aria-label', 'Promoted to lineup');
+  await movement.hover();
+  await expect(page.getByRole('tooltip')).toHaveText('Promoted to lineup');
+});
+
 test('Scrub uses the same card height as the other leagues', async ({ page }) => {
   await page.goto('/leagues');
   const cards = page.locator('.league-directory-list > .league-directory-card');

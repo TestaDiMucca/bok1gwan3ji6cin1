@@ -8,7 +8,14 @@ import { MultiSelectDropdown } from '#components/ui/menu-controls';
 import { managerCopy as copy } from '#copy/en/manager';
 import { quirkCopy } from '#copy/en/quirks';
 import { useManagementWrite } from '#hooks/use-management';
-import { managerQuirkKeys, type ManagedManager, type ManagerQuirk } from '#models/league/manager';
+import {
+  managerTraitKeys,
+  neutralManagerTraits,
+  type ManagedManager,
+} from '#models/league/manager';
+import { traitRating, traitScale } from '#helpers/trait-scale';
+import { TraitRatingFields } from '#components/management/trait-rating-fields';
+import { managerQuirkKeys, managerQuirksConflict, type ManagerQuirk } from '#models/manager-quirks';
 
 export function ManagerForm({
   manager,
@@ -30,6 +37,7 @@ export function ManagerForm({
   const [portrait, setPortrait] = useState(manager.portrait);
   const [ageLines, setAgeLines] = useState(manager.ageLines);
   const [quirks, setQuirks] = useState<readonly ManagerQuirk[]>(manager.quirks ?? []);
+  const [traits, setTraits] = useState(manager.traits ?? neutralManagerTraits);
   const mark = () => changes.mark('manager', true);
   async function submit(fields: FormData) {
     const result = await form.write(path, creating ? 'POST' : 'PUT', {
@@ -38,7 +46,7 @@ export function ManagerForm({
       portrait,
       ageLines,
       quirks,
-      traits: manager.traits,
+      traits,
     });
     if (result.ok) {
       changes.mark('manager', false);
@@ -116,8 +124,9 @@ export function ManagerForm({
             selected={quirks.map(({ key }) => key)}
             optionLabel={(key) => quirkCopy.manager[key as ManagerQuirk['key']]}
             disabledOption={(key) =>
-              (key === 'careful' && quirks.some(({ key }) => key === 'risky')) ||
-              (key === 'risky' && quirks.some(({ key }) => key === 'careful'))
+              quirks.some(({ key: selected }) =>
+                managerQuirksConflict(key as ManagerQuirk['key'], selected),
+              )
             }
             change={(keys) => {
               setQuirks(
@@ -154,6 +163,20 @@ export function ManagerForm({
             </label>
           ))}
         </fieldset>
+        <TraitRatingFields
+          legend={copy.traits}
+          fields={managerTraitKeys.map((key) => ({ key, label: copy.traitLabels[key] }))}
+          values={traits}
+          change={(key, score) => {
+            if (!Number.isFinite(score)) return;
+            const boundedScore = Math.max(traitScale.minimum, Math.min(traitScale.maximum, score));
+            setTraits((current) => ({
+              ...current,
+              [key]: traitRating(boundedScore, current[key]) ?? 0,
+            }));
+            mark();
+          }}
+        />
       </FormPanel>
     </>
   );

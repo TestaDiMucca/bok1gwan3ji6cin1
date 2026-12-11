@@ -25,6 +25,8 @@ import type {
   SeasonDraft,
   WorldCity,
 } from '#models/management';
+import type { WorldPark } from '#models/park';
+import { Notify } from '#components/ui/notify';
 
 const listPath = '/api/manage/leagues';
 
@@ -63,7 +65,7 @@ export function ManageLeaguesPage() {
         )}
         {(!read.data || read.error) && <ReadStatus error={read.error} retry={read.refresh} />}
       </section>
-      {created && <p role="status">{copy.leagueCreated(created.name)}</p>}
+      <Notify message={created ? copy.leagueCreated(created.name) : undefined} />
       <LeagueCreationLaunch onCreated={onCreated} partnerId={compatibleId} />
     </ManagementPage>
   );
@@ -74,6 +76,7 @@ type LeagueEditorData = {
   draft: { revision: number; draft: SeasonDraft };
   clubs: ManagedTeam[];
   cities: WorldCity[];
+  parks: WorldPark[];
   compatible: CompatibleLeagueDraft | null;
 };
 
@@ -95,7 +98,7 @@ function LeagueEditor({ id }: { id: string }) {
       title={data?.league.name ?? copy.leagues}
       trail={[{ href: '/manage/leagues', label: copy.leagues }]}
     >
-      {published && <p role="status">{copy.published(published)}</p>}
+      <Notify message={published ? copy.published(published) : undefined} />
       {(!data || read.error) && <ReadStatus error={read.error} retry={read.refresh} />}
       {data && (
         <>
@@ -304,7 +307,7 @@ function NewClubForm({
 }) {
   const form = useManagementWrite();
   const editor = useEditorNavigation();
-  const { league, draft, cities } = data;
+  const { league, draft, cities, parks } = data;
   async function submit(values: FormData) {
     const result = await form.write(`${listPath}/${league.id}/teams`, 'POST', {
       ...Object.fromEntries(values),
@@ -326,6 +329,7 @@ function NewClubForm({
     >
       <ClubFields
         cities={cities}
+        parks={parks}
         classification={league.classification}
         focusName
         division={

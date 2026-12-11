@@ -1,12 +1,14 @@
 import { useEditorBusy } from './editors/editor-dialog.tsx';
 import { useEditorSession } from './session.tsx';
 import { BreadcrumbPageHeader, PageLayout } from '#components/layout/page';
-import { useEffect, useRef, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { Blocker } from 'react-router';
 import { NavLink, Link, useLocation } from 'react-router';
 import type { BreadcrumbLink } from '#components/navigation/breadcrumb';
 import { managementCopy as copy } from '#copy/en/management';
 import '#styles/management.css';
+import { LoadingStatus } from '#components/ui/loading-status';
+import { Notify } from '#components/ui/notify';
 
 export function ManagementPage({
   title,
@@ -70,8 +72,15 @@ export function SaveStatus({
   error?: string;
   saved?: boolean;
 }) {
-  if (error) return <p role="alert">{error}</p>;
-  return <p role="status">{pending ? copy.saving : saved ? copy.saved : ''}</p>;
+  const [inDialog, setInDialog] = useState(false);
+  return (
+    <>
+      <span hidden ref={(node) => setInDialog(Boolean(node?.closest('dialog, [role="dialog"]')))} />
+      {inDialog && error && <p role="alert">{error}</p>}
+      <Notify kind="error" message={inDialog ? undefined : error} />
+      <Notify message={!error && !pending && saved ? copy.saved : undefined} />
+    </>
+  );
 }
 
 export function ReadStatus({ error, retry }: { error?: string; retry: () => void }) {
@@ -83,7 +92,7 @@ export function ReadStatus({ error, retry }: { error?: string; retry: () => void
       </button>
     </p>
   ) : (
-    <p role="status">{copy.loading}</p>
+    <LoadingStatus>{copy.loading}</LoadingStatus>
   );
 }
 

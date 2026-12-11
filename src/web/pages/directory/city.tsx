@@ -10,10 +10,12 @@ import { TeamIdentity } from '#components/players/team-identity';
 import { usePollingRead } from '#hooks/use-polling-read';
 import { cityCopy as copy } from '#copy/en/cities';
 import { managementCopy } from '#copy/en/management';
-import { generationLocales } from '#models/generation-locales';
+import { generationLocaleGroups } from '#models/generation-locales';
+import { groupLocaleWeights } from '#helpers/generation/locale-groups';
 import type { CityDetail } from '#models/world-enrichment';
 import '#styles/cities.css';
 import '#styles/league.css';
+import { LoadingStatus } from '#components/ui/loading-status';
 export function CityPage() {
   const { id = '' } = useParams();
   const [query] = useSearchParams();
@@ -26,7 +28,7 @@ export function CityPage() {
   }, [data]);
   return (
     <PageLayout className="league-page">
-      {result.status === 'loading' && <p role="status">{copy.loading}</p>}
+      {result.status === 'loading' && <LoadingStatus>{copy.loading}</LoadingStatus>}
       {result.status === 'error' && <ReadError message={copy.failed} retry={retry} />}
       {result.status === 'ready' &&
         (data ? <CityContent data={data} page={page} /> : <h1>{copy.missing}</h1>)}
@@ -34,10 +36,10 @@ export function CityPage() {
   );
 }
 function CityContent({ data, page }: { data: CityDetail; page: number }) {
-  const { city, teams, players, interests } = data;
+  const { city, teams, parks, players, interests } = data;
   const names = new Map(interests.map(({ id, name }) => [id, name]));
-  const locales = Object.entries(city.localeWeights.weights).filter(([, weight]) => weight > 0);
-  const total = locales.reduce((sum, [, weight]) => sum + weight, 0);
+  const locales = groupLocaleWeights(city.localeWeights.weights).filter(({ weight }) => weight > 0);
+  const total = locales.reduce((sum, { weight }) => sum + weight, 0);
   return (
     <>
       <Breadcrumb links={[{ href: '/world', label: copy.world }]} current={city.name} />
@@ -73,21 +75,17 @@ function CityContent({ data, page }: { data: CityDetail; page: number }) {
           <h2>{copy.localeMix}</h2>
           <ul className="city-locale-summary">
             {city.tier === 'topLevel' &&
-            locales.length === generationLocales.length &&
-            Math.max(...locales.map(([, weight]) => weight)) / total <= 0.25 ? (
+            locales.length === generationLocaleGroups.length &&
+            Math.max(...locales.map(({ weight }) => weight)) / total <= 0.25 ? (
               <li>
                 {copy.allOver}
                 <span>100%</span>
               </li>
             ) : (
               <>
-                {locales.map(([locale, weight]) => (
-                  <li key={locale}>
-                    {
-                      managementCopy.generationLocales[
-                        locale as keyof typeof managementCopy.generationLocales
-                      ]
-                    }{' '}
+                {locales.map(({ id, weight }) => (
+                  <li key={id}>
+                    {managementCopy.generationLocaleGroups[id]}{' '}
                     <span>{Math.round((weight / total) * 100)}%</span>
                   </li>
                 ))}
@@ -113,6 +111,36 @@ function CityContent({ data, page }: { data: CityDetail; page: number }) {
             </ul>
           ) : (
             <p>{copy.noTeams}</p>
+          )}
+        </section>
+        <section className="league-panel" aria-labelledby="city-parks-heading">
+          <h2 id="city-parks-heading">{copy.parks}</h2>
+          {parks.length ? (
+            <ul className="city-park-list">
+              {parks.map((park) => (
+                <li key={park.id}>
+                  <strong>{park.name}</strong>
+                  <span>{copy.parkCapacityDetail(park.capacity)}</span>
+                  <span>{copy.parkTierDetail(copy.parkTiers[park.tier])}</span>
+                  <span>
+                    {copy.parkWallsDetail(
+                      park.wallDistances.leftField,
+                      park.wallDistances.centerField,
+                      park.wallDistances.rightField,
+                    )}
+                  </span>
+                  {park.quirks.length > 0 && (
+                    <ul aria-label={copy.parkQuirks}>
+                      {park.quirks.map(({ key }) => (
+                        <li key={key}>{copy.parkQuirkNames[key]}</li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>{copy.noParks}</p>
           )}
         </section>
         <section className="league-panel" aria-labelledby="city-players-heading">

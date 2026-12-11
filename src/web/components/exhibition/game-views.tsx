@@ -1,6 +1,6 @@
 import type { ToastNotice } from '#components/ui/inline-toast';
 import { gamePitcher, gamePlayers } from '#helpers/game-players';
-import type { FieldAnimation } from '#hooks/use-exhibition';
+import type { FieldAnimation, PitchIntervalSignal } from '#hooks/use-exhibition';
 import type { ExhibitionSnapshot } from '#models/exhibition';
 import '#styles/game/exhibition-views.css';
 import { BallInPlay } from './ball-in-play.tsx';
@@ -10,17 +10,21 @@ import { StrikeZone } from '#components/exhibition/pitch/strike-zone';
 interface GameViewsProps {
   exhibition: Extract<ExhibitionSnapshot, { status: 'playing' | 'final' }>;
   animation: FieldAnimation | null;
+  pitchInterval?: PitchIntervalSignal | null;
   fieldReady: boolean;
   fieldInactiveDelayMs: number;
-  fieldPlay: ToastNotice | null;
+  fieldNotices: readonly ToastNotice[];
+  onFieldNoticeExpire?: (notice: ToastNotice) => void;
 }
 
 export function GameViews({
   exhibition,
   animation,
+  pitchInterval,
   fieldReady,
   fieldInactiveDelayMs,
-  fieldPlay,
+  fieldNotices,
+  onFieldNoticeExpire,
 }: GameViewsProps) {
   const { away, home, atBat, latest, position } = exhibition;
   const batter = [...gamePlayers(away), ...gamePlayers(home)].find(
@@ -39,9 +43,11 @@ export function GameViews({
       <Ballpark
         exhibition={exhibition}
         animation={animation}
+        pitchInterval={pitchInterval}
         fieldReady={fieldReady}
         fieldInactiveDelayMs={fieldInactiveDelayMs}
-        fieldPlay={fieldPlay}
+        fieldNotices={fieldNotices}
+        onFieldNoticeExpire={onFieldNoticeExpire}
       />
       <StrikeZone atBat={atBat} batterName={batter?.name} throws={pitcher.throws} />
       <BallInPlay

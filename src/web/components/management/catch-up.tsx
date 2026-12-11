@@ -3,6 +3,7 @@ import { adminCopy as copy } from '#copy/en/admin';
 import { useManagementWrite } from '#hooks/use-management';
 import type { SimulatableRound } from '#models/admin';
 import { ManagementToolRow, SaveStatus } from './forms.tsx';
+import { Notify } from '#components/ui/notify';
 
 export function CatchUpForm({
   leagues,
@@ -27,7 +28,7 @@ export function CatchUpForm({
     refresh();
   }
   const status =
-    result !== undefined ? <p role="status">{copy.caughtUp(result)}</p> : <SaveStatus {...form} />;
+    result !== undefined ? <Notify message={copy.caughtUp(result)} /> : <SaveStatus {...form} />;
   return (
     <ManagementToolRow
       label={copy.catchUp}

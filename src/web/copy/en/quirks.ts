@@ -1,5 +1,5 @@
 import type { PlayerQuirkKey } from '#models/differentiation';
-import type { ManagerQuirkKey } from '#models/league/manager';
+import type { ManagerQuirkKey } from '#models/manager-quirks';
 
 export const quirkCopy = {
   label: 'Quirks',
@@ -29,6 +29,8 @@ export const quirkCopy = {
     defensiveSpecialist: 'Defensive specialist',
     fullTwp: 'Full TWP',
     kbSpecialist: 'KB Specialist',
+    hothead: 'Hothead',
+    momentum: 'Momentum',
     loveForTheGame: 'Love for the Game',
   } satisfies Record<PlayerQuirkKey, string>,
   descriptions: {
@@ -58,6 +60,8 @@ export const quirkCopy = {
     defensiveSpecialist: 'Generated players favor fielding at the expense of hitting.',
     fullTwp: 'Has a secondary pitching or batting role.',
     kbSpecialist: 'Favors the knuckleball; generated pitchers have one in their repertoire.',
+    hothead: 'May be ejected for arguing a close called strike or ball four.',
+    momentum: 'Improves performance after a hit or an individual shutout in the last game.',
     loveForTheGame: 'A shared love of baseball, with no gameplay effect.',
   } satisfies Record<PlayerQuirkKey, string>,
   selected: (count: number) => `${count} selected`,
@@ -68,5 +72,11 @@ export const quirkCopy = {
     passive: 'Passive',
     wellResearched: 'Well-researched',
     noFilter: 'No filter',
+    smallBaller: 'Small baller',
+    mediator: 'Mediator',
+    hothead: 'Hothead',
+    tinker: 'Tinker',
+    teamFirst: 'Team-first',
+    wildcard: 'Wildcard',
   } satisfies Record<ManagerQuirkKey, string>,
 };

@@ -7,6 +7,7 @@ import { buildApp } from '#server/app';
 import { initializeLeague } from '#server/league/repository';
 import { openLeagueDatabase } from '#server/storage/database';
 import { readCity } from '#server/cities/repository';
+import { readParks } from '#server/cities/parks/repository';
 import { saveEnrichedCity } from '#server/cities/editor';
 import { generationLocales } from '#models/generation-locales';
 import { landscapeKinds } from '#models/world-enrichment';
@@ -31,6 +32,7 @@ async function fixture() {
       { id: 'cooking', weight: 1 },
     ],
   });
+  const parks = readParks(db, id);
   const town = saveEnrichedCity(db, undefined, {
     name: 'Quiet Hollow',
     timeZone: 'UTC',
@@ -61,6 +63,7 @@ async function fixture() {
   const url = await app.listen({ port: 0, host: '127.0.0.1' });
   return {
     city,
+    parks,
     town,
     landscapes,
     url,
@@ -71,6 +74,77 @@ async function fixture() {
     },
   };
 }
+
+test('city detail cards list parks and the city editor can update a park', async ({ page }) => {
+  const world = await fixture();
+  const park = world.parks[0];
+  try {
+    await page.goto(`${world.url}/worlds/default/cities/${world.city.id}`);
+    await expect(page.getByRole('heading', { name: 'Ballparks', exact: true })).toBeVisible();
+    await expect(page.getByText(park.name, { exact: true })).toBeVisible();
+    await expect(page.getByText(`${park.capacity.toLocaleString('en')} seats`)).toBeVisible();
+
+    await page.goto(`${world.url}/worlds/default/manage/world/cities/${world.city.id}`);
+    await page.getByLabel('Username').fill('admin');
+    await page.getByLabel('Password', { exact: true }).fill('beisbol');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByLabel('New password').fill('park editor test password');
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(page).toHaveURL(
+      `${world.url}/worlds/default/manage/world/cities/${world.city.id}`,
+    );
+
+    const parkManager = page.locator('.city-park-manager');
+    await expect(parkManager.getByLabel('Capacity', { exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: `Edit ${park.name}`, exact: true }).click();
+    const parkDialog = page.getByRole('dialog', { name: park.name, exact: true });
+    const parkForm = parkDialog.locator('form');
+    if (!park.teams?.length) throw new Error('The fixture park must have an assigned team.');
+    await expect(parkForm.getByRole('button', { name: 'Delete park' })).toBeDisabled();
+    await expect(parkDialog.getByRole('img', { name: park.teams[0].name })).toBeVisible();
+    await parkForm.getByLabel('Capacity', { exact: true }).fill('15000');
+    await parkForm.getByRole('combobox').first().selectOption('spacious');
+    await parkForm.getByLabel('Domed park', { exact: true }).check();
+    const saved = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        response.url().includes(`/manage/world/cities/${world.city.id}/parks/`),
+    );
+    await parkDialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+    expect((await saved).ok()).toBe(true);
+    await expect(parkDialog).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Add park', exact: true }).click();
+    const createDialog = page.getByRole('dialog', { name: 'Add park', exact: true });
+    await createDialog.getByLabel('Park name', { exact: true }).fill('Community Field');
+    const created = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        response.url().endsWith(`/manage/world/cities/${world.city.id}/parks`),
+    );
+    await createDialog.getByRole('button', { name: 'Add park', exact: true }).click();
+    expect((await created).ok()).toBe(true);
+    await expect(
+      page.getByRole('button', { name: 'Edit Community Field', exact: true }),
+    ).toBeVisible();
+
+    const detail = await (
+      await page.request.get(`${world.url}/api/worlds/default/cities/${world.city.id}`)
+    ).json();
+    const updated = detail.parks.find((entry: { id: string }) => entry.id === park.id);
+    expect(updated).toMatchObject({
+      capacity: 15000,
+      tier: 'earth',
+      wallDistances: { leftField: 350, centerField: 420, rightField: 350 },
+      quirks: [{ key: 'domed', strength: 1 }],
+    });
+    expect(detail.parks.some((entry: { name: string }) => entry.name === 'Community Field')).toBe(
+      true,
+    );
+  } finally {
+    await world.close();
+  }
+});
 
 test('region filters show matching map markers and cities in both world views', async ({
   page,
@@ -345,6 +419,7 @@ test('player editor allows four distinct interests and prevents selecting a fift
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await page.getByLabel('New password').fill('player interest test password');
     await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(page).toHaveURL(`${world.url}/worlds/default/manage/world`);
     await page.goto(`${world.url}/worlds/default/manage/teams/north-1/players/north-1-b1`);
     await page.getByRole('button', { name: 'Edit Player details' }).click();
     await page.getByRole('button', { name: 'Interests', exact: true }).click();

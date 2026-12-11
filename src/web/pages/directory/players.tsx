@@ -9,6 +9,7 @@ import { usePollingRead } from '#hooks/use-polling-read';
 import { leagueCopy } from '#copy/en/league';
 import { playerCopy as copy } from '#copy/en/players';
 import '#styles/league.css';
+import { LoadingStatus } from '#components/ui/loading-status';
 
 const letters = ['all', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
 export function PlayersPage() {
@@ -39,7 +40,7 @@ export function PlayersPage() {
           ))}
         </SelectField>
       </FilterBar>
-      {result.status === 'loading' && <p role="status">{copy.loading}</p>}
+      {result.status === 'loading' && <LoadingStatus>{copy.loading}</LoadingStatus>}
       {result.status === 'error' && <ReadError message={copy.failed} retry={retry} />}
       {result.status === 'ready' && (
         <>

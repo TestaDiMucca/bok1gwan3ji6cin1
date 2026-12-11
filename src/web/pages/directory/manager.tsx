@@ -10,8 +10,15 @@ import { ReadError } from '#components/league/read-error';
 import { PlayerPortrait } from '#components/portraits/player-portrait';
 import { managerCopy as copy } from '#copy/en/manager';
 import { usePollingRead } from '#hooks/use-polling-read';
-import type { ManagerProfile, ManagerRecord } from '#models/league/manager';
+import {
+  managerTraitKeys,
+  neutralManagerTraits,
+  type ManagerProfile,
+  type ManagerRecord,
+} from '#models/league/manager';
+import { TraitChart } from '#components/league/trait-chart';
 import '#styles/league.css';
+import { LoadingStatus } from '#components/ui/loading-status';
 
 const fields = [
   'games',
@@ -22,6 +29,7 @@ const fields = [
   'rotationChanges',
   'substitutions',
   'tacticalMoves',
+  'mandatoryChanges',
 ] as const;
 const phases = ['regular', 'postseason'] as const;
 
@@ -31,7 +39,7 @@ export function ManagerPage() {
   const { result, retry } = usePollingRead(read, 5000, true);
   return (
     <PageLayout className="league-page">
-      {result.status === 'loading' && <p role="status">{copy.loading}</p>}
+      {result.status === 'loading' && <LoadingStatus>{copy.loading}</LoadingStatus>}
       {result.status === 'error' && <ReadError message={copy.failed} retry={retry} />}
       {result.status === 'ready' &&
         (result.value ? <ManagerContent manager={result.value} /> : <h1>{copy.missing}</h1>)}
@@ -76,6 +84,21 @@ function ManagerContent({ manager }: { manager: ManagerProfile }) {
               <li key={key}>{quirkCopy.manager[key]}</li>
             ))}
           </ul>
+        </section>
+        <section className="league-panel" aria-labelledby="manager-traits-heading">
+          <h2 className="league-section-title" id="manager-traits-heading">
+            {copy.traits}
+          </h2>
+          <div className="scouting-report manager-traits-report">
+            <TraitChart
+              axes={managerTraitKeys.map((key) => ({
+                key,
+                label: copy.traitLabels[key],
+                rating: (manager.traits ?? neutralManagerTraits)[key],
+              }))}
+              label={copy.traitScale}
+            />
+          </div>
         </section>
         {manager.assignments.length ? (
           <ManagerRecords assignments={manager.assignments} />

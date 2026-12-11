@@ -3,6 +3,7 @@ import { Navigate, Outlet, useLocation } from 'react-router';
 import { readSession } from '#api/management';
 import { managementCopy as copy } from '#copy/en/management';
 import type { EditorSession } from '#models/management';
+import { LoadingStatus } from '#components/ui/loading-status';
 
 const SessionContext = createContext<{
   session: EditorSession | null | undefined;
@@ -36,7 +37,7 @@ export function useEditorSession() {
 export function RequireEditor({ admin = false }: { admin?: boolean }) {
   const { session } = useEditorSession();
   const location = useLocation();
-  if (session === undefined) return <p role="status">{copy.loading}</p>;
+  if (session === undefined) return <LoadingStatus>{copy.loading}</LoadingStatus>;
   if (!session || session.account.mustChange)
     return <Navigate to="/sign-in" replace state={{ back: location.pathname }} />;
   if (session.canEditWorld === false)

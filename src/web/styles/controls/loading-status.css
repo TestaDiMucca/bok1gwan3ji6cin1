@@ -1,0 +1,12 @@
+.loading-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--muted-foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-status > span:first-child {
+    animation-duration: 4s !important;
+  }
+}

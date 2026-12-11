@@ -25,6 +25,14 @@ export function Lineup({ team, side }: LineupProps) {
       <p className="starter">
         {copy.startingPitcher} <strong>{team.startingPitcher.name}</strong>
       </p>
+      {team.managerStrategy?.pitchingPlan && (
+        <p className="opening-changes">
+          {copy.pitchingPlanLabel}:{' '}
+          <strong>{copy.pitchingPlanKind[team.managerStrategy.pitchingPlan.kind]}</strong>
+          {' · '}
+          {copy.pitchingPlanReason[team.managerStrategy.pitchingPlan.reason]}
+        </p>
+      )}
       {team.openingChanges && team.openingChanges.length > 0 && (
         <ul className="opening-changes" aria-label={copy.openingLineupNotes}>
           {team.openingChanges.map((change, index) => (
