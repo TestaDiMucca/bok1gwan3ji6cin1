@@ -6,6 +6,8 @@ export const gameModifierKinds = [
   'luckyPitcher',
   'windyDay',
   'rainyDay',
+  'blowout',
+  'losingTheBall',
 ] as const;
 export type GameModifierKind = (typeof gameModifierKinds)[number];
 export interface GameModifierEffects {
@@ -16,11 +18,14 @@ export interface GameModifierEffects {
   readonly commandShift?: number;
   readonly zoneShift?: number;
   readonly airCarry?: number;
+  readonly pitchingEffectivenessScale?: number;
+  readonly fieldingErrorScale?: number;
 }
 export interface GameModifier {
   readonly version: 1;
   readonly kind: GameModifierKind;
   readonly targetId?: string;
+  readonly targetSide?: 'away' | 'home';
   readonly effects: GameModifierEffects;
 }
 export interface GameModifierPolicy {

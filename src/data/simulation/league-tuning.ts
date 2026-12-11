@@ -1,4 +1,6 @@
 import { standardV14 } from '#data/simulation/profiles/slice1/standard-v14';
+import { standardV15 } from '#data/simulation/profiles/slice1/standard-v15';
+import { standardV16 } from '#data/simulation/profiles/slice1/standard-v16';
 import { standardV13 } from '#data/simulation/profiles/slice1/standard-v13';
 import { differentiationV1 } from '#data/simulation/profiles/differentiation-v1';
 import { standardV1 } from '#data/simulation/profiles/standard-v1';
@@ -31,5 +33,7 @@ export const leagueTuningProfiles = {
   'standard-v12': standardV12,
   'standard-v13': standardV13,
   'standard-v14': standardV14,
+  'standard-v15': standardV15,
+  'standard-v16': standardV16,
 } as const;
 export type LeagueTuningId = keyof typeof leagueTuningProfiles;

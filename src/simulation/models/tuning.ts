@@ -11,6 +11,7 @@ export interface PitchingTuning {
     Record<Exclude<PitchKind, 'knuckleball'>, number> & { knuckleball?: number }
   >;
   readonly zoneRate: number;
+  readonly zoneRateScale?: number;
   readonly threeBallZoneBoost: number;
   readonly chaseWidth: number;
   readonly velocitySpread: number;
@@ -48,6 +49,7 @@ export interface PitcherBattingTuning {
 export interface SimulationTuning {
   readonly catcher?: import('#simulation/decisions/catchers/guidance').CatcherGuidanceTuning;
   readonly managerStrategy?: import('#models/league/manager-strategy').ManagerStrategyTuning;
+  readonly managerQuirkTuning?: import('#models/manager-quirks').ManagerQuirkTuning;
   readonly gameModifiers?: import('#models/game-modifiers').GameModifierPolicy;
   readonly differentiation?: DifferentiationSwitches;
   readonly lineup?: LineupPolicy;
@@ -65,6 +67,7 @@ export interface SimulationTuning {
 }
 
 export interface AdvancedPlayTuning {
+  readonly advanceForcedRunnersOnGroundout?: boolean;
   readonly triplePlay?: number;
   readonly doublePlay: number;
   readonly forceAtSecond: number;

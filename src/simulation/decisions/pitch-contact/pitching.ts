@@ -22,7 +22,11 @@ export function selectPitch(
   const velocity = Math.round(offering.velocity + (random() * 2 - 1) * tuning.velocitySpread);
 
   const zoneRate = tuning.zoneRate + (count.balls === 3 ? tuning.threeBallZoneBoost : 0);
-  const location = pitchLocation(random() < zoneRate, tuning.chaseWidth, random);
+  const effectiveRate =
+    tuning.zoneRateScale === undefined
+      ? zoneRate
+      : Math.max(0, Math.min(1, zoneRate)) * tuning.zoneRateScale;
+  const location = pitchLocation(random() < effectiveRate, tuning.chaseWidth, random);
   return { kind: offering.kind, velocity, ...location };
 }
 

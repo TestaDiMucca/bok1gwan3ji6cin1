@@ -1,24 +1,52 @@
-import { managerPersonalityTuning as policy } from '#data/simulation/managers/personalities';
+import {
+  managerPersonalityTuning as policy,
+  smallBallerTuning,
+} from '#data/simulation/managers/personalities';
+import {
+  managerGameDecisionTuning,
+  managerStrategyTuning,
+} from '#data/simulation/managers/strategy';
 import { expect, it } from 'vitest';
 import { standardV7 } from '#data/simulation/profiles/standard-v7';
 import { standardLineupPolicy } from '#data/simulation/lineup-policy';
 import { exhibitionFixture } from '#fixtures/exhibition';
-import type { ManagerQuirk, ManagerQuirkKey } from '#models/league/manager';
+import type { ManagerQuirk, ManagerQuirkKey } from '#models/manager-quirks';
 import { choosePregameLineup } from '#simulation/decisions/managers/pregame-lineup';
 import { hookReason, worthBenchMove } from '#simulation/decisions/managers/manager';
-import { chooseSteal } from '#simulation/decisions/stealing';
+import { chooseSteal, resolveSteal } from '#simulation/decisions/stealing';
 import { openingState } from '#simulation/rules/game-flow';
 import {
   managerBattingResearchAdjustment,
+  managerBuntAttemptMultiplier,
   managerPitchingResearchAdjustment,
   managerLineupPolicy,
   managerPepTalk,
+  managerStealAttemptMultiplier,
   managerStaffTuning,
+  managerTinkerPinchHitChance,
 } from './policy.ts';
 import { emergencyPitcher } from '#simulation/decisions/managers/emergency-pitcher';
 import { battingValue } from '#simulation/decisions/managers/manager';
+import { neutralManagerTraits } from '#models/league/manager';
+import type { ManagerTraits } from '#models/league/manager';
+import { strategyPolicy } from '#simulation/decisions/managers/strategy/policy';
 
 const quirks = (key: ManagerQuirkKey): readonly ManagerQuirk[] => [{ key, strength: 1 }];
+
+it('doubles Tinker matchup chances, favors a full bench, and reduces them without a DH', () => {
+  const team = {
+    ...exhibitionFixture.away,
+    managerQuirks: quirks('tinker'),
+    managerQuirkTuning: smallBallerTuning,
+  };
+  expect(managerTinkerPinchHitChance(team, 1, true)).toBe(0.5);
+  expect(managerTinkerPinchHitChance(team, 5, true)).toBe(0.625);
+  expect(managerTinkerPinchHitChance(team, 5, false)).toBe(0.3125);
+  expect(managerTinkerPinchHitChance({ ...team, managerAbsent: true }, 5, true)).toBeUndefined();
+  expect(
+    managerTinkerPinchHitChance({ ...team, managerQuirkTuning: undefined }, 5, true),
+  ).toBeUndefined();
+});
 
 it('hooks a tired pitcher earlier with Short leash while retaining the three-batter minimum', () => {
   const pitcher = exhibitionFixture.home.startingPitcher;
@@ -81,6 +109,76 @@ it('contrasts Careful and Risky on the same steal opportunity without changing t
   });
 });
 
+it('lets Small baller raise eligible bunt and steal attempts only for a present manager', () => {
+  const offense = {
+    ...exhibitionFixture.away,
+    lineup: exhibitionFixture.away.lineup.map((player) => ({ ...player, traits: {} })),
+  };
+  const defense = {
+    ...exhibitionFixture.home,
+    lineup: exhibitionFixture.home.lineup.map((player) => ({ ...player, fieldingProfile: {} })),
+    startingPitcher: { ...exhibitionFixture.home.startingPitcher, pitchingProfile: {} },
+  };
+  const state = {
+    ...openingState,
+    bases: [offense.lineup[0].id, null, null] as [string, null, null],
+  };
+  const smallBaller = {
+    ...offense,
+    managerQuirks: quirks('smallBaller'),
+    managerQuirkTuning: smallBallerTuning,
+  };
+  expect(managerBuntAttemptMultiplier(smallBaller)).toBe(1.5);
+  expect(managerStealAttemptMultiplier(smallBaller)).toBe(1.5);
+  expect(managerBuntAttemptMultiplier({ ...smallBaller, managerAbsent: true })).toBe(1);
+  expect(managerStealAttemptMultiplier({ ...smallBaller, managerAbsent: true })).toBe(1);
+  expect(managerBuntAttemptMultiplier({ ...smallBaller, managerQuirkTuning: undefined })).toBe(1);
+  expect(managerStealAttemptMultiplier({ ...smallBaller, managerQuirkTuning: undefined })).toBe(1);
+
+  const tuning = standardV7.v3!;
+  const noQuirk = chooseSteal(state, offense, defense, tuning, () => 0.07);
+  const attempt = chooseSteal(state, smallBaller, defense, tuning, () => 0.07);
+  const baselineAttempt = chooseSteal(state, offense, defense, tuning, () => 0.01);
+  const smallBallerAttempt = chooseSteal(state, smallBaller, defense, tuning, () => 0.01);
+  const absent = chooseSteal(
+    state,
+    { ...smallBaller, managerAbsent: true },
+    defense,
+    tuning,
+    () => 0.07,
+  );
+  expect(noQuirk).toBeUndefined();
+  expect(attempt).toMatchObject({
+    runnerId: offense.lineup[0].id,
+    baseline: tuning.stealSecond.safe,
+    ratingDelta: 0,
+  });
+  expect(absent).toBeUndefined();
+  expect(baselineAttempt).toBeDefined();
+  expect(smallBallerAttempt).toBeDefined();
+  expect(
+    resolveSteal(
+      baselineAttempt!,
+      { kind: 'fastball', velocity: 90, x: 0, y: 0 },
+      'right',
+      state,
+      0,
+      tuning,
+      () => 0.5,
+    ),
+  ).toEqual(
+    resolveSteal(
+      smallBallerAttempt!,
+      { kind: 'fastball', velocity: 90, x: 0, y: 0 },
+      'right',
+      state,
+      0,
+      tuning,
+      () => 0.5,
+    ),
+  );
+});
+
 it('leaves Well-researched neutral when history is absent or below the opportunity threshold', () => {
   const team = exhibitionFixture.away;
   const context = {
@@ -131,6 +229,69 @@ it('permits one deterministic pep talk only with poor form and a clear cooldown,
   );
   expect(managerPepTalk({ ...base, seed, poorForm: false })).toEqual([]);
   expect(managerPepTalk({ ...base, seed, cooldownEligible: false })).toEqual([]);
+});
+
+it('lets Leadership support talks without noFilter and keeps adverse responses bounded', () => {
+  const players = Array.from({ length: 40 }, (_, index) => ({
+    id: `leader-${index}`,
+    traits: { composure: index % 2 ? 1 : -1 },
+  }));
+  const base = {
+    policy,
+    quirks: undefined,
+    poorForm: true,
+    cooldownEligible: true,
+    players,
+    leadership: 1,
+  };
+  const seed = Array.from({ length: 100 }, (_, value) => value).find(
+    (value) => managerPepTalk({ ...base, seed: value }).length > 0,
+  )!;
+  const effects = managerPepTalk({
+    ...base,
+    seed,
+    leadershipResponse: 0.1,
+    maximumLeadershipResponseBias: 0.4,
+  });
+  expect(effects).toHaveLength(players.length);
+  expect(effects.some(({ magnitude }) => magnitude < 0)).toBe(true);
+  expect(effects.some(({ magnitude }) => magnitude > 0)).toBe(true);
+  expect(managerPepTalk({ ...base, seed, leadership: -1 })).toEqual([]);
+});
+
+it('uses composed Tactics and Staff Management effects in live decision tuning', () => {
+  const compose = (traits: ManagerTraits) =>
+    strategyPolicy(
+      standardLineupPolicy,
+      {
+        ...managerStrategyTuning,
+        game: managerGameDecisionTuning,
+      },
+      traits,
+    ).game!;
+  const neutral = managerStaffTuning(
+    standardV7.staff,
+    undefined,
+    undefined,
+    compose(neutralManagerTraits),
+  );
+  const strong = managerStaffTuning(
+    standardV7.staff,
+    undefined,
+    undefined,
+    compose({ ...neutralManagerTraits, tactics: 1, staffManagement: 1 }),
+  );
+  const weak = managerStaffTuning(
+    standardV7.staff,
+    undefined,
+    undefined,
+    compose({ ...neutralManagerTraits, tactics: -1, staffManagement: -1 }),
+  );
+  expect(neutral.manager.pinchHitThreshold).toBe(standardV7.staff.manager.pinchHitThreshold);
+  expect(strong.manager.pinchHitThreshold).toBeLessThan(neutral.manager.pinchHitThreshold);
+  expect(weak.manager.pinchHitThreshold).toBeGreaterThan(neutral.manager.pinchHitThreshold);
+  expect(strong.manager.preservation).toBeGreaterThan(neutral.manager.preservation);
+  expect(weak.manager.preservation).toBeLessThan(neutral.manager.preservation);
 });
 
 it('uses qualified research for live pinch-hit valuation and bounds extreme production', () => {

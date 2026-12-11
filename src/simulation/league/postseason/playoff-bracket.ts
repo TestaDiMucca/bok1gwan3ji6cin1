@@ -3,59 +3,41 @@ import type {
   PlayoffFormat,
   PlayoffGame,
   PlayoffMatchup,
+  PlayoffRound,
   PlayoffSeed,
   PlayoffSeries,
   PlayoffSeriesId,
 } from '#models/league/playoffs';
+import { buildSeededBracket, type BracketSource } from '#helpers/bracket/seeded-bracket';
 
 export function projectPlayoffs(
   seeds: readonly PlayoffSeed[],
   format: PlayoffFormat,
   games: readonly PlayoffGame[],
 ): { bracket: PlayoffBracket; nextGames: readonly PlayoffMatchup[] } {
-  const bySeed = new Map(seeds.map((entry) => [entry.seed, entry]));
-  if (format.teams === 2) {
-    const final = readSeries('final', format.finalGames, games, bySeed.get(1), bySeed.get(2));
-    const bracket = {
-      seeds: [...seeds].sort((a, b) => a.seed - b.seed),
-      series: [final],
-      champion: final.winner?.team,
-    };
-    if (games.some(({ status }) => status?.state !== 'final')) return { bracket, nextGames: [] };
-    const next = nextMatchup(final);
-    return { bracket, nextGames: next ? [next] : [] };
+  const ordered = [...seeds].sort((a, b) => a.seed - b.seed);
+  const rounds = buildSeededBracket(ordered);
+  const bySeries = new Map<string, PlayoffSeries>();
+  const resolve = (source: BracketSource<PlayoffSeed>) =>
+    source.kind === 'entry' ? source.entry : bySeries.get(source.of)?.winner;
+  for (const slot of rounds.flat()) {
+    const [a, b] = [resolve(slot.higher), resolve(slot.lower)];
+    const [higher, lower] = a && b ? [a, b].sort((x, y) => x.seed - y.seed) : [];
+    const bestOf = slot.round === 'final' ? format.finalGames : format.semifinalGames;
+    bySeries.set(slot.id, readSeries(slot.id, slot.round, bestOf, games, higher, lower));
   }
-  const first = readSeries(
-    'semifinal-1',
-    format.semifinalGames,
-    games,
-    bySeed.get(1),
-    bySeed.get(4),
-  );
-  const second = readSeries(
-    'semifinal-2',
-    format.semifinalGames,
-    games,
-    bySeed.get(2),
-    bySeed.get(3),
-  );
-  const finalists = [first.winner, second.winner]
-    .filter((seed) => seed !== undefined)
-    .sort((a, b) => a.seed - b.seed);
-  const [higher, lower] = finalists.length === 2 ? finalists : [];
-  const final = readSeries('final', format.finalGames, games, higher, lower);
-  const series = [first, second, final];
-  const bracket = {
-    seeds: [...seeds].sort((a, b) => a.seed - b.seed),
-    series,
-    champion: final.winner?.team,
-  };
+  const series = [...bySeries.values()];
+  const bracket = { seeds: ordered, series, champion: bySeries.get('final')?.winner?.team };
   if (games.some(({ status }) => status?.state !== 'final')) return { bracket, nextGames: [] };
-  return { bracket, nextGames: series.map(nextMatchup).filter((game) => game !== undefined) };
+  const open = rounds
+    .map((round) => round.map(({ id }) => bySeries.get(id)!))
+    .find((round) => round.some(({ winner }) => !winner));
+  return { bracket, nextGames: (open ?? []).map(nextMatchup).filter((game) => game !== undefined) };
 }
 
 function readSeries(
   id: PlayoffSeriesId,
+  round: PlayoffRound,
   bestOf: number,
   scheduled: readonly PlayoffGame[],
   higher?: PlayoffSeed,
@@ -76,7 +58,7 @@ function readSeries(
   const winner = wins.higher >= needed ? higher : wins.lower >= needed ? lower : undefined;
   return {
     id,
-    round: id === 'final' ? 'final' : 'semifinal',
+    round,
     bestOf,
     higher,
     lower,

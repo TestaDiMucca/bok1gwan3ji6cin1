@@ -1,0 +1,38 @@
+import { expect, it } from 'vitest';
+import { leagueTuningProfiles } from './league-tuning.ts';
+import { currentSeasonEngine, tuningForNewGame } from './season-engine.ts';
+import { smallBallerTuning } from '#data/simulation/managers/personalities';
+import type { SimulationTuning } from '#simulation/models/tuning';
+
+it('freezes new manager effects while preserving standard-v14 snapshots', () => {
+  expect(currentSeasonEngine.tuningProfile).toBe('standard-v16');
+  expect(tuningForNewGame(9, 'standard-v14')).toBe('standard-v16');
+  expect('game' in leagueTuningProfiles['standard-v14'].managerStrategy).toBe(false);
+  expect(leagueTuningProfiles['standard-v15'].managerStrategy?.game).toBeDefined();
+  expect(
+    leagueTuningProfiles['standard-v15'].advanced.advanceForcedRunnersOnGroundout,
+  ).toBeUndefined();
+  expect(leagueTuningProfiles['standard-v16'].advanced.advanceForcedRunnersOnGroundout).toBe(true);
+  expect(tuningForNewGame(9, 'standard-v15')).toBe('standard-v16');
+});
+
+it('gates Small baller tuning to standard-v16', () => {
+  expect(leagueTuningProfiles['standard-v15'].managerQuirkTuning).toBeUndefined();
+  expect(leagueTuningProfiles['standard-v16'].managerQuirkTuning).toEqual(smallBallerTuning);
+});
+
+it('enables Hothead for v16 without changing older profiles', () => {
+  expect(leagueTuningProfiles['standard-v15'].v3?.hothead).toBeUndefined();
+  expect(leagueTuningProfiles['standard-v16'].v3?.hothead).toEqual({
+    edgeWidth: 0.1,
+    chance: 0.1,
+  });
+});
+
+it('gates park fielding and player momentum to v16', () => {
+  const old: SimulationTuning = leagueTuningProfiles['standard-v15'];
+  expect(leagueTuningProfiles['standard-v15'].v3?.range.parkFielding).toBeUndefined();
+  expect(old.v3?.extendedQuirks?.momentum).toBeUndefined();
+  expect(leagueTuningProfiles['standard-v16'].v3?.range.parkFielding).toBeDefined();
+  expect(leagueTuningProfiles['standard-v16'].v3?.extendedQuirks?.momentum).toBeDefined();
+});

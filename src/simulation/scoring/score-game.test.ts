@@ -20,6 +20,44 @@ const empty: Bases = [null, null, null];
 const [a, b, c, d, e] = exhibitionFixture.away.lineup.map(({ id }) => id);
 const groundBall: BattedBall = { x: 0.14, y: 0.3, kind: 'groundBall', launchAngle: 2 };
 
+it('charges a strikeout to the batter replaced with two strikes', () => {
+  const score = createScorecard(exhibitionFixture, 3);
+  score.enterBatter('away', 'substitute', 0, 'PH');
+  score.record(
+    {
+      batting: 'away',
+      inning: 1,
+      batterId: 'substitute',
+      strikeoutBatterId: a,
+      outcome: 'strikeout',
+      outsRecorded: 1,
+      scoredPlayerIds: [],
+      pitches: [],
+      runners: [],
+      defense: [],
+    },
+    {
+      basesBefore: empty,
+      basesAfter: empty,
+      outsBefore: 0,
+      reconstruct: () => {
+        throw new Error('unexpected');
+      },
+    },
+  );
+  const box = score.boxScore().away;
+  expect(box.batting.find(({ playerId }) => playerId === a)).toMatchObject({
+    atBats: 1,
+    strikeouts: 1,
+  });
+  expect(box.batting.find(({ playerId }) => playerId === 'substitute')).toMatchObject({
+    atBats: 0,
+    strikeouts: 0,
+  });
+  expect(box.details?.batting[a].plateAppearances).toBe(1);
+  expect(box.details?.batting.substitute.plateAppearances).toBe(0);
+});
+
 it('records intentional walks only in scorer version 5', () => {
   for (const version of [4, 5] as const) {
     const score = createScorecard(exhibitionFixture, version);

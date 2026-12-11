@@ -19,30 +19,58 @@ const entry = (
 ): QuirkDefinition => ({ key, hooks, role, conflict, strength: [0.35, 1] });
 
 export const playerQuirkCatalog: readonly QuirkDefinition[] = [
+  // Improves form when the player is on the home team.
   entry('homesick', ['form']),
+  // Allows a batter to cover more defensive positions with a small fielding penalty.
   entry('superUtility', ['fielding'], 'batter'),
+  // Helps teammates recover from slumps after wins, with a postgame injury risk.
   entry('lifeOfParty', ['postgame']),
+  // Improves preparation for the starter but worsens performance against replacements.
   entry('videoRoomHermit', ['matchup']),
+  // Can inspire teammates or briefly improve their awareness.
   entry('lockerRoomCoach', ['teamwork']),
+  // Strengthens performance boosts in the postseason.
   entry('postseasonHero', ['postseason']),
+  // Reduces contact when a pitcher bats.
   entry('helplessFlailing', ['batting'], 'pitcher'),
+  // Increases the chance of a poor defensive throw.
   entry('airMailer', ['throwing']),
+  // Increases the chance of a fielding error.
   entry('shakyHands', ['fielding']),
+  // Makes hot and cold streaks more likely.
   entry('streaky', ['form']),
+  // Helps teammates end cold streaks after games.
   entry('leader', ['postgame']),
+  // Improves performance early in the season.
   entry('hotStarter', ['opening'], undefined, 'opening'),
+  // Reduces performance early in the season.
   entry('lateStarter', ['opening'], undefined, 'opening'),
+  // Improves performance with runners in scoring position.
   entry('clutch', ['risp'], undefined, 'risp'),
+  // Reduces performance with runners in scoring position.
   entry('choker', ['risp'], undefined, 'risp'),
+  // Reduces workload injury risk and improves generated pitcher stamina.
   entry('workhorse', ['generation', 'workload']),
+  // Increases risk-taking when the player is performing well.
   entry('arrogant', ['risk']),
+  // Increases risk-taking when the player is performing poorly.
   entry('desperate', ['risk']),
+  // Favors fastballs and increases generated pitcher velocity.
   entry('flamethrower', ['generation', 'pitchUsage'], 'pitcher'),
+  // Reduces swinging, especially at pitches outside the strike zone.
   entry('patient', ['generation', 'takes', 'pacing']),
+  // Can make a player more aggressive when teammates outperform them.
   entry('jealousy', ['pregame']),
+  // Favors contact and bunting; pitchers throw slower and induce weaker contact.
   entry('finesse', ['generation', 'contact', 'bunt', 'command']),
+  // Favors fielding over hitting for generated players.
   entry('defensiveSpecialist', ['generation', 'fielding'], 'batter'),
+  // Gives a player a secondary pitching or batting role.
   entry('fullTwp', ['generation', 'secondaryRole']),
+  // Favors the knuckleball and gives generated pitchers a knuckleball repertoire.
   entry('kbSpecialist', ['generation', 'pitchUsage'], 'pitcher'),
+  entry('hothead', ['ejection']),
+  entry('momentum', ['previousGame']),
+  // Has no gameplay effect.
   { key: 'loveForTheGame', strength: [0, 0], hooks: [] },
 ];

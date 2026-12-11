@@ -61,13 +61,18 @@ export function recurringMonthlyStartAt(
   timeZone: string,
   slate: number,
   regularSlates = 162,
+  slatesPerDay = 8,
 ): number {
   validateSlate(slate, regularSlates);
   const opening = parseCalendarDate(`${month}-01`);
   const next = new Date(opening);
   next.setUTCMonth(next.getUTCMonth() + 1);
   const regularDays = (next.getTime() - opening) / millisecondsPerDay - playoffDays - 1;
-  if (regularSlates > regularDays * 8)
+  if (
+    !Number.isSafeInteger(slatesPerDay) ||
+    slatesPerDay < 1 ||
+    regularSlates > regularDays * slatesPerDay
+  )
     throw new Error('The regular slates do not fit in the reserved monthly dates.');
   if (slate > regularSlates) {
     const index = slate - regularSlates - 1;
@@ -82,7 +87,10 @@ export function recurringMonthlyStartAt(
   const day = Math.floor((index * regularDays) / regularSlates);
   const first = Math.ceil((day * regularSlates) / regularDays);
   const last = Math.ceil(((day + 1) * regularSlates) / regularDays);
-  return localHour(opening, day + 1, (last - first > 7 ? 8 : 10) + 2 * (index - first), timeZone);
+  const slatesOnDay = last - first;
+  const firstPitchHour =
+    slatesPerDay > 8 && slatesOnDay >= slatesPerDay ? 5 : slatesOnDay > 7 ? 8 : 10;
+  return localHour(opening, day + 1, firstPitchHour + 2 * (index - first), timeZone);
 }
 
 /** First seasons start next month; renewals may start in the current month on its off day. */
@@ -111,6 +119,66 @@ export function recurringSeasonMonth(
   const next = following(previousMonth);
   const earliest = Number(parts.day) === 1 ? current : following(current);
   return next > earliest ? next : earliest;
+}
+
+/** Isle Quarter seasons use weekly windows while retaining monthly scheduling controls. */
+export function recurringIsleSeasonDate(
+  now: number,
+  timeZone: string,
+  previousDate?: string | null,
+): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    })
+      .formatToParts(now)
+      .map(({ type, value }) => [type, value]),
+  );
+  const currentDate = `${parts.year}-${parts.month}-${parts.day}`;
+  let candidate =
+    previousDate && /^\d{4}-\d{2}-\d{2}$/.test(previousDate)
+      ? addCalendarDays(previousDate, 7)
+      : `${recurringSeasonMonth(now, timeZone)}-01`;
+  while (weeklyStartAt(candidate, 1, timeZone, 50) <= now)
+    candidate = addCalendarDays(candidate, 7);
+  if (candidate < currentDate)
+    throw new Error('The next Isle season window must not precede the current date.');
+  return candidate;
+}
+
+/** Place regular slates in the first five days and playoffs in the final two days. */
+export function weeklyStartAt(
+  openingDate: string,
+  slate: number,
+  timeZone: string,
+  regularSlates = 40,
+): number {
+  validateSlate(slate, regularSlates);
+  if (regularSlates > 50)
+    throw new Error('The Isle schedule exceeds the weekly calendar capacity.');
+  const opening = parseCalendarDate(openingDate);
+  if (slate > regularSlates) {
+    const index = slate - regularSlates - 1;
+    const playoffStartsPerDay = [10, 14, 18, 22] as const;
+    return localHour(
+      opening,
+      5 + Math.floor(index / playoffStartsPerDay.length),
+      playoffStartsPerDay[index % playoffStartsPerDay.length],
+      timeZone,
+    );
+  }
+  const index = slate - 1;
+  const day = Math.floor((index * 5) / regularSlates);
+  const firstOnDay = Math.ceil((day * regularSlates) / 5);
+  return localHour(opening, day, 2 + 2 * (index - firstOnDay), timeZone);
+}
+
+function addCalendarDays(date: string, days: number): string {
+  const result = new Date(parseCalendarDate(date) + days * millisecondsPerDay);
+  return result.toISOString().slice(0, 10);
 }
 
 function validateSlate(slate: number, regularSlates: number): void {

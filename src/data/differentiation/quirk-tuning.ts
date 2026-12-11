@@ -33,6 +33,8 @@ export const playerQuirkTuning = {
     defensiveSpecialist: 5,
     fullTwp: 1,
     kbSpecialist: 1,
+    hothead: 4,
+    momentum: 4,
     // Sets this UI-only quirk to unavailable.
     loveForTheGame: 0,
   } satisfies Record<PlayerQuirkKey, number>,

@@ -78,6 +78,7 @@ export interface PlateAppearanceEvent {
   readonly inning: number;
   readonly batting: BattingSide;
   readonly batterId: string;
+  readonly strikeoutBatterId?: string;
   readonly outcome: PlayOutcome;
   readonly intentionalWalk?: boolean;
   readonly outsRecorded: number;
@@ -163,6 +164,8 @@ export type SubstitutionReason =
   | 'emergencyPitcher'
   | 'injuredPitcher'
   | 'injuredPositionPlayer'
+  | 'ejectedPitcher'
+  | 'ejectedPositionPlayer'
   | 'reassignment'
   | 'dhLost'
   | 'doubleSwitch';
@@ -195,6 +198,33 @@ export interface GameInjury {
   readonly gamesOut: number;
 }
 
+export interface GameEjection {
+  readonly side: BattingSide;
+  readonly playerId: string;
+  readonly role: 'batter' | 'pitcher';
+  readonly reason: 'arguingCall';
+}
+
+export interface GameEjectionEvent extends GameEjection {
+  readonly sequence: number;
+  readonly inning: number;
+  readonly batting: BattingSide;
+  readonly afterPlateAppearances: number;
+}
+
+export interface GameManagerEjection {
+  readonly side: BattingSide;
+  readonly managerId: string;
+  readonly reason: 'afterPlayerEjection';
+}
+
+export interface GameManagerEjectionEvent extends GameManagerEjection {
+  readonly sequence: number;
+  readonly inning: number;
+  readonly batting: BattingSide;
+  readonly afterPlateAppearances: number;
+}
+
 /** A defensive action that occurs without delivering or counting a pitch. */
 export interface GamePrePitchEvent {
   readonly type: 'prePitch';
@@ -212,6 +242,8 @@ export interface GamePrePitchEvent {
   readonly contact?: never;
   readonly substitutions?: readonly GameSubstitution[];
   readonly injuries?: readonly GameInjury[];
+  readonly ejection?: never;
+  readonly managerEjection?: never;
 }
 
 export type GameEvent = GamePitchEvent | GamePrePitchEvent;
@@ -221,11 +253,14 @@ export interface GamePitchEvent {
   readonly inning: number;
   readonly batting: BattingSide;
   readonly batterId: string;
+  readonly strikeoutBatterId?: string;
   readonly pitch: PitchEvent;
   readonly pitcherId?: string;
   readonly fielders?: ActiveFielders;
   readonly substitutions?: readonly GameSubstitution[];
   readonly injuries?: readonly GameInjury[];
+  readonly ejection?: GameEjection;
+  readonly managerEjection?: GameManagerEjection;
   readonly play?: PlateAppearanceEvent;
   readonly runnerPlay?: RunnerPlayEvent;
   /** Additional runner plays from the same pitch, ordered after runnerPlay. */
@@ -396,6 +431,8 @@ export interface GameResult extends GameBoxScore {
   readonly incidents?: readonly IncidentDetail[];
   readonly substitutions?: readonly SubstitutionEvent[];
   readonly injuries?: readonly GameInjury[];
+  readonly ejections?: readonly GameEjectionEvent[];
+  readonly managerEjections?: readonly GameManagerEjectionEvent[];
 }
 
 export interface GameForfeit {

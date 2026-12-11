@@ -69,8 +69,10 @@ export function createEnhancedScoring(fixture: ExhibitionFixture, intentionalWal
   ) {
     const offense = teams[play.batting];
     const defense = teams[play.batting === 'away' ? 'home' : 'away'];
-    const batter = offense.batting.get(play.batterId);
-    if (!batter) throw new Error(`Unknown batter ${play.batterId}.`);
+    const batterId =
+      play.outcome === 'strikeout' ? (play.strikeoutBatterId ?? play.batterId) : play.batterId;
+    const batter = offense.batting.get(batterId);
+    if (!batter) throw new Error(`Unknown batter ${batterId}.`);
 
     batter.plateAppearances++;
     if (batter.intentionalWalks !== undefined && play.outcome === 'walk' && play.intentionalWalk)

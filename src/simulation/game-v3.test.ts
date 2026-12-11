@@ -2,9 +2,65 @@ import { expect, it } from 'vitest';
 import { standardV3 } from '#data/simulation/profiles/standard-v3';
 import { standardV10 } from '#data/simulation/profiles/slice1/standard-v10';
 import { standardV11 } from '#data/simulation/profiles/slice1/standard-v11';
+import { standardV15 } from '#data/simulation/profiles/slice1/standard-v15';
+import { standardV16 } from '#data/simulation/profiles/slice1/standard-v16';
+import { smallBallerTuning } from '#data/simulation/managers/personalities';
 import { randomFor } from '#helpers/generation/selection';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import { playGame } from './game.ts';
+import { willBunt } from './game-v3.ts';
+import { managerBuntAttemptMultiplier } from '#simulation/decisions/managers/personalities/policy';
+import { openingState } from '#simulation/rules/game-flow';
+
+it('raises situational sacrifice-bunt attempts without bypassing eligibility', () => {
+  const state = {
+    ...openingState,
+    inning: 7,
+    bases: [exhibitionFixture.away.lineup[0].id, null, null] as [string, null, null],
+  };
+  const tuning = { ...standardV16.v3!, buntAttempt: 0.2 };
+  const multiplier = managerBuntAttemptMultiplier({
+    managerQuirks: [{ key: 'smallBaller', strength: 1 }],
+    managerQuirkTuning: smallBallerTuning,
+  });
+  expect(willBunt(state, { balls: 0, strikes: 0 }, 0, tuning, 0.4, 1)).toBe(false);
+  expect(willBunt(state, { balls: 0, strikes: 0 }, 0, tuning, 0.4, multiplier)).toBe(true);
+
+  const ineligible = [
+    { ...state, outs: 2 },
+    { ...state, bases: [null, null, exhibitionFixture.away.lineup[0].id] as [null, null, string] },
+    { ...state, bases: [null, null, null] as [null, null, null] },
+  ];
+  for (const situation of ineligible)
+    expect(willBunt(situation, { balls: 0, strikes: 0 }, 0, tuning, 0, multiplier)).toBe(false);
+  expect(willBunt(state, { balls: 0, strikes: 2 }, 0, tuning, 0, multiplier)).toBe(false);
+});
+
+it('replays frozen groundouts and records forced advancement in new games', () => {
+  const fixture = { ...exhibitionFixture, seed: 2009 };
+  const before = [...playGame(fixture, exhibitionPitching, standardV15, 9)];
+  const replay = [...playGame(fixture, exhibitionPitching, standardV15, 9)];
+  expect(replay).toEqual(before);
+  const index = before.findIndex(
+    ({ event }, index) =>
+      index > 0 &&
+      before[index - 1].position.outs < 2 &&
+      before[index - 1].position.bases[0] !== null &&
+      event.play?.outcome === 'groundout' &&
+      !event.play.runners.some((runner) => runner.from === 1),
+  );
+  expect(index).toBeGreaterThan(0);
+  const after = [...playGame(fixture, exhibitionPitching, standardV16, 9)];
+  expect(after.slice(0, index)).toEqual(before.slice(0, index));
+  const runner = before[index - 1].position.bases[0];
+  expect(after[index].event.play?.runners).toContainEqual({
+    playerId: runner,
+    from: 1,
+    to: 2,
+    result: 'safe',
+  });
+  expect([...playGame(fixture, exhibitionPitching, standardV16, 9)]).toEqual(after);
+});
 
 it('waives a delayed balk when an intentional fourth ball and steal advance everyone', () => {
   const tuning = {

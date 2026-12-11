@@ -1,10 +1,8 @@
 import { randomFor } from '#helpers/generation/selection';
 import type { AvailablePitcher, ExhibitionTeam, LineupPlayer, Player } from '#models/exhibition';
-import type {
-  ManagerPersonalityPolicy,
-  ManagerQuirk,
-  ManagerQuirkKey,
-} from '#models/league/manager';
+import type { ManagerPersonalityPolicy } from '#models/league/manager';
+import type { ManagerQuirk, ManagerQuirkKey } from '#models/manager-quirks';
+import type { ManagerGameEffects } from '#models/league/manager-strategy';
 import type { LineupPolicy } from '#simulation/models/lineup-policy';
 import type { StaffTuning } from '#simulation/models/manager-policy';
 
@@ -27,8 +25,71 @@ export function managerStealAdjustment(
   );
 }
 
+export function managerBuntAttemptMultiplier(
+  team: Pick<ExhibitionTeam, 'managerAbsent' | 'managerQuirks' | 'managerQuirkTuning'>,
+) {
+  return smallBallerAttemptMultiplier(team, 'buntAttemptMultiplier');
+}
+
+export function managerStealAttemptMultiplier(
+  team: Pick<ExhibitionTeam, 'managerAbsent' | 'managerQuirks' | 'managerQuirkTuning'>,
+) {
+  return smallBallerAttemptMultiplier(team, 'stealAttemptMultiplier');
+}
+
+export function managerTinkerPinchHitChance(
+  team: Pick<ExhibitionTeam, 'managerAbsent' | 'managerQuirks' | 'managerQuirkTuning'>,
+  availableBench: number,
+  designatedHitter: boolean,
+): number | undefined {
+  const tuning = team.managerQuirkTuning?.tinker;
+  if (
+    team.managerAbsent ||
+    !managerQuirkStrength(team.managerQuirks, 'tinker') ||
+    !validTinkerTuning(tuning)
+  )
+    return undefined;
+  const benchFill = Math.min(1, Math.max(0, (availableBench - 1) / 4));
+  const benchMultiplier = 1 + tuning.fullBenchBonus * benchFill;
+  return Math.min(
+    1,
+    tuning.basePinchHitChance *
+      tuning.pinchHitChanceMultiplier *
+      benchMultiplier *
+      (designatedHitter ? 1 : tuning.noDhMultiplier),
+  );
+}
+
+function validTinkerTuning(
+  tuning: NonNullable<ExhibitionTeam['managerQuirkTuning']>['tinker'],
+): tuning is NonNullable<NonNullable<ExhibitionTeam['managerQuirkTuning']>['tinker']> {
+  return Boolean(
+    tuning &&
+    Number.isFinite(tuning.basePinchHitChance) &&
+    tuning.basePinchHitChance >= 0 &&
+    tuning.basePinchHitChance <= 1 &&
+    Number.isFinite(tuning.pinchHitChanceMultiplier) &&
+    tuning.pinchHitChanceMultiplier >= 0 &&
+    Number.isFinite(tuning.fullBenchBonus) &&
+    tuning.fullBenchBonus >= 0 &&
+    Number.isFinite(tuning.noDhMultiplier) &&
+    tuning.noDhMultiplier >= 0 &&
+    tuning.noDhMultiplier <= 1,
+  );
+}
+
+function smallBallerAttemptMultiplier(
+  team: Pick<ExhibitionTeam, 'managerAbsent' | 'managerQuirks' | 'managerQuirkTuning'>,
+  attempt: 'buntAttemptMultiplier' | 'stealAttemptMultiplier',
+) {
+  const maximum = team.managerQuirkTuning?.smallBaller?.[attempt];
+  if (team.managerAbsent || maximum === undefined || !Number.isFinite(maximum)) return 1;
+  return 1 + Math.max(0, maximum - 1) * managerQuirkStrength(team.managerQuirks, 'smallBaller');
+}
+
 /** Shrink observed season production toward the player's rating projection. */
 export function managerBattingResearchAdjustment(player: LineupPlayer, team: ExhibitionTeam) {
+  if (team.managerAbsent) return 0;
   const policy = team.managerPersonalityPolicy;
   const sample = team.managerResearch?.[player.id];
   const strength = managerQuirkStrength(team.managerQuirks, 'wellResearched');
@@ -58,6 +119,16 @@ function projectedOps(player: LineupPlayer) {
 }
 
 export function managerStaffTuning(
+  tuning: StaffTuning,
+  quirks: readonly ManagerQuirk[] | undefined,
+  values?: ManagerPersonalityPolicy,
+  effects?: ManagerGameEffects,
+): StaffTuning {
+  const adjusted = managerQuirkStaffTuning(tuning, quirks, values);
+  return effects ? managerGameStaffTuning(adjusted, effects) : adjusted;
+}
+
+function managerQuirkStaffTuning(
   tuning: StaffTuning,
   quirks: readonly ManagerQuirk[] | undefined,
   values?: ManagerPersonalityPolicy,
@@ -99,6 +170,25 @@ export function managerStaffTuning(
   };
 }
 
+function managerGameStaffTuning(tuning: StaffTuning, effects: ManagerGameEffects): StaffTuning {
+  const tactics = effects.tactics;
+  const staffManagement = effects.staffManagement;
+  const tacticalThreshold = (threshold: number) =>
+    tactics === 0 ? threshold : Math.max(0, threshold * (1 - tactics));
+  return {
+    ...tuning,
+    manager: {
+      ...tuning.manager,
+      preservation: tuning.manager.preservation * (1 + staffManagement),
+      hookThreshold: tacticalThreshold(tuning.manager.hookThreshold),
+      pinchHitThreshold: tacticalThreshold(tuning.manager.pinchHitThreshold),
+      pinchRunThreshold: tacticalThreshold(tuning.manager.pinchRunThreshold),
+      defenseThreshold: tacticalThreshold(tuning.manager.defenseThreshold),
+      benchDepth: tuning.manager.benchDepth + staffManagement,
+    },
+  };
+}
+
 export function managerLineupPolicy(
   policy: LineupPolicy,
   quirks: readonly ManagerQuirk[] | undefined,
@@ -137,6 +227,9 @@ export function managerPepTalk({
   seed,
   key = '',
   policy: values,
+  leadership: managerLeadership = 0,
+  leadershipResponse = 0,
+  maximumLeadershipResponseBias = 0.5,
 }: {
   readonly quirks: readonly ManagerQuirk[] | undefined;
   readonly poorForm: boolean;
@@ -145,8 +238,14 @@ export function managerPepTalk({
   readonly seed: number;
   readonly key?: string;
   readonly policy: ManagerPersonalityPolicy;
+  readonly leadership?: number;
+  readonly leadershipResponse?: number;
+  readonly maximumLeadershipResponseBias?: number;
 }): readonly { readonly playerId: string; readonly magnitude: number }[] {
-  const strength = managerQuirkStrength(quirks, 'noFilter');
+  const strength = Math.max(
+    managerQuirkStrength(quirks, 'noFilter'),
+    Math.max(0, Math.min(1, managerLeadership)),
+  );
   if (!poorForm || !cooldownEligible || strength === 0) return [];
   if (randomFor(seed, `manager/${key}/no-filter/talk`)() >= values.pepTalkChance * strength)
     return [];
@@ -155,9 +254,13 @@ export function managerPepTalk({
     Math.min(values.pepTalkMagnitude, values.pepTalkBudget / Math.max(1, unique.length)) * strength;
   return unique.map((player) => {
     const composure = Math.max(-1, Math.min(1, player.traits?.composure ?? 0));
+    const responseLimit = Math.max(0, Math.min(0.5, maximumLeadershipResponseBias));
+    const responseBias = Math.max(
+      -responseLimit,
+      Math.min(responseLimit, composure * values.pepTalkComposure + leadershipResponse),
+    );
     const positive =
-      randomFor(seed, `manager/${key}/no-filter/response/${player.id}`)() <
-      0.5 + composure * values.pepTalkComposure;
+      randomFor(seed, `manager/${key}/no-filter/response/${player.id}`)() < 0.5 + responseBias;
     return { playerId: player.id, magnitude: magnitude * (positive ? 1 : -1) };
   });
 }
@@ -167,6 +270,7 @@ export function managerPitchingResearchAdjustment(
   player: AvailablePitcher,
   team: ExhibitionTeam,
 ): number {
+  if (team.managerAbsent) return 0;
   const policy = team.managerPersonalityPolicy;
   const sample = team.managerPitchingResearch?.[player.id];
   const strength = managerQuirkStrength(team.managerQuirks, 'wellResearched');

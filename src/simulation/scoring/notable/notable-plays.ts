@@ -153,7 +153,7 @@ function wholeGamePlays(
   if (opponent.runs === 0 && team.runs > 0) plays.push(record('shutout'));
   if (opponent.hits === 0 && team.pitching.outs >= 27) {
     plays.push(record('noHitter'));
-    if (perfect) plays.push(record('perfectGame'));
+    if (perfect && team.runs > opponent.runs) plays.push(record('perfectGame'));
   }
   return plays;
 }

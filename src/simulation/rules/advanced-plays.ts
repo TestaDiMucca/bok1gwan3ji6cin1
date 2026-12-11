@@ -44,10 +44,33 @@ export function resolveAdvancedPlay(
   outcome: PlayOutcome,
   context: AdvancedPlayContext,
   plan: AdvancementPlan,
+  advanceForcedRunnersOnGroundout = false,
 ): ResolvedPlay {
   if (isHit(outcome)) return resolveHit(outcome, context, plan);
-  if (outcome === 'groundout') return resolveGroundBall(context, plan.ground ?? 'batterAtFirst');
+  if (outcome === 'groundout')
+    return resolveGroundout(
+      context,
+      plan.ground ?? 'batterAtFirst',
+      advanceForcedRunnersOnGroundout,
+    );
   return resolvePlay(outcome, context);
+}
+
+function resolveGroundout(
+  context: AdvancedPlayContext,
+  plan: GroundPlay,
+  advanceForcedRunners: boolean,
+): ResolvedPlay {
+  if (plan === 'batterAtFirst' && advanceForcedRunners && context.bases[0] && context.outs < 2) {
+    const batterOut: Out = {
+      type: 'out',
+      playerId: context.batterId,
+      kind: 'batterBeforeFirst',
+      base: 1,
+    };
+    return advanceForcedGroundout(context, batterOut);
+  }
+  return resolveGroundBall(context, plan);
 }
 
 function resolveGroundBall(context: AdvancedPlayContext, plan: GroundPlay): ResolvedPlay {
@@ -81,6 +104,16 @@ function resolveGroundBall(context: AdvancedPlayContext, plan: GroundPlay): Reso
     if (runner) placeRunner(runner, baseNumbers[index + 1], destinations, actions);
   }
   return orderedPlay('groundout', destinations, actions, outs);
+}
+
+function advanceForcedGroundout(
+  { bases, outs }: AdvancedPlayContext,
+  batterOut: Out,
+): ResolvedPlay {
+  const [first, second, third] = bases;
+  const actions: PlayAction[] = [batterOut];
+  if (second && third) actions.push({ type: 'run', playerId: third });
+  return orderedPlay('groundout', [null, first, second ?? third], actions, outs);
 }
 
 function canTurnTriple({ bases, outs }: AdvancedPlayContext): boolean {

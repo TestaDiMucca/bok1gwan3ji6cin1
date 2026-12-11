@@ -38,7 +38,10 @@ export function reconstructIncident(
         if (action.from !== index + 1) continue;
         bases[index] = null;
         outsRecorded++;
-      } else if (incident.charge === 'wildPitch' || (!incident.charge && (incident.kind === 'wildPitch' || incident.kind === 'passedBall'))) {
+      } else if (
+        incident.charge === 'wildPitch' ||
+        (!incident.charge && (incident.kind === 'wildPitch' || incident.kind === 'passedBall'))
+      ) {
         advanceWildPitch(bases, index, action, scoredPlayerIds);
       }
     }

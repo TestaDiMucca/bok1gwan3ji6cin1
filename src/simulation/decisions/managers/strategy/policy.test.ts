@@ -1,4 +1,7 @@
-import { managerStrategyTuning } from '#data/simulation/managers/strategy';
+import {
+  managerGameDecisionTuning,
+  managerStrategyTuning,
+} from '#data/simulation/managers/strategy';
 import { expect, it } from 'vitest';
 import { neutralManagerTraits } from '#models/league/manager';
 import { standardLineupPolicy } from '#data/simulation/lineup-policy';
@@ -35,6 +38,7 @@ it('improves estimate accuracy through bounded stable uncertainty rather than in
       ...neutralManagerTraits,
       evaluation: -1,
     });
+
   const baseline = evaluateBatter(player, high),
     sample = { plateAppearances: 200, onBase: 0.4, slugging: 0.5 };
   expect(evaluateBatter(player, low, undefined, 'same')).toEqual(
@@ -47,4 +51,28 @@ it('improves estimate accuracy through bounded stable uncertainty rather than in
   expect(observed.onBase).toBeGreaterThan(baseline.onBase);
   expect(observed.onBase).toBeLessThan(sample.onBase);
   expect(sample).toEqual({ plateAppearances: 200, onBase: 0.4, slugging: 0.5 });
+});
+
+it('freezes bounded in-game trait effects only when the tuning profile enables them', () => {
+  const traits = {
+    ...neutralManagerTraits,
+    tactics: 1,
+    staffManagement: -1,
+    leadership: 1,
+  };
+  const legacy = strategyPolicy(standardLineupPolicy, managerStrategyTuning, traits);
+  const composed = strategyPolicy(
+    standardLineupPolicy,
+    { ...managerStrategyTuning, game: managerGameDecisionTuning },
+    traits,
+  );
+  expect(legacy.game).toBeUndefined();
+  expect(composed.game).toEqual({
+    tactics: 0.1,
+    staffManagement: -0.12,
+    leadership: 1,
+    leadershipRecovery: 0.2,
+    leadershipResponse: 0.1,
+    maximumLeadershipResponseBias: 0.4,
+  });
 });

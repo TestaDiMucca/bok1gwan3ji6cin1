@@ -1,5 +1,7 @@
 import { expandedSchedule } from '#simulation/league/scheduling/expanded-schedule';
+import { isleSchedule } from '#simulation/league/scheduling/isle-schedule';
 import { randomFor, sampleDistinct } from '#helpers/generation/selection';
+import { isEligibleIsles } from '#helpers/league-season-eligibility';
 import type { LeagueDivision, SeasonPreset } from '#models/league/league';
 import { seasonFormat } from './season-format.ts';
 import {
@@ -33,7 +35,16 @@ export function generateRegularSchedule(
   seed: number,
   preset: SeasonPreset,
 ): RegularSeasonGame[] {
-  const clubIds = validateDivisions(divisions);
+  const clubIds = validateDivisions(divisions, preset);
+  const isles = isEligibleIsles(divisions.map(({ teams }) => teams.length));
+  if (
+    isles &&
+    (preset === 'quarter' || preset === 'short' || (preset === 'full' && clubIds.length === 5))
+  ) {
+    const games = isleSchedule(clubIds, seed, regularSeasonGameCount(preset));
+    verifySchedule(games, clubIds, regularSeasonGameCount(preset));
+    return games;
+  }
   if (!legacyDivisions(divisions)) {
     const games = expandedSchedule(divisions, seed, preset);
     verifySchedule(games, clubIds, regularSeasonGameCount(preset));
@@ -47,20 +58,25 @@ export function generateRegularSchedule(
   return games;
 }
 
-function validateDivisions(divisions: readonly LeagueDivision[]): string[] {
+function validateDivisions(
+  divisions: readonly LeagueDivision[],
+  preset: SeasonPreset = 'full',
+): string[] {
   const clubIds = divisions.flatMap(({ teams }) => teams.map(({ id }) => id));
+  const singleDivisionIsle = isEligibleIsles(divisions.map(({ teams }) => teams.length));
   if (
     divisions.length < 1 ||
     divisions.length > 4 ||
     divisions.some(({ teams }) => teams.length === 0) ||
     clubIds.length < 4 ||
     clubIds.length > 24 ||
-    clubIds.length % 2 !== 0 ||
+    (clubIds.length % 2 !== 0 && !(singleDivisionIsle && clubIds.length === 5)) ||
+    (preset === 'quarter' && !singleDivisionIsle) ||
     new Set(clubIds).size !== clubIds.length ||
     new Set(divisions.map(({ id }) => id)).size !== divisions.length
   ) {
     throw new Error(
-      'The regular season requires one to four nonempty divisions and an even total of four to twenty-four distinct clubs.',
+      'The regular season requires one to four nonempty divisions and four to twenty-four distinct clubs, except for five-club Isles.',
     );
   }
   return clubIds;

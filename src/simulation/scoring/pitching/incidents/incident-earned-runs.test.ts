@@ -72,8 +72,18 @@ it('keeps error advances out of the clean inning and records only a matching pic
 });
 
 it('reconstructs an uncharged advance after an out as a fielder choice', () => {
-  const incident: IncidentDetail = { ...base, kind: 'passedBall', actions: [{ type: 'out', runnerId: 'lead', from: 2, at: 3 }, { type: 'advance', runnerId: 'trail', from: 1, to: 2 }] };
-  expect(reconstructIncident(['trail', 'lead', null], 1, incident)).toMatchObject({ bases: [null, 'trail', null], outsRecorded: 1 });
+  const incident: IncidentDetail = {
+    ...base,
+    kind: 'passedBall',
+    actions: [
+      { type: 'out', runnerId: 'lead', from: 2, at: 3 },
+      { type: 'advance', runnerId: 'trail', from: 1, to: 2 },
+    ],
+  };
+  expect(reconstructIncident(['trail', 'lead', null], 1, incident)).toMatchObject({
+    bases: [null, 'trail', null],
+    outsRecorded: 1,
+  });
 });
 
 it('matches actual and reconstructed runs when charging incidents', async () => {

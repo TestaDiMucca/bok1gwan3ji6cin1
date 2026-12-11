@@ -62,6 +62,20 @@ export const managerStrategyTuning = {
   ],
 } as const satisfies ManagerStrategyTuning;
 
+/** Bounds the trait effects used by live decisions and player support. */
+export const managerGameDecisionTuning = {
+  // Changes action thresholds without changing legal candidate scoring.
+  tacticsScale: 0.1,
+  // Changes resource costs for pitcher and bench availability.
+  staffManagementScale: 0.12,
+  // Adds a small leadership contribution to existing cold-form recovery.
+  leadershipRecoveryScale: 0.2,
+  // Changes the chance that an eligible manager talk receives a positive response.
+  leadershipResponseScale: 0.1,
+  // Caps combined manager Leadership and player composure response bias.
+  maximumLeadershipResponseBias: 0.4,
+} as const satisfies import('#models/league/manager-strategy').ManagerGameDecisionTuning;
+
 /** Keeps recent starts and long-term merit separate from actual pitching availability. */
 export const rotationStrategyTuning = {
   // Requires sustained starts before ordinary managers change rotation priority.

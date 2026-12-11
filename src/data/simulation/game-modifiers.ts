@@ -27,3 +27,16 @@ export const gameModifierPolicy = {
     { kind: 'rainyDay', weight: 2, effects: { airCarry: 0.85 } },
   ],
 } as const satisfies GameModifierPolicy;
+
+/** Adds team-specific pitching trouble and a higher fielding error rate. */
+export const gameModifierPolicyV2 = {
+  ...gameModifierPolicy,
+  id: 'game-modifiers-v2',
+  choices: [
+    ...gameModifierPolicy.choices,
+    // Reduces one team's zone and whiff rates.
+    { kind: 'blowout', weight: 1, effects: { pitchingEffectivenessScale: 0.7 } },
+    // Raises fielding misplay and throwing error rates.
+    { kind: 'losingTheBall', weight: 1, effects: { fieldingErrorScale: 1.1 } },
+  ],
+} as const satisfies GameModifierPolicy;

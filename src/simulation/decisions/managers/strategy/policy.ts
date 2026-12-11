@@ -1,8 +1,5 @@
-import {
-  neutralManagerTraits,
-  type ManagerQuirk,
-  type ManagerTraits,
-} from '#models/league/manager';
+import { neutralManagerTraits, type ManagerTraits } from '#models/league/manager';
+import type { ManagerQuirk } from '#models/manager-quirks';
 import type { StrategyPolicy, ManagerStrategyTuning } from '#models/league/manager-strategy';
 import type { LineupPolicy } from '#simulation/models/lineup-policy';
 import { managerQuirkStrength } from '#simulation/decisions/managers/personalities/policy';
@@ -49,5 +46,15 @@ export function strategyPolicy(
     changeThreshold: base.changeThreshold * (1 + passive + caution * tuning.cautionWeight),
     maxOrderPasses: tuning.orderPasses,
     reversalMargin: tuning.reversalMargin,
+    ...(tuning.game && {
+      game: {
+        tactics: traits.tactics * tuning.game.tacticsScale,
+        staffManagement: traits.staffManagement * tuning.game.staffManagementScale,
+        leadership: traits.leadership,
+        leadershipRecovery: Math.max(0, traits.leadership) * tuning.game.leadershipRecoveryScale,
+        leadershipResponse: traits.leadership * tuning.game.leadershipResponseScale,
+        maximumLeadershipResponseBias: tuning.game.maximumLeadershipResponseBias,
+      },
+    }),
   };
 }

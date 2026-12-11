@@ -6,11 +6,15 @@ export function contactProbability(rate: number, effects?: GameModifierEffects):
   if (
     effects?.contactScale === undefined &&
     effects?.whiffScale === undefined &&
+    effects?.pitchingEffectivenessScale === undefined &&
     effects?.finalContactScale === undefined
   )
     return ordinary;
-  const pitching =
-    effects.whiffScale === undefined ? ordinary : 1 - (1 - ordinary) * effects.whiffScale;
+  const whiffScale =
+    effects.pitchingEffectivenessScale === undefined
+      ? effects.whiffScale
+      : (effects.whiffScale ?? 1) * effects.pitchingEffectivenessScale;
+  const pitching = whiffScale === undefined ? ordinary : 1 - (1 - ordinary) * whiffScale;
   return (
     Math.max(0, Math.min(1, pitching * (effects.contactScale ?? 1))) *
     Math.max(0, Math.min(1, effects.finalContactScale ?? 1))
@@ -25,6 +29,7 @@ export function buntResponse(
   if (
     effects?.contactScale === undefined &&
     effects?.whiffScale === undefined &&
+    effects?.pitchingEffectivenessScale === undefined &&
     effects?.finalContactScale === undefined
   ) {
     if (random() < fair) return 'inPlay';

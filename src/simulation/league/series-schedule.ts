@@ -38,24 +38,38 @@ export function expandSeries<T extends VenuePair>(
 export function verifySchedule(
   games: readonly (VenuePair & SchedulePosition)[],
   clubs: readonly string[],
-  totalSlates: number,
+  gamesPerClub: number,
 ): void {
   const home = new Map(clubs.map((id) => [id, 0]));
+  const appearances = new Map(clubs.map((id) => [id, 0]));
   const gamesBySlate = new Set<string>();
+  const clubsBySlate = new Set<string>();
+  const slates = new Set<number>();
   for (const game of games) {
+    if (!Number.isSafeInteger(game.slot) || game.slot < 1) {
+      throw new Error(`Invalid assignment in regular-season slate ${game.slate}.`);
+    }
+    const gameKey = `${game.slate}\0${game.slot}`;
+    if (gamesBySlate.has(gameKey))
+      throw new Error(`Invalid assignment in regular-season slate ${game.slate}.`);
+    gamesBySlate.add(gameKey);
+    slates.add(game.slate);
     for (const id of [game.homeId, game.awayId]) {
       const key = `${game.slate}\0${id}`;
-      if (!home.has(id) || game.slate < 1 || game.slate > totalSlates || gamesBySlate.has(key)) {
+      if (!home.has(id) || game.slate < 1 || clubsBySlate.has(key)) {
         throw new Error(`Invalid assignment in regular-season slate ${game.slate}.`);
       }
-      gamesBySlate.add(key);
+      clubsBySlate.add(key);
+      appearances.set(id, appearances.get(id)! + 1);
     }
     home.set(game.homeId, (home.get(game.homeId) ?? 0) + 1);
   }
-  if (
-    gamesBySlate.size !== clubs.length * totalSlates ||
-    [...home.values()].some((games) => games !== totalSlates / 2)
-  ) {
-    throw new Error('The regular season is incomplete or has unbalanced venues.');
-  }
+  const totalSlates = Math.max(0, ...slates);
+  if (slates.size !== totalSlates) throw new Error('The regular-season slates are not contiguous.');
+  if ([...appearances.values()].some((games) => games !== gamesPerClub))
+    throw new Error(
+      `The regular season does not give every club the same number of games: ${[...appearances.values()].join(', ')}.`,
+    );
+  if ([...home.values()].some((games) => games !== gamesPerClub / 2))
+    throw new Error('The regular season does not balance home and away games.');
 }

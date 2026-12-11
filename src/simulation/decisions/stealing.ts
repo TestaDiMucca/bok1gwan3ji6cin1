@@ -9,7 +9,10 @@ import {
   shiftProbability,
   shiftRareOdds,
 } from '#simulation/decisions/pitch-contact/ratings';
-import { managerStealAdjustment } from '#simulation/decisions/managers/personalities/policy';
+import {
+  managerStealAdjustment,
+  managerStealAttemptMultiplier,
+} from '#simulation/decisions/managers/personalities/policy';
 
 interface StealIntent {
   readonly runnerId: string;
@@ -35,14 +38,18 @@ export function chooseSteal(
   const ratingIntent = boundedRating(
     0.72 * boundedRating(runner.traits?.riskAppetite) +
       5.6 * ratingDelta +
-      managerStealAdjustment(offense.managerQuirks, offense.managerPersonalityPolicy),
+      (offense.managerAbsent
+        ? 0
+        : managerStealAdjustment(offense.managerQuirks, offense.managerPersonalityPolicy)),
   );
   const rates = from === 1 ? tuning.stealSecond : tuning.stealThird;
   const scoreGap =
     state.runs[state.batting] - state.runs[state.batting === 'away' ? 'home' : 'away'];
   const urgency = Math.abs(scoreGap) >= 4 ? 0.44 : from === 2 && state.outs === 2 ? 0.6 : 1;
-  if (random() >= shiftRareOdds(rates.attempt * urgency, ratingIntent, tuning.maxRareOdds))
-    return undefined;
+  const multiplier = managerStealAttemptMultiplier(offense);
+  const baseline = rates.attempt * urgency;
+  const attempt = multiplier === 1 ? baseline : Math.min(1, baseline * multiplier);
+  if (random() >= shiftRareOdds(attempt, ratingIntent, tuning.maxRareOdds)) return undefined;
   return { ...opportunity, baseline: rates.safe, ratingDelta };
 }
 

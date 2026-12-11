@@ -161,3 +161,41 @@ it('runs a two-club final best of three and resumes until a champion is decided'
     nextGames: [],
   });
 });
+
+it('advances an eight-club bracket one round at a time with high seeds meeting low seeds', () => {
+  const eight = Array.from({ length: 8 }, (_, index): PlayoffSeed => ({
+    ...seeds[0],
+    seed: index + 1,
+    team: { ...seeds[0].team, id: `club-${index + 1}` },
+  }));
+  const format = { ...seasonFormat('short'), teams: 8 as const };
+  const games: PlayoffGame[] = [];
+  const rounds: string[][] = [];
+  for (let slate = 1; ; slate++) {
+    const { nextGames, bracket } = projectPlayoffs(eight, format, games);
+    if (nextGames.length === 0) {
+      expect(bracket.champion?.id).toBe('club-1');
+      break;
+    }
+    rounds.push(nextGames.map(({ seriesId }) => seriesId));
+    games.push(
+      ...nextGames.map((matchup) =>
+        finish(
+          schedule(matchup, slate),
+          Number(
+            [matchup.home.id, matchup.away.id]
+              .map((id) => id.slice(5))
+              .sort((a, b) => Number(a) - Number(b))[0],
+          ),
+        ),
+      ),
+    );
+  }
+  expect(rounds.map((round) => round.length)).toEqual([4, 2, 1, 1]);
+  expect(rounds[0]).toEqual([
+    'quarterfinal-1',
+    'quarterfinal-2',
+    'quarterfinal-3',
+    'quarterfinal-4',
+  ]);
+});

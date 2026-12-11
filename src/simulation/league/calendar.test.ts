@@ -3,7 +3,9 @@ import {
   monthlyStartAt,
   realTimeStartAt,
   recurringMonthlyStartAt,
+  recurringIsleSeasonDate,
   recurringSeasonMonth,
+  weeklyStartAt,
 } from './calendar.ts';
 
 function iso(instant: number): string {
@@ -99,6 +101,40 @@ describe('recurring monthly calendar', () => {
     );
     expect(recurringSeasonMonth(Date.parse('2027-02-01T02:00:00Z'), 'America/Los_Angeles')).toBe(
       '2027-02',
+    );
+  });
+
+  it('fits a 203-slate five-club Full season into a February calendar', () => {
+    const starts = Array.from({ length: 203 }, (_, index) =>
+      recurringMonthlyStartAt('2027-02', 'UTC', index + 1, 203, 9),
+    );
+    expect(starts).toEqual([...new Set(starts)].sort((a, b) => a - b));
+    expect(iso(starts.at(-1)!).slice(0, 10)).toBe('2027-02-24');
+  });
+});
+
+describe('weekly Isle calendar', () => {
+  it('places 40- and 50-slate regular seasons and compact playoffs in one week', () => {
+    for (const regularSlates of [40, 50]) {
+      const starts = Array.from({ length: regularSlates }, (_, index) =>
+        weeklyStartAt('2027-02-01', index + 1, 'UTC', regularSlates),
+      );
+      expect(starts).toEqual([...new Set(starts)].sort((a, b) => a - b));
+      expect(iso(starts[0])).toBe('2027-02-01T02:00:00.000Z');
+      expect(iso(starts.at(-1)!).slice(0, 10)).toBe('2027-02-05');
+      expect(weeklyStartAt('2027-02-01', regularSlates + 1, 'UTC', regularSlates)).toBe(
+        Date.parse('2027-02-06T10:00:00.000Z'),
+      );
+      expect(iso(weeklyStartAt('2027-02-01', regularSlates + 8, 'UTC', regularSlates))).toBe(
+        '2027-02-07T22:00:00.000Z',
+      );
+    }
+  });
+
+  it('starts on the next weekly window when renewal is late', () => {
+    expect(recurringIsleSeasonDate(Date.parse('2027-01-15T12:00:00Z'), 'UTC')).toBe('2027-02-01');
+    expect(recurringIsleSeasonDate(Date.parse('2027-02-08T03:00:00Z'), 'UTC', '2027-02-01')).toBe(
+      '2027-02-15',
     );
   });
 });

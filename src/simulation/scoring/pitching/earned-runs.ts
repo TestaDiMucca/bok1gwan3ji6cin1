@@ -119,7 +119,11 @@ function errorlessPlay(
   const differs =
     inning.outs !== context.outsBefore ||
     inning.bases.some((runner, index) => runner !== context.basesBefore[index]);
-  if (differs || play.outcome === 'reachedOnError' || play.uncaughtThirdStrike?.charge === 'passedBall')
+  if (
+    differs ||
+    play.outcome === 'reachedOnError' ||
+    play.uncaughtThirdStrike?.charge === 'passedBall'
+  )
     return context.reconstruct(inning.bases, inning.outs);
   return {
     bases: context.basesAfter,

@@ -138,6 +138,23 @@ describe('notable play tracking', () => {
     );
   });
 
+  it('records an individual no-hitter in a loss but not a perfect game', () => {
+    const tracker = createNotablePlayTracker(exhibitionFixture);
+    tracker.record(event(1, 'strikeout'), position);
+    const result = finalGame();
+    const lostNoHitter = {
+      ...result,
+      away: { ...result.away, runs: 1, hits: 0 },
+      home: { ...result.home, runs: 0 },
+    };
+    expect(
+      tracker
+        .finish(lostNoHitter, position)
+        .plays.filter(({ side }) => side === 'home')
+        .map(({ kind, playerId }) => ({ kind, playerId })),
+    ).toEqual([{ kind: 'noHitter', playerId: exhibitionFixture.home.startingPitcher.id }]);
+  });
+
   it('keeps combined pitching as one team achievement and requires 27 defensive outs for a no-hitter', () => {
     const tracker = createNotablePlayTracker(exhibitionFixture);
     tracker.record(event(1, 'strikeout'), position);

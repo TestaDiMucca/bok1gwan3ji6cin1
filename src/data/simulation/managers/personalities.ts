@@ -1,4 +1,5 @@
 import type { ManagerPersonalityPolicy } from '#models/league/manager';
+import type { ManagerQuirkTuning } from '#models/manager-quirks';
 
 /** Controls manager tendencies, research, and pep talks apart from baseball rules. */
 export const managerPersonalityTuning = {
@@ -25,3 +26,28 @@ export const managerPersonalityTuning = {
   // Sets how much composure changes the pep-talk effect.
   pepTalkComposure: 0.35,
 } as const satisfies ManagerPersonalityPolicy;
+
+/** Provides default behavior tuning for manager quirks. */
+export const defaultManagerQuirkTuning = {
+  smallBaller: {
+    // Raises the chance of a situational bunt.
+    buntAttemptMultiplier: 1.5,
+    // Raises the chance of a steal attempt.
+    stealAttemptMultiplier: 1.5,
+  },
+  mediator: { ejectionNegationChance: 0.4 },
+  hothead: { managerEjectionChance: 0.4 },
+  tinker: {
+    basePinchHitChance: 0.25,
+    pinchHitChanceMultiplier: 2,
+    fullBenchBonus: 0.25,
+    noDhMultiplier: 0.5,
+  },
+  starterProtection: {
+    penultimateInningThresholdBonus: 0.25,
+    finalInningThresholdBonus: 0.5,
+  },
+  wildcard: { modifierChanceMultiplier: 1.2 },
+} as const satisfies ManagerQuirkTuning;
+
+export const smallBallerTuning = defaultManagerQuirkTuning;

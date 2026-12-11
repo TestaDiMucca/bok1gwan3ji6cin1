@@ -6,6 +6,8 @@ import { advancedFielding } from '#simulation/decisions/defense/fielding';
 import { playGame } from '#simulation/game';
 import { createScorecard } from '#simulation/scoring/score-game';
 import { orderedPlay, resolveAdvancedPlay } from './advanced-plays.ts';
+import { runnerMoves } from './play-resolution.ts';
+import { resolveV3Play } from '#simulation/decisions/pitch-contact/contact-v3';
 import { applyPlay, openingState } from './game-flow.ts';
 import type { Bases } from './play-resolution.ts';
 
@@ -19,6 +21,128 @@ const fairGrounder: BattedBall = {
 };
 
 describe('v2 baserunning and credit', () => {
+  it.each([
+    [['first', null, null], [null, 'first', null], []],
+    [['first', null, 'third'], [null, 'first', 'third'], []],
+    [['first', 'second', null], [null, 'first', 'second'], []],
+    [['first', 'second', 'third'], [null, 'first', 'second'], ['third']],
+  ] as const)(
+    'advances the forced chain on a groundout with bases %j',
+    (bases, expectedBases, runs) => {
+      const context = { batterId: 'batter', bases, outs: 0 };
+      const play = resolveAdvancedPlay('groundout', context, { ground: 'batterAtFirst' }, true);
+      expect(play).toMatchObject({
+        bases: expectedBases,
+        outsRecorded: 1,
+        scoredPlayerIds: runs,
+        retirements: [{ playerId: 'batter', base: 1 }],
+      });
+      expect(runnerMoves(bases, 'batter', play)).toContainEqual({
+        playerId: 'first',
+        from: 1,
+        to: 2,
+        result: 'safe',
+      });
+    },
+  );
+
+  it('keeps the previous outcome for old tuning and on the third out', () => {
+    const bases = ['first', 'second', 'third'] as const;
+    for (const [outs, enabled] of [
+      [0, false],
+      [2, true],
+    ] as const) {
+      const play = resolveAdvancedPlay(
+        'groundout',
+        { batterId: 'batter', bases, outs },
+        { ground: 'batterAtFirst' },
+        enabled,
+      );
+      expect(play).toMatchObject({ bases, scoredPlayerIds: [], outsRecorded: 1 });
+      expect(runnerMoves(bases, 'batter', play)).toEqual([
+        { playerId: 'batter', from: 0, to: 1, result: 'out' },
+      ]);
+    }
+  });
+
+  it('leaves unforced runners alone and preserves an out at second', () => {
+    const unforced = { batterId: 'batter', bases: [null, 'second', 'third'] as const, outs: 1 };
+    expect(
+      resolveAdvancedPlay('groundout', unforced, { ground: 'batterAtFirst' }, true).bases,
+    ).toEqual(unforced.bases);
+    const forced = { ...unforced, bases: ['first', null, 'third'] as const };
+    expect(
+      resolveAdvancedPlay('groundout', forced, { ground: 'forceAtSecond' }, true),
+    ).toMatchObject({
+      outcome: 'fieldersChoice',
+      bases: ['batter', null, 'third'],
+      retirements: [{ playerId: 'first', base: 2 }],
+    });
+  });
+
+  it('uses the same forced advancement for clean-play reconstruction after an error', () => {
+    const context = { batterId: 'batter', bases: ['first', null, null] as const, outs: 0 };
+    const decision = {
+      outcome: 'reachedOnError' as const,
+      contact: {
+        ...fairGrounder,
+        fielding: {
+          fielder: 'SS' as const,
+          reactionMs: 100,
+          arrivalMs: 500,
+          ballArrivalMs: 500,
+          ordinaryOut: 'groundout' as const,
+        },
+      },
+    };
+    expect(resolveV3Play(decision, context, true, true).bases).toEqual([null, 'first', null]);
+    expect(resolveV3Play(decision, context, true).bases).toEqual(context.bases);
+  });
+
+  it('records the batter out at first and credits the forced run', () => {
+    const [batter, first, second, third] = exhibitionFixture.away.lineup;
+    const bases: Bases = [first.id, second.id, third.id];
+    const play = resolveAdvancedPlay(
+      'groundout',
+      { batterId: batter.id, bases, outs: 1 },
+      { ground: 'batterAtFirst' },
+      true,
+    );
+    const fielding = advancedFielding(fairGrounder, play, batter.id);
+    expect(fielding.defense.at(-1)).toMatchObject({
+      fielder: '1B',
+      at: { kind: 'base', base: 1 },
+      retires: batter.id,
+    });
+    const scorecard = createScorecard(exhibitionFixture);
+    scorecard.record({
+      ...play,
+      batterId: batter.id,
+      batting: 'away',
+      inning: 1,
+      pitches: [],
+      contact: fairGrounder,
+      runners: runnerMoves(bases, batter.id, play),
+      ...fielding,
+    });
+    const score = scorecard.boxScore();
+    expect(score.away.runs).toBe(1);
+    expect(score.away.batting[0]).toMatchObject({ atBats: 1, runsBattedIn: 1 });
+    expect(score.home.pitching.outs).toBe(1);
+  });
+
+  it('does not change other plays when forced advancement is enabled', () => {
+    const context = { batterId: 'batter', bases: loaded, outs: 0 };
+    for (const ground of ['forceAtSecond', 'doublePlay', 'triplePlay', 'advance'] as const) {
+      expect(resolveAdvancedPlay('groundout', context, { ground }, true)).toEqual(
+        resolveAdvancedPlay('groundout', context, { ground }),
+      );
+    }
+    expect(resolveAdvancedPlay('single', context, {}, true)).toEqual(
+      resolveAdvancedPlay('single', context, {}),
+    );
+  });
+
   it.each([['first', 'second', null], loaded] as const)(
     'resolves three ordered forces with no run for %j',
     (...bases) => {

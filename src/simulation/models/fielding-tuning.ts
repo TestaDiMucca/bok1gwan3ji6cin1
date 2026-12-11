@@ -1,4 +1,14 @@
 export interface RangeFieldingTuning {
+  readonly errorScale?: number;
+  readonly parkFielding?: {
+    readonly lumpyGrassMisplayScale: number;
+    readonly triplesAlley: {
+      readonly minimumDistance: number;
+      readonly maximumDirection: number;
+      readonly addedTravelMs: number;
+      readonly tripleChance: number;
+    };
+  };
   readonly speedEffect: number;
   readonly readsEffectMs: number;
   readonly commonLimit: number;

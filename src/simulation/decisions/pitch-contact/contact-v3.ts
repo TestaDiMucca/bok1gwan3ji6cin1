@@ -25,10 +25,12 @@ import { retrieveHit } from '#simulation/decisions/defense/fielding';
 import { resolveRangeFielding } from '#simulation/decisions/defense/range-fielding';
 import { boundedRating, shiftProbability, shiftRareOdds } from './ratings.ts';
 import { infieldFly } from '#simulation/decisions/air-balls/infield-fly';
+import type { FrozenParkContext } from '#models/park';
 
 interface ContactDecision {
   readonly outcome: PlayOutcome;
   readonly contact?: BattedBall;
+  readonly parkGroundError?: BattedBall;
   readonly advancement?: AdvancementPlan;
   readonly tagUp?: 'safe' | 'out';
   readonly tagUpOther?: TagUpAttempt;
@@ -41,6 +43,7 @@ interface ContactInputs {
   readonly batter: LineupPlayer;
   readonly context: AdvancedPlayContext;
   readonly effects: FairBallBias;
+  readonly parkContext?: FrozenParkContext;
 }
 
 type V3ContactTuning = SimulationTuning & {
@@ -60,6 +63,8 @@ export function decideContact(
   extraRaceRandom?: Random,
   errorQuirks = false,
   throwRandom?: Random,
+  parkGroundRandom?: Random,
+  parkTripleRandom?: Random,
 ): ContactDecision {
   if (bunt) return buntContact(inputs, tuning.v3, geometry, fielding);
   const quality = selectFairBall(tuning.fairBall, geometry, inputs.effects);
@@ -73,10 +78,17 @@ export function decideContact(
     extraRaceRandom,
     errorQuirks,
     throwRandom,
+    parkGroundRandom,
+    parkTripleRandom,
   );
   const range = resolveRangeFielding(
     quality,
-    { defense, batter, firstOccupied: context.bases[0] !== null },
+    {
+      defense,
+      batter,
+      firstOccupied: context.bases[0] !== null,
+      parkContext: inputs.parkContext,
+    },
     tuning.contact,
     tuning.v3.range,
     geometry,
@@ -103,7 +115,32 @@ export function decideContact(
     !tagUp && tuning.v3.additionalTagUps && tagUpRandom
       ? chooseOtherTagUp({ ...inputs, outcome, contact }, tuning.v3.additionalTagUps, tagUpRandom)
       : undefined;
-  return { outcome, contact, advancement, tagUp, tagUpOther };
+  return {
+    outcome,
+    contact,
+    advancement,
+    tagUp,
+    tagUpOther,
+    parkGroundError: range?.parkGroundError,
+  };
+}
+
+export function applyParkGroundError(
+  decision: ContactDecision,
+  cleanPlay: ResolvedPlay,
+): ContactDecision {
+  if (!decision.parkGroundError || cleanPlay.outsRecorded === 0) return decision;
+  return { outcome: 'reachedOnError', contact: decision.parkGroundError };
+}
+
+export function annotateParkGroundMuff(
+  decision: ContactDecision,
+  cleanPlay: ResolvedPlay,
+  contact?: BattedBall,
+): BattedBall | undefined {
+  if (!decision.parkGroundError || cleanPlay.outsRecorded !== 0 || !contact?.fielding)
+    return contact;
+  return { ...contact, fielding: { ...contact.fielding, misplay: 'muff' } };
 }
 
 function samplePhysics(
@@ -115,6 +152,8 @@ function samplePhysics(
   extraRaceRandom?: Random,
   errorQuirks = false,
   throwRandom?: Random,
+  parkGroundRandom?: Random,
+  parkTripleRandom?: Random,
 ) {
   const tuning = v3.contactPhysics;
   if (!tuning || !exitRandom) return undefined;
@@ -128,6 +167,8 @@ function samplePhysics(
     errorIncrease: errorQuirks ? v3.extendedQuirks?.errorIncrease : undefined,
     throwErrorChance: errorQuirks ? v3.extendedQuirks?.throwErrorChance : undefined,
     throwRandom,
+    parkGroundRandom,
+    parkTripleRandom,
     exitSpeed: quality === 'homeRun' ? Math.max(tuning.minimumHomeRunExitSpeed, speed) : speed,
     recheckExtraBase: Boolean(extraRaceRandom && extraRaceRandom() < tuning.extraBaseRaceChance),
   };
@@ -137,10 +178,16 @@ export function resolveV3Play(
   decision: ContactDecision,
   context: AdvancedPlayContext,
   clean = false,
+  advanceForcedRunnersOnGroundout?: boolean,
 ): ResolvedPlay {
   const ordinaryOut = decision.contact?.fielding?.ordinaryOut;
   if (clean && decision.outcome === 'reachedOnError' && ordinaryOut) {
-    return resolveAdvancedPlay(ordinaryOut, context, { ground: 'batterAtFirst' });
+    return resolveAdvancedPlay(
+      ordinaryOut,
+      context,
+      { ground: 'batterAtFirst' },
+      advanceForcedRunnersOnGroundout,
+    );
   }
   if (needsOrdinaryPopout(decision, context, clean)) {
     return resolveAdvancedPlay('popout', context, { ground: 'batterAtFirst' });
@@ -154,7 +201,12 @@ export function resolveV3Play(
   if (decision.tagUp && context.bases[2] && context.outs < 2) {
     return resolveTagUp(decision.tagUp, decision.outcome, context);
   }
-  return resolveAdvancedPlay(decision.outcome, context, decision.advancement ?? {});
+  return resolveAdvancedPlay(
+    decision.outcome,
+    context,
+    decision.advancement ?? {},
+    advanceForcedRunnersOnGroundout,
+  );
 }
 
 function needsOrdinaryPopout(

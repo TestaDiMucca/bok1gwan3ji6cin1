@@ -244,8 +244,10 @@ function recordPlay(
   play: PlateAppearanceEvent,
   credits: ReturnType<typeof plateAppearanceCredits>,
 ) {
-  const batter = offense.batting.get(play.batterId);
-  if (!batter) throw new Error(`Unknown batter ${play.batterId}.`);
+  const batterId =
+    play.outcome === 'strikeout' ? (play.strikeoutBatterId ?? play.batterId) : play.batterId;
+  const batter = offense.batting.get(batterId);
+  if (!batter) throw new Error(`Unknown batter ${batterId}.`);
 
   const { atBats, hits, walks, strikeouts, runs, runsBattedIn } = credits;
   const inningIndex = play.inning - 1;

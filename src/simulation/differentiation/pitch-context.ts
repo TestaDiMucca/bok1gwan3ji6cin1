@@ -26,6 +26,7 @@ import {
 } from './runtime.ts';
 import { quirkStrength } from './quirks.ts';
 import { shakenPitcher } from './composure.ts';
+import { momentumBatter, momentumPitcher } from './momentum.ts';
 
 export function pitchContext(
   fixture: ExhibitionFixture,
@@ -50,8 +51,9 @@ export function pitchContext(
     pepTalk: switches?.modifiers && switches.quirks ? player.pepTalk : undefined,
     modifiers: switches?.modifiers ? player.modifiers : undefined,
   });
-  const atHome = <T extends Player>(player: T, home: boolean): T => {
-    const clean = strip(player);
+  const atHome = <T extends Player>(player: T, home: boolean, club: ExhibitionTeam): T => {
+    const stripped = strip(player);
+    const clean = club.managerAbsent ? { ...stripped, pepTalk: undefined } : stripped;
     const strength =
       home && switches?.quirks && extended?.homesick ? quirkStrength(clean, 'homesick') : 0;
     if (!strength || !policy) return clean;
@@ -73,7 +75,7 @@ export function pitchContext(
   });
   const batter = enabled
     ? runtimeBatter(
-        atHome(augment(original, offense), state.batting === 'home'),
+        atHome(augment(original, offense), state.batting === 'home', offense),
         team(offense),
         clock,
         Boolean(state.bases[1] || state.bases[2]),
@@ -83,14 +85,14 @@ export function pitchContext(
   const rawPitcher = shakenPitcher(defense.startingPitcher, shakenMagnitude);
   const basePitcher = enabled
     ? runtimePitcher(
-        atHome(augment(rawPitcher, defense), state.batting === 'away'),
+        atHome(augment(rawPitcher, defense), state.batting === 'away', defense),
         team(defense),
         clock,
         policy!,
         Boolean(state.bases[1] || state.bases[2]),
       )
     : rawPitcher;
-  const pitcher =
+  const adjustedPitcher =
     extended && switches?.quirks
       ? heroFielding(
           heroPitcher(basePitcher, fixture.competitionPhase === 'postseason', extended),
@@ -98,10 +100,12 @@ export function pitchContext(
           extended,
         )
       : basePitcher;
+  const momentum = momentumPolicy(fixture, extended);
+  const pitcher = momentumPitcher(adjustedPitcher, momentum);
   const lineup = enabled
     ? offense.lineup.map((player) =>
         runtimeBatter(
-          atHome(augment(player, offense), state.batting === 'home'),
+          atHome(augment(player, offense), state.batting === 'home', offense),
           team(offense),
           clock,
           Boolean(state.bases[1] || state.bases[2]),
@@ -109,9 +113,17 @@ export function pitchContext(
         ),
       )
     : offense.lineup;
-  const activeBatter = applyExtendedBatter(batter, defense, state, fixture, opening, extended);
+  const activeBatter = momentumBatter(
+    applyExtendedBatter(batter, defense, state, fixture, opening, extended),
+    momentum,
+  );
   return {
-    offense: { ...offense, lineup: heroLineup(lineup, fixture, extended) },
+    offense: {
+      ...offense,
+      lineup: heroLineup(lineup, fixture, extended).map((player) =>
+        momentumBatter(player, momentum),
+      ),
+    },
     defense: prepareCatcherDefense(
       {
         ...defense,
@@ -144,6 +156,10 @@ export function pitchContext(
         : repertoire;
     },
   };
+}
+
+function momentumPolicy(fixture: ExhibitionFixture, tuning?: ExtendedQuirkTuning) {
+  return fixture.differentiation?.quirks ? tuning?.momentum : undefined;
 }
 
 function utilityDefense<T extends Player>(

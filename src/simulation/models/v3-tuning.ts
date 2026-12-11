@@ -29,6 +29,7 @@ export interface IncidentTuning {
 }
 
 export interface V3Tuning {
+  readonly hothead?: import('#simulation/differentiation/hothead').HotheadTuning;
   readonly composure?: import('#simulation/differentiation/composure').ComposureTuning;
   readonly intentionalWalk?: {
     readonly minimumInning: number;

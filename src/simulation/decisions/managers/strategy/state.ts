@@ -24,6 +24,7 @@ export function reconcilePlan(
     baseline,
     managerId: input.managerId,
     managerRevision: input.managerRevision,
+    ...(saved?.workingRevision === undefined ? {} : { workingRevision: saved.workingRevision }),
     completedGames: saved?.completedGames ?? 0,
     lineup,
     rotation: rotationChanged ? input.rotation : saved!.rotation,

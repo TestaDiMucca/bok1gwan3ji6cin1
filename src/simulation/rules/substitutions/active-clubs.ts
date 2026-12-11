@@ -15,15 +15,20 @@ import type {
   BattingSide,
   Count,
   GameInjury,
+  GameEjection,
   GameSubstitution,
+  PlateAppearanceEvent,
   SubstitutionReason,
 } from '#models/game-result';
 import { emergencyPitcher } from '#simulation/decisions/managers/emergency-pitcher';
 import {
   managerPitchingResearchAdjustment,
   managerBattingResearchAdjustment,
+  managerTinkerPinchHitChance,
   managerStaffTuning,
+  managerQuirkStrength,
 } from '#simulation/decisions/managers/personalities/policy';
+import { randomFor } from '#helpers/generation/selection';
 import {
   bestBench,
   battingValue,
@@ -45,7 +50,13 @@ import {
   upcomingBatters,
 } from '#simulation/decisions/managers/matchup-manager';
 import { doubleSwitch, preferReliefPinchHit } from '#simulation/decisions/managers/non-dh-manager';
-import { newOuting, pitcherExposure, recordCommand } from '#simulation/decisions/workload';
+import {
+  mayReplacePitcher,
+  newOuting,
+  pitcherExposure,
+  recordCommand,
+  workloadBudget,
+} from '#simulation/decisions/workload';
 import type { StaffTuning } from '#simulation/models/manager-policy';
 import type { createScorecard } from '#simulation/scoring/score-game';
 import { canUseEmergencyPitcher, emergencyLineup } from './emergency-lineup.ts';
@@ -62,12 +73,22 @@ function club(
   staff: StaffTuning,
   claims?: SideReserveClaims,
 ) {
+  const managerPresent = !team.managerAbsent;
   const register = (players: readonly LineupPlayer[]) =>
     preserveTraining ? players.map(withTrainedPositions) : [...players];
   return {
     team,
+    managerPresent,
+    baseStaff: staff,
     claims,
-    staff: managerStaffTuning(staff, team.managerQuirks, team.managerPersonalityPolicy),
+    staff: managerPresent
+      ? managerStaffTuning(
+          staff,
+          team.managerQuirks,
+          team.managerPersonalityPolicy,
+          team.managerStrategy?.policy.game,
+        )
+      : staff,
     lineup: register(team.lineup),
     pitcher: team.startingPitcher as GamePitcher & Partial<AvailablePitcher>,
     outing: newOuting(),
@@ -81,13 +102,18 @@ function club(
     pitcherInjured: false,
     entryCount: undefined as Count | undefined,
     positionInjury: undefined as string | undefined,
+    ejected: new Set<string>(),
+    positionEjections: [] as string[],
+    inheritedStrikeout: undefined as { current: string; credited: string } | undefined,
+    perfectGameIntact: true,
+    defaultStarterId: team.startingPitcher.id,
   };
 }
 
 type Club = ReturnType<typeof club>;
 
-function teamProjection({ team, lineup, pitcher }: Club): ExhibitionTeam {
-  return { ...team, lineup, startingPitcher: pitcher };
+function teamProjection({ team, lineup, pitcher, managerPresent }: Club): ExhibitionTeam {
+  return { ...team, managerAbsent: !managerPresent, lineup, startingPitcher: pitcher };
 }
 
 export function activeFielders(team: ExhibitionTeam): ActiveFielders {
@@ -138,14 +164,7 @@ export function createActiveClubs(
     if (!pitching) return undefined;
     const changes = pitching;
     const changedFielders = forced || pitching.some(({ reason }) => reason === 'doubleSwitch');
-    if (
-      !defense.team.managerAbsent &&
-      !changedFielders &&
-      firstPitch &&
-      late &&
-      lead > 0 &&
-      lead <= 4
-    ) {
+    if (defense.managerPresent && !changedFielders && firstPitch && late && lead > 0 && lead <= 4) {
       const move = defensiveUpgrade(side, defense, defense.staff, score);
       if (move) changes.push(move);
     }
@@ -165,36 +184,48 @@ export function createActiveClubs(
     const tuning = defense.staff;
     const relief = availableRelief(defense);
     const needsArm = vacancy(defense) || injured;
-    const plannedArm = needsArm
-      ? undefined
-      : plannedReliever(
-          defense.team.managerStrategy?.pitchingPlan,
-          defense.pitcher.id,
-          defense.outing,
-          plannedAvailable(defense.team, relief),
-        );
     const trained = trainedEmergencyArm(defense, emergency, relief.length, injured);
     const leverage = policy
       ? hasPitchingLeverage(state, innings, lead)
       : late && Math.abs(lead) <= 2;
+    const protectedTuning = protectStarterTuning(defense, side, state, score, tuning, innings);
+    const safetyHook = workloadSafetyHook(
+      defense,
+      relief.length + Number(Boolean(trained)),
+      tuning,
+      protectedTuning !== tuning,
+    );
+    const plannedArm = selectPlannedArm(defense, relief, needsArm || protectedTuning !== tuning);
     const reason = pitchingChangeReason(
       defense,
       injured,
       plannedArm,
       leverage,
       relief.length + Number(Boolean(trained)),
+      protectedTuning,
+      safetyHook,
     );
-    if (holdManagerlessPitcher(defense, firstPitch, needsArm)) return [];
+    if (holdManagerlessPitcher(defense, firstPitch, needsArm, safetyHook)) return [];
     const arm =
       reason &&
       (defense.pendingReliever ??
         plannedArm ??
-        replacementArm(relief, state, lead, tuning, defense.team));
+        replacementArm(relief, state, lead, tuning, teamProjection(defense)));
     if (arm && reason) return replacePitcher(side, defense, arm, state, reason, lead);
     if (trained && reason)
       return changeEmergency(side, defense, trained, state, injured, score, reason);
-    if (!emergency) return [];
-    return prepareEmergency(side, defense, state, lead, injured, needsArm);
+    if (!emergency && reason !== 'ejectedPitcher') return [];
+    return prepareEmergency(side, defense, state, lead, injured, needsArm, reason, protectedTuning);
+  }
+
+  function selectPlannedArm(defense: Club, relief: AvailablePitcher[], needsArm: boolean) {
+    if (needsArm || !defense.managerPresent) return undefined;
+    return plannedReliever(
+      defense.team.managerStrategy?.pitchingPlan,
+      defense.pitcher.id,
+      defense.outing,
+      plannedAvailable(defense.team, relief),
+    );
   }
 
   function replacePitcher(
@@ -207,8 +238,9 @@ export function createActiveClubs(
   ) {
     const plan =
       policy &&
-      !defense.team.managerAbsent &&
+      defense.managerPresent &&
       reason !== 'pitcherSlot' &&
+      reason !== 'ejectedPitcher' &&
       !vacancy(defense) &&
       !defense.pendingReliever
         ? doubleSwitch(
@@ -235,7 +267,7 @@ export function createActiveClubs(
     tuning: StaffTuning,
     team: ExhibitionTeam,
   ) {
-    const plan = team.managerStrategy?.pitchingPlan;
+    const plan = team.managerAbsent ? undefined : team.managerStrategy?.pitchingPlan;
     const planned = plan?.reliefOrder.flatMap((id) =>
       relief.filter(
         (arm) =>
@@ -257,6 +289,8 @@ export function createActiveClubs(
     lead: number,
     injured: boolean,
     needsArm: boolean,
+    reason?: SubstitutionReason,
+    decisionTuning: StaffTuning = defense.staff,
   ) {
     if (
       canUseEmergencyPitcher(
@@ -269,10 +303,19 @@ export function createActiveClubs(
     ) {
       const voluntary =
         defense.pitcher.trainedPitcher !== false &&
-        hookReason(defense.pitcher, defense.outing, false, 1, defense.staff);
+        hookReason(defense.pitcher, defense.outing, false, 1, decisionTuning);
       if (needsArm || voluntary) {
         const plan = emergencyLineup({ ...defense, bench: availableBench(defense), injured });
-        if (plan) return changeEmergency(side, defense, plan, state, injured, score);
+        if (plan)
+          return changeEmergency(
+            side,
+            defense,
+            plan,
+            state,
+            injured,
+            score,
+            reason === 'ejectedPitcher' ? reason : undefined,
+          );
       }
     }
     return needsArm ? undefined : [];
@@ -286,8 +329,33 @@ export function createActiveClubs(
   ): { state: GameState; changes: GameSubstitution[]; forfeit?: BattingSide } {
     const side = state.batting;
     const defense = opposite(side);
-    clubs[defense].entryCount = tuning.fatigueConsequences ? count : undefined;
-    if (!betweenBatters) return prepareInterruptedAppearance(state, side, defense);
+    clubs[defense].entryCount =
+      tuning.fatigueConsequences || clubs[defense].ejected.has(clubs[defense].pitcher.id)
+        ? count
+        : undefined;
+    const ejections = prepareEjections(state, side, defense);
+    if (ejections.forfeit) return ejections;
+    state = ejections.state;
+    if (betweenBatters) clubs[side].inheritedStrikeout = undefined;
+    else if (count?.strikes === 2) {
+      const change = ejections.changes.find(
+        (move) =>
+          move.team === side &&
+          move.slot === state.nextBatter[side] &&
+          (move.reason === 'ejectedPositionPlayer' || move.reason === 'ejectedPitcher'),
+      );
+      if (change) {
+        const previous = clubs[side].inheritedStrikeout;
+        clubs[side].inheritedStrikeout = {
+          current: change.incomingId,
+          credited: previous?.current === change.outgoingId ? previous.credited : change.outgoingId,
+        };
+      }
+    }
+    if (!betweenBatters) {
+      const interrupted = prepareInterruptedAppearance(state, side, defense);
+      return { ...interrupted, changes: [...ejections.changes, ...interrupted.changes] };
+    }
     const halfId = `${state.inning}/${side}`;
     const firstPitch = half !== halfId;
     half = halfId;
@@ -295,7 +363,7 @@ export function createActiveClubs(
     const late = tacticalWindow(state, innings);
 
     const forced = prepareInjuries(state, side, defense);
-    if (forced.forfeit) return forced;
+    if (forced.forfeit) return { ...forced, changes: [...ejections.changes, ...forced.changes] };
     state = forced.state;
     const pitching = prepareDefense(
       defense,
@@ -304,11 +372,13 @@ export function createActiveClubs(
       late,
       deficit,
       injured,
-      forced.changes.some(({ team }) => team === defense),
+      [...ejections.changes, ...forced.changes].some(({ team }) => team === defense),
     );
-    if (!pitching) return { state, changes: [], forfeit: defense };
-    const changes = [...forced.changes, ...pitching];
-    if (forced.changes.some(({ team }) => team === side)) return { state, changes };
+    if (!pitching)
+      return { state, changes: [...ejections.changes, ...forced.changes], forfeit: defense };
+    const changes = [...ejections.changes, ...forced.changes, ...pitching];
+    if ([...ejections.changes, ...forced.changes].some(({ team }) => team === side))
+      return { state, changes };
     return prepareOffense(state, changes, late, deficit);
   }
 
@@ -317,7 +387,10 @@ export function createActiveClubs(
     offense: BattingSide,
     defense: BattingSide,
   ) {
-    if (!tuning.fatigueConsequences || !clubs[defense].pitcherInjured)
+    if (
+      !clubs[defense].pitcherInjured ||
+      (!tuning.fatigueConsequences && !clubs[defense].ejected.has(clubs[defense].pitcher.id))
+    )
       return { state, changes: [] };
     const forced = prepareInjuries(state, offense, defense);
     if (forced.forfeit) return forced;
@@ -332,7 +405,7 @@ export function createActiveClubs(
     );
     return changes
       ? { state: forced.state, changes: [...forced.changes, ...changes] }
-      : { state: forced.state, changes: [], forfeit: defense };
+      : { state: forced.state, changes: forced.changes, forfeit: defense };
   }
 
   function prepareOffense(
@@ -343,7 +416,7 @@ export function createActiveClubs(
   ) {
     const side = state.batting;
     const offense = clubs[side];
-    if (offense.team.managerAbsent) return { state, changes };
+    if (!offense.managerPresent) return { state, changes };
     const tuning = offense.staff;
     const opportunity = policy
       ? shouldConsiderPinchHitter(state, deficit, innings)
@@ -370,9 +443,12 @@ export function createActiveClubs(
       const hitter = pinchHit(
         side,
         offense,
+        state,
         hitterSlot,
         tuning,
         score,
+        original.seed,
+        original.rules.designatedHitter,
         emergency,
         clubs[opposite(side)].pitcher.throws,
       );
@@ -395,6 +471,42 @@ export function createActiveClubs(
     return { state: hitter.state, changes: [...changes, ...hitter.changes] };
   }
 
+  function prepareEjections(state: GameState, offense: BattingSide, defense: BattingSide) {
+    const changes: GameSubstitution[] = [];
+    for (const side of [offense, defense]) {
+      const club = clubs[side];
+      while (club.positionEjections.length) {
+        const playerId = club.positionEjections[0];
+        const replacement = applyPositionInjury(side, club, state, score, playerId);
+        if (!replacement) return { state, changes, forfeit: side };
+        club.positionEjections.shift();
+        state = replacement.state;
+        changes.push(...replacement.changes);
+      }
+    }
+    const club = clubs[offense];
+    if (club.pitcherInjured && club.ejected.has(club.pitcher.id)) {
+      const hitter = replaceInjuredPitcherOnOffense(offense, club, state, score);
+      if (!hitter) return { state, changes, forfeit: offense };
+      return { state: hitter.state, changes: [...changes, ...hitter.changes] };
+    }
+    return { state, changes };
+  }
+
+  function eject({ side, playerId }: GameEjection) {
+    const club = clubs[side];
+    if (club.ejected.has(playerId)) return;
+    club.ejected.add(playerId);
+    if (club.pitcher.id === playerId) club.pitcherInjured = true;
+    if (
+      club.lineup.some(
+        ({ id, position }) => id === playerId && (club.pitcher.id !== id || position !== 'P'),
+      )
+    )
+      club.positionEjections.push(playerId);
+    if (club.pendingReliever?.id === playerId) club.pendingReliever = undefined;
+  }
+
   function injure({ side, playerId }: GameInjury) {
     const club = clubs[side];
     if (club.pitcher.id === playerId) club.pitcherInjured = true;
@@ -402,17 +514,44 @@ export function createActiveClubs(
     if (club.pendingReliever?.id === playerId) club.pendingReliever = undefined;
   }
 
-  function settle(side: BattingSide, miss: number, completed: boolean, endedHalf: boolean) {
+  function settle(
+    side: BattingSide,
+    miss: number,
+    completed: boolean,
+    endedHalf: boolean,
+    outcome?: PlateAppearanceEvent['outcome'],
+    batterReached?: boolean,
+  ) {
     const { outing } = clubs[side];
     recordCommand(outing, miss, tuning);
     outing.batters += Number(completed);
     outing.endedHalf = endedHalf;
+    if (completed && (!isPerfectGameOut(outcome) || batterReached))
+      clubs[side].perfectGameIntact = false;
+  }
+
+  function ejectManager(side: BattingSide) {
+    const target = clubs[side];
+    if (!target.managerPresent) return false;
+    target.managerPresent = false;
+    target.team = { ...target.team, managerAbsent: true };
+    target.staff = target.baseStaff;
+    return true;
   }
 
   return {
     prepare,
     settle,
     injure,
+    eject,
+    ejectManager,
+    managerPresent(side: BattingSide) {
+      return clubs[side].managerPresent;
+    },
+    strikeoutBatterId(side: BattingSide, batterId: string) {
+      const inherited = clubs[side].inheritedStrikeout;
+      return inherited?.current === batterId ? inherited.credited : undefined;
+    },
     fixture: (): ExhibitionFixture => ({
       ...original,
       away: teamProjection(clubs.away),
@@ -436,7 +575,9 @@ function vacancy({ lineup, pitcherSlot, pitcher }: Club) {
 }
 
 function plannedAvailable(team: ExhibitionTeam, relief: readonly AvailablePitcher[]) {
-  const participants = team.managerStrategy?.pitchingPlan?.rotationParticipants ?? [];
+  const participants = team.managerAbsent
+    ? []
+    : (team.managerStrategy?.pitchingPlan?.rotationParticipants ?? []);
   return relief.filter((arm) => !arm.rotationProtected || participants.includes(arm.id));
 }
 
@@ -446,15 +587,87 @@ function pitchingChangeReason(
   planned: AvailablePitcher | undefined,
   leverage: boolean,
   available: number,
+  staff: StaffTuning,
+  safetyHook: boolean,
 ): SubstitutionReason | undefined {
-  if (injured) return 'injuredPitcher';
+  if (injured) return defense.ejected.has(defense.pitcher.id) ? 'ejectedPitcher' : 'injuredPitcher';
   if (vacancy(defense)) return 'pitcherSlot';
+  if (safetyHook) return 'workload';
   if (planned) return 'workload';
-  return hookReason(defense.pitcher, defense.outing, leverage, available, defense.staff);
+  return hookReason(defense.pitcher, defense.outing, leverage, available, staff);
 }
 
-function availableRelief({ relief, used, claims }: Club) {
-  return relief.filter(({ id }) => !used.has(id) && (!claims || claims.eligible(id)));
+function workloadSafetyHook(
+  defense: Club,
+  available: number,
+  tuning: StaffTuning,
+  protectedStarterBid: boolean,
+): boolean {
+  return Boolean(
+    protectedStarterBid &&
+    available > 0 &&
+    mayReplacePitcher(defense.outing) &&
+    defense.outing.pitches > workloadBudget(defense.pitcher, tuning),
+  );
+}
+
+function protectStarterTuning(
+  defense: Club,
+  side: BattingSide,
+  state: GameState,
+  score: Scorecard,
+  tuning: StaffTuning,
+  innings: number,
+): StaffTuning {
+  const protection = defense.team.managerQuirkTuning?.starterProtection;
+  if (
+    !defense.managerPresent ||
+    !protection ||
+    defense.pitcher.id !== defense.defaultStarterId ||
+    state.inning < innings - 1 ||
+    state.inning > innings ||
+    managerQuirkStrength(defense.team.managerQuirks, 'teamFirst') > 0
+  )
+    return tuning;
+  const opponent = score.boxScore()[opposite(side)];
+  const shutout = opponent.runs === 0;
+  const noHitter = opponent.hits === 0;
+  const perfectGame = defense.perfectGameIntact;
+  const recordLevel = perfectGame ? 3 : noHitter ? 2 : shutout ? 1 : 0;
+  if (!recordLevel) return tuning;
+  const base =
+    state.inning === innings
+      ? protection.finalInningThresholdBonus
+      : protection.penultimateInningThresholdBonus;
+  if (!Number.isFinite(base) || base <= 0) return tuning;
+  return {
+    ...tuning,
+    manager: {
+      ...tuning.manager,
+      hookThreshold: tuning.manager.hookThreshold + base * recordLevel,
+    },
+  };
+}
+
+function isPerfectGameOut(outcome: PlateAppearanceEvent['outcome'] | undefined) {
+  return (
+    outcome === 'strikeout' ||
+    outcome === 'groundout' ||
+    outcome === 'flyout' ||
+    outcome === 'lineout' ||
+    outcome === 'foulOut' ||
+    outcome === 'infieldFly' ||
+    outcome === 'sacrificeFly' ||
+    outcome === 'sacrificeBunt' ||
+    outcome === 'doublePlay' ||
+    outcome === 'triplePlay'
+  );
+}
+
+function availableRelief({ relief, used, claims, ejected }: Club) {
+  return relief.filter(
+    ({ id }) => !used.has(id) && !ejected.has(id) && (!claims || claims.eligible(id)),
+  );
 }
 
 function changePitcher(
@@ -469,8 +682,17 @@ function changePitcher(
   const outgoingId = club.pitcher.id;
   installPitcher(side, club, pitcher, state, score);
   const slot = club.pitcherSlot;
-  if (slot >= 0)
-    return replaceLineupSlot(side, club, slot, { ...pitcher, position: 'P' }, reason, score);
+  if (slot >= 0) {
+    const positionReason = club.lineup[slot].id === pitcher.id ? 'reassignment' : reason;
+    return replaceLineupSlot(
+      side,
+      club,
+      slot,
+      { ...pitcher, position: 'P' },
+      positionReason,
+      score,
+    );
+  }
   return { team: side, outgoingId, incomingId: pitcher.id, position: 'P', reason };
 }
 
@@ -583,22 +805,28 @@ function changeEmergency(
   return changes;
 }
 
-function availableBench({ bench, used, claims }: Club) {
-  return bench.filter(({ id }) => !used.has(id) && (!claims || claims.eligible(id)));
+function availableBench({ bench, used, claims, ejected }: Club) {
+  return bench.filter(
+    ({ id }) => !used.has(id) && !ejected.has(id) && (!claims || claims.eligible(id)),
+  );
 }
 
 function pitcherAsReserve(pitcher: AvailablePitcher): LineupPlayer {
   return { ...pitcher, position: 'DH', trainedPitcher: pitcher.trainedPitcher ?? true };
 }
 
-function applyPositionInjury(side: BattingSide, club: Club, state: GameState, score: Scorecard) {
-  const slot =
-    club.positionInjury === undefined
-      ? -1
-      : club.lineup.findIndex(({ id }) => id === club.positionInjury);
+function applyPositionInjury(
+  side: BattingSide,
+  club: Club,
+  state: GameState,
+  score: Scorecard,
+  playerId = club.positionInjury,
+) {
+  const slot = playerId === undefined ? -1 : club.lineup.findIndex(({ id }) => id === playerId);
   if (slot < 0) return { state, changes: [] };
   const bench = availableBench(club);
-  const reserves = bench.length > 0 ? bench : availableRelief(club).map(pitcherAsReserve);
+  const relief = availableRelief(club);
+  const reserves = bench.length > 0 ? bench : relief.map(pitcherAsReserve);
   const plan = replaceInjuredPosition(
     club.lineup,
     slot,
@@ -612,11 +840,34 @@ function applyPositionInjury(side: BattingSide, club: Club, state: GameState, sc
   const running = side === state.batting && state.bases.includes(outgoing);
   const changes = recordInjuryLineup(side, club, plan.lineup, slot, running, score);
   club.pitcherSlot = plan.pitcherSlot;
-  club.positionInjury = undefined;
+  retainSoleReliever(club, outgoing, plan, slot, bench, relief);
+  if (club.positionInjury === playerId) club.positionInjury = undefined;
   return {
     state: running ? replaceRunner(side, state, outgoing, plan.lineup[slot].id, score) : state,
     changes,
   };
+}
+
+function retainSoleReliever(
+  club: Club,
+  outgoing: string,
+  plan: NonNullable<ReturnType<typeof replaceInjuredPosition>>,
+  slot: number,
+  bench: LineupPlayer[],
+  relief: AvailablePitcher[],
+) {
+  if (
+    club.pitcherInjured &&
+    club.ejected.has(outgoing) &&
+    outgoing === club.pitcher.id &&
+    plan.pitcherSlot < 0 &&
+    bench.length === 0 &&
+    relief.length === 1 &&
+    plan.lineup[slot].id === relief[0].id
+  ) {
+    club.pitcherSlot = slot;
+    club.pendingReliever = relief[0];
+  }
 }
 
 function recordInjuryLineup(
@@ -636,7 +887,11 @@ function recordInjuryLineup(
     const previous = club.lineup[slot];
     if (previous.id === player.id && previous.position === player.position) continue;
     const position = slot === injured && running ? 'PR' : player.position;
-    const reason = injuryChangeReason(slot === injured, previous.position);
+    const reason = injuryChangeReason(
+      slot === injured,
+      previous.position,
+      club.ejected.has(previous.id),
+    );
     if (position === 'PR') club.defensiveDebuts.set(player.id, slot);
     club.used.add(player.id);
     score.enterBatter(side, player.id, slot, position);
@@ -656,8 +911,9 @@ function recordInjuryLineup(
 function injuryChangeReason(
   replaced: boolean,
   outgoingPosition: LineupPlayer['position'],
+  ejected: boolean,
 ): SubstitutionReason {
-  if (replaced) return 'injuredPositionPlayer';
+  if (replaced) return ejected ? 'ejectedPositionPlayer' : 'injuredPositionPlayer';
   return outgoingPosition === 'DH' ? 'dhLost' : 'reassignment';
 }
 
@@ -682,7 +938,7 @@ function replaceInjuredPitcherOnOffense(
     club.pitcherSlot,
     substitute,
     running ? 'PR' : 'PH',
-    'injuredPitcher',
+    club.ejected.has(outgoing) ? 'ejectedPitcher' : 'injuredPitcher',
     score,
   );
   return {
@@ -747,9 +1003,12 @@ function replacement(
 function pinchHit(
   side: BattingSide,
   club: Club,
+  state: GameState,
   slot: number,
   tuning: StaffTuning,
   score: Scorecard,
+  seed: number,
+  designatedHitter: boolean,
   emergency: boolean,
   opponent: ThrowingHand,
 ) {
@@ -759,6 +1018,36 @@ function pinchHit(
   const bench = availableBench(club).filter(
     ({ id }) => slot !== club.pitcherSlot || relief.some((arm) => arm.id !== id),
   );
+  return (
+    regularPinchHit(
+      side,
+      club,
+      state,
+      slot,
+      tuning,
+      score,
+      seed,
+      designatedHitter,
+      opponent,
+      batter,
+      bench,
+    ) ?? emergencyPinchHit(side, club, slot, score, emergency, batter, relief)
+  );
+}
+
+function regularPinchHit(
+  side: BattingSide,
+  club: Club,
+  state: GameState,
+  slot: number,
+  tuning: StaffTuning,
+  score: Scorecard,
+  seed: number,
+  designatedHitter: boolean,
+  opponent: ThrowingHand,
+  batter: LineupPlayer,
+  bench: readonly LineupPlayer[],
+) {
   const policy = tuning.substitutions;
   const value = policy
     ? benchMoveValue(
@@ -770,12 +1059,42 @@ function pinchHit(
       )
     : battingValue;
   const candidate = replacement(club, bench, slot, value, tuning);
+  const worthwhile =
+    candidate &&
+    candidate.gain > 0 &&
+    worthBenchMove(candidate.gain, tuning.manager.pinchHitThreshold, bench.length, tuning.manager);
+  if (candidate && worthwhile)
+    return changeBatter(side, club, slot, candidate.player, 'PH', 'pinchHit', score);
   if (
     candidate &&
-    worthBenchMove(candidate.gain, tuning.manager.pinchHitThreshold, bench.length, tuning.manager)
-  ) {
+    candidate.gain > 0 &&
+    tinkerExtraPinchHit({
+      team: club.team,
+      benchSize: bench.length,
+      designatedHitter,
+      batter,
+      candidate,
+      opponent,
+      policy,
+      seed,
+      inning: state.inning,
+      side,
+      slot,
+    })
+  )
     return changeBatter(side, club, slot, candidate.player, 'PH', 'pinchHit', score);
-  }
+  return undefined;
+}
+
+function emergencyPinchHit(
+  side: BattingSide,
+  club: Club,
+  slot: number,
+  score: Scorecard,
+  emergency: boolean,
+  batter: LineupPlayer,
+  relief: readonly AvailablePitcher[],
+) {
   if (!emergency || batter.position !== 'P' || slot !== club.pitcherSlot) return undefined;
   const experienced = bestPitcherHitter(relief, batter.pitcherBattingFamiliarity ?? 0.35);
   if (!experienced) return undefined;
@@ -789,6 +1108,47 @@ function pinchHit(
     'PH',
     'pinchHit',
     score,
+  );
+}
+
+function tinkerExtraPinchHit({
+  team,
+  benchSize,
+  designatedHitter,
+  batter,
+  candidate,
+  opponent,
+  policy,
+  seed,
+  inning,
+  side,
+  slot,
+}: {
+  team: ExhibitionTeam;
+  benchSize: number;
+  designatedHitter: boolean;
+  batter: LineupPlayer;
+  candidate: { player: LineupPlayer; gain: number };
+  opponent: ThrowingHand;
+  policy: NonNullable<StaffTuning['substitutions']> | undefined;
+  seed: number;
+  inning: number;
+  side: BattingSide;
+  slot: number;
+}) {
+  const chance = managerTinkerPinchHitChance(team, benchSize, designatedHitter);
+  if (
+    chance === undefined ||
+    !policy ||
+    battingMatchupValue(candidate.player, opponent, policy) <=
+      battingMatchupValue(batter, opponent, policy)
+  )
+    return false;
+  return (
+    randomFor(
+      seed,
+      `manager/tinker-pinch-hit-v1/${inning}/${side}/${slot}/${batter.id}/${candidate.player.id}`,
+    )() < chance
   );
 }
 
@@ -877,8 +1237,13 @@ function claimEntrants(club: Club, ids: readonly string[]) {
   club.claims.commit(ids);
 }
 
-function holdManagerlessPitcher(club: Club, firstPitch: boolean, needsArm: boolean): boolean {
-  return Boolean(club.team.managerAbsent && !firstPitch && !needsArm);
+function holdManagerlessPitcher(
+  club: Club,
+  firstPitch: boolean,
+  needsArm: boolean,
+  safetyHook: boolean,
+): boolean {
+  return Boolean(!safetyHook && !club.managerPresent && !firstPitch && !needsArm);
 }
 
 function trainedEmergencyArm(club: Club, enabled: boolean, reliefCount: number, injured: boolean) {

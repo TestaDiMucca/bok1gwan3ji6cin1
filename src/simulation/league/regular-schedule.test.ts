@@ -58,9 +58,7 @@ describe('fixed ten-club regular season', () => {
       expect(games.filter(({ awayId }) => awayId === id)).toHaveLength(3);
     }
     expect(generateRegularSchedule(divisions, 2001, 'short')).not.toEqual(games);
-    expect(() => generateRegularSchedule([divisions[0]], 2000, 'full')).toThrow(
-      'one to four nonempty divisions',
-    );
+    expect(generateRegularSchedule([divisions[0]], 2000, 'full')).toHaveLength(405);
   });
 
   it.each([

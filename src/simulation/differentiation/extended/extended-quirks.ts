@@ -4,6 +4,7 @@ import type { PitchRepertoire } from '#models/player-profile';
 import { quirkStrength } from '#simulation/differentiation/quirks';
 
 export interface ExtendedQuirkTuning {
+  readonly momentum?: import('#simulation/differentiation/momentum').MomentumTuning;
   readonly homesick?: boolean;
   readonly superUtilityFieldingPenalty: number;
   readonly velocityBoost: number;
