@@ -21,6 +21,8 @@ To draft a batch, enter 1–50 players under **Draft players** and select **Draf
 
 In **Manage leagues**, select **Create league**. Direct setup and Wizard use the same setup data. Generate a preview and edit its clubs. Use **Edit staff** in **Teams and cities** for roster and manager choices. Select **Save draft** to stop. Use **Resume** to continue. A saved setup does not create world records or reserve unsigned players.
 
+League setup groups related locales, including Spanish and Cantonese. Generation selects a locale from the group with the setup seed. Existing drafts keep their specific locale until it is changed.
+
 Select **Complete setup** to create the league and its children in one transaction. If a source record changed, correct the setup and try again. Completion does not publish a season. Preview the calendar, then select **Publish season**. Paired interleague drafts must name each other before publication. Publish the next season after the league crowns a champion. Roster changes apply to games whose inputs have yet to be frozen.
 
 ## Scrub games
@@ -50,6 +52,12 @@ Use **Simulate round now** to finish the selected constant-play round from its l
 Accounts and sessions belong to the installation. Admin access applies to all registered worlds. An editor needs an explicit grant for each world; signing in does not create a grant. Existing editors keep access to the imported default world. Creating an editor through a world's account form grants access to that world. Admins create worlds from **Admin** in a modal. An uploaded map has a verification page in that modal. The new world opens after creation. Admins assign editor grants, pause or resume, and delete the current world from **Manage → World**. Deletion requires typed name confirmation. New worlds contain cities and towns only; add leagues afterward.
 
 Each world has its own database, runtime, artwork cleanup, maintenance lock, exhibition sessions, and write worker. The default world keeps its existing `world.sqlite` path. Other registered worlds use `worlds/<opaque-id>/world.sqlite`. Scoped pages and API requests keep the world ID in the URL, so two browser tabs can view different worlds without changing a global selection.
+
+On first startup, the app registers an existing `world.sqlite` as the default world and creates `installation.sqlite` beside it. The installation catalog stores shared accounts, sessions, and editor grants. League data, players, managers, artwork, and game checkpoints stay in each world's database.
+
+Before it moves existing accounts, startup saves `backups/world-before-installation.sqlite`. The import can resume after an interruption. Back up `installation.sqlite` and the world directories to preserve a complete installation. A world backup alone does not include current shared credentials.
+
+`GET /api/worlds` lists registered worlds. Scoped APIs use `/api/worlds/<id>/...`, and scoped pages use `/worlds/<id>/...`.
 
 Default-world legacy routes are aliases of the same handlers. They do not create another simulation or exhibition. Server runtimes start during Fastify readiness; tests that poll storage directly must first await `app.ready()`.
 

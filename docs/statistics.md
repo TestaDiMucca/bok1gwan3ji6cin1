@@ -24,4 +24,6 @@ Normal page requests filter, group, rank, and paginate indexed summaries. They d
 
 Team rosters read player season summaries. Manager pages read manager season summaries. The writer updates these summaries when a game is final. Each completed game has a receipt. The receipt prevents duplicate counts. Older manager results backfill in batches of up to 50. A missing summary shows a dash. During backfill, a summary can contain only part of its history. Reset removes the affected manager summaries and receipts.
 
-To log the time for team and manager reads, start the server with `BASEBALL_TRACE_READS=1` and `LOG_LEVEL=info`. The log gives the read type and elapsed milliseconds.
+League streaks record hitting games, consecutive at-bats reaching base, scoreless pitching outs, and team wins and losses. The writer records them with each final result. Regular-season and postseason streaks are separate. Tracking starts at the saved activation boundary; older results are not backfilled. Reads use schedule order and mark missing or ambiguous evidence as incomplete. Some extra-inning streaks remain incomplete when automatic and inherited runners score across a pitching change. Streaks are not yet shown in the interface.
+
+Request logs and optional spectator-read diagnostics use debug level. Set `LOG_LEVEL=debug` to view them. To log the time for team and manager reads, also set `BASEBALL_TRACE_READS=1`; entries give the read type and elapsed milliseconds.

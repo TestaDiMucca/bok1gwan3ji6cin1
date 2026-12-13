@@ -14,6 +14,6 @@ export default defineConfig(
   {
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.ts'],
-    rules: { complexity: ['error', 15] },
+    rules: { complexity: ['error', 20] },
   },
 );

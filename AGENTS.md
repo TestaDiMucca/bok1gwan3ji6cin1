@@ -15,7 +15,7 @@
 
 ## Focused check commands
 
-Read and use [focused-checks](skills/focused-checks/SKILL.md) for focused type, lint, Prettier, shell syntax, unit, and browser checks. For an approved stable command, write the requested check to the ignored root `.test.env`, then run `bash scripts/check.sh` with no arguments. Use one launcher run per check. Without `.test.env`, the script provides an interactive menu when a terminal is available. Argument forms are for people and CI; agents must use the no-argument launcher, unless it fails and needs re-trying.
+Read and use [focused-checks](.agents/skills/focused-checks/SKILL.md) for focused type, lint, Prettier, shell syntax, unit, and browser checks. For an approved stable command, write the requested check to the ignored root `.test.env`, then run `bash scripts/check.sh` with no arguments. Use one launcher run per check. Without `.test.env`, the script provides an interactive menu when a terminal is available. Argument forms are for people and CI; agents must use the no-argument launcher, unless it fails and needs re-trying.
 
 For a reusable approval, invoke `bash` with the absolute path to `scripts/check.sh` and request the prefix `["bash", "<absolute repo path>/scripts/check.sh"]`. Keep Node and browser-cache setup inside the scripts. Do not prepend environment assignments, pipe answers, or add shell commands to the approved invocation. Browser tests may still need permission to start local servers. Use `npm run check` and full simulation calibration only for slice wrap-up, cleanup, or an explicit request.
 
@@ -80,4 +80,6 @@ Keep reusable sampling and name generation under `src/shared/helpers/generation/
 
 ## Documentation
 
-Write documentation in ASD-STE100 Simplified Technical English standard.
+- Write documentation in ASD-STE100 Simplified Technical English standard.
+- Main README should only be first-setup and project overview. Do not add docs or explanations there
+- Do not treat files in docs/ as a work log with incremental updates and changelogs. These should be high-level overviews in basic, concise language
