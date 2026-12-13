@@ -174,6 +174,20 @@ describe('field timelines', () => {
     expect(pitchOnly.ball.steps[1].at).toBe(560);
   });
 
+  it('marks the first touchdown of a ground ball only', () => {
+    const ground = playTimeline({
+      ...eventWithPitch('inPlay'),
+      contact: { ...contact, kind: 'groundBall', launchAngle: -5 },
+    });
+    const [, landing] = ground.ball.steps;
+    expect(ground.contactTrail?.bounce).toEqual({ point: landing.point, at: landing.at });
+    const fly = playTimeline({
+      ...eventWithPitch('inPlay'),
+      contact: { ...contact, kind: 'flyBall', launchAngle: 30 },
+    });
+    expect(fly.contactTrail?.bounce).toBeUndefined();
+  });
+
   it('uses ordered throws for a two-out play and retires each runner short of the receiving base', () => {
     const event = fieldedPlay(
       'groundout',

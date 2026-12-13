@@ -1,13 +1,6 @@
 import { worldFetch } from './world-scope.ts';
 import type { EditorSession } from '#models/management';
-
-export class ManagementRequestError extends Error {
-  readonly details: unknown;
-  constructor(message: string, details: unknown) {
-    super(message);
-    this.details = details;
-  }
-}
+import { ManagementRequestError } from '#errors/custom-errors';
 
 export async function managementRequest<T>(
   path: string,

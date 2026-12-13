@@ -50,6 +50,43 @@ const counts = (db: ReturnType<typeof openLeagueDatabase>) =>
     ]),
   );
 
+test('groups league locales and preserves specific locales in saved drafts', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.getByRole('button', { name: 'Create league', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    const locale = dialog.getByRole('combobox', { name: 'Locale', exact: true });
+    await expect(locale.locator('option')).toHaveCount(15);
+    await locale.selectOption({ label: 'Spanish' });
+    await dialog.getByRole('button', { name: 'Generate setup preview', exact: true }).click();
+    await expect(locale).toHaveValue('es');
+    await dialog.getByRole('button', { name: 'Save draft', exact: true }).click();
+    const saved = world.db.prepare('SELECT id,configuration FROM league_creation_drafts').get()!;
+    const config = JSON.parse(String(saved.configuration));
+    expect(config.locale).toBe('es');
+    world.db
+      .prepare('UPDATE league_creation_drafts SET configuration=? WHERE id=?')
+      .run(JSON.stringify({ ...config, locale: 'es-VE' }), saved.id!);
+    await page.getByRole('button', { name: 'Resume', exact: true }).click();
+    await expect(locale).toHaveValue('es');
+    await dialog.getByRole('button', { name: 'Save draft', exact: true }).click();
+    expect(
+      JSON.parse(
+        String(
+          world.db.prepare('SELECT configuration FROM league_creation_drafts').get()!.configuration,
+        ),
+      ).locale,
+    ).toBe('es-VE');
+    await page.getByRole('button', { name: 'Resume', exact: true }).click();
+    await locale.selectOption({ label: 'Cantonese' });
+    page.once('dialog', (confirmation) => void confirmation.accept());
+    await dialog.getByRole('button', { name: 'Generate setup preview', exact: true }).click();
+    await expect(locale).toHaveValue('yue');
+  } finally {
+    await world.close();
+  }
+});
+
 test('saves and resumes one setup across wizard/direct presentation, preserves nested edits and completes without publication', async ({
   page,
 }) => {

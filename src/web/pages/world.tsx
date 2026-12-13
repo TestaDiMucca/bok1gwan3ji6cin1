@@ -23,6 +23,7 @@ import { managementCopy as copy } from '#copy/en/management';
 import { useManagementRead, useManagementWrite, useUnsavedEdits } from '#hooks/use-management';
 import type { WorldCity, WorldSettings } from '#models/management';
 import { regionIds, type RegionId, type WorldRegion } from '#models/world-enrichment';
+import { EntityAdminMenu } from '#components/management/entity-admin-menu';
 
 type WorldData = WorldSettings & {
   cities: WorldCity[];
@@ -44,6 +45,9 @@ export function WorldPage({ editing = false }: { editing?: boolean }) {
       title={editing ? copy.world : (read.data?.name ?? copy.geography)}
       breadcrumbCurrent={editing ? copy.world : copy.geography}
       showLinks={editing}
+      titleLeading={
+        !editing ? <EntityAdminMenu editTo="/manage/world" entity={copy.world} /> : null
+      }
     >
       {!read.data ? (
         <ReadStatus error={read.error} retry={read.refresh} />

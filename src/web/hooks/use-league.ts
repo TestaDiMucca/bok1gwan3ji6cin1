@@ -6,14 +6,16 @@ import {
   readLeaguePlayoffs,
   readLeagueSchedule,
   readLeagueScheduleCalendar,
+  readLeagueScheduleList,
   readLeagueSeasons,
   readLeagueTeam,
   readLeagueTeamForm,
   readLeaders,
   readPlayerCareer,
+  readPlayerGameLog,
   readStandings,
 } from '#api/league';
-import type { ScheduleView } from '#models/league/league';
+import type { GamePhase, ScheduleView } from '#models/league/league';
 import { useLeagueId } from './use-league-scope.ts';
 import { usePollingRead } from './use-polling-read.ts';
 
@@ -84,6 +86,15 @@ export function useLeagueScheduleCalendar(team: string | null, enabled = true) {
   return useScopedRead(read, 15000);
 }
 
+export function useLeagueScheduleList(team: string | null, enabled = true) {
+  const read = useCallback(
+    (id: string | undefined, signal: AbortSignal, season?: string) =>
+      enabled ? readLeagueScheduleList(id, team, signal, season) : Promise.resolve(null),
+    [team, enabled],
+  );
+  return useScopedRead(read, 5000);
+}
+
 export function useLeaguePlayoffs() {
   return useScopedRead(readLeaguePlayoffs, 1000);
 }
@@ -103,6 +114,19 @@ export function usePlayerCareer(playerId: string) {
     [playerId],
   );
   return useScopedRead(read, 10_000);
+}
+
+export function usePlayerGameLog(
+  leagueId: string | undefined,
+  playerId: string,
+  phase: GamePhase,
+  season?: string,
+) {
+  const request = useCallback(
+    (signal: AbortSignal) => readPlayerGameLog(leagueId, playerId, phase, signal, season),
+    [leagueId, playerId, phase, season],
+  );
+  return usePollingRead(request, 30_000, true);
 }
 
 export function useTeamForm(enabled: boolean) {

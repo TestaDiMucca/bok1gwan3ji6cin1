@@ -1,6 +1,14 @@
 import { expect, test } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildApp } from '#server/app';
+import { initializeLeague } from '#server/league/repository';
+import { openLeagueDatabase } from '#server/storage/database';
 import type { LeagueGameScore, LeagueTeamSummary } from '#models/league/league';
 import type { PlayoffBracket, PlayoffSeed } from '#models/league/playoffs';
+import type { TournamentUpdate } from '#models/tournament';
 
 const clubs: readonly LeagueTeamSummary[] = [
   'Breakwater Gulls',
@@ -147,6 +155,107 @@ test('spectators can start the exhibition tournament and open a bracket game', a
       .getByRole('navigation', { name: 'Breadcrumb' })
       .getByRole('link', { name: 'Exhibition tournament' }),
   ).toHaveAttribute('href', '/exhibition/tournament');
+});
+
+test('tournament seeds can be chosen in the bracket and reset after completion', async ({
+  page,
+}) => {
+  const options = clubs.map(({ id, name }) => ({
+    id,
+    name,
+    designatedHitter: true,
+    pitchersBat: true,
+  }));
+  let selected = [clubs[0].id, clubs[1].id];
+  let state: TournamentUpdate['state'] = 'waiting';
+  const response = (): TournamentUpdate => {
+    const entries = selected.map((id, index) => ({
+      team: clubs.find((club) => club.id === id)!,
+      seed: index + 1,
+      berth: 'exhibition' as const,
+    }));
+    return {
+      state,
+      teams: 2,
+      options,
+      selected,
+      bracket: {
+        seeds: entries,
+        series: [
+          {
+            id: 'final',
+            round: 'final',
+            bestOf: 3,
+            higher: entries[0],
+            lower: entries[1],
+            wins: { higher: 0, lower: 0 },
+            games: [],
+          },
+        ],
+      },
+    };
+  };
+  await page.route('**/api/exhibition/tournament**', async (route) => {
+    const request = route.request();
+    if (request.url().endsWith('/selection')) selected = request.postDataJSON().selected;
+    if (request.url().endsWith('/start')) state = 'complete';
+    if (request.url().endsWith('/reset')) state = 'waiting';
+    await route.fulfill({ json: response() });
+  });
+  await page.goto('/exhibition/tournament');
+  const first = page.getByRole('combobox', { name: 'Team for seed 1' });
+  const second = page.getByRole('combobox', { name: 'Team for seed 2' });
+  await expect(first).toHaveValue(clubs[0].id);
+  await first.selectOption(clubs[1].id);
+  await expect(first).toHaveValue(clubs[1].id);
+  await expect(second).toHaveValue(clubs[0].id);
+  await first.selectOption(clubs[2].id);
+  await expect(first).toHaveValue(clubs[2].id);
+  await expect(second).toHaveValue(clubs[0].id);
+  await page.getByRole('button', { name: 'Start tournament' }).click();
+  await expect(first).toHaveCount(0);
+  await page.getByRole('button', { name: 'New tournament' }).click();
+  await expect(page.getByRole('combobox', { name: 'Team for seed 1' })).toBeVisible();
+});
+
+test('selects world teams and completes and resets a real tournament', async ({ page }) => {
+  test.setTimeout(60_000);
+  const directory = resolve('tests/browser', `.world-tournament-${randomUUID()}`);
+  const db = openLeagueDatabase(directory);
+  initializeLeague(db, {
+    seed: 81,
+    preset: 'short',
+    mode: 'real-time',
+    openingDate: '2099-01-01',
+  });
+  db.close();
+  const app = buildApp({
+    dataDirectory: directory,
+    exhibitionPitchMs: 0,
+    webRoot: fileURLToPath(new URL('../../dist/web', import.meta.url)),
+  });
+  try {
+    const url = await app.listen({ host: '127.0.0.1', port: 0 });
+    await page.goto(`${url}/exhibition/tournament`);
+    await page.getByRole('combobox', { name: 'Teams', exact: true }).selectOption('2');
+    const first = page.getByRole('combobox', { name: 'Team for seed 1' });
+    const second = page.getByRole('combobox', { name: 'Team for seed 2' });
+    await expect(first).toBeEnabled();
+    const other = await second.inputValue();
+    await first.selectOption(other);
+    await expect(first).toHaveValue(other);
+    await expect(second).not.toHaveValue(other);
+    await page.getByRole('button', { name: 'Start tournament' }).click();
+    await expect(page.getByRole('button', { name: 'New tournament' })).toBeVisible({
+      timeout: 45_000,
+    });
+    await page.getByRole('button', { name: 'New tournament' }).click();
+    await expect(page.getByRole('combobox', { name: 'Team for seed 1' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Start tournament' })).toBeEnabled();
+  } finally {
+    await app.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('standings reveal playoff seeds without replacing games behind', async ({ page }) => {

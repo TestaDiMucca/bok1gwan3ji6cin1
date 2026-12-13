@@ -4,6 +4,7 @@ export interface ContactTrail {
   readonly path: string;
   readonly start: number;
   readonly duration: number;
+  readonly bounce?: MotionStep;
 }
 
 export interface MotionStep {

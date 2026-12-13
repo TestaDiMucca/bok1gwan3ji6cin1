@@ -8,31 +8,35 @@ import { NavigationDropdown } from '#components/ui/menu-controls';
 import { leagueCopy as copy } from '#copy/en/league';
 import type { LeagueDirectoryEntry } from '#models/league/league';
 import { LeagueStatus } from './league-labels.tsx';
+import { sortLeagueEntries } from '#helpers/league-order';
 
 export function DirectoryLeagues({ leagues }: { leagues: readonly LeagueDirectoryEntry[] }) {
+  const orderedLeagues = sortLeagueEntries(leagues);
   return (
     <ul className="league-list league-division-grid league-directory-list">
-      {leagues.map(({ id, name, clubCount, season, accent, color, logoId, classification }) => (
-        <li className="league-panel league-directory-card" key={id} data-accent={accent}>
-          <h2 className="portrait-identity">
-            <IdentityMark kind="league" identity={{ logoId, accent, color }} />
-            <Link to={leaguePath(id)}>{name}</Link>
-          </h2>
-          <ClassBadge classification={classification} />
-          <p>
-            {copy.modes[season.mode]} · {copy.teamCount(clubCount)}
-          </p>
-          <p>
-            {copy.namedSeason(season.number, season.displayName)}
-            {season.progress && (
-              <>
-                {' '}
-                · <LeagueStatus state={season.progress.state} />
-              </>
-            )}
-          </p>
-        </li>
-      ))}
+      {orderedLeagues.map(
+        ({ id, name, clubCount, season, accent, color, logoId, classification }) => (
+          <li className="league-panel league-directory-card" key={id} data-accent={accent}>
+            <h2 className="portrait-identity">
+              <IdentityMark kind="league" identity={{ logoId, accent, color }} />
+              <Link to={leaguePath(id)}>{name}</Link>
+            </h2>
+            <ClassBadge classification={classification} />
+            <p>
+              {copy.modes[season.mode]} · {copy.teamCount(clubCount)}
+            </p>
+            <p>
+              {copy.namedSeason(season.number, season.displayName)}
+              {season.progress && (
+                <>
+                  {' '}
+                  · <LeagueStatus state={season.progress.state} />
+                </>
+              )}
+            </p>
+          </li>
+        ),
+      )}
       <ScrubEntry />
     </ul>
   );
@@ -51,7 +55,7 @@ export function LeagueSwitcher({
     <NavigationDropdown
       label={copy.switchLeague}
       options={[
-        ...leagues.map(({ id, name }) => ({
+        ...sortLeagueEntries(leagues).map(({ id, name }) => ({
           id,
           label: name,
           to: leaguePath(id, panel),

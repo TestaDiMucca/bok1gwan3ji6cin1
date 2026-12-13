@@ -6,12 +6,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   readExhibition,
   readSavedGame,
+  resetExhibition,
   startExhibition,
   startScenario,
   type SavedGameRoute,
   type SavedGameUpdate,
 } from '#api/exhibition';
 import type { ExhibitionSnapshot } from '#models/exhibition';
+import type { ExhibitionSelection } from '#models/exhibition-setup';
 import type { GamePhase } from '#models/league/league';
 
 export interface FieldAnimation {
@@ -40,6 +42,7 @@ export function useExhibition(game?: SavedGameRoute) {
   const [scheduled, setScheduled] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState(false);
+  const [resetError, setResetError] = useState(false);
   const finished =
     (exhibition?.status === 'final' && !exhibition.lifecycle) || exhibition?.status === 'failed';
   const cursor = useRef<number | undefined>(undefined);
@@ -154,13 +157,27 @@ export function useExhibition(game?: SavedGameRoute) {
     };
   }, [starting, finished, applyUpdate, id, source, leagueId]);
 
-  async function start() {
+  async function start(selection?: ExhibitionSelection) {
     setStarting(true);
     setStartError(false);
     try {
-      applyUpdate(await (id && source === 'scenario' ? startScenario(id) : startExhibition()));
+      applyUpdate(
+        await (id && source === 'scenario' ? startScenario(id) : startExhibition(selection)),
+      );
     } catch {
       setStartError(true);
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  async function reset() {
+    setStarting(true);
+    setResetError(false);
+    try {
+      applyUpdate(await resetExhibition());
+    } catch {
+      setResetError(true);
     } finally {
       setStarting(false);
     }
@@ -182,6 +199,8 @@ export function useExhibition(game?: SavedGameRoute) {
     starting,
     startError,
     start,
+    resetError,
+    reset,
     missing,
     scheduled,
     historyAvailable,

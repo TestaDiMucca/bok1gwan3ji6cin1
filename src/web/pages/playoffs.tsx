@@ -6,6 +6,8 @@ import { bracketSizes } from '#helpers/bracket/seeded-bracket';
 import { leaguePath } from '#api/league-path';
 import {
   readTournament,
+  resetTournament,
+  setTournamentSelection,
   setTournamentTeams,
   startTournament,
   type TournamentUpdate,
@@ -58,6 +60,26 @@ export function LeaguePlayoffsContent({ paused = false }: { paused?: boolean }) 
 
 export function ExhibitionTournamentPage() {
   const { result, retry, replace } = usePollingRead(readTournament, 500);
+  const [selecting, setSelecting] = useState(false);
+  const [selectionFailed, setSelectionFailed] = useState(false);
+
+  async function selectTeam(seed: number, id: string) {
+    if (result.status !== 'ready' || !result.value || selecting) return;
+    const selected = [...result.value.selected];
+    const previous = selected[seed - 1];
+    const occupied = selected.indexOf(id);
+    if (occupied >= 0) selected[occupied] = previous;
+    selected[seed - 1] = id;
+    setSelecting(true);
+    setSelectionFailed(false);
+    try {
+      replace(await setTournamentSelection(selected));
+    } catch {
+      setSelectionFailed(true);
+    } finally {
+      setSelecting(false);
+    }
+  }
 
   return (
     <PageLayout className="league-page">
@@ -75,13 +97,28 @@ export function ExhibitionTournamentPage() {
           <TournamentControl
             state={result.value.state}
             teams={result.value.teams}
+            disabled={selecting}
+            onBusyChange={setSelecting}
             onChange={replace}
           />
           <section aria-labelledby="exhibition-bracket-title">
             <h2 id="exhibition-bracket-title" className="league-section-title">
               {copy.bracket}
             </h2>
-            <PlayoffBracket bracket={result.value.bracket} scope="tournament" />
+            <PlayoffBracket
+              bracket={result.value.bracket}
+              scope="tournament"
+              selection={
+                result.value.state === 'waiting' && result.value.selected.length
+                  ? {
+                      options: result.value.options,
+                      disabled: selecting,
+                      change: (seed, id) => void selectTeam(seed, id),
+                    }
+                  : undefined
+              }
+            />
+            <Notify kind="error" message={selectionFailed ? copy.startError : undefined} />
           </section>
         </div>
       )}
@@ -92,10 +129,14 @@ export function ExhibitionTournamentPage() {
 function TournamentControl({
   state,
   teams,
+  disabled,
+  onBusyChange,
   onChange,
 }: {
   state: TournamentUpdate['state'];
   teams: number;
+  disabled: boolean;
+  onBusyChange: (busy: boolean) => void;
   onChange: (update: TournamentUpdate) => void;
 }) {
   const [starting, setStarting] = useState(false);
@@ -103,6 +144,7 @@ function TournamentControl({
 
   async function start() {
     setStarting(true);
+    onBusyChange(true);
     setFailed(false);
     try {
       onChange(await startTournament());
@@ -110,14 +152,35 @@ function TournamentControl({
       setFailed(true);
     } finally {
       setStarting(false);
+      onBusyChange(false);
     }
   }
 
   async function changeTeams(count: number) {
+    setStarting(true);
+    onBusyChange(true);
+    setFailed(false);
     try {
       onChange(await setTournamentTeams(count));
     } catch {
       setFailed(true);
+    } finally {
+      setStarting(false);
+      onBusyChange(false);
+    }
+  }
+
+  async function reset() {
+    setStarting(true);
+    onBusyChange(true);
+    setFailed(false);
+    try {
+      onChange(await resetTournament());
+    } catch {
+      setFailed(true);
+    } finally {
+      setStarting(false);
+      onBusyChange(false);
     }
   }
 
@@ -129,9 +192,20 @@ function TournamentControl({
     );
   if (state === 'complete')
     return (
-      <p role="status" className="league-status">
-        {copy.tournamentComplete}
-      </p>
+      <div className="tournament-control">
+        <p role="status" className="league-status">
+          {copy.tournamentComplete}
+        </p>
+        <button
+          type="button"
+          className="league-action"
+          disabled={starting}
+          onClick={() => void reset()}
+        >
+          {copy.resetTournament}
+        </button>
+        <Notify kind="error" message={failed ? copy.startError : undefined} />
+      </div>
     );
   if (state === 'failed') return <p role="alert">{copy.tournamentStopped}</p>;
   return (
@@ -139,7 +213,7 @@ function TournamentControl({
       <SelectField
         label={copy.teamCount}
         value={teams}
-        disabled={starting}
+        disabled={starting || disabled}
         onChange={(event) => void changeTeams(Number(event.target.value))}
       >
         {bracketSizes.map((count) => (
@@ -151,7 +225,7 @@ function TournamentControl({
       <button
         type="button"
         className="league-action"
-        disabled={starting}
+        disabled={starting || disabled}
         onClick={() => void start()}
       >
         {starting ? copy.starting : copy.startTournament}

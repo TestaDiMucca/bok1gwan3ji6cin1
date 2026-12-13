@@ -200,6 +200,12 @@
   font: inherit;
   cursor: pointer;
 }
+.management-page button.entity-admin-menu-trigger {
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
 :is(.management-page, .management-editor) .management-primary {
   background: var(--primary);
   color: var(--primary-foreground);

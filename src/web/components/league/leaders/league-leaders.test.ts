@@ -1,9 +1,11 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { PlayerSeasonStats } from '#models/league/league-stats';
 import { LeagueLeaders } from './league-leaders.tsx';
+
+vi.mock('#components/portraits/appearance', () => ({ IdentityMark: () => null }));
 
 it('shows at-bats and baseball-formatted innings beside ranked values', () => {
   const player = {
@@ -46,4 +48,41 @@ it('shows at-bats and baseball-formatted innings beside ranked values', () => {
   expect(
     table(render('pitching'), 'Innings pitched').match(/title="Innings pitched"/g),
   ).toHaveLength(1);
+});
+
+it('shows full team names in team-stat leader tables', () => {
+  const player = {
+    id: 'player',
+    name: 'Test Player',
+    team: { id: 'club', name: 'Full Team Name', abbreviation: 'FTN' },
+    batting: {
+      games: 1,
+      plateAppearances: 8,
+      atBats: 7,
+      hits: 3,
+      homeRuns: 2,
+      runsBattedIn: 4,
+      walks: 1,
+      hitByPitch: 0,
+      sacrificeFlies: 0,
+      totalBases: 9,
+      stolenBases: 0,
+    },
+    pitching: null,
+  } as PlayerSeasonStats;
+  const html = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(LeagueLeaders, {
+        players: [player],
+        clubGames: new Map(),
+        discipline: 'batting',
+        teamRows: true,
+      }),
+    ),
+  );
+
+  expect(html).toContain('>Full Team Name</a>');
+  expect(html).not.toContain('>FTN</a>');
 });

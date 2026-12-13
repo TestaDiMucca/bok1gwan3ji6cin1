@@ -1,6 +1,11 @@
 import { worldFetch } from './world-scope.ts';
 import type { ExhibitionUpdate } from '#models/exhibition';
 import type { GamePhase } from '#models/league/league';
+import type {
+  ExhibitionPreview,
+  ExhibitionSelection,
+  ExhibitionSetup,
+} from '#models/exhibition-setup';
 import { leagueApiPath } from './league-path.ts';
 
 export interface SavedGameRoute {
@@ -26,8 +31,38 @@ export function readExhibition(signal: AbortSignal, after?: number) {
   return requestExhibition(`/api/exhibition${query}`, { signal });
 }
 
-export function startExhibition() {
-  return requestExhibition('/api/exhibition/start', { method: 'POST' });
+export async function readExhibitionSetup(signal: AbortSignal): Promise<ExhibitionSetup> {
+  const response = await worldFetch('/api/exhibition/setup', { signal });
+  if (!response.ok) throw new Error(`Exhibition setup request failed (${response.status}).`);
+  return response.json();
+}
+
+export async function previewExhibition(
+  selection: ExhibitionSelection,
+  signal: AbortSignal,
+): Promise<ExhibitionPreview> {
+  const response = await worldFetch('/api/exhibition/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(selection),
+    signal,
+  });
+  if (!response.ok) throw new Error(`Exhibition preview failed (${response.status}).`);
+  return response.json();
+}
+
+export function startExhibition(selection?: ExhibitionSelection) {
+  return requestExhibition('/api/exhibition/start', {
+    method: 'POST',
+    ...(selection && {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(selection),
+    }),
+  });
+}
+
+export function resetExhibition() {
+  return requestExhibition('/api/exhibition/reset', { method: 'POST' });
 }
 
 export interface ScenarioSummary {

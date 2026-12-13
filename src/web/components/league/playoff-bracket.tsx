@@ -13,9 +13,16 @@ import type {
   PlayoffSeries,
 } from '#models/league/playoffs';
 import { LeagueStatus } from './league-labels.tsx';
+import { SelectField } from '#components/ui/controls';
+import type { ExhibitionTeamOption } from '#models/exhibition-setup';
 import '#styles/playoff-bracket.css';
 
 export type BracketScope = 'league' | 'tournament';
+interface SeedSelection {
+  options: readonly ExhibitionTeamOption[];
+  disabled: boolean;
+  change: (seed: number, id: string) => void;
+}
 
 const roundOrder = [
   'round-of-32',
@@ -29,10 +36,12 @@ export function PlayoffBracket({
   bracket,
   scope,
   paused = false,
+  selection,
 }: {
   bracket: Bracket;
   scope: BracketScope;
   paused?: boolean;
+  selection?: SeedSelection;
 }) {
   const { series, champion } = bracket;
   return (
@@ -58,6 +67,7 @@ export function PlayoffBracket({
               series={series.filter((entry) => entry.round === round)}
               scope={scope}
               paused={paused}
+              selection={round === series[0]?.round ? selection : undefined}
             />
           ))}
       </div>
@@ -75,18 +85,26 @@ function RoundColumn({
   series,
   scope,
   paused,
+  selection,
 }: {
   round: PlayoffRound;
   paused: boolean;
   series: readonly PlayoffSeries[];
   scope: BracketScope;
+  selection?: SeedSelection;
 }) {
   const heading = useId();
   return (
     <section className="playoff-round" data-round={round} aria-labelledby={heading}>
       <h3 id={heading}>{copy.rounds[round]}</h3>
       {series.map((entry) => (
-        <SeriesCard key={entry.id} series={entry} scope={scope} paused={paused} />
+        <SeriesCard
+          key={entry.id}
+          series={entry}
+          scope={scope}
+          paused={paused}
+          selection={selection}
+        />
       ))}
     </section>
   );
@@ -96,10 +114,12 @@ function SeriesCard({
   series,
   scope,
   paused,
+  selection,
 }: {
   series: PlayoffSeries;
   scope: BracketScope;
   paused: boolean;
+  selection?: SeedSelection;
 }) {
   const heading = useId();
   const { higher, lower, winner, wins, games } = series;
@@ -110,8 +130,20 @@ function SeriesCard({
         <p>{copy.bestOf(series.bestOf)}</p>
       </header>
       <ul className="league-list playoff-seeds">
-        <SeedRow entry={higher} wins={wins.higher} winner={winner} scope={scope} />
-        <SeedRow entry={lower} wins={wins.lower} winner={winner} scope={scope} />
+        <SeedRow
+          entry={higher}
+          wins={wins.higher}
+          winner={winner}
+          scope={scope}
+          selection={selection}
+        />
+        <SeedRow
+          entry={lower}
+          wins={wins.lower}
+          winner={winner}
+          scope={scope}
+          selection={selection}
+        />
       </ul>
       {games.length > 0 ? (
         <ol className="league-list playoff-games">
@@ -131,11 +163,13 @@ function SeedRow({
   wins,
   winner,
   scope,
+  selection,
 }: {
   entry?: PlayoffSeed;
   wins: number;
   winner?: PlayoffSeed;
   scope: BracketScope;
+  selection?: SeedSelection;
 }) {
   const leagueId = useLeagueId();
   if (!entry) return <li className="playoff-seed playoff-seed-pending">{copy.pendingTeam}</li>;
@@ -148,7 +182,21 @@ function SeedRow({
         <span aria-hidden="true">{entry.seed}</span>
       </span>
       <div>
-        {scope === 'league' ? (
+        {selection ? (
+          <SelectField
+            label={copy.selectSeed(entry.seed)}
+            hideLabel
+            value={entry.team.id}
+            disabled={selection.disabled}
+            onChange={(event) => selection.change(entry.seed, event.target.value)}
+          >
+            {selection.options.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.name}
+              </option>
+            ))}
+          </SelectField>
+        ) : scope === 'league' ? (
           <Link
             to={teamPath(entry.team, leagueId)}
             className={entry.team.logoId ? 'schedule-club-mark' : undefined}

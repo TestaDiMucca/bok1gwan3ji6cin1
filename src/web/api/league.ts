@@ -5,6 +5,7 @@ import type {
   LeagueDirectoryEntry,
   LeagueOverview,
   LeagueScheduleCalendar,
+  LeagueScheduleList,
   LeagueScheduleWindow,
   LeagueTeamDetail,
   ScheduleView,
@@ -13,6 +14,7 @@ import type {
 import type {
   DivisionStandings,
   PlayerCareerStats,
+  PlayerGameLog,
   PlayerSeasonStats,
   TeamSeasonForm,
 } from '#models/league/league-stats';
@@ -88,6 +90,16 @@ export function readLeagueScheduleCalendar(
   return read(leagueApiPath(leagueId, `/schedule/calendar${query}`), signal, season);
 }
 
+export function readLeagueScheduleList(
+  leagueId: string | undefined,
+  team: string | null,
+  signal: AbortSignal,
+  season?: string,
+): Promise<LeagueScheduleList | null> {
+  const query = team ? `?${new URLSearchParams({ team })}` : '';
+  return read(leagueApiPath(leagueId, `/schedule/list${query}`), signal, season);
+}
+
 export function readStandings(
   leagueId: string | undefined,
   signal: AbortSignal,
@@ -120,6 +132,21 @@ export function readPlayerCareer(
 ): Promise<PlayerCareerStats | null> {
   return read(
     leagueApiPath(leagueId, `/players/${encodeURIComponent(playerId)}/career`),
+    signal,
+    season,
+  );
+}
+
+export function readPlayerGameLog(
+  leagueId: string | undefined,
+  playerId: string,
+  phase: 'regular' | 'postseason',
+  signal: AbortSignal,
+  season?: string,
+): Promise<PlayerGameLog | null> {
+  const query = new URLSearchParams({ phase });
+  return read(
+    leagueApiPath(leagueId, `/players/${encodeURIComponent(playerId)}/game-log?${query}`),
     signal,
     season,
   );

@@ -12,7 +12,6 @@ import { fieldBases, fielders, mound, projectedFielders } from './field-projecti
 import type { FrozenParkContext } from '#models/park';
 import { playTimeline, type RunnerTrack } from './play-timeline.ts';
 import { ParkSurface } from './park/surface.tsx';
-import { FlyBallDistance } from './park/distance-readout.tsx';
 
 type FieldExhibition = Extract<ExhibitionSnapshot, { status: 'playing' | 'final' }>;
 const bases = [
@@ -89,10 +88,10 @@ export function Ballpark({
           <ParkSurface context={exhibition.parkContext} home={exhibition.home} />
           <ellipse className="field-dirt" cx={mound.x} cy={mound.y} rx="19" ry="11" />
           <path className="home-plate" d="M314 430H326V435L320 440 314 435Z" />
-          {occupiedBases.map(({ label, x, y, runnerId, runner }) => (
+          {occupiedBases.map(({ label, x, y, runner }) => (
             <rect
               key={label}
-              className={runnerId !== null ? 'base base-occupied' : 'base'}
+              className="base"
               x={x - 7}
               y={y - 7}
               width="14"
@@ -119,14 +118,12 @@ export function Ballpark({
         {pitchInterval && exhibition.status === 'playing' && (
           <PitchIntervalIndicator key={pitchInterval.key} durationMs={pitchInterval.durationMs} />
         )}
-        <FlyBallDistance
-          contact={fieldReady ? undefined : exhibition.lastBallInPlay?.contact}
-          context={exhibition.parkContext}
-        />
         <InlineToast
           label={copy.fieldResult}
           notices={fieldNotices}
           onExpire={onFieldNoticeExpire}
+          durationMs={5000}
+          className="field-toast"
         />
       </div>
       <dl className="visually-hidden">

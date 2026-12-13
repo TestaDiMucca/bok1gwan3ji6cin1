@@ -1,7 +1,13 @@
 import { useEffect, useRef } from 'react';
-import { baseballCopy, pitchLabels, pitchOutcomeLabels } from '#copy/en/baseball/baseball';
+import {
+  baseballCopy,
+  pitchLabels,
+  pitchOutcomeLabels,
+  plateAppearanceResultLabel,
+} from '#copy/en/baseball/baseball';
 import { exhibitionCopy as copy } from '#copy/en/exhibition';
 import type { AtBatView, ThrowingHand } from '#models/exhibition';
+import type { PlayOutcome } from '#models/game-result';
 import '#styles/game/strike-zone.css';
 import { pitchTrace, taperedPitchPath } from './pitch-trace.ts';
 
@@ -9,11 +15,13 @@ interface StrikeZoneProps {
   atBat: AtBatView;
   batterName?: string;
   throws: ThrowingHand;
+  result?: PlayOutcome;
 }
 
-export function StrikeZone({ atBat, batterName, throws }: StrikeZoneProps) {
+export function StrikeZone({ atBat, batterName, throws, result }: StrikeZoneProps) {
   const { pitches } = atBat;
   const latest = pitches.at(-1);
+  const resultLabel = result && plateAppearanceResultLabel(result);
   const history = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const list = history.current;
@@ -67,6 +75,7 @@ export function StrikeZone({ atBat, batterName, throws }: StrikeZoneProps) {
                     {pitch.intentional
                       ? baseballCopy.intentionalBall
                       : pitchOutcomeLabels[pitch.outcome]}
+                    {index === pitches.length - 1 && resultLabel && <> ({resultLabel})</>}
                   </strong>
                 </span>
               </li>

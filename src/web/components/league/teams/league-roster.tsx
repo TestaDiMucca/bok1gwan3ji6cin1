@@ -11,7 +11,7 @@ import { displayPositions } from '#components/players/position-display';
 import { BatterRosterStats, PitcherRosterStats } from './roster-stats.tsx';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { FieldTooltip, TooltipScope } from '#components/ui/menu-controls';
-import type { RosterSection, TemporaryEvent } from '#models/temporary-event';
+import type { RosterMoveMetadata, RosterSection, TemporaryEvent } from '#models/temporary-event';
 
 export function LeagueRoster({ detail }: { detail: LeagueTeamDetail }) {
   return (
@@ -20,14 +20,14 @@ export function LeagueRoster({ detail }: { detail: LeagueTeamDetail }) {
         <PositionPlayers
           id="lineup"
           section="lineup"
-          title={copy.battingOrder}
+          title={copy.primaryLineup}
           identity={detail.team}
           players={detail.lineup}
         />
         <Pitchers
           id="rotation"
           section="rotation"
-          title={copy.startingRotation}
+          title={copy.primaryRotation}
           identity={detail.team}
           players={detail.rotation}
         />
@@ -118,7 +118,11 @@ function PositionPlayers({
                   <span className="league-roster-identity">
                     <span className="league-roster-name">
                       <PlayerLink player={player} />
-                      <RosterMovement events={player.temporaryEvents} section={section} />
+                      <RosterMovement
+                        events={player.temporaryEvents}
+                        movement={player.rosterMovement}
+                        section={section}
+                      />
                     </span>
                     <BatterRosterStats stats={player.seasonStats} />
                   </span>
@@ -173,7 +177,11 @@ function Pitchers({
                   <span className="league-roster-identity">
                     <span className="league-roster-name">
                       <PlayerLink player={player} />
-                      <RosterMovement events={player.temporaryEvents} section={section} />
+                      <RosterMovement
+                        events={player.temporaryEvents}
+                        movement={player.rosterMovement}
+                        section={section}
+                      />
                     </span>
                     <PitcherRosterStats stats={player.seasonStats} />
                   </span>
@@ -190,16 +198,19 @@ function Pitchers({
 
 export function RosterMovement({
   events,
+  movement,
   section,
 }: {
   events: readonly TemporaryEvent[] | undefined;
+  movement?: RosterMoveMetadata;
   section: RosterSection;
 }) {
-  const movement = events?.find(
+  const eventMovement = events?.find(
     (event) => event.eventType === 'roster-move' && event.metadata.toSection === section,
   );
-  const direction = movement?.metadata.direction;
-  const move = movement?.metadata.move;
+  const moveMetadata = movement?.toSection === section ? movement : eventMovement?.metadata;
+  const direction = moveMetadata?.direction;
+  const move = moveMetadata?.move;
   const label =
     typeof move === 'string'
       ? (copy.rosterMoves as Readonly<Record<string, string>>)[move]

@@ -19,6 +19,7 @@ import {
 import { TraitChart } from '#components/league/trait-chart';
 import '#styles/league.css';
 import { LoadingStatus } from '#components/ui/loading-status';
+import { EntityAdminTitle } from '#components/management/entity-admin-menu';
 
 const fields = [
   'games',
@@ -51,7 +52,12 @@ function ManagerContent({ manager }: { manager: ManagerProfile }) {
   return (
     <>
       <PageHeader>
-        <h1>{manager.name}</h1>
+        <EntityAdminTitle
+          editTo={`/manage/managers/${encodeURIComponent(manager.id)}`}
+          entity={manager.name}
+        >
+          <h1>{manager.name}</h1>
+        </EntityAdminTitle>
         <div className="portrait-identity player-profile-portrait">
           <PlayerPortrait recipe={manager.portrait} ageLines={manager.ageLines} />
           <ProfileBio

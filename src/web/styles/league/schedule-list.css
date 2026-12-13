@@ -1,0 +1,36 @@
+.schedule-list {
+  display: grid;
+  gap: var(--space-sm);
+}
+.schedule-list-slate {
+  padding: var(--space-sm);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+.schedule-list-slate[data-current='true'] {
+  background: var(--accent);
+  border-color: var(--accent-border);
+}
+.schedule-list-slate h3 {
+  margin: 0 0 var(--space-sm);
+  font-size: var(--font-size-subheading);
+}
+.schedule-list-current {
+  color: var(--accent-foreground);
+  font-size: var(--font-size-sm);
+}
+.schedule-list-games {
+  display: grid;
+  gap: var(--space-xs);
+}
+.schedule-list-game,
+.schedule-list-matchup {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+.schedule-list-game .schedule-pitcher-decisions {
+  display: flex;
+  margin: 0;
+}

@@ -59,7 +59,7 @@ export const adminCopy = {
       title: 'Reset current seasons',
       confirmation: 'RESET',
       description:
-        'Restart all current published seasons with the latest engine. Clear their games, stats, playoffs, and injured lists. Keep clubs, rosters, calendars, and archived seasons.',
+        'Restart all current published seasons with the latest engine, then replay to their saved progress. Clear and rebuild their games, stats, playoffs, and injured lists. Keep clubs, rosters, calendars, and archived seasons.',
     },
     reseed: {
       title: 'Reseed leagues',

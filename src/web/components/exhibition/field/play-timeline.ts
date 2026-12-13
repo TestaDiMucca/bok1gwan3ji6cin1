@@ -115,6 +115,13 @@ function appendContact(
     path: flight.path,
     start: pitchTime,
     duration: (flight.pickup.at - pitchTime) / contactSpeed,
+    bounce:
+      contact.kind === 'groundBall'
+        ? {
+            point: flight.steps[0].point,
+            at: pitchTime + (flight.steps[0].at - pitchTime) / contactSpeed,
+          }
+        : undefined,
   };
 }
 

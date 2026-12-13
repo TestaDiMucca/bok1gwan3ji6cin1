@@ -2,9 +2,9 @@ import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
-vi.mock('#components/portraits/appearance', () => ({ IdentityMark: () => null }));
+vi.mock('#components/portraits/appearance', () => ({ IdentityMark: () => 'team logo' }));
 import type { LeagueScheduledGame } from '#models/league/league';
-import { SlateGames } from '../league-schedule.tsx';
+import { SlateGames, TeamLink } from '../league-schedule.tsx';
 import { LeagueStatus } from '../league-labels.tsx';
 
 const game = {
@@ -43,4 +43,23 @@ it('does not label final games as paused', () => {
   );
   expect(html).not.toContain('data-state="paused"');
   expect(html).toContain('Final');
+});
+
+it('shows only the team logo for expanded interleague score links', () => {
+  const html = renderToStaticMarkup(
+    h(
+      MemoryRouter,
+      null,
+      h(TeamLink, {
+        team: { ...game.away, logoId: 'away-logo' },
+        interleague: true,
+        logoOnly: true,
+      }),
+    ),
+  );
+
+  expect(html).toContain('team logo');
+  expect(html).toContain('aria-label="Away"');
+  expect(html).not.toContain('AWY');
+  expect(html).not.toContain('interleague-mark');
 });

@@ -2,7 +2,7 @@ import { ClassBadge } from '#components/league/class-badge';
 import { BreadcrumbPageHeader, PageLayout, PageHeader } from '#components/layout/page';
 import { IdentityMark } from '#components/portraits/appearance';
 import { Link, useLocation } from 'react-router';
-import { useEffect, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { leaguePath, seasonSuffix } from '#api/league-path';
 import { LeagueSwitcher } from '#components/league/league-directory';
 import { LeagueNavigation } from '#components/league/league-navigation';
@@ -12,6 +12,7 @@ import { LeagueRoster } from '#components/league/teams/league-roster';
 import { TeamManagerSection } from '#components/league/teams/team-manager-section';
 import { TeamGames } from '#components/league/league-schedule';
 import { LeagueTeams } from '#components/league/teams/league-teams';
+import { TeamStatsSection } from '#components/league/teams/team-stats-section';
 import { ReadError } from '#components/league/read-error';
 import { leagueCopy as copy } from '#copy/en/league';
 import { useLeague, useLeagueDirectory, useLeagueTeam } from '#hooks/use-league';
@@ -22,6 +23,10 @@ import { LeagueScheduleView, type ScheduleRoute } from './league-schedule.tsx';
 import { EmptyLeagueDirectory } from './league-directory.tsx';
 import '#styles/league.css';
 import { LoadingStatus } from '#components/ui/loading-status';
+import { EntityAdminTitle } from '#components/management/entity-admin-menu';
+import { useManagementWrite } from '#hooks/use-management';
+import { managementCopy } from '#copy/en/management';
+import { Notify } from '#components/ui/notify';
 
 export type LeagueRoute =
   | { kind: 'overview' }
@@ -123,7 +128,12 @@ function LeaguePanels({
         </p>
       )}
       {route.kind === 'overview' && <LeagueHome league={league} />}
-      {route.kind === 'teams' && <LeagueTeams divisions={league.divisions} />}
+      {route.kind === 'teams' && (
+        <div className="league-sections">
+          <LeagueTeams divisions={league.divisions} />
+          <TeamStatsSection divisions={league.divisions} />
+        </div>
+      )}
       {route.kind === 'team' && (
         <TeamContent teamId={route.teamId} mode={league.season.mode} standalone={false} />
       )}
@@ -135,42 +145,39 @@ function LeaguePanels({
 function LeagueHeading({ league, route }: { league: LeagueOverview; route: LeagueRoute }) {
   const panel = leaguePanelPath(route);
   const { result } = useLeagueDirectory();
+  const playback = useManagementWrite();
   const team =
     route.kind === 'team'
       ? league.divisions.flatMap(({ teams }) => teams).find(({ id }) => id === route.teamId)
       : undefined;
-  const ancestors = [{ href: '/leagues', label: copy.directory }];
-  const breadcrumb =
-    route.kind === 'player'
-      ? undefined
-      : route.kind === 'overview'
-        ? { links: ancestors, current: league.name }
-        : {
-            links: [
-              ...ancestors,
-              {
-                href: leaguePath(league.id, seasonSuffix(league.season.number)),
-                label: league.name,
-              },
-              ...(route.kind === 'team'
-                ? [
-                    {
-                      href: leaguePath(league.id, `/teams${seasonSuffix(team?.seasonNumber)}`),
-                      label: copy.teams,
-                    },
-                  ]
-                : []),
-            ],
-            current: route.kind === 'team' ? (team?.name ?? copy.loadingTeam) : copy[route.kind],
-          };
+  const paused = league.season.progress?.state === 'paused';
+  const breadcrumb = leagueBreadcrumb(league, route, team);
+  const [playbackStatus, setPlaybackStatus] = useState(false);
+  const togglePlayback = () => {
+    void playback
+      .write(`/api/manage/leagues/${encodeURIComponent(league.id)}/playback`, 'PUT', {
+        seasonId: league.season.id,
+        paused: !paused,
+      })
+      .then((result) => {
+        if (result.ok) setPlaybackStatus(true);
+      });
+  };
+  const playbackAction = leaguePlaybackAction(league, paused, playback.pending, togglePlayback);
   const contents = (
     <div className="league-context-heading-content">
       <div>
-        <h1 className="portrait-identity">
-          <IdentityMark kind="league" identity={league} />
-          {league.name}
-          <ClassBadge classification={league.classification} />
-        </h1>
+        <EntityAdminTitle
+          editTo={`/manage/leagues/${encodeURIComponent(league.id)}`}
+          entity={league.name}
+          actions={playbackAction}
+        >
+          <h1 className="portrait-identity">
+            <IdentityMark kind="league" identity={league} />
+            {league.name}
+            <ClassBadge classification={league.classification} />
+          </h1>
+        </EntityAdminTitle>
         {league.motto && <p className="entity-motto">{league.motto}</p>}
       </div>
       {result.status === 'ready' && result.value && (
@@ -178,17 +185,76 @@ function LeagueHeading({ league, route }: { league: LeagueOverview; route: Leagu
       )}
     </div>
   );
-  return breadcrumb ? (
-    <BreadcrumbPageHeader
-      className="league-context-heading"
-      links={breadcrumb.links}
-      current={breadcrumb.current}
-    >
-      {contents}
-    </BreadcrumbPageHeader>
-  ) : (
-    <PageHeader className="league-context-heading">{contents}</PageHeader>
+  const heading = (
+    <>
+      {breadcrumb ? (
+        <BreadcrumbPageHeader
+          className="league-context-heading"
+          links={breadcrumb.links}
+          current={breadcrumb.current}
+        >
+          {contents}
+        </BreadcrumbPageHeader>
+      ) : (
+        <PageHeader className="league-context-heading">{contents}</PageHeader>
+      )}
+      <Notify
+        message={
+          playback.error || (playbackStatus ? managementCopy.leaguePlaybackUpdated : undefined)
+        }
+        kind={playback.error ? 'error' : 'success'}
+      />
+    </>
   );
+  return heading;
+}
+
+function leagueBreadcrumb(
+  league: LeagueOverview,
+  route: LeagueRoute,
+  team: LeagueOverview['divisions'][number]['teams'][number] | undefined,
+) {
+  if (route.kind === 'player') return undefined;
+  const ancestors = [{ href: '/leagues', label: copy.directory }];
+  if (route.kind === 'overview') return { links: ancestors, current: league.name };
+  const links = [
+    ...ancestors,
+    {
+      href: leaguePath(league.id, seasonSuffix(league.season.number)),
+      label: league.name,
+    },
+  ];
+  if (route.kind === 'team')
+    links.push({
+      href: leaguePath(league.id, `/teams${seasonSuffix(team?.seasonNumber)}`),
+      label: copy.teams,
+    });
+  return {
+    links,
+    current: route.kind === 'team' ? (team?.name ?? copy.loadingTeam) : copy[route.kind],
+  };
+}
+
+function leaguePlaybackAction(
+  league: LeagueOverview,
+  paused: boolean,
+  pending: boolean,
+  onSelect: () => void,
+) {
+  const pauseRelevant =
+    league.season.schedulePublished &&
+    (league.season.interleague || league.season.mode === 'constant') &&
+    league.season.progress?.state !== 'complete';
+  return pauseRelevant
+    ? [
+        {
+          id: 'league-playback',
+          label: paused ? managementCopy.resumeLeague : managementCopy.pauseLeague,
+          disabled: pending,
+          onSelect,
+        },
+      ]
+    : [];
 }
 
 export function TeamContent({
@@ -287,24 +353,52 @@ function TeamPageHeader({
   standalone: boolean;
 }) {
   const Heading = standalone ? 'h1' : 'h2';
+  const shuffle = useManagementWrite();
+  const [shuffled, setShuffled] = useState(false);
+  const actions = detail
+    ? [
+        {
+          id: 'manager-shuffle',
+          label: managementCopy.managerShuffle,
+          disabled: shuffle.pending,
+          onSelect: () => {
+            void shuffle
+              .write(
+                `/api/manage/teams/${encodeURIComponent(detail.team.id)}/manager-plan/shuffle`,
+                'POST',
+                {},
+              )
+              .then((result) => {
+                if (result.ok) setShuffled(true);
+              });
+          },
+        },
+      ]
+    : [];
   return (
     <PageHeader detail>
       {detail ? (
         <>
           <div className="team-heading-row">
-            <Heading
-              className="management-club-name portrait-identity"
-              style={
-                {
-                  '--club-color': detail.team.primaryColor,
-                  '--club-accent': detail.team.secondaryColor,
-                } as CSSProperties
-              }
+            <EntityAdminTitle
+              editTo={`/manage/teams/${encodeURIComponent(detail.team.id)}`}
+              entity={detail.team.name}
+              actions={actions}
             >
-              <IdentityMark kind="club" identity={detail.team} />
-              {detail.team.name} <ClassBadge classification={detail.team.classification} />{' '}
-              <TeamRecord record={detail.team.record} />
-            </Heading>
+              <Heading
+                className="management-club-name portrait-identity"
+                style={
+                  {
+                    '--club-color': detail.team.primaryColor,
+                    '--club-accent': detail.team.secondaryColor,
+                  } as CSSProperties
+                }
+              >
+                <IdentityMark kind="club" identity={detail.team} />
+                {detail.team.name} <ClassBadge classification={detail.team.classification} />{' '}
+                <TeamRecord record={detail.team.record} />
+              </Heading>
+            </EntityAdminTitle>
             <p className="team-venue">
               {detail.team.cityId ? (
                 <Link to={`/cities/${encodeURIComponent(detail.team.cityId)}`}>
@@ -318,6 +412,13 @@ function TeamPageHeader({
             </p>
           </div>
           {detail.team.motto && <p className="entity-motto">{detail.team.motto}</p>}
+          <Notify
+            message={
+              shuffle.error ||
+              (shuffled ? managementCopy.managerShuffled(detail.team.name) : undefined)
+            }
+            kind={shuffle.error ? 'error' : 'success'}
+          />
         </>
       ) : (
         <Heading>{current}</Heading>

@@ -81,7 +81,7 @@ function Matchup({ game, paused }: { game: LeagueScheduledGame; paused: boolean 
             position={status.state === 'live' ? status : undefined}
             captionHidden
             renderTeam={(side) => (
-              <TeamLink team={game[side]} interleague={game.interleague} short />
+              <TeamLink team={game[side]} interleague={game.interleague} logoOnly />
             )}
           />
         ) : (
@@ -145,7 +145,7 @@ function MatchupFooter({
   );
 }
 
-function PitcherDecisions({ game }: { game: LeagueScheduledGame }) {
+export function PitcherDecisions({ game }: { game: LeagueScheduledGame }) {
   if (!game.pitcherDecisions) return null;
   const { winner, loser, save } = game.pitcherDecisions;
   const items = [
@@ -367,25 +367,28 @@ export function TeamGames({
   );
 }
 
-function TeamLink({
+export function TeamLink({
   team,
   short = false,
   interleague = false,
+  logoOnly = false,
 }: {
   team: LeagueTeamSummary;
   short?: boolean;
   interleague?: boolean;
+  logoOnly?: boolean;
 }) {
   const leagueId = useLeagueId();
   return (
     <Link
       to={teamPath(team, leagueId, interleague)}
-      title={short ? team.name : undefined}
+      title={short || logoOnly ? team.name : undefined}
+      aria-label={logoOnly ? team.name : undefined}
       className={team.logoId ? 'schedule-club-mark' : undefined}
     >
       {team.logoId && <IdentityMark kind="club" identity={team} />}
-      {short ? team.abbreviation : team.name}
-      {interleague && (
+      {logoOnly ? !team.logoId && team.abbreviation : short ? team.abbreviation : team.name}
+      {interleague && !logoOnly && (
         <span className="interleague-mark" aria-hidden="true" title={copy.interleague}>
           <ArrowLeftRight aria-hidden="true" size={14} />
         </span>

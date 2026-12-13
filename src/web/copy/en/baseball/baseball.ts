@@ -122,6 +122,18 @@ export const pitchOutcomeLabels: Record<PitchOutcome, string> = {
   hitByPitch: 'Hit by pitch',
 };
 
+const hitOutcomes = new Set<PlayOutcome>(['single', 'double', 'triple', 'homeRun']);
+
+/** One-word summary of a completed plate appearance, or undefined when the pitch label says it all. */
+export function plateAppearanceResultLabel(outcome: PlayOutcome): string | undefined {
+  if (outcome === 'hitByPitch') return undefined;
+  if (hitOutcomes.has(outcome)) return 'hit';
+  if (outcome === 'walk') return 'walk';
+  if (outcome === 'reachedOnError') return 'error';
+  if (outcome === 'fieldersChoice') return 'safe';
+  return 'out';
+}
+
 export function fieldPlayLabel(event: GameEvent): string | undefined {
   if (event.incident) return incidentLabel(event.incident);
   if (event.runnerPlay) return runnerPlayLabel(event.runnerPlay);

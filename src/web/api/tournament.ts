@@ -1,11 +1,6 @@
 import { worldFetch } from './world-scope.ts';
-import type { PlayoffBracket } from '#models/league/playoffs';
-
-export interface TournamentUpdate {
-  readonly state: 'waiting' | 'playing' | 'complete' | 'failed';
-  readonly teams: number;
-  readonly bracket: PlayoffBracket;
-}
+import type { TournamentUpdate } from '#models/tournament';
+export type { TournamentUpdate } from '#models/tournament';
 
 async function requestTournament(path: string, init: RequestInit): Promise<TournamentUpdate> {
   const response = await worldFetch(`/api/exhibition/tournament${path}`, init);
@@ -27,4 +22,16 @@ export function setTournamentTeams(teams: number) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ teams }),
   });
+}
+
+export function setTournamentSelection(selected: readonly string[]) {
+  return requestTournament('/selection', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ selected }),
+  });
+}
+
+export function resetTournament() {
+  return requestTournament('/reset', { method: 'POST' });
 }

@@ -126,8 +126,11 @@ test('shows the four manager counters and preserves frozen trait values during i
     await reset.click();
     expect((await resetResponse).status()).toBe(200);
     const saved = JSON.parse(
-      String(db.prepare('SELECT plan FROM manager_working_plans WHERE season_id=? AND team_id=?')
-        .get(seasonId, teamId)!.plan),
+      String(
+        db
+          .prepare('SELECT plan FROM manager_working_plans WHERE season_id=? AND team_id=?')
+          .get(seasonId, teamId)!.plan,
+      ),
     ) as ManagerWorkingPlan;
     expect(saved).toMatchObject({
       completedGames: 3,

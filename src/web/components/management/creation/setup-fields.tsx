@@ -9,7 +9,8 @@ import { EditorDrillIn, useEditorNavigation } from '#components/management/edito
 import { FormPanel } from '#components/management/forms';
 import { managementCopy as copy } from '#copy/en/management';
 import { creationCopy as create } from '#copy/en/creation';
-import { generationLocales } from '#models/generation-locales';
+import { generationLocaleGroups } from '#models/generation-locales';
+import { localeGroupId } from '#helpers/generation/locale-groups';
 import {
   isEligibleIsles,
   normalizeSeasonOptions,
@@ -84,12 +85,12 @@ export function CreationIdentity({
       </label>
       <SelectField
         label={copy.locale}
-        value={value.locale}
+        value={localeGroupId(value.locale) ?? value.locale}
         onChange={(event) => patch({ locale: event.target.value })}
       >
-        {generationLocales.map((locale) => (
-          <option key={locale} value={locale}>
-            {copy.generationLocales[locale]}
+        {generationLocaleGroups.map(({ id }) => (
+          <option key={id} value={id}>
+            {copy.generationLocaleGroups[id]}
           </option>
         ))}
       </SelectField>

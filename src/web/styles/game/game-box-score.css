@@ -1,6 +1,13 @@
 .scorecard > .tab-block {
   margin-top: var(--space-sm);
 }
+.box-score-team-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-inline-start: auto;
+  text-decoration: none;
+}
 .game-box-tables {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

@@ -229,12 +229,21 @@ test('compact filters keep league-specific scope valid without qualification hel
     world.db.exec(`INSERT INTO seasons(id,league_id,number,seed,preset,rules,tuning_profile)
       SELECT 'coastal-2',league_id,2,seed,preset,rules,tuning_profile FROM seasons WHERE id='coastal-1';
       INSERT INTO season_divisions SELECT 'coastal-2',division_id,name,ordinal FROM season_divisions WHERE season_id='coastal-1';
-      INSERT INTO season_clubs SELECT 'coastal-2',division_id,team_id,ordinal,time_zone FROM season_clubs WHERE season_id='coastal-1';`);
+      INSERT INTO season_clubs SELECT 'coastal-2',division_id,team_id,ordinal,time_zone FROM season_clubs WHERE season_id='coastal-1';
+      UPDATE leagues SET name='Alpha' WHERE id='continental';
+      UPDATE leagues SET name='Zulu' WHERE id='coastal';`);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`${world.url}/stats?league=continental&season=1&team=${world.teams[0]}`);
+    await page.goto(`${world.url}/stats`);
     const league = page.getByRole('combobox', { name: 'League', exact: true });
     const season = page.getByRole('combobox', { name: 'Season', exact: true });
     const team = page.getByRole('combobox', { name: 'Team', exact: true });
+    await expect(league).toHaveValue('coastal');
+    await expect(league.locator('option').first()).toHaveAttribute('value', 'coastal');
+    await expect(season).toHaveValue('2');
+    await expect(page.getByRole('status')).toContainText('No recorded participants');
+    await page.goto(`${world.url}/stats?league=continental&season=1&team=${world.teams[0]}`);
+    await expect(league).toHaveValue('continental');
+    await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(16);
     await expect(league).toHaveAttribute('required', '');
     await expect(league.locator('option[value=""]')).toHaveCount(0);
     await expect(page.getByRole('columnheader', { name: 'Team', exact: true })).toHaveCount(0);

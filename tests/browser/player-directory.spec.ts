@@ -224,7 +224,7 @@ test('manager box uses the season assignment and shares the portrait capsule pre
         snapshot: {
           ...exhibitionFixture,
           away: { ...exhibitionFixture.away, ...away, leagueId: 'continental', seasonNumber: 1 },
-          home: { ...exhibitionFixture.home, ...home, leagueId: 'continental', seasonNumber: 1 },
+          home: { ...exhibitionFixture.home, ...home, leagueId: 'coastal', seasonNumber: 1 },
           status: 'playing',
           latest: null,
           lastBallInPlay: null,
@@ -262,10 +262,24 @@ test('manager box uses the season assignment and shares the portrait capsule pre
   await page.screenshot({ path: join(tmpdir(), 'manager-box-preview.png') });
   await page.keyboard.press('Escape');
   await expect(tooltip).not.toBeVisible();
+  const tabs = page.getByRole('tablist', { name: 'Team box scores' });
+  const teamLink = page.getByRole('link', { name: 'Go to team' });
+  await expect(teamLink).toHaveAttribute('href', `/teams/${away.id}?season=1&league=continental`);
+  const tabsBounds = (await tabs.boundingBox())!;
+  const linkBounds = (await teamLink.boundingBox())!;
+  expect(linkBounds.x).toBeGreaterThan(tabsBounds.x + tabsBounds.width);
+  expect(linkBounds.y).toBeCloseTo(tabsBounds.y, 0);
+  await tabs.getByRole('tab').first().focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(teamLink).toHaveAttribute('href', `/teams/${home.id}?season=1&league=coastal`);
+  await page.keyboard.press('ArrowLeft');
+  await expect(teamLink).toHaveAttribute('href', `/teams/${away.id}?season=1&league=continental`);
   await page.setViewportSize({ width: 390, height: 844 });
   await manager.hover();
   await expect(tooltip).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await teamLink.click();
+  await expect(page).toHaveURL(`/teams/${away.id}?season=1&league=continental`);
 });
 
 test('unsigned bios display natural positions in the shared layout and have no league scouting comparison', async ({

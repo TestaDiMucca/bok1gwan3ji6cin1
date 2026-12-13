@@ -49,10 +49,16 @@ export function GameViews({
         fieldNotices={fieldNotices}
         onFieldNoticeExpire={onFieldNoticeExpire}
       />
-      <StrikeZone atBat={atBat} batterName={batter?.name} throws={pitcher.throws} />
+      <StrikeZone
+        atBat={atBat}
+        batterName={batter?.name}
+        throws={pitcher.throws}
+        result={latest?.batterId === atBat.batterId ? latest.play?.outcome : undefined}
+      />
       <BallInPlay
         event={ballInPlay}
         teams={exhibition}
+        parkContext={exhibition.parkContext}
         stale={Boolean(ballInPlay && isEarlierPlay(exhibition, ballInPlay))}
       />
     </div>

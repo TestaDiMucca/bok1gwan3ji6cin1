@@ -35,6 +35,7 @@ import { TeamPage, TeamsPage } from '#pages/directory/teams';
 import { PlayersPage } from '#pages/directory/players';
 import { LeaguePage, type LeagueRoute } from '#pages/league/league';
 import { LeagueDirectoryPage } from '#pages/league/league-directory';
+import { ScoresPage } from '#pages/scores';
 import { ExhibitionTournamentPage } from '#pages/playoffs';
 import { ExhibitionScenariosPage } from '#pages/scenarios';
 import { slatesPerPage } from '#models/league/league';
@@ -116,6 +117,7 @@ function App() {
       <Suspense fallback={<LoadingStatus>{leagueCopy.loading}</LoadingStatus>}>
         <Routes>
           <Route path="/stats" element={<StatsPage />} />
+          <Route path="/scores" element={<ScoresPage />} />
           <Route path="/scrub" element={<ScrubPage />} />
           <Route path="/scrub/players" element={<ScrubPage />} />
           <Route path="/teams" element={<TeamsPage />} />
@@ -238,11 +240,18 @@ function scheduleRoute(path: string, search: string): LeagueRoute {
     kind: 'schedule',
     playoffs: path === '/league/playoffs' || query.get('panel') === 'playoffs',
     hotStove: query.get('panel') === 'hot-stove',
-    explicitView: ['view', 'page', 'slate', 'team', 'panel'].some((key) => query.has(key)),
+    explicitView: ['view', 'page', 'slate', 'team', 'panel', 'layout'].some((key) =>
+      query.has(key),
+    ),
     page: olderPage ? null : page,
     slate: olderPage ? String((Number(page) - 1) * slatesPerPage + 1) : slate,
     team: query.get('team'),
-    layout: query.get('layout') === 'calendar' ? 'calendar' : 'gameday',
+    layout:
+      query.get('layout') === 'calendar'
+        ? 'calendar'
+        : query.get('layout') === 'list'
+          ? 'list'
+          : 'gameday',
     view: view === 'past' || view === 'upcoming' ? view : 'current',
   };
 }

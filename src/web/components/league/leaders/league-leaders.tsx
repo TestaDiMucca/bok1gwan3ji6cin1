@@ -11,6 +11,7 @@ import {
   whip,
 } from '#helpers/statistics/stat-rates';
 import type { PlayerSeasonStats, SeasonBatting, SeasonPitching } from '#models/league/league-stats';
+import { IdentityMark } from '#components/portraits/appearance';
 import { PlayerLink, rate, StatTable } from '#components/league/player/league-stats';
 import { rankLeaders } from './leader-ranking.ts';
 
@@ -167,12 +168,20 @@ function LeaderTable({
             <tr key={player.id}>
               <th scope="row">
                 {teamRows ? (
-                  <Link to={teamPath(player.team, leagueId)} title={player.team.name}>
-                    {player.team.abbreviation}
+                  <Link
+                    to={teamPath(player.team, leagueId)}
+                    title={player.team.name}
+                    className={player.team.logoId ? 'schedule-club-mark' : undefined}
+                  >
+                    {player.team.logoId && <IdentityMark kind="club" identity={player.team} />}
+                    {player.team.name}
                   </Link>
                 ) : (
                   <>
-                    <PlayerLink player={player} />{' '}
+                    <span className={player.team.logoId ? 'schedule-club-mark' : undefined}>
+                      {player.team.logoId && <IdentityMark kind="club" identity={player.team} />}
+                      <PlayerLink player={player} />
+                    </span>{' '}
                     <span className="league-record">{player.team.abbreviation}</span>
                   </>
                 )}

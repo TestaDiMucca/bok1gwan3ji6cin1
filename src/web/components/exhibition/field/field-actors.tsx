@@ -77,6 +77,15 @@ export function Ball({
           style={{ animationDelay: `${trail.start}ms`, animationDuration: `${trail.duration}ms` }}
         />
       )}
+      {trail?.bounce && (
+        <circle
+          className={animate ? 'ball-bounce ball-bounce-playing' : 'ball-bounce'}
+          cx={trail.bounce.point.x}
+          cy={trail.bounce.point.y}
+          r="5"
+          style={{ animationDelay: `${trail.bounce.at}ms` }}
+        />
+      )}
       <FieldActor kind="ball" track={track} animate={animate}>
         <circle className="ball" r={contact ? 5 : 3.5} />
       </FieldActor>

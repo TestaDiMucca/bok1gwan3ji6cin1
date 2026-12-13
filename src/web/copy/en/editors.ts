@@ -1,5 +1,6 @@
 export const editorCopy = {
   edit: 'Edit',
+  actionsFor: (entity: string) => `Actions for ${entity}`,
   editSection: (title: string) => `Edit ${title}`,
   back: 'Back',
   close: 'Close editor',

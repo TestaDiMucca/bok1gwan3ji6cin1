@@ -1,6 +1,7 @@
 import { BreadcrumbPageHeader } from '#components/layout/page';
 import { PortraitAppearance } from '#components/portraits/appearance';
 import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { leaguePath, seasonSuffix, teamPath } from '#api/league-path';
 import { StandingsTables } from '#components/league/player/league-stats';
 import { PlayerCareer } from '#components/league/player/player-career';
@@ -8,7 +9,6 @@ import { PlayerBio, PlayerQuirks, ScoutingReport } from '#components/league/play
 import { FilterBar, SegmentedFilter } from '#components/ui/controls';
 import { SeasonSelection } from '#components/league/season-selection';
 import { teamLeaderTotals } from '#helpers/statistics/team-leader-totals';
-import { TeamSeasonStats } from '#components/league/player/team-season-stats';
 import { TabBlock } from '#components/layout/tab-block';
 import { LeagueLeaders } from '#components/league/leaders/league-leaders';
 import { ReadError } from '#components/league/read-error';
@@ -17,6 +17,7 @@ import { useLeaders, usePlayerCareer, useStandings, useTeamForm } from '#hooks/u
 import { useLeagueId } from '#hooks/use-league-scope';
 import type { LeagueDivision, LeagueOverview } from '#models/league/league';
 import { LoadingStatus } from '#components/ui/loading-status';
+import { EntityAdminTitle } from '#components/management/entity-admin-menu';
 
 export function StandingsContent({ switchingSeason }: { switchingSeason: boolean }) {
   const { result, retry } = useStandings();
@@ -76,6 +77,8 @@ export function LeadersContent({
   const { result, retry } = useLeaders();
   const [scope, select] = useState<'players' | 'teams'>('players');
   const [discipline, selectDiscipline] = useState<'batting' | 'pitching'>('batting');
+  const [query] = useSearchParams();
+  const leagueId = useLeagueId();
   const clubGames = new Map(
     divisions.flatMap(({ teams }) =>
       teams.map(({ id, record }) => [id, (record?.wins ?? 0) + (record?.losses ?? 0)]),
@@ -106,9 +109,6 @@ export function LeadersContent({
       return <LoadingStatus>{copy.loadingStats}</LoadingStatus>;
     return (
       <div className="league-sections">
-        {teamRows && (
-          <TeamSeasonStats divisions={divisions} totals={rows} formByTeam={formByTeam} />
-        )}
         <LeagueLeaders
           players={rows}
           clubGames={clubGames}
@@ -138,13 +138,37 @@ export function LeadersContent({
             />
           </>
         }
+        trailingControls={
+          <Link
+            className="league-leaders-full-stats"
+            to={fullStatsHref(leagueId, query.get('season'), discipline, scope)}
+          >
+            {copy.fullStats}
+          </Link>
+        }
         tabs={[
-          { id: 'batting', label: copy.battingStats, content: board('batting') },
+          { id: 'batting', label: copy.hittingStats, content: board('batting') },
           { id: 'pitching', label: copy.pitchingStats, content: board('pitching') },
         ]}
       />
     </>
   );
+}
+
+export function fullStatsHref(
+  leagueId: string | undefined,
+  season: string | null,
+  discipline: 'batting' | 'pitching',
+  scope: 'players' | 'teams' = 'players',
+) {
+  const query = new URLSearchParams({
+    league: leagueId ?? 'continental',
+    timeframe: 'season',
+    discipline: discipline === 'pitching' ? 'pitching' : 'hitting',
+  });
+  if (scope === 'teams') query.set('view', 'teams');
+  if (season) query.set('season', season);
+  return `/stats?${query}`;
 }
 
 export function PlayerContent({
@@ -187,10 +211,15 @@ export function PlayerContent({
         current={player.name}
         detail
       >
-        <h2 className="player-name-heading">
-          {player.name}
-          {player.onInjuredList && <span className="player-injury-chip">{copy.injuredList}</span>}
-        </h2>
+        <EntityAdminTitle
+          editTo={`/manage/teams/${encodeURIComponent(player.team.id)}/players/${encodeURIComponent(player.id)}`}
+          entity={player.name}
+        >
+          <h2 className="player-name-heading">
+            {player.name}
+            {player.onInjuredList && <span className="player-injury-chip">{copy.injuredList}</span>}
+          </h2>
+        </EntityAdminTitle>
         <div className="portrait-identity player-profile-portrait">
           <PortraitAppearance
             player={{ artwork: player.portrait, ...player.biography }}

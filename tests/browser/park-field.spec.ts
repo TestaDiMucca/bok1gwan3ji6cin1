@@ -94,13 +94,10 @@ test('home park field examples retain home branding and expose comparable fly-ba
     await page.goto('/exhibition');
     const field = page.locator('.diamond');
     await expect(field).toBeVisible();
-    await expect(page.locator('.field-distance')).toContainText('Projected distance: 384 ft');
+    await expect(page.locator('.play-result')).toContainText('Projected distance384 ft');
+    await expect(page.locator('.field-distance')).toHaveCount(0);
     await expect(field.locator('.field-home-logo')).toHaveAttribute('data-home-team', homeId);
-    if (context)
-      await expect(page.locator('.field-distance')).toContainText(
-        `Fence: ${context.wallDistances.centerField} ft`,
-      );
-    else
+    if (!context)
       await expect(field.locator('.field-wall')).toHaveAttribute(
         'd',
         'M96 245Q343 64 592 245V229Q343 48 96 229Z',

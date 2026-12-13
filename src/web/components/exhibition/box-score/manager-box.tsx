@@ -16,9 +16,10 @@ export function ManagerBox({
     team.id,
     context?.leagueId,
     team.seasonNumber,
-    Boolean(context),
+    Boolean(context) && team.manager === undefined,
   );
   const assignment = result.status === 'ready' ? result.value : null;
+  const manager = team.manager === undefined ? assignment?.manager : team.manager;
   return (
     <div className="team-stats">
       <div className="table-scroll">
@@ -27,14 +28,14 @@ export function ManagerBox({
           <tbody>
             <tr>
               <th scope="row">
-                {result.status === 'error' ? (
+                {team.manager === undefined && result.status === 'error' ? (
                   <ReadError message={copy.managerError} retry={retry} />
-                ) : result.status === 'loading' && context ? (
+                ) : team.manager === undefined && result.status === 'loading' && context ? (
                   <LoadingStatus>{copy.loadingManager}</LoadingStatus>
-                ) : assignment?.manager ? (
+                ) : manager ? (
                   <ManagerPreview
-                    manager={assignment.manager}
-                    team={{ ...team, league: assignment.league }}
+                    manager={manager}
+                    team={{ ...team, league: assignment?.league }}
                   />
                 ) : (
                   <span>{copy.noManager}</span>

@@ -19,6 +19,7 @@ import { leagueCopy } from '#copy/en/league';
 import type { WorldPlayer } from '#models/player-directory';
 import '#styles/league.css';
 import { LoadingStatus } from '#components/ui/loading-status';
+import { EntityAdminTitle } from '#components/management/entity-admin-menu';
 
 export function WorldPlayerPage() {
   const { id = '' } = useParams();
@@ -45,20 +46,31 @@ function PlayerContent({ player }: { player: WorldPlayer }) {
           links={[{ href: '/players', label: leagueCopy.players }]}
           current={player.name}
         />
-        <h1 className="player-name-heading">
-          {player.name}
-          {(player.onInjuredList || player.career?.onInjuredList) && <InjuryStatus />}
-        </h1>
-        <PlayerCard player={player} />
-        {player.career && player.team ? (
-          <PlayerBio player={player.career} debut={player.debut} />
-        ) : (
-          <PlayerProfileBio
-            biography={player.biography}
-            positions={player.positions}
-            debut={player.debut}
-          />
-        )}
+        <EntityAdminTitle
+          editTo={
+            player.team
+              ? `/manage/teams/${encodeURIComponent(player.team.id)}/players/${encodeURIComponent(player.id)}`
+              : `/manage/players/${encodeURIComponent(player.id)}`
+          }
+          entity={player.name}
+        >
+          <h1 className="player-name-heading">
+            {player.name}
+            {(player.onInjuredList || player.career?.onInjuredList) && <InjuryStatus />}
+          </h1>
+        </EntityAdminTitle>
+        <div className="player-profile-summary-row">
+          <PlayerCard player={player} />
+          {player.career && player.team ? (
+            <PlayerBio player={player.career} debut={player.debut} />
+          ) : (
+            <PlayerProfileBio
+              biography={player.biography}
+              positions={player.positions}
+              debut={player.debut}
+            />
+          )}
+        </div>
       </PageHeader>
       <div className="league-sections">
         {player.career?.seasons.length ? (

@@ -16,6 +16,7 @@ import type { CityDetail } from '#models/world-enrichment';
 import '#styles/cities.css';
 import '#styles/league.css';
 import { LoadingStatus } from '#components/ui/loading-status';
+import { EntityAdminTitle } from '#components/management/entity-admin-menu';
 export function CityPage() {
   const { id = '' } = useParams();
   const [query] = useSearchParams();
@@ -46,7 +47,12 @@ function CityContent({ data, page }: { data: CityDetail; page: number }) {
       <header className="city-hero">
         <CitySkyline cityId={city.id} tier={city.tier} skyline={city.skyline} />
         <div className="city-title-card">
-          <h1>{city.name}</h1>
+          <EntityAdminTitle
+            editTo={`/manage/world/cities/${encodeURIComponent(city.id)}`}
+            entity={city.name}
+          >
+            <h1>{city.name}</h1>
+          </EntityAdminTitle>
           <p>
             {copy.classifications[city.tier]} · {city.regionName ?? copy.regions[city.region]}
           </p>

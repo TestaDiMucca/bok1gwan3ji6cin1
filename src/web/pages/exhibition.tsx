@@ -8,6 +8,8 @@ import { leagueCopy } from '#copy/en/league';
 import { playoffCopy } from '#copy/en/playoffs';
 import type { ToastNotice } from '#components/ui/inline-toast';
 import { BoxScore } from '#components/exhibition/box-score/box-score';
+import { ExhibitionSetupControls } from '#components/exhibition/exhibition-setup';
+import { ExhibitionMatchup } from '#components/exhibition/exhibition-matchup';
 import { GameViews } from '#components/exhibition/game-views';
 import { Lineup } from '#components/exhibition/lineup';
 import { LiveGame, RecentPlays } from '#components/exhibition/live-game';
@@ -24,6 +26,7 @@ import type { GamePhase } from '#models/league/league';
 import '#styles/game/connection-overlay.css';
 import { LoadingStatus } from '#components/ui/loading-status';
 import { Notify } from '#components/ui/notify';
+import { useExhibitionSetup } from '#hooks/use-exhibition-setup';
 
 export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
   const {
@@ -40,11 +43,13 @@ export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
     starting,
     startError,
     start,
+    resetError,
+    reset,
     missing,
     scheduled,
     historyAvailable,
   } = useExhibition(game);
-  const startLabel = game?.source === 'scenario' ? copy.startScenario : copy.start;
+  const setup = useExhibitionSetup(!game && exhibition?.status === 'waiting');
 
   return (
     <PageLayout wide>
@@ -56,30 +61,17 @@ export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
 
       {exhibition && (
         <>
-          <section className="game-summary" aria-label={copy.gameDetails}>
-            <h2>{exhibition.park}</h2>
-            <div className="game-controls">
-              {exhibition.status === 'waiting' ? (
-                <button
-                  type="button"
-                  disabled={starting || connectionError}
-                  onClick={() => void start()}
-                >
-                  {starting ? copy.starting : startLabel}
-                </button>
-              ) : (
-                <p className="final" role="status">
-                  {copy.status[exhibition.lifecycle ?? exhibition.status]}
-                </p>
-              )}
-              <Notify
-                kind="error"
-                message={
-                  startError && exhibition.status === 'waiting' ? copy.startError : undefined
-                }
-              />
-            </div>
-          </section>
+          <ExhibitionSummary
+            exhibition={exhibition}
+            game={game}
+            setup={setup}
+            starting={starting}
+            startError={startError}
+            connectionError={connectionError}
+            start={start}
+            resetError={resetError}
+            reset={reset}
+          />
 
           <ExhibitionContent
             exhibition={exhibition}
@@ -91,10 +83,140 @@ export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
             onFieldNoticeExpire={expireFieldNotice}
             historyAvailable={historyAvailable}
             league={game?.source === 'league' ? game : undefined}
+            hideLineups={hideWaitingLineups(game, exhibition, setup)}
+            fixtureMatchup={!game && setup.state.status === 'ready' && !setup.state.value.away}
           />
         </>
       )}
     </PageLayout>
+  );
+}
+
+function hideWaitingLineups(
+  game: SavedGameRoute | undefined,
+  exhibition: ExhibitionSnapshot,
+  setup: ReturnType<typeof useExhibitionSetup>,
+) {
+  return (
+    !game &&
+    exhibition.status === 'waiting' &&
+    (setup.state.status !== 'ready' || Boolean(setup.state.value.away))
+  );
+}
+
+function ExhibitionSummary({
+  exhibition,
+  game,
+  setup,
+  starting,
+  startError,
+  connectionError,
+  start,
+  resetError,
+  reset,
+}: {
+  exhibition: ExhibitionSnapshot;
+  game?: SavedGameRoute;
+  setup: ReturnType<typeof useExhibitionSetup>;
+  starting: boolean;
+  startError: boolean;
+  connectionError: boolean;
+  start: ReturnType<typeof useExhibition>['start'];
+  resetError: boolean;
+  reset: ReturnType<typeof useExhibition>['reset'];
+}) {
+  const canReset = isResettable(game, exhibition);
+  return (
+    <section className="game-summary" aria-label={copy.gameDetails}>
+      {!hideWaitingLineups(game, exhibition, setup) && <h2>{exhibition.park}</h2>}
+      <div
+        className={
+          !game && exhibition.status === 'waiting'
+            ? 'game-controls exhibition-controls'
+            : canReset
+              ? 'game-controls exhibition-final-controls'
+              : 'game-controls'
+        }
+      >
+        {exhibition.status === 'waiting' ? (
+          <ExhibitionStart
+            game={game}
+            setup={setup}
+            starting={starting}
+            connectionError={connectionError}
+            start={start}
+          />
+        ) : (
+          <>
+            <p className="final" role="status">
+              {copy.status[exhibition.lifecycle ?? exhibition.status]}
+            </p>
+            {canReset && (
+              <button
+                type="button"
+                disabled={starting || connectionError}
+                onClick={() => {
+                  setup.retry();
+                  void reset();
+                }}
+              >
+                {copy.newExhibition}
+              </button>
+            )}
+          </>
+        )}
+        <Notify
+          kind="error"
+          message={
+            startError && exhibition.status === 'waiting'
+              ? copy.startError
+              : resetError && exhibition.status === 'final'
+                ? copy.resetError
+                : undefined
+          }
+        />
+      </div>
+    </section>
+  );
+}
+
+function isResettable(game: SavedGameRoute | undefined, exhibition: ExhibitionSnapshot) {
+  return !game && exhibition.status === 'final' && !exhibition.lifecycle;
+}
+
+function ExhibitionStart({
+  game,
+  setup,
+  starting,
+  connectionError,
+  start,
+}: {
+  game?: SavedGameRoute;
+  setup: ReturnType<typeof useExhibitionSetup>;
+  starting: boolean;
+  connectionError: boolean;
+  start: ReturnType<typeof useExhibition>['start'];
+}) {
+  if (game)
+    return (
+      <button type="button" disabled={starting || connectionError} onClick={() => void start()}>
+        {starting ? copy.starting : game.source === 'scenario' ? copy.startScenario : copy.start}
+      </button>
+    );
+  if (setup.state.status === 'loading') return <LoadingStatus>{copy.loading}</LoadingStatus>;
+  if (setup.state.status === 'error')
+    return (
+      <p role="alert">
+        {copy.setupError} <button onClick={setup.retry}>{copy.retry}</button>
+      </p>
+    );
+  return (
+    <ExhibitionSetupControls
+      setup={setup.state.value}
+      disabled={starting || connectionError}
+      starting={starting}
+      start={(selection) => void start(selection)}
+    />
   );
 }
 
@@ -199,6 +321,8 @@ export function ExhibitionContent({
   historyAvailable,
   league,
   worldPlayers,
+  hideLineups = false,
+  fixtureMatchup = false,
 }: {
   exhibition: ExhibitionSnapshot;
   animation: FieldAnimation | null;
@@ -210,11 +334,10 @@ export function ExhibitionContent({
   historyAvailable: boolean;
   league?: Pick<SavedGameRoute, 'leagueId'>;
   worldPlayers?: boolean;
+  hideLineups?: boolean;
+  fixtureMatchup?: boolean;
 }) {
-  if (
-    exhibition.lifecycle === 'warming' &&
-    (exhibition.status === 'playing' || exhibition.status === 'final')
-  )
+  if (isWarming(exhibition))
     return (
       <>
         <p role="status">{copy.status.warming}</p>
@@ -268,12 +391,40 @@ export function ExhibitionContent({
       return <p role="alert">{copy.stopped}</p>;
     case 'waiting':
       return (
-        <div className="lineups">
-          <Lineup team={exhibition.away} side="away" />
-          <Lineup team={exhibition.home} side="home" />
-        </div>
+        <WaitingLineups exhibition={exhibition} hidden={hideLineups} matchup={fixtureMatchup} />
       );
   }
+}
+
+function WaitingLineups({
+  exhibition,
+  hidden,
+  matchup,
+}: {
+  exhibition: ExhibitionSnapshot;
+  hidden: boolean;
+  matchup: boolean;
+}) {
+  if (hidden) return null;
+  if (matchup) return <ExhibitionMatchup preview={exhibition} worldPlayers={false} />;
+  return (
+    <div className="lineups">
+      <Lineup team={exhibition.away} side="away" />
+      <Lineup team={exhibition.home} side="home" />
+    </div>
+  );
+}
+
+function isWarming(exhibition: ExhibitionSnapshot): exhibition is Extract<
+  ExhibitionSnapshot,
+  { status: 'playing' | 'final' }
+> & {
+  lifecycle: 'warming';
+} {
+  return (
+    exhibition.lifecycle === 'warming' &&
+    (exhibition.status === 'playing' || exhibition.status === 'final')
+  );
 }
 
 function ForfeitedGame({

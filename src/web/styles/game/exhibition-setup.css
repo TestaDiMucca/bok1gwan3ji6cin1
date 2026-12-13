@@ -1,0 +1,36 @@
+.exhibition-controls {
+  width: 100%;
+}
+
+.exhibition-final-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.exhibition-matchup {
+  margin-block-start: var(--space-layout);
+}
+
+.exhibition-matchup-title {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-sm);
+  text-align: center;
+  margin-bottom: var(--space-sm);
+}
+
+.exhibition-matchup-title > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.exhibition-matchup-starter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}

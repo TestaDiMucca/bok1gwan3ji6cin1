@@ -17,6 +17,7 @@ export function ManagementPage({
   trail,
   breadcrumbCurrent,
   narrow,
+  titleLeading,
 }: {
   title: string;
   children: ReactNode;
@@ -24,6 +25,7 @@ export function ManagementPage({
   trail?: readonly BreadcrumbLink[];
   breadcrumbCurrent?: string;
   narrow?: boolean;
+  titleLeading?: ReactNode;
 }) {
   const { session } = useEditorSession();
   const { pathname } = useLocation();
@@ -40,7 +42,10 @@ export function ManagementPage({
         links={ancestors}
         current={breadcrumbCurrent ?? title}
       >
-        <h1>{title}</h1>
+        <div className="entity-title-row">
+          {titleLeading}
+          <h1>{title}</h1>
+        </div>
       </BreadcrumbPageHeader>
       {showLinks && (
         <nav className="league-nav" aria-label={copy.manage}>

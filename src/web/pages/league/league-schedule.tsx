@@ -4,8 +4,9 @@ import { leaguePath } from '#api/league-path';
 import { LeagueSchedule } from '#components/league/league-schedule';
 import { SeasonSelection } from '#components/league/season-selection';
 import { ReadError } from '#components/league/read-error';
-import { useLeagueScheduleCalendar } from '#hooks/use-league';
+import { useLeagueScheduleCalendar, useLeagueScheduleList } from '#hooks/use-league';
 import { ScheduleCalendar } from '#components/league/schedule/schedule-calendar';
+import { ScheduleList } from '#components/league/schedule/schedule-list';
 import { TabBlock } from '#components/layout/tab-block';
 import { leagueCopy as copy } from '#copy/en/league';
 import { useLeagueSchedule } from '#hooks/use-league';
@@ -29,7 +30,7 @@ export type ScheduleRoute = {
   page: string | null;
   slate: string | null;
   team: string | null;
-  layout: 'gameday' | 'calendar';
+  layout: 'gameday' | 'calendar' | 'list';
   view: ScheduleView;
 };
 
@@ -100,29 +101,29 @@ function ScheduleTabs({
   const season = currentQuery.get('season');
   const current = withSeason(schedulePath, season);
   const hotStove = offseason && (route.hotStove || (!route.explicitView && !route.playoffs));
-  const calendarCapable = mode !== 'constant';
-  const calendar = calendarCapable && route.layout === 'calendar' && !route.playoffs && !hotStove;
+  const alternativeLayout = mode === 'constant' ? 'list' : 'calendar';
+  const alternative = route.layout === alternativeLayout && !route.playoffs && !hotStove;
+  const calendar = alternative && alternativeLayout === 'calendar';
+  const list = alternative && alternativeLayout === 'list';
   const { result, retry } = useLeagueSchedule(
     view,
     page,
     slate,
     route.team,
-    !route.playoffs && !hotStove && !calendar,
+    !route.playoffs && !hotStove && !alternative,
   );
   const data = result.status === 'ready' ? result.value : null;
   const calendarRead = useLeagueScheduleCalendar(route.team, calendar);
-  const selected = selectedTab({ calendar, hotStove, route, slate, view, data });
+  const listRead = useLeagueScheduleList(route.team, list);
+  const selected = selectedTab({ alternative, hotStove, route, slate, view, data });
   const ready = Boolean(data);
   useEffect(() => {
     if (ready && window.location.hash && slate)
       document.getElementById(`slate-${Number(slate)}`)?.scrollIntoView();
   }, [ready, slate]);
 
-  function selectLayout(next: 'gameday' | 'calendar') {
-    const search = new URLSearchParams();
-    if (next === 'calendar') search.set('layout', 'calendar');
-    if (route.team) search.set('team', route.team);
-    if (season) search.set('season', season);
+  function selectLayout(next: 'gameday' | 'calendar' | 'list') {
+    const search = layoutSearch(next, route.team, season, hotStove || route.playoffs);
     void navigate(`${schedulePath}?${search}`);
   }
 
@@ -154,7 +155,7 @@ function ScheduleTabs({
     id: id as ScheduleTab,
     label: copy.scheduleViews[id],
     content,
-    disabled: calendar,
+    disabled: alternative,
   }));
   return (
     <TabBlock
@@ -163,9 +164,19 @@ function ScheduleTabs({
       onSelect={select}
       controls={<SeasonSelection />}
       trailingControls={
-        calendarCapable && <LayoutToggle calendar={calendar} select={selectLayout} />
+        <LayoutToggle alternative={alternative} layout={alternativeLayout} select={selectLayout} />
       }
-      afterTabs={calendar ? <CalendarPanel read={calendarRead} timeZone={timeZone} /> : undefined}
+      afterTabs={
+        <AlternativePanel
+          alternative={alternative}
+          switchingSeason={switchingSeason}
+          layout={alternativeLayout}
+          calendarRead={calendarRead}
+          listRead={listRead}
+          timeZone={timeZone}
+          paused={paused}
+        />
+      }
       tabs={[
         ...hotStoveTab(offseason),
         ...tabs,
@@ -173,6 +184,60 @@ function ScheduleTabs({
       ]}
     />
   );
+}
+
+function layoutSearch(
+  next: 'gameday' | 'calendar' | 'list',
+  team: string | null,
+  season: string | null,
+  resetView: boolean,
+) {
+  const search = new URLSearchParams();
+  if (next !== 'gameday') search.set('layout', next);
+  if (next !== 'gameday' || resetView) search.set('view', 'current');
+  if (team) search.set('team', team);
+  if (season) search.set('season', season);
+  return search;
+}
+
+function AlternativePanel({
+  alternative,
+  switchingSeason,
+  layout,
+  calendarRead,
+  listRead,
+  timeZone,
+  paused,
+}: {
+  alternative: boolean;
+  switchingSeason: boolean;
+  layout: 'calendar' | 'list';
+  calendarRead: ReturnType<typeof useLeagueScheduleCalendar>;
+  listRead: ReturnType<typeof useLeagueScheduleList>;
+  timeZone: string;
+  paused: boolean;
+}) {
+  if (!alternative) return null;
+  if (switchingSeason) return <LoadingStatus>{copy.loadingSchedule}</LoadingStatus>;
+  return layout === 'calendar' ? (
+    <CalendarPanel read={calendarRead} timeZone={timeZone} />
+  ) : (
+    <ListPanel read={listRead} paused={paused} />
+  );
+}
+
+function ListPanel({
+  read,
+  paused,
+}: {
+  read: ReturnType<typeof useLeagueScheduleList>;
+  paused: boolean;
+}) {
+  const { result, retry } = read;
+  if (result.status === 'error') return <ReadError message={copy.scheduleError} retry={retry} />;
+  if (result.status === 'ready' && result.value)
+    return <ScheduleList data={result.value} paused={paused} />;
+  return <LoadingStatus>{copy.loadingSchedule}</LoadingStatus>;
 }
 
 function SchedulePanelData({
@@ -221,40 +286,42 @@ function CalendarPanel({
 }
 
 function selectedTab({
-  calendar,
+  alternative,
   hotStove,
   route,
   slate,
   view,
   data,
 }: {
-  calendar: boolean;
+  alternative: boolean;
   hotStove: boolean;
   route: ScheduleRoute;
   slate: string | null;
   view: ScheduleView;
   data: { view: ScheduleView } | null;
 }): ScheduleTab | undefined {
-  if (calendar) return undefined;
+  if (alternative) return undefined;
   if (hotStove) return 'hot-stove';
   if (route.playoffs) return 'playoffs';
   return slate && data ? data.view : view;
 }
 
 function LayoutToggle({
-  calendar,
+  alternative,
+  layout,
   select,
 }: {
-  calendar: boolean;
-  select: (layout: 'gameday' | 'calendar') => void;
+  alternative: boolean;
+  layout: 'calendar' | 'list';
+  select: (layout: 'gameday' | 'calendar' | 'list') => void;
 }) {
   return (
     <TabBlock
       bare
       label={copy.scheduleLayout}
-      selected={calendar ? 'calendar' : 'gameday'}
+      selected={alternative ? layout : 'gameday'}
       onSelect={select}
-      tabs={(['gameday', 'calendar'] as const).map((id) => ({
+      tabs={(['gameday', layout] as const).map((id) => ({
         id,
         label: copy.scheduleLayouts[id],
         content: null,

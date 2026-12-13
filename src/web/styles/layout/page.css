@@ -23,3 +23,18 @@
 .layout-header-detail h2 {
   font: 700 var(--font-size-section-title)/1.15 var(--font-display);
 }
+
+.entity-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+.entity-title-row > :is(h1, h2) {
+  min-width: 0;
+  margin-block: 0;
+}
+.entity-admin-menu-trigger {
+  flex: none;
+  padding: 0;
+}

@@ -2,6 +2,122 @@ import { expect, test } from '@playwright/test';
 import type { ExhibitionUpdate } from '#models/exhibition';
 import type { LeagueSlate, LeagueTeamDetail } from '#models/league/league';
 
+test('constant schedule lists nearby rounds inline and preserves the team filter', async ({
+  page,
+}) => {
+  await page.route('**/schedule/list**', async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    const game = data.slates[0].games[0];
+    await route.fulfill({
+      response,
+      json: {
+        currentSlate: 4,
+        slates: [2, 3, 4, 5, 6].map((number) => ({
+          number,
+          totalSlates: 6,
+          games: [
+            {
+              ...game,
+              id: `${game.id}-${number}`,
+              slate: number,
+              ...(number === 2 && {
+                status: {
+                  state: 'final',
+                  away: { runs: 5, hits: 8, errors: 1 },
+                  home: { runs: 2, hits: 6, errors: 0 },
+                },
+              }),
+              ...(number === 3 && {
+                status: {
+                  state: 'final',
+                  away: { runs: 2, hits: 6, errors: 0 },
+                  home: { runs: 5, hits: 8, errors: 1 },
+                },
+                pitcherDecisions: { winner: 'Test Pitcher' },
+              }),
+              ...(number === 4 && {
+                status: {
+                  state: 'live',
+                  inning: 4,
+                  batting: 'away',
+                  away: { runs: 3, hits: 4, errors: 0 },
+                  home: { runs: 1, hits: 2, errors: 0 },
+                },
+              }),
+              ...(number === 5 && {
+                status: {
+                  state: 'final',
+                  away: { runs: 2, hits: 6, errors: 0 },
+                  home: { runs: 2, hits: 6, errors: 0 },
+                },
+              }),
+              ...(number === 6 && { status: undefined }),
+            },
+          ],
+        })),
+      },
+    });
+  });
+  await page.goto('/league/schedule?team=north-1');
+  const layout = page.getByRole('tablist', { name: 'Schedule layout' });
+  await expect(layout.getByRole('tab', { name: 'Gameday' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await layout.getByRole('tab', { name: 'List' }).click();
+  await expect(page).toHaveURL(/layout=list/);
+  await expect(page).toHaveURL(/team=north-1/);
+  const list = page.locator('.schedule-list');
+  await expect(list.locator('.schedule-list-slate')).toHaveCount(5);
+  await expect(list.locator('[data-current=true]')).toContainText('Round 4 of 6 · Current');
+  await expect(list.locator('.schedule-list-game')).toHaveCount(5);
+  await expect(list.locator('.schedule-list-game').nth(1)).toContainText('Final · 2–5');
+  await expect(list.locator('.schedule-list-game').nth(1)).not.toContainText('6–8');
+  await expect(list.locator('.schedule-list-game').nth(1)).not.toContainText('0–1');
+  await expect(list.locator('.schedule-list-game').nth(1)).toContainText('Test Pitcher');
+  const games = list.locator('.schedule-list-game');
+  await expect(games.nth(0).locator('.schedule-list-matchup > strong')).toHaveCount(1);
+  await expect(games.nth(0).locator('.schedule-list-matchup > strong')).toHaveText(
+    await games.nth(0).locator('.schedule-list-matchup a').first().innerText(),
+  );
+  await expect(games.nth(1).locator('.schedule-list-matchup > strong')).toHaveCount(1);
+  await expect(games.nth(1).locator('.schedule-list-matchup > strong')).toHaveText(
+    await games.nth(1).locator('.schedule-list-matchup a').last().innerText(),
+  );
+  for (const index of [2, 3, 4])
+    await expect(games.nth(index).locator('.schedule-list-matchup > strong')).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Past', exact: true })).toBeDisabled();
+  await expect(page.getByRole('tab', { name: 'Upcoming', exact: true })).toBeDisabled();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await layout.getByRole('tab', { name: 'List' }).press('ArrowLeft');
+  await expect(layout.getByRole('tab', { name: 'Gameday' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page).toHaveURL(/team=north-1/);
+  await expect(page.getByRole('tab', { name: 'Past', exact: true })).toBeEnabled();
+});
+
+test('dated leagues retain the calendar layout toggle', async ({ page }) => {
+  await page.route('**/api/league', async (route) => {
+    const response = await route.fetch();
+    const league = await response.json();
+    await route.fulfill({
+      response,
+      json: { ...league, season: { ...league.season, mode: 'monthly' } },
+    });
+  });
+  await page.goto('/league/schedule');
+  const layout = page.getByRole('tablist', { name: 'Schedule layout' });
+  await expect(layout.getByRole('tab', { name: 'Calendar' })).toBeVisible();
+  await layout.getByRole('tab', { name: 'Calendar' }).click();
+  await expect(page).toHaveURL(/layout=calendar/);
+  await expect(page.getByRole('tab', { name: 'Past', exact: true })).toBeDisabled();
+  await expect(page.locator('.schedule-calendar')).toBeVisible();
+});
+
 test('the league home links to a deep roster page shared by spectators', async ({
   page,
   context,
@@ -592,15 +708,7 @@ test('league rules, standings, leaders, player pages, and club schedules are rea
       .getByRole('columnheader', { name: 'IP', exact: true }),
   ).toHaveCount(1);
   await page.getByRole('button', { name: 'Teams', exact: true }).click();
-  const teamStats = page.getByRole('table', { name: 'Team stats' });
-  await expect(teamStats.locator('tbody tr')).toHaveCount(10);
-  const teamPanel = page.locator('.league-panel').filter({ has: teamStats });
-  const pitchingCards = page.locator('.league-roster-grid');
-  const box = await teamPanel.boundingBox();
-  expect((await pitchingCards.boundingBox())!.y - box!.y - box!.height).toBeGreaterThan(0);
-  for (const label of ['W–L', 'L10', 'STRK', 'RDIFF']) {
-    await expect(teamStats.getByRole('columnheader', { name: label, exact: true })).toBeVisible();
-  }
+  await expect(page.getByRole('table', { name: 'Team stats' })).toHaveCount(0);
   await expect(
     page.getByRole('table', { name: 'Earned run average' }).locator('tbody tr').first(),
   ).toBeVisible();
@@ -696,7 +804,7 @@ test('career tabs disable unavailable categories and skip them with the keyboard
   await expect(batting).toHaveAttribute('aria-selected', 'true');
 });
 
-test('changing the season keeps the team stats panel and selector focus', async ({
+test('changing the season keeps the team leaders view and selector focus', async ({
   page,
   request,
 }) => {
@@ -737,7 +845,35 @@ test('changing the season keeps the team stats panel and selector focus', async 
     'aria-pressed',
     'true',
   );
-  await expect(page.getByRole('table', { name: 'Team stats' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Home runs' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Full stats' })).toHaveAttribute(
+    'href',
+    /view=teams/,
+  );
+});
+
+test('the teams page ends with team stats sorted by win percentage', async ({ page }) => {
+  await page.goto('/league/teams');
+  const teamStats = page.getByRole('table', { name: 'Team stats' });
+  await expect(teamStats.locator('tbody tr')).toHaveCount(10);
+  const headers = teamStats.getByRole('columnheader');
+  await expect(headers).toHaveText([
+    'Team',
+    'W–L',
+    'PCT',
+    'L10',
+    'STRK',
+    'RDIFF',
+    'HR',
+    'AVG',
+    'OPS',
+    'ERA',
+    'WHIP',
+  ]);
+  const values = (await teamStats.locator('tbody tr td:nth-child(3)').allTextContents()).map(
+    (text) => (text === '–' ? -1 : Number(text)),
+  );
+  expect(values).toEqual([...values].sort((a, b) => b - a));
 });
 
 test('player quirks have their own section', async ({ page }) => {

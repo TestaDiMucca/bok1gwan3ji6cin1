@@ -3,6 +3,7 @@ import { FilterBar, SelectField, SegmentedFilter, SwitchField } from '#component
 import { MultiSelectDropdown } from '#components/ui/menu-controls';
 import { statsCopy as copy } from '#copy/en/statistics';
 import { statsPositions, type StatsMetadata, type StatsQuery } from '#models/statistics';
+import { sortLeagueEntries } from '#helpers/league-order';
 
 export function StatsFilters({
   query,
@@ -115,7 +116,7 @@ function ScopePickers({
       >
         {career && <option value="">{copy.allLeagues}</option>}
         {!career && !metadata?.leagues.length && <option value="">{copy.noLeagues}</option>}
-        {metadata?.leagues.map((l) => (
+        {sortLeagueEntries(metadata?.leagues ?? []).map((l) => (
           <option key={l.id} value={l.id}>
             {l.name}
           </option>

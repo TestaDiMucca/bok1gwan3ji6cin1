@@ -1,8 +1,10 @@
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { teamPath } from '#api/league-path';
 import { TabBlock } from '#components/layout/tab-block';
 import { SegmentedFilter, SwitchField } from '#components/ui/controls';
+import { LoadingStatus } from '#components/ui/loading-status';
+import { ReadError } from '#components/league/read-error';
 import { leagueCopy as copy } from '#copy/en/league';
 import {
   battingAverage,
@@ -14,11 +16,15 @@ import {
   whip,
 } from '#helpers/statistics/stat-rates';
 import { useLeagueId } from '#hooks/use-league-scope';
+import { usePlayerGameLog } from '#hooks/use-league';
 import type { GamePhase } from '#models/league/league';
 import type {
   CareerBatting,
   CareerSeasonStats,
   CareerTotals,
+  PlayerGameLog,
+  PlayerHittingGameLog,
+  PlayerPitchingGameLog,
   PlayerCareerStats,
   SeasonFielding,
 } from '#models/league/league-stats';
@@ -110,6 +116,30 @@ const pitchingColumns = [
   'whip',
   'era',
 ] as const;
+const gameLogBaseBattingColumns = [
+  'team',
+  'games',
+  'atBats',
+  'runs',
+  'hits',
+  'homeRuns',
+  'runsBattedIn',
+  'walks',
+  'strikeouts',
+  'average',
+] as const satisfies readonly (typeof battingColumns)[number][];
+const gameLogBasePitchingColumns = [
+  'team',
+  'games',
+  'starts',
+  'inningsPitched',
+  'hits',
+  'runs',
+  'walks',
+  'strikeouts',
+  'pitches',
+  'whip',
+] as const satisfies readonly (typeof pitchingColumns)[number][];
 const fieldingColumns = [
   'team',
   'position',
@@ -126,6 +156,7 @@ const fieldingColumns = [
 ] as const;
 
 export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
+  const [query] = useSearchParams();
   const [extra, setExtra] = useState(false);
   const [phase, selectPhase] = useState<GamePhase>('regular');
   const [category, selectCategory] = useState<Category>(
@@ -145,56 +176,341 @@ export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
   const selected = available[category]
     ? category
     : (['batting', 'fielding', 'pitching'] as const).find((entry) => available[entry]);
+  const tabs = [
+    {
+      id: 'batting',
+      label: copy.battingStats,
+      disabled: !available.batting,
+      content: <BattingHistory rows={rows} total={total.batting} extra={extra} />,
+    },
+    {
+      id: 'fielding',
+      label: copy.fieldingStats,
+      disabled: !available.fielding,
+      content: <FieldingHistory rows={rows} total={total} />,
+    },
+    {
+      id: 'pitching',
+      label: copy.pitchingStats,
+      disabled: !available.pitching,
+      content: <PitchingHistory rows={rows} total={total} extra={extra} />,
+    },
+  ] as const;
+  const selectedTab = tabs.find((tab) => tab.id === selected);
   return (
-    <section className="player-career" aria-label={copy.careerStats}>
-      <TabBlock
-        label={copy.careerStats}
-        selected={selected}
-        onSelect={selectCategory}
-        controls={
-          <SegmentedFilter
-            label={copy.seasonScope}
-            value={phase}
-            change={selectPhase}
-            options={[
-              { value: 'regular', label: copy.regularSeason },
-              {
-                value: 'postseason',
-                label: copy.careerPostseason,
-                disabled: !hasPostseasonStats,
-              },
-            ]}
-          />
-        }
-        trailingControls={
-          selected !== 'fielding' && (
+    <div className="player-career">
+      <div className="league-panel-heading">
+        <h3>{copy.careerStats}</h3>
+        {selected !== 'fielding' && (
+          <div className="player-career-controls">
             <SwitchField checked={extra} label={copy.extraStats} onChange={setExtra} />
-          )
-        }
-        tabs={[
-          {
-            id: 'batting',
-            label: copy.battingStats,
-            disabled: !available.batting,
-            content: <BattingHistory rows={rows} total={total.batting} extra={extra} />,
-          },
-          {
-            id: 'fielding',
-            label: copy.fieldingStats,
-            disabled: !available.fielding,
-            content: <FieldingHistory rows={rows} total={total} />,
-          },
-          {
-            id: 'pitching',
-            label: copy.pitchingStats,
-            disabled: !available.pitching,
-            content: <PitchingHistory rows={rows} total={total} extra={extra} />,
-          },
-        ]}
+          </div>
+        )}
+      </div>
+      <section className="league-panel player-career-panel" aria-label={copy.careerStats}>
+        <div className="league-panel-heading player-career-panel-heading">
+          <h3>{selectedTab?.label ?? copy.careerStats}</h3>
+          <div className="player-career-panel-controls">
+            <SegmentedFilter
+              label={copy.seasonScope}
+              value={phase}
+              change={selectPhase}
+              options={[
+                { value: 'regular', label: copy.regularSeason },
+                {
+                  value: 'postseason',
+                  label: copy.careerPostseason,
+                  disabled: !hasPostseasonStats,
+                },
+              ]}
+            />
+            <TabBlock
+              bare
+              label={copy.careerStats}
+              selected={selected}
+              onSelect={selectCategory}
+              tabs={tabs}
+            />
+          </div>
+        </div>
+        {selectedTab?.content ?? <p>{copy.noStats}</p>}
+      </section>
+      <PlayerGameLog
+        leagueId={player.team.leagueId}
+        playerId={player.id}
+        phase={phase}
+        season={query.get('season') ?? undefined}
+        initialDiscipline={player.position === 'P' ? 'pitching' : 'hitting'}
       />
-      {!selected && <p>{copy.noStats}</p>}
+    </div>
+  );
+}
+
+type GameLogDiscipline = 'hitting' | 'pitching';
+type GameLogAvailability = Readonly<Record<GameLogDiscipline, boolean>>;
+
+function availableGameLogDiscipline(
+  discipline: GameLogDiscipline,
+  availability: GameLogAvailability | undefined,
+): GameLogDiscipline {
+  if (!availability || availability[discipline]) return discipline;
+  if (availability.hitting) return 'hitting';
+  if (availability.pitching) return 'pitching';
+  return discipline;
+}
+
+function gameLogDayLabel(
+  mode: PlayerGameLog['mode'] | undefined,
+  day: number,
+  scheduledAt?: number,
+  homeTimeZone?: string,
+): string {
+  if (mode === 'real-time' && scheduledAt !== undefined)
+    return new Date(scheduledAt).toLocaleDateString('en-US', {
+      timeZone: homeTimeZone ?? 'UTC',
+      month: '2-digit',
+      day: '2-digit',
+    });
+  return `G${day}`;
+}
+
+function PlayerGameLog({
+  leagueId,
+  playerId,
+  phase,
+  season,
+  initialDiscipline,
+}: {
+  leagueId?: string;
+  playerId: string;
+  phase: GamePhase;
+  season?: string;
+  initialDiscipline: GameLogDiscipline;
+}) {
+  const [discipline, selectDiscipline] = useState(initialDiscipline);
+  const { result, retry } = usePlayerGameLog(leagueId, playerId, phase, season);
+  const log = result.status === 'ready' ? result.value : undefined;
+  const availability = log
+    ? { hitting: log.hitting.length > 0, pitching: log.pitching.length > 0 }
+    : undefined;
+  const selectedDiscipline = availableGameLogDiscipline(discipline, availability);
+  const entries = log?.[selectedDiscipline] ?? [];
+  return (
+    <section className="league-panel player-game-log" aria-label={copy.gameLog}>
+      <div className="league-panel-heading">
+        <h3>{copy.gameLog}</h3>
+        <SegmentedFilter
+          label={copy.gameLogDiscipline}
+          value={selectedDiscipline}
+          change={selectDiscipline}
+          options={[
+            {
+              value: 'hitting',
+              label: copy.hittingStats,
+              disabled: availability !== undefined && !availability.hitting,
+            },
+            {
+              value: 'pitching',
+              label: copy.pitchingStats,
+              disabled: availability !== undefined && !availability.pitching,
+            },
+          ]}
+        />
+      </div>
+      {result.status === 'loading' && <LoadingStatus>{copy.loadingGameLog}</LoadingStatus>}
+      {result.status === 'error' && <ReadError message={copy.gameLogError} retry={retry} />}
+      {result.status === 'ready' &&
+        (entries.length ? (
+          <div className="player-game-log-scroll">
+            {selectedDiscipline === 'hitting' ? (
+              <HittingGameLog entries={log?.hitting ?? []} mode={log?.mode} />
+            ) : (
+              <PitchingGameLog entries={log?.pitching ?? []} mode={log?.mode} />
+            )}
+          </div>
+        ) : (
+          <p>{copy.noGameLogs}</p>
+        ))}
     </section>
   );
+}
+
+function HittingGameLog({
+  entries,
+  mode,
+}: {
+  entries: readonly PlayerHittingGameLog[];
+  mode: PlayerGameLog['mode'] | undefined;
+}) {
+  const columns = gameBattingColumns(entries);
+  return (
+    <StatTable label={`${copy.hittingStats} ${copy.gameLog}`} name={copy.gameDay} columns={columns}>
+      {entries.map((entry) => (
+        <tr key={entry.gameId}>
+          <th scope="row">
+            {gameLogDayLabel(mode, entry.day, entry.scheduledAt, entry.homeTimeZone)}
+          </th>
+          {gameBattingCells(entry, columns)}
+        </tr>
+      ))}
+    </StatTable>
+  );
+}
+
+function PitchingGameLog({
+  entries,
+  mode,
+}: {
+  entries: readonly PlayerPitchingGameLog[];
+  mode: PlayerGameLog['mode'] | undefined;
+}) {
+  const columns = gamePitchingColumns(entries);
+  return (
+    <StatTable
+      label={`${copy.pitchingStats} ${copy.gameLog}`}
+      name={copy.gameDay}
+      columns={columns}
+    >
+      {entries.map((entry) => (
+        <tr key={entry.gameId}>
+          <th scope="row">
+            {gameLogDayLabel(mode, entry.day, entry.scheduledAt, entry.homeTimeZone)}
+          </th>
+          {gamePitchingCells(entry, columns)}
+        </tr>
+      ))}
+    </StatTable>
+  );
+}
+
+function gameBattingColumns(entries: readonly PlayerHittingGameLog[]) {
+  const optionalFields = {
+    plateAppearances: 'plateAppearances',
+    doubles: 'doubles',
+    triples: 'triples',
+    intentionalWalks: 'intentionalWalks',
+    hitByPitch: 'hitByPitch',
+    sacrificeBunts: 'sacrificeBunts',
+    sacrificeFlies: 'sacrificeFlies',
+    groundedIntoDoublePlay: 'groundedIntoDoublePlay',
+    stolenBases: 'stolenBases',
+    caughtStealing: 'caughtStealing',
+    totalBases: 'totalBases',
+  } as const;
+  if (!entries.length) return [...gameLogBaseBattingColumns];
+  return battingColumns.filter((column) => {
+    if (gameLogBaseBattingColumns.some((required) => required === column)) return true;
+    if (column === 'onBase')
+      return entries.every(({ line }) => line.hitByPitch !== null && line.sacrificeFlies !== null);
+    if (column === 'slugging') return entries.every(({ line }) => line.totalBases !== null);
+    if (column === 'ops')
+      return entries.every(
+        ({ line }) =>
+          line.totalBases !== null && line.hitByPitch !== null && line.sacrificeFlies !== null,
+      );
+    const field = optionalFields[column as keyof typeof optionalFields];
+    return field ? entries.every(({ line }) => line[field] != null) : false;
+  });
+}
+
+function gameBattingCells(
+  entry: PlayerHittingGameLog,
+  columns: readonly (typeof battingColumns)[number][],
+) {
+  const line = entry.line;
+  const toDate = entry.seasonToDate;
+  const values: Record<string, ReactNode> = {
+    team: entry.team.abbreviation,
+    games: line.games,
+    plateAppearances: line.plateAppearances,
+    atBats: line.atBats,
+    runs: line.runs,
+    hits: line.hits,
+    doubles: line.doubles,
+    triples: line.triples,
+    homeRuns: line.homeRuns,
+    runsBattedIn: line.runsBattedIn,
+    walks: line.walks,
+    intentionalWalks: line.intentionalWalks,
+    strikeouts: line.strikeouts,
+    hitByPitch: line.hitByPitch,
+    sacrificeBunts: line.sacrificeBunts,
+    sacrificeFlies: line.sacrificeFlies,
+    groundedIntoDoublePlay: line.groundedIntoDoublePlay,
+    stolenBases: line.stolenBases,
+    caughtStealing: line.caughtStealing,
+    totalBases: line.totalBases,
+    average: rate(battingAverage(toDate)),
+    onBase: rate(onBasePercentage(toDate)),
+    slugging: rate(sluggingPercentage(toDate.totalBases, toDate.atBats)),
+    ops: rate(onBasePlusSlugging(toDate, toDate.totalBases)),
+  };
+  return columns.map((column) => <td key={column}>{values[column] ?? '–'}</td>);
+}
+
+function gamePitchingColumns(entries: readonly PlayerPitchingGameLog[]) {
+  const optionalFields = {
+    earnedRuns: 'earnedRuns',
+    homeRunsAllowed: 'homeRunsAllowed',
+    hitBatters: 'hitBatters',
+    battersFaced: 'battersFaced',
+    pitches: 'pitches',
+    strikes: 'strikes',
+    groundOuts: 'groundOuts',
+    airOuts: 'airOuts',
+    wildPitches: 'wildPitches',
+    balks: 'balks',
+    pickoffs: 'pickoffs',
+  } as const;
+  if (!entries.length) return [...gameLogBasePitchingColumns];
+  return pitchingColumns.filter((column) => {
+    if (gameLogBasePitchingColumns.some((required) => required === column)) return true;
+    if (column === 'wins' || column === 'losses' || column === 'saves' || column === 'holds')
+      return entries.every(
+        ({ pitchingRecord, pitchingRecordPartial }) =>
+          pitchingRecord !== undefined && !pitchingRecordPartial,
+      );
+    if (column === 'era') return entries.every(({ line }) => line.earnedRuns !== null);
+    const field = optionalFields[column as keyof typeof optionalFields];
+    return field ? entries.every(({ line }) => line[field] != null) : false;
+  });
+}
+
+function gamePitchingCells(
+  entry: PlayerPitchingGameLog,
+  columns: readonly (typeof pitchingColumns)[number][],
+) {
+  const line = entry.line;
+  const toDate = entry.seasonToDate;
+  const record = entry.pitchingRecordPartial ? undefined : entry.pitchingRecord;
+  const values: Record<string, ReactNode> = {
+    team: entry.team.abbreviation,
+    games: line.appearances,
+    starts: line.starts,
+    wins: record?.wins,
+    losses: record?.losses,
+    saves: record?.saves,
+    holds: record?.holds,
+    inningsPitched: formatInnings(line.outs),
+    hits: line.hits,
+    runs: line.runs,
+    earnedRuns: line.earnedRuns,
+    homeRunsAllowed: line.homeRunsAllowed,
+    walks: line.walks,
+    strikeouts: line.strikeouts,
+    hitBatters: line.hitBatters,
+    battersFaced: line.battersFaced,
+    pitches: line.pitches,
+    strikes: line.strikes,
+    groundOuts: line.groundOuts,
+    airOuts: line.airOuts,
+    wildPitches: line.wildPitches,
+    balks: line.balks,
+    pickoffs: line.pickoffs,
+    whip: whip(toDate)?.toFixed(2),
+    era: earnedRunAverage(toDate)?.toFixed(2),
+  };
+  return columns.map((column) => <td key={column}>{values[column] ?? '–'}</td>);
 }
 
 function BattingHistory({
@@ -207,33 +523,30 @@ function BattingHistory({
   extra: boolean;
 }) {
   return (
-    <section className="league-panel">
-      <h3>{copy.battingStats}</h3>
-      <StatTable
-        label={copy.battingStats}
-        name={copy.seasonColumn}
-        columns={extra ? extraBattingColumns : battingColumns}
-      >
-        {rows.flatMap((row) =>
-          row.batting
-            ? [
-                <tr key={`${row.seasonId}/${row.team.id}`}>
-                  <SeasonCells row={row} />
-                  <BattingCells line={row.batting} extra={extra} />
-                </tr>,
-              ]
-            : [],
-        )}
-        {total ? (
-          <tr>
-            <SeasonCells />
-            <BattingCells line={total} extra={extra} />
-          </tr>
-        ) : (
-          <EmptyRow columns={(extra ? extraBattingColumns : battingColumns).length} />
-        )}
-      </StatTable>
-    </section>
+    <StatTable
+      label={copy.battingStats}
+      name={copy.seasonColumn}
+      columns={extra ? extraBattingColumns : battingColumns}
+    >
+      {rows.flatMap((row) =>
+        row.batting
+          ? [
+              <tr key={`${row.seasonId}/${row.team.id}`}>
+                <SeasonCells row={row} />
+                <BattingCells line={row.batting} extra={extra} />
+              </tr>,
+            ]
+          : [],
+      )}
+      {total ? (
+        <tr>
+          <SeasonCells />
+          <BattingCells line={total} extra={extra} />
+        </tr>
+      ) : (
+        <EmptyRow columns={(extra ? extraBattingColumns : battingColumns).length} />
+      )}
+    </StatTable>
   );
 }
 
@@ -288,33 +601,30 @@ function PitchingHistory({
   extra: boolean;
 }) {
   return (
-    <section className="league-panel">
-      <h3>{copy.pitchingStats}</h3>
-      <StatTable
-        label={copy.pitchingStats}
-        name={copy.seasonColumn}
-        columns={extra ? extraPitchingColumns : pitchingColumns}
-      >
-        {rows.flatMap((row) =>
-          row.pitching
-            ? [
-                <tr key={`${row.seasonId}/${row.team.id}`}>
-                  <SeasonCells row={row} />
-                  <PitchingCells line={row.pitching} record={row.pitchingRecord} extra={extra} />
-                </tr>,
-              ]
-            : [],
-        )}
-        {total.pitching ? (
-          <tr>
-            <SeasonCells />
-            <PitchingCells line={total.pitching} record={total.pitchingRecord} extra={extra} />
-          </tr>
-        ) : (
-          <EmptyRow columns={(extra ? extraPitchingColumns : pitchingColumns).length} />
-        )}
-      </StatTable>
-    </section>
+    <StatTable
+      label={copy.pitchingStats}
+      name={copy.seasonColumn}
+      columns={extra ? extraPitchingColumns : pitchingColumns}
+    >
+      {rows.flatMap((row) =>
+        row.pitching
+          ? [
+              <tr key={`${row.seasonId}/${row.team.id}`}>
+                <SeasonCells row={row} />
+                <PitchingCells line={row.pitching} record={row.pitchingRecord} extra={extra} />
+              </tr>,
+            ]
+          : [],
+      )}
+      {total.pitching ? (
+        <tr>
+          <SeasonCells />
+          <PitchingCells line={total.pitching} record={total.pitchingRecord} extra={extra} />
+        </tr>
+      ) : (
+        <EmptyRow columns={(extra ? extraPitchingColumns : pitchingColumns).length} />
+      )}
+    </StatTable>
   );
 }
 
@@ -380,19 +690,12 @@ function FieldingHistory({
   total: CareerTotals;
 }) {
   return (
-    <section className="league-panel">
-      <h3>{copy.fieldingStats}</h3>
-      <StatTable label={copy.fieldingStats} name={copy.seasonColumn} columns={fieldingColumns}>
-        {rows.map((row) => (
-          <FieldingRows key={`${row.seasonId}/${row.team.id}`} row={row} line={row} />
-        ))}
-        {rows.length ? (
-          <FieldingRows line={total} />
-        ) : (
-          <EmptyRow columns={fieldingColumns.length} />
-        )}
-      </StatTable>
-    </section>
+    <StatTable label={copy.fieldingStats} name={copy.seasonColumn} columns={fieldingColumns}>
+      {rows.map((row) => (
+        <FieldingRows key={`${row.seasonId}/${row.team.id}`} row={row} line={row} />
+      ))}
+      {rows.length ? <FieldingRows line={total} /> : <EmptyRow columns={fieldingColumns.length} />}
+    </StatTable>
   );
 }
 
@@ -428,6 +731,8 @@ function FieldingRows({ row, line }: { row?: CareerSeasonStats; line: CareerTota
 }
 
 function FieldingCells({ line: f }: { line: SeasonFielding }) {
+  if (f.position === 'DH')
+    return cells([f.position, f.games, f.starts, '-', '-', '-', '-', '-', '-', '-', '-']);
   const chances = f.putouts + f.assists + f.errors;
   const percentage = chances ? (f.putouts + f.assists) / chances : null;
   return cells([

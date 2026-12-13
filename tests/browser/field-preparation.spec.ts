@@ -5,6 +5,42 @@ import { createPlayback } from '#server/games/playback';
 import { plateAppearanceLabel } from '#copy/en/baseball/baseball';
 import { gamePlayers } from '#helpers/game-players';
 
+test('field notices stay for five seconds and fade out', async ({ page }) => {
+  const start = new Date('2026-12-07T12:00:00Z');
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(start);
+  const snapshot = createPlayback({
+    fixture: exhibitionFixture,
+    pitchers: exhibitionPitching,
+    tuning: exhibitionTuning,
+    engine: 1,
+  }).snapshot();
+  await page.route('**/api/exhibition*', (route) =>
+    route.fulfill({
+      json: { snapshot, cursor: 0, events: [], fieldInactiveDelayMs: 0, fieldResumeInMs: 0 },
+    }),
+  );
+  await page.goto('/exhibition');
+  await expect(page.locator('.diamond')).toBeVisible();
+  await page.clock.runFor(1);
+  const notice = page
+    .getByRole('status', { name: 'Play result on the field' })
+    .locator('.ui-toast-content');
+  await expect(notice).toContainText(`Now batting: ${exhibitionFixture.away.lineup[0].name}`);
+  await expect(notice).toHaveCSS('animation-name', 'field-toast-in, field-toast-fade');
+  await expect(notice).toHaveCSS('animation-delay', '0s, 4.5s');
+  await expect(notice).toHaveCSS('animation-duration', '0.25s, 0.5s');
+  await page.clock.runFor(4999);
+  await expect(notice).toHaveCount(1);
+  await page.clock.runFor(1);
+  await expect(notice).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  await expect(page.locator('.diamond')).toBeVisible();
+  await page.clock.runFor(1);
+  await expect(notice).toHaveCSS('animation-name', 'none');
+});
+
 test('warmup has no actors, restores color one second early, and announces the incoming batter', async ({
   page,
 }) => {

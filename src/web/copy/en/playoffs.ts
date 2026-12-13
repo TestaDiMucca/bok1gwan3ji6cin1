@@ -49,5 +49,7 @@ export const playoffCopy = {
   tournamentError: 'The tournament could not be loaded.',
   tournamentStopped: 'The tournament stopped unexpectedly.',
   tournamentComplete: 'Tournament complete',
+  resetTournament: 'New tournament',
+  selectSeed: (seed: number) => `Team for seed ${seed}`,
   tournamentGame: 'Exhibition tournament game',
 } as const;

@@ -47,11 +47,14 @@ test('directory switches context and keeps cross-league links and team-local tim
     season: { ...continental.season, mode: 'real-time' },
   } satisfies LeagueOverview;
   const leagues: LeagueDirectoryEntry[] = [continental, coastal].map(
-    ({ id, accent, name, divisions, season }) => ({
+    ({ id, accent, classification, name, divisions, season }) => ({
       id,
       name,
       accent,
+      classification,
       clubCount: divisions.flatMap(({ teams }) => teams).length,
+      currentSlate: season.progress?.slate ?? 1,
+      seasonCount: season.number,
       season,
     }),
   );

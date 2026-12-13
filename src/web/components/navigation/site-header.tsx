@@ -75,13 +75,6 @@ export function SiteHeader({
             </Link>
             <Link
               className="site-utility"
-              to="/players"
-              aria-current={pageCurrent(pathname, '/players')}
-            >
-              {copy.players}
-            </Link>
-            <Link
-              className="site-utility"
               to="/teams"
               aria-current={pageCurrent(pathname, '/teams')}
             >
@@ -89,10 +82,17 @@ export function SiteHeader({
             </Link>
             <Link
               className="site-utility"
-              to="/world"
-              aria-current={pageCurrent(pathname, '/world')}
+              to="/scores"
+              aria-current={pageCurrent(pathname, '/scores')}
             >
-              {managementCopy.world}
+              {copy.scores}
+            </Link>
+            <Link
+              className="site-utility"
+              to="/players"
+              aria-current={pageCurrent(pathname, '/players')}
+            >
+              {copy.players}
             </Link>
             <Link
               className="site-utility"
@@ -100,6 +100,13 @@ export function SiteHeader({
               aria-current={pageCurrent(pathname, '/stats')}
             >
               {statsCopy.title}
+            </Link>
+            <Link
+              className="site-utility"
+              to="/world"
+              aria-current={pageCurrent(pathname, '/world')}
+            >
+              {managementCopy.world}
             </Link>
             <SiteMenu
               label={copy.moreMenu}

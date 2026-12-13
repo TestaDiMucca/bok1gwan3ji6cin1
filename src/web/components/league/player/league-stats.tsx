@@ -1,5 +1,6 @@
 import { Link, useSearchParams } from 'react-router';
 import { playoffSchedulePath, teamPath } from '#api/league-path';
+import { IdentityMark } from '#components/portraits/appearance';
 import { leagueCopy as copy } from '#copy/en/league';
 import { playoffCopy } from '#copy/en/playoffs';
 import type { ClubStanding, DivisionStandings, TeamSeasonForm } from '#models/league/league-stats';
@@ -133,7 +134,13 @@ export function StandingsTables({
                   }
                 >
                   <th scope="row">
-                    <Link to={teamPath(team, leagueId)}>{team.name}</Link>
+                    <Link
+                      to={teamPath(team, leagueId)}
+                      className={team.logoId ? 'schedule-club-mark' : undefined}
+                    >
+                      {team.logoId && <IdentityMark kind="club" identity={team} />}
+                      {team.name}
+                    </Link>
                   </th>
                   <td>{wins}</td>
                   <td>{losses}</td>

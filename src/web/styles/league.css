@@ -65,6 +65,9 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-md);
 }
+.league-leaders-full-stats {
+  margin-inline-start: auto;
+}
 .league-section-title {
   margin-bottom: var(--space-md);
 }
@@ -120,6 +123,21 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-sm);
+}
+
+.player-profile-summary-row {
+  display: grid;
+  grid-template-columns: minmax(17rem, 0.9fr) minmax(0, 1.4fr);
+  align-items: start;
+  gap: var(--space-lg);
+}
+.player-profile-summary-row .player-bio {
+  margin-block-start: 0;
+}
+@media (max-width: 40rem) {
+  .player-profile-summary-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .player-bio {
@@ -382,6 +400,16 @@
 .league-slate-count {
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
+}
+
+.scores-league-heading h2 {
+  margin: 0;
+  font-size: var(--font-size-subheading);
+}
+.scores-see-all {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-start: var(--space-sm);
 }
 
 .slate-games {
@@ -693,6 +721,14 @@
 .season-stats td {
   white-space: nowrap;
 }
+.player-career .season-stats tbody :is(th, td) {
+  white-space: nowrap;
+}
+.player-career .season-stats tbody th[scope='row'] {
+  max-inline-size: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .season-stats .wild-card-cutoff > * {
   border-bottom: 1px dashed var(--border-table);
 }
@@ -714,6 +750,38 @@
 }
 .player-career .season-stats [colspan] {
   text-align: start;
+}
+.player-career-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-sm) var(--space-md);
+}
+.player-career-panel-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-sm) var(--space-md);
+}
+
+.player-game-log {
+  margin-top: var(--space-md);
+}
+
+.player-game-log-scroll {
+  margin-block-start: var(--space-md);
+}
+.player-game-log-scroll .table-scroll {
+  max-block-size: 24rem;
+  overflow: auto;
+}
+.player-game-log-scroll .season-stats thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--card);
 }
 .league-panel > .league-rate-note {
   margin-block: var(--space-sm) 0;
@@ -894,8 +962,8 @@
 .league-directory-card h2 {
   padding-inline-end: 5rem;
 }
-.league-context-heading h1.portrait-identity {
-  align-items: end;
+.league-context-heading .entity-title-row > h1.portrait-identity {
+  align-items: center;
 }
 .league-context-heading h1 .league-class-badge {
   padding-block-end: 0.15em;

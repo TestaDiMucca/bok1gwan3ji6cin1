@@ -2,18 +2,26 @@ import { advanceLabel, playLabel } from '#copy/en/baseball/baseball';
 import { gamePlayers } from '#helpers/game-players';
 import { exhibitionCopy as copy, scoreCopy } from '#copy/en/exhibition';
 import type { ExhibitionFixture } from '#models/exhibition';
+import { modeledContactDistanceFeet } from '#helpers/parks/geometry';
+import type { FrozenParkContext } from '#models/park';
 import type { GamePitchEvent, PlateAppearanceEvent } from '#models/game-result';
 import { InningTag } from './inning-tag.tsx';
 
 interface BallInPlayProps {
   event: GamePitchEvent | null;
   teams: Pick<ExhibitionFixture, 'away' | 'home'>;
+  parkContext?: FrozenParkContext;
   stale: boolean;
 }
 
-export function BallInPlay({ event, teams, stale }: BallInPlayProps) {
+export function BallInPlay({ event, teams, parkContext, stale }: BallInPlayProps) {
   const play = event?.play;
   const angle = play?.contact?.launchAngle;
+  const contact = event?.contact;
+  const distance =
+    contact && (contact.kind === 'flyBall' || contact.kind === 'lineDrive')
+      ? Math.round(modeledContactDistanceFeet(contact, parkContext))
+      : undefined;
   const runs = play?.scoredPlayerIds.length;
 
   return (
@@ -25,6 +33,10 @@ export function BallInPlay({ event, teams, stale }: BallInPlayProps) {
         <div>
           <dt>{copy.launchAngle}</dt>
           <dd>{angle === undefined ? copy.missing : <>{angle}°</>}</dd>
+        </div>
+        <div>
+          <dt>{copy.projectedDistance}</dt>
+          <dd>{distance === undefined ? copy.missing : copy.feet(distance)}</dd>
         </div>
         <div>
           <dt>{copy.runsScored}</dt>
