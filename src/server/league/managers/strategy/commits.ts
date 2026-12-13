@@ -83,7 +83,10 @@ export function commitManagerStrategy(
     );
   }
 }
-function completedPlan(strategy: FrozenManagerStrategy, countsStats: boolean): ManagerWorkingPlan {
+export function completedPlan(
+  strategy: FrozenManagerStrategy,
+  countsStats: boolean,
+): ManagerWorkingPlan {
   const plan = strategy.plan,
     games = plan.completedGames + 1;
   const changedAt = { ...plan.changedAt };

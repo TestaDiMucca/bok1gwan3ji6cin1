@@ -32,13 +32,17 @@ import type { ScorerVersion } from '#simulation/scoring/score-game';
 import { readInjuredList } from '#server/league/workload/injured-list';
 import { readTemporaryEvents } from '#server/temporary-events/repository';
 import type { TemporaryEvent } from '#models/temporary-event';
+import type { RosterMoveMetadata } from '#models/temporary-event';
 import { insertRosterPlayers } from '#server/seeding/players/store-roster';
 import { ensureCity } from '#server/management/world/world';
 import { parkForTeam } from '#server/cities/parks/repository';
 import { inTransaction } from '#server/storage/database';
 import { displayPlayerName } from '#server/players/display-name';
+import { rosterMoveMetadata } from '#server/players/roster-movement';
 import { readProgress } from './clock-repository.ts';
 import { readRecords } from '#server/league/stats/stats-repository';
+import { reconcilePlan } from '#simulation/decisions/managers/strategy/state';
+import type { ManagerWorkingPlan } from '#models/league/manager-strategy';
 import {
   readTeamGames,
   calendarRecords,
@@ -232,6 +236,7 @@ export function readLeagueDirectory(
   worldPaused = false,
 ): LeagueDirectoryEntry[] {
   const count = database.prepare('SELECT count(*) AS clubs FROM season_clubs WHERE season_id = ?');
+  const seasonCount = database.prepare('SELECT count(*) AS count FROM seasons WHERE league_id = ?');
   return readCurrentSeasons(database).map((season) => {
     const progress = seasonProgress(database, season.id, now);
     const regular = regularScheduleLength(database, season.id);
@@ -245,6 +250,8 @@ export function readLeagueDirectory(
       classification: season.classification,
       motto: season.motto,
       clubCount: Number(count.get(season.id)?.clubs),
+      currentSlate: progress.slate,
+      seasonCount: Number(seasonCount.get(season.leagueId)?.count),
       season: {
         number: season.number,
         displayName,
@@ -371,8 +378,18 @@ export function readTeam(
     : roster;
   const seasonStats = rosterSeasonSummaries(database, season.id);
   const manager = readSeasonManager(database, season.id, id);
+  const displayRoster = applyManagerWorkingOrder(
+    database,
+    season.id,
+    manager,
+    selectedRoster,
+    historical,
+  );
+  const rosterMovements = historical
+    ? new Map<string, RosterMoveMetadata>()
+    : primaryOrderMovements(roster, displayRoster);
   return {
-    ...selectedRoster,
+    ...displayRoster,
     divisionName: division.name,
     team: {
       ...roster.team,
@@ -389,27 +406,82 @@ export function readTeam(
           ...player,
           ...playerTemporaryEventFields(temporaryEvents, player.id),
         })),
-    lineup: selectedRoster.lineup.map((player) => ({
+    lineup: displayRoster.lineup.map((player) => ({
       ...displayPlayerName(player),
       ...playerTemporaryEventFields(temporaryEvents, player.id),
+      ...rosterMovementFields(rosterMovements, player.id),
       seasonStats: seasonStats.get(player.id)?.batting,
     })),
-    bench: selectedRoster.bench.map((player) => ({
+    bench: displayRoster.bench.map((player) => ({
       ...displayPlayerName(player),
       ...playerTemporaryEventFields(temporaryEvents, player.id),
+      ...rosterMovementFields(rosterMovements, player.id),
       seasonStats: seasonStats.get(player.id)?.batting,
     })),
-    rotation: selectedRoster.rotation.map((player) => ({
+    rotation: displayRoster.rotation.map((player) => ({
       ...displayPlayerName(player),
       ...playerTemporaryEventFields(temporaryEvents, player.id),
+      ...rosterMovementFields(rosterMovements, player.id),
       seasonStats: seasonStats.get(player.id)?.pitching,
     })),
-    bullpen: selectedRoster.bullpen.map((player) => ({
+    bullpen: displayRoster.bullpen.map((player) => ({
       ...displayPlayerName(player),
       ...playerTemporaryEventFields(temporaryEvents, player.id),
+      ...rosterMovementFields(rosterMovements, player.id),
       seasonStats: seasonStats.get(player.id)?.pitching,
     })),
     ...teamSchedule(database, season, id),
+  };
+}
+
+function applyManagerWorkingOrder<
+  T extends Pick<LeagueTeamDetail, 'team' | 'lineup' | 'bench' | 'rotation' | 'bullpen'>,
+>(
+  database: DatabaseSync,
+  seasonId: string,
+  manager: ReturnType<typeof readSeasonManager>,
+  roster: T,
+  historical: boolean,
+): T {
+  if (historical) return roster;
+  const row = database
+    .prepare('SELECT plan FROM manager_working_plans WHERE season_id=? AND team_id=?')
+    .get(seasonId, roster.team.id) as { plan: string } | undefined;
+  if (!row) return roster;
+  const plan = reconcilePlan(JSON.parse(row.plan) as ManagerWorkingPlan, {
+    lineup: roster.lineup.map(({ id, position }) => ({ id, position })),
+    rotation: roster.rotation.map(({ id }) => id),
+    pool: [...roster.lineup, ...roster.bench],
+    managerId: manager?.id ?? null,
+    managerRevision: manager?.revision ?? 0,
+  });
+  const batters = new Map([...roster.lineup, ...roster.bench].map((player) => [player.id, player]));
+  const pitchers = new Map(
+    [...roster.rotation, ...roster.bullpen].map((player) => [player.id, player]),
+  );
+  const lineup = plan.lineup.flatMap(({ id, position }) => {
+    const player = batters.get(id);
+    return player ? [{ ...player, position }] : [];
+  });
+  const rotation = plan.rotation.flatMap((id) => {
+    const pitcher = pitchers.get(id);
+    return pitcher ? [pitcher] : [];
+  });
+  if (
+    lineup.length !== roster.lineup.length ||
+    new Set(lineup.map(({ id }) => id)).size !== lineup.length ||
+    rotation.length !== roster.rotation.length ||
+    new Set(rotation.map(({ id }) => id)).size !== rotation.length
+  )
+    return roster;
+  const lineupIds = new Set(lineup.map(({ id }) => id));
+  const rotationIds = new Set(rotation.map(({ id }) => id));
+  return {
+    ...roster,
+    lineup,
+    bench: [...roster.lineup, ...roster.bench].filter(({ id }) => !lineupIds.has(id)),
+    rotation,
+    bullpen: [...roster.rotation, ...roster.bullpen].filter(({ id }) => !rotationIds.has(id)),
   };
 }
 
@@ -425,6 +497,38 @@ function teamTemporaryEvents(
 function playerTemporaryEventFields(events: Map<string, TemporaryEvent[]>, playerId: string) {
   const temporaryEvents = events.get(playerId);
   return temporaryEvents?.length ? { temporaryEvents } : {};
+}
+
+function primaryOrderMovements(
+  roster: Pick<LeagueTeamDetail, 'lineup' | 'bench' | 'rotation' | 'bullpen'>,
+  working: Pick<LeagueTeamDetail, 'lineup' | 'bench' | 'rotation' | 'bullpen'>,
+) {
+  const slots = new Map<string, { role: 'batter' | 'pitcher'; slot: number }>();
+  roster.lineup.forEach(({ id }, index) => slots.set(id, { role: 'batter', slot: index + 1 }));
+  roster.bench.forEach(({ id }, index) => slots.set(id, { role: 'batter', slot: 10 + index }));
+  roster.rotation.forEach(({ id }, index) => slots.set(id, { role: 'pitcher', slot: index + 1 }));
+  roster.bullpen.forEach(({ id }, index) => slots.set(id, { role: 'pitcher', slot: 6 + index }));
+
+  const movements = new Map<string, RosterMoveMetadata>();
+  for (const [players, section, role, offset] of [
+    [working.lineup, 'lineup', 'batter', 0],
+    [working.bench, 'bench', 'batter', 9],
+    [working.rotation, 'rotation', 'pitcher', 0],
+    [working.bullpen, 'bullpen', 'pitcher', 5],
+  ] as const) {
+    players.forEach(({ id }, index) => {
+      const previous = slots.get(id);
+      if (!previous || previous.role !== role) return;
+      const movement = rosterMoveMetadata(role, previous.slot, offset + index + 1);
+      if (movement?.toSection === section) movements.set(id, movement);
+    });
+  }
+  return movements;
+}
+
+function rosterMovementFields(movements: Map<string, RosterMoveMetadata>, playerId: string) {
+  const rosterMovement = movements.get(playerId);
+  return rosterMovement ? { rosterMovement } : {};
 }
 
 function teamSchedule(database: DatabaseSync, season: StoredSeason, id: string) {
@@ -480,6 +584,7 @@ export function provisionStandaloneLeague(database: DatabaseSync, options: Leagu
   const league = generateLeague({
     ...calendar,
     originFor: originGenerator(database, calendar.seed),
+    reservedAbbreviations: existingTeamAbbreviations(database),
   });
   insertLeague(database, league);
   publishRegularSchedule(database, readSeason(database, league.id)!, league.divisions);
@@ -518,8 +623,22 @@ export function initializeInterleague(
       );
     initializeWorldCities(database, calendar.seed);
     const originFor = originGenerator(database, calendar.seed);
-    const continental = generateLeague({ ...calendar, originFor, league: 'continental' });
-    const coastal = generateLeague({ ...calendar, originFor, league: 'coastal' });
+    const reservedAbbreviations = existingTeamAbbreviations(database);
+    const continental = generateLeague({
+      ...calendar,
+      originFor,
+      league: 'continental',
+      reservedAbbreviations,
+    });
+    const coastal = generateLeague({
+      ...calendar,
+      originFor,
+      league: 'coastal',
+      reservedAbbreviations: [
+        ...reservedAbbreviations,
+        ...continental.rosters.map(({ team }) => team.abbreviation),
+      ],
+    });
     insertLeague(database, continental);
     insertLeague(database, coastal);
     publishInterleague(
@@ -529,6 +648,13 @@ export function initializeInterleague(
     );
     return { created: true, leagues: [continental.name, coastal.name] };
   });
+}
+
+function existingTeamAbbreviations(database: DatabaseSync) {
+  return database
+    .prepare('SELECT abbreviation FROM teams')
+    .all()
+    .map(({ abbreviation }) => String(abbreviation));
 }
 
 function insertLeague(database: DatabaseSync, league: LeagueSeed): void {

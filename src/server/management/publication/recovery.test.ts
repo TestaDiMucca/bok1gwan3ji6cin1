@@ -29,6 +29,11 @@ it('resumes a persisted confirmed catch-up through the normal writer and stops a
     const cutoff = Number(
       db.prepare('SELECT min(scheduled_at) AS time FROM scheduled_games').get()!.time,
     );
+    const expectedResults = Number(
+      db
+        .prepare('SELECT count(*) AS n FROM scheduled_games WHERE season_id=? AND scheduled_at<=?')
+        .get('continental-1', cutoff)!.n,
+    );
     retractSeason(db, 'continental', 'continental-1', cutoff);
     inTransaction(db, () =>
       applyPublicationWrite(db, {
@@ -57,7 +62,9 @@ it('resumes a persisted confirmed catch-up through the normal writer and stops a
     await expect
       .poll(() => readPublication(db, 'continental')?.state, { timeout: 15000 })
       .toBe('published');
-    expect(db.prepare('SELECT count(*) AS n FROM league_game_results').get()!.n).toBe(5);
+    expect(db.prepare('SELECT count(*) AS n FROM league_game_results').get()!.n).toBe(
+      expectedResults,
+    );
     expect(db.prepare('SELECT count(*) AS n FROM league_catch_up').get()!.n).toBe(0);
     expect(
       db
@@ -70,7 +77,9 @@ it('resumes a persisted confirmed catch-up through the normal writer and stops a
     app = buildApp(options);
     await app.ready();
     await sleep(300);
-    expect(db.prepare('SELECT count(*) AS n FROM league_game_results').get()!.n).toBe(5);
+    expect(db.prepare('SELECT count(*) AS n FROM league_game_results').get()!.n).toBe(
+      expectedResults,
+    );
   } finally {
     await app?.close();
     db.close();

@@ -19,6 +19,7 @@ export function startScrubRunner(
   writer: Writer,
   pacing: ScrubPacing,
   onError: (error: unknown) => void,
+  onInfo: (fields: Record<string, unknown>, message: string) => void = () => {},
 ) {
   const abort = new AbortController();
   const wait = (ms: number) =>
@@ -32,9 +33,16 @@ export function startScrubRunner(
         if (game?.snapshot.status === 'playing') await play(game);
         else if (game && !game.applied)
           await writer.write([{ scrub: { kind: 'finalize', id: game.id } }]);
-        else if (latestSlot(readScrubSettings(db), pacing.now()))
+        else if (latestSlot(readScrubSettings(db), pacing.now())) {
+          const previousId = game?.id;
           await writer.write([{ scrub: { kind: 'claim', now: pacing.now() } }]);
-        else if (lineupPreparationNeeded(db, readScrubSettings(db), pacing.now()))
+          const claimed = readScrubGame(db);
+          if (claimed?.snapshot.status === 'playing' && claimed.id !== previousId)
+            onInfo(
+              { job: 'scrub-game', event: 'started', gameId: claimed.id },
+              'Scrub game started.',
+            );
+        } else if (lineupPreparationNeeded(db, readScrubSettings(db), pacing.now()))
           await writer.write([{ scrub: { kind: 'prepare', now: pacing.now() } }]);
         else await wait(250);
         failed = false;
@@ -78,6 +86,11 @@ export function startScrubRunner(
         await writer.write([{ scrub: { kind: 'prepare', now: pacing.now() } }]);
       if (snapshot.status === 'playing') await wait(pitchDelay(pacing.pitchMs(), snapshot));
     }
+    if (!abort.signal.aborted && playback.snapshot().status === 'final')
+      onInfo(
+        { job: 'scrub-game', event: 'completed', gameId: saved.id, cursor },
+        'Scrub game completed.',
+      );
   }
   return {
     failed: () => failed,

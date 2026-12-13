@@ -15,6 +15,7 @@ import type { ExhibitionScenario } from '#fixtures/exhibition-scenarios';
 import type { ExhibitionSnapshot, ExhibitionUpdate } from '#models/exhibition';
 import type { GameEvent } from '#models/game-result';
 import { createPlayback } from '#server/games/playback';
+import type { FrozenGame } from '#server/games/playback';
 import { pitchDelay } from '#server/games/pacing';
 
 const scenarioReplayPause = 2_200;
@@ -49,6 +50,7 @@ export function createExhibitionSession(
   onError: (error: unknown) => void,
   scenario?: ExhibitionScenario,
   paused: () => boolean = () => false,
+  game?: FrozenGame,
 ) {
   const { base, tuning, engine } = scenarioPlayback(scenario);
   const initialFixture = {
@@ -58,13 +60,11 @@ export function createExhibitionSession(
   };
   const gameModifier =
     !scenario && engine >= 7 ? chooseGameModifier(initialFixture, gameModifierPolicyV2) : undefined;
-  const fixture = gameModifier ? { ...initialFixture, gameModifier } : initialFixture;
-  const playback = createPlayback({
-    fixture,
-    pitchers: exhibitionPitching,
-    tuning,
-    engine,
-  });
+  const fixture =
+    game?.fixture ?? (gameModifier ? { ...initialFixture, gameModifier } : initialFixture);
+  const playback = createPlayback(
+    game ?? { fixture, pitchers: exhibitionPitching, tuning, engine },
+  );
   let snapshot: ExhibitionSnapshot = { ...spectatorFixture(fixture), status: 'waiting' };
   const events: GameEvent[] = [];
   let nextPlayAt: number | undefined;

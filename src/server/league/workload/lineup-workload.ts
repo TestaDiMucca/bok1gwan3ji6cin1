@@ -1,4 +1,8 @@
-import { strategicBatting, recentStrategyBatting } from '#server/league/managers/strategy/workload';
+import {
+  historicalStrategicBatting,
+  strategicBatting,
+  recentStrategyBatting,
+} from '#server/league/managers/strategy/workload';
 import type { DatabaseSync } from 'node:sqlite';
 import { clubPlayerHistories } from '#server/league/workload/history/player-history';
 import type { LineupPlayer } from '#models/exhibition';
@@ -10,7 +14,7 @@ import type {
 } from '#simulation/models/lineup-policy';
 
 const workloadGames = 16;
-const catchingGames = 4;
+export const catchingGames = 4;
 const scheduledBreakMs = 36 * 60 * 60 * 1000;
 
 const clubFinals = `WITH games AS (
@@ -28,6 +32,12 @@ interface RecentCardRow {
   scheduledAt: number | null;
 }
 
+export interface CatcherGames {
+  readonly complete: boolean;
+  /** Catcher outs for the latest games, newest first. */
+  readonly byPlayer: ReadonlyMap<string, readonly number[]>;
+}
+
 export function recentLineupWorkload(
   database: DatabaseSync,
   clubId: string,
@@ -35,6 +45,17 @@ export function recentLineupWorkload(
   realTimeScheduledAt?: number,
   strategy = false,
 ): LineupWorkload {
+  return recentLineupWorkloadWithCatching(database, clubId, seasonId, realTimeScheduledAt, strategy)
+    .workload;
+}
+
+export function recentLineupWorkloadWithCatching(
+  database: DatabaseSync,
+  clubId: string,
+  seasonId: string,
+  realTimeScheduledAt?: number,
+  strategy = false,
+): { workload: LineupWorkload; catcherGames: CatcherGames } {
   const parameters = { $club: clubId, $season: seasonId };
   const rows = database
     .prepare(
@@ -58,12 +79,22 @@ export function recentLineupWorkload(
     ({ lineup }) => new Map(lineup.map(({ id, position }) => [id, position])),
   );
   const recent = new Map<string, RecentLineupWorkload>();
+  const catcherByPlayer = new Map<string, number[]>();
   const catcherBoxes = cards.slice(0, catchingGames);
   const positionalOuts =
     catcherBoxes.length === catchingGames &&
     catcherBoxes.every(({ fielding }) => Array.isArray(fielding));
   for (const id of calls[0]?.keys() ?? []) {
     const positions = calls.map((card) => card.get(id));
+    if (positionalOuts)
+      catcherByPlayer.set(
+        id,
+        catcherBoxes.map(({ fielding }) =>
+          (fielding ?? [])
+            .filter((line) => line.playerId === id && line.position === 'C')
+            .reduce((total, line) => total + line.outs, 0),
+        ),
+      );
     const catcherOuts = positionalOuts
       ? catcherBoxes
           .flatMap(({ fielding }) => fielding ?? [])
@@ -79,6 +110,21 @@ export function recentLineupWorkload(
       ...(catcherOuts !== undefined && { catcherOuts }),
     });
   }
+  if (positionalOuts)
+    for (const id of new Set(
+      catcherBoxes.flatMap(({ fielding }) =>
+        (fielding ?? []).filter((line) => line.position === 'C').map((line) => line.playerId),
+      ),
+    ))
+      if (!catcherByPlayer.has(id))
+        catcherByPlayer.set(
+          id,
+          catcherBoxes.map(({ fielding }) =>
+            (fielding ?? [])
+              .filter((line) => line.playerId === id && line.position === 'C')
+              .reduce((total, line) => total + line.outs, 0),
+          ),
+        );
   const batting = battingWorkload(database, clubId, seasonId, strategy);
   const carried = clubPlayerHistories(database, clubId, seasonId);
   for (const [id, history] of carried) {
@@ -88,6 +134,12 @@ export function recentLineupWorkload(
       catching.length === catchingGames && catching.every((game) => game.catcherOuts !== undefined)
         ? catching.reduce((sum, game) => sum + game.catcherOuts!, 0)
         : undefined;
+    if (catcherOuts !== undefined)
+      catcherByPlayer.set(
+        id,
+        catching.map((game) => game.catcherOuts!),
+      );
+    else catcherByPlayer.delete(id);
     recent.set(id, {
       consecutiveStarts: consecutive(positions, (position) => position !== undefined),
       consecutiveFieldStarts: consecutive(positions, (position) =>
@@ -100,9 +152,8 @@ export function recentLineupWorkload(
   const prior = rows[0]?.scheduledAt;
   const scheduledBreak = hasScheduledBreak(realTimeScheduledAt, prior, carried);
   return {
-    recent,
-    ...batting,
-    ...(scheduledBreak && { scheduledBreak }),
+    workload: { recent, ...batting, ...(scheduledBreak && { scheduledBreak }) },
+    catcherGames: { complete: positionalOuts, byPlayer: catcherByPlayer },
   };
 }
 
@@ -163,6 +214,7 @@ function battingWorkload(
   if (strategy)
     return {
       seasonBatting: strategicBatting(database, clubId, seasonId),
+      historicalBatting: historicalStrategicBatting(database, clubId, seasonId),
       recentBatting: recentStrategyBatting(database, clubId, seasonId),
     };
   return { seasonBatting: readLineupBatting(database, { $club: clubId, $season: seasonId }) };

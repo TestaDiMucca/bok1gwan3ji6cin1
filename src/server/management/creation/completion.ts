@@ -7,6 +7,7 @@ import { cityCanHost } from '#models/league/classification';
 import { inTransaction } from '#server/storage/database';
 import { conflict, invalid, object, validateText } from '#server/management/errors';
 import { randomFor } from '#helpers/generation/selection';
+import { resolveGroupedLocale } from '#helpers/generation/locale-groups';
 import { readCity, readWorld } from '#server/management/world/world';
 import { managedLeague } from '#server/management/leagues/drafts';
 import { readDraft, writeDraft } from '#server/management/leagues/drafts';
@@ -22,10 +23,7 @@ import { readCreation, storeCreation } from './repository.ts';
 import { validateCreation } from './validation.ts';
 import { parkForTeam, readPark, parkInput } from '#server/cities/parks/repository';
 import { generateParkProposal } from '#data/generation/park-venues';
-import {
-  isEligibleIsles,
-  seasonPresetOptions,
-} from '#helpers/league-season-eligibility';
+import { isEligibleIsles, seasonPresetOptions } from '#helpers/league-season-eligibility';
 
 function validateSetup(db: DatabaseSync, config: LeagueCreation) {
   validateText(config.name, 'league name');
@@ -42,7 +40,9 @@ function validateSetup(db: DatabaseSync, config: LeagueCreation) {
     !seasonPresetOptions(sizes, Boolean(config.season.partner)).includes(config.season.preset) ||
     (isles && config.season.mode === 'real-time')
   )
-    invalid('Choose a supported season format for one to four nonempty divisions and 4 to 24 clubs.');
+    invalid(
+      'Choose a supported season format for one to four nonempty divisions and 4 to 24 clubs.',
+    );
   const usedPeople = new Set<string>(),
     usedManagers = new Set<string>(),
     abbreviations = new Set<string>();
@@ -191,7 +191,12 @@ function storeTeam(
     team.jerseyStyle,
     park.id,
   );
-  const generatedManagerId = createClubManagers(db, id, config.seed, config.locale);
+  const generatedManagerId = createClubManagers(
+    db,
+    id,
+    config.seed,
+    resolveGroupedLocale(config.locale, config.seed, `${team.id}/manager-locale`),
+  );
   for (const player of team.players) {
     if (player.kind === 'existing') {
       const source = unsignedPlayer(db, player.playerId);

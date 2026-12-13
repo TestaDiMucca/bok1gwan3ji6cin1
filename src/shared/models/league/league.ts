@@ -6,7 +6,7 @@ import type { ClubUniform } from '#models/artwork';
 import type { BattingSide, TeamLineScore } from '#models/game-result';
 import type { LineupPlayer, Player, Position, ThrowingHand } from '#models/exhibition';
 import type { BatterProfile, PitcherProfile, PitchRepertoire } from '#models/player-profile';
-import type { TemporaryEvent } from '#models/temporary-event';
+import type { RosterMoveMetadata, TemporaryEvent } from '#models/temporary-event';
 
 export type SeasonPreset = 'full' | 'short' | 'quarter';
 export const leaguePresets = ['continental', 'coastal'] as const;
@@ -92,8 +92,13 @@ export interface LeagueOverview {
   };
 }
 
-export interface LeagueDirectoryEntry {
+export interface LeagueSortInfo {
   readonly classification?: LeagueClass;
+  readonly currentSlate: number;
+  readonly seasonCount: number;
+}
+
+export interface LeagueDirectoryEntry extends LeagueSortInfo {
   readonly motto?: string;
   readonly color?: string;
   readonly logoId?: string | null;
@@ -116,6 +121,7 @@ interface NamedPlayer extends Player {
 
 export interface LeagueBatter extends LineupPlayer {
   readonly temporaryEvents?: readonly TemporaryEvent[];
+  readonly rosterMovement?: RosterMoveMetadata;
   readonly seasonStats?: SeasonBatting | null;
   readonly firstName: string;
   readonly lastName: string;
@@ -128,6 +134,7 @@ export interface LeagueBatter extends LineupPlayer {
 }
 
 export interface LeaguePitcher extends NamedPlayer {
+  readonly rosterMovement?: RosterMoveMetadata;
   readonly seasonStats?: SeasonPitching | null;
   readonly throws: ThrowingHand;
   readonly bats?: LineupPlayer['bats'];
@@ -201,6 +208,11 @@ export const slatesPerPage = 3;
 
 export interface LeagueScheduleCalendar {
   readonly games: readonly LeagueScheduledGame[];
+}
+
+export interface LeagueScheduleList {
+  readonly currentSlate: number;
+  readonly slates: readonly LeagueSlate[];
 }
 
 export interface LeagueSeasonFormat {

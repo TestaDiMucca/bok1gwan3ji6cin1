@@ -14,7 +14,7 @@ it('samples positive weights without replacement and never generates imported or
   expect(sampleWeighted(pool, 1, () => 0.95).map(({ id }) => id)).toEqual(['b']);
   expect(interestPool.length).toBeGreaterThanOrEqual(20);
   expect(new Set(interestPool.map(({ rarity }) => rarity))).toEqual(
-    new Set(['veryCommon', 'common', 'rare']),
+    new Set(['veryCommon', 'common', 'rare', 'veryRare']),
   );
   for (let seed = 0; seed < 100; seed++) {
     const values = sampleInterests(
@@ -22,7 +22,7 @@ it('samples positive weights without replacement and never generates imported or
       interestCountWeights,
       randomFor(seed, 'interests'),
     );
-    expect(values.length).toBeLessThanOrEqual(3);
+    expect(values.length).toBeLessThanOrEqual(4);
     expect(new Set(values).size).toBe(values.length);
     expect(
       sampleInterests(interestPool, interestCountWeights, randomFor(seed, 'interests')),

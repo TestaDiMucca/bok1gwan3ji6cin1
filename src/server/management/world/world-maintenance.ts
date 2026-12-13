@@ -8,6 +8,35 @@ import { leaguePresets, type SeasonPreset } from '#models/league/league';
 import { provisionStandaloneLeague, readCurrentSeasons } from '#server/league/repository';
 import { inTransaction } from '#server/storage/database';
 import { conflict, invalid } from '#server/management/errors';
+import { readClock } from '#server/league/clock-repository';
+import {
+  fastForwardLeague,
+  type LeaguePacing,
+  type SimulationLimit,
+} from '#server/league/running/slate-runner';
+
+export async function resetCurrentSeasonsAndReplay(
+  db: DatabaseSync,
+  filename: string,
+  now: number,
+  pacing: Pick<LeaguePacing, 'slatePauseMs' | 'leaguePacing'> = { slatePauseMs: 0 },
+) {
+  const targets = replayTargets(db, now);
+  const reset = resetCurrentSeasons(db, now);
+  let replayTime = now;
+  const replayNow = () => replayTime++;
+  for (const target of targets) {
+    await fastForwardLeague(db, filename, {
+      leagueId: target.leagueId,
+      limit: target.limit,
+      signal: new AbortController().signal,
+      slatePauseMs: pacing.slatePauseMs,
+      leaguePacing: pacing.leaguePacing,
+      now: replayNow,
+    });
+  }
+  return reset;
+}
 
 export function resetCurrentSeasons(db: DatabaseSync, now: number) {
   const seasons = readCurrentSeasons(db).filter(({ schedulePublished }) => schedulePublished);
@@ -65,6 +94,42 @@ export function resetCurrentSeasons(db: DatabaseSync, now: number) {
     ).run(engine, scorerVersion, tuningProfile, now, ...ids);
     return seasons.length;
   });
+}
+
+function replayTargets(db: DatabaseSync, now: number) {
+  const seasons = readCurrentSeasons(db).filter(({ schedulePublished }) => schedulePublished);
+  const grouped = new Set<string>();
+  const targets: { leagueId: string; limit: SimulationLimit }[] = [];
+  for (const season of seasons) {
+    if (grouped.has(season.id)) continue;
+    const partner = season.partnerSeasonId
+      ? seasons.find(({ id }) => id === season.partnerSeasonId)
+      : undefined;
+    if (season.partnerSeasonId && (!partner || partner.partnerSeasonId !== season.id))
+      conflict('The paired seasons do not reference each other.');
+    const group = season.partnerSeasonId ? [season, partner!] : [season];
+    for (const member of group) grouped.add(member.id);
+    if (group.some(({ mode }) => mode !== season.mode))
+      conflict('Paired seasons use different scheduling modes.');
+    const limit =
+      season.mode === 'constant'
+        ? constantReplayLimit(db, group)
+        : ({ kind: 'through-now', instant: now } as const);
+    if (limit) targets.push({ leagueId: season.leagueId, limit });
+  }
+  return targets;
+}
+
+function constantReplayLimit(
+  db: DatabaseSync,
+  seasons: readonly { readonly id: string }[],
+): { readonly kind: 'through-progress'; readonly slate: number } | undefined {
+  const clocks = seasons.map(({ id }) => readClock(db, id));
+  if (clocks.every((clock) => clock === undefined)) return undefined;
+  const slates = clocks.map((clock) => clock?.slate);
+  if (slates.some((slate) => slate === undefined) || new Set(slates).size !== 1)
+    conflict('The paired season clocks disagree.');
+  return { kind: 'through-progress', slate: slates[0]! };
 }
 
 export function reseedLeagues(db: DatabaseSync, seed: number, preset: SeasonPreset) {

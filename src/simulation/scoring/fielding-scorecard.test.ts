@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { exhibitionCoverageTuning } from '#data/simulation/exhibition-tuning';
-import { exhibitionPitching, exhibitionV3Fixture } from '#fixtures/exhibition';
+import { exhibitionFixture, exhibitionPitching, exhibitionV3Fixture } from '#fixtures/exhibition';
 import type {
   ActiveFielders,
   DefensiveTouch,
@@ -10,7 +10,8 @@ import type {
 } from '#models/game-result';
 import { playGame } from '#simulation/game';
 import { playGameV3 } from '#simulation/game-v3';
-import { createFieldingScorecard } from './fielding-scorecard.ts';
+import { createFieldingScorecard, fieldingBoxScore } from './fielding-scorecard.ts';
+import { createScorecard } from './score-game.ts';
 
 const home = {
   P: 'starter',
@@ -67,6 +68,33 @@ function play(
 }
 
 describe('fielding scorecard', () => {
+  it('records designated hitter games and starts without defensive statistics', () => {
+    const starter = exhibitionFixture.home.lineup.find(({ position }) => position === 'DH');
+    if (!starter) throw new Error('The exhibition fixture must include a designated hitter.');
+    const scorecard = createScorecard(exhibitionFixture, 5);
+    const slot = exhibitionFixture.home.lineup.findIndex(({ position }) => position === 'DH');
+    scorecard.enterBatter('home', 'dh-replacement', slot, 'PH');
+    scorecard.enterBatter('home', 'dh-replacement', slot, 'DH');
+    const render = fieldingBoxScore(true, { home, away }, { home: starter.id, away: undefined });
+    const box = render(scorecard.boxScore());
+    expect(box.home.fielding).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ playerId: starter.id, position: 'DH', games: 1, starts: 1 }),
+        expect.objectContaining({
+          playerId: 'dh-replacement',
+          position: 'DH',
+          games: 1,
+          starts: 0,
+          outs: 0,
+          putouts: 0,
+          assists: 0,
+          errors: 0,
+          doublePlays: 0,
+        }),
+      ]),
+    );
+  });
+
   it('credits appearances only on defense and separates the same player’s actual positions and innings', () => {
     const score = createFieldingScorecard({ home, away });
     expect(score.lines('home')).toEqual([]);
@@ -302,7 +330,7 @@ it('adds fielding to the live and final box only when the game enables it', () =
   const carry = v3?.range.ground.firstBaseCarryDistance;
   const first = playGame(fixture, exhibitionPitching, exhibitionCoverageTuning, 7).next();
   if (first.done) throw new Error('Expected a pitch in the new engine.');
-  expect(first.value.boxScore.home.fielding).toHaveLength(9);
+  expect(first.value.boxScore.home.fielding).toHaveLength(10);
   const frames = [
     ...playGameV3(
       fixture,
@@ -326,8 +354,10 @@ it('adds fielding to the live and final box only when the game enables it', () =
       carry,
     ),
   ];
-  expect(frames[0].boxScore.home.fielding).toHaveLength(9);
-  expect(frames[0].boxScore.away.fielding).toEqual([]);
+  expect(frames[0].boxScore.home.fielding).toHaveLength(10);
+  expect(frames[0].boxScore.away.fielding).toEqual([
+    expect.objectContaining({ position: 'DH', games: 1, starts: 1 }),
+  ]);
   expect('fielding' in legacy[0].boxScore.home).toBe(false);
   expect(frames.map(({ event, position, lineScore }) => ({ event, position, lineScore }))).toEqual(
     legacy.map(({ event, position, lineScore }) => ({ event, position, lineScore })),

@@ -7,6 +7,7 @@ import type { openInstallation, WorldStorage } from './installation.ts';
 import { catalogWorlds } from './catalog.ts';
 import { removeWorldFiles } from './deletion.ts';
 import { conflict } from '#server/management/errors';
+import { DebugRequestLogController } from '#server/request-logging';
 import {
   cleanupExpiredTemporaryEvents,
   nightlyCleanupDelay,
@@ -15,6 +16,7 @@ import {
 type Installation = ReturnType<typeof openInstallation>;
 export interface RuntimeOptions {
   logger?: FastifyServerOptions['logger'];
+  debug?: (fields: Record<string, unknown>, message: string) => void;
   pacing?: LeaguePacing;
   maintenanceMode?: boolean;
   exhibitionPitchMs: number;
@@ -31,7 +33,7 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
   >();
   const pending = new Set<string>();
   const now = options.pacing?.now ?? Date.now;
-  let temporaryEventCleanup: ReturnType<typeof setTimeout>;
+  let temporaryEventCleanup: ReturnType<typeof setTimeout> | undefined;
   function phase(id: string, status: string, pausedAt?: number) {
     installation.catalog
       .prepare(
@@ -42,9 +44,31 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
       .prepare('UPDATE worlds SET status=? WHERE id=?')
       .run(status === 'running' ? 'running' : status === 'deleting' ? 'deleting' : 'paused', id);
   }
+  function scheduleTemporaryEventCleanup() {
+    if (temporaryEventCleanup) return;
+    temporaryEventCleanup = setTimeout(() => {
+      for (const runtime of runtimes.values()) {
+        try {
+          const removed = cleanupExpiredTemporaryEvents(runtime.context.database);
+          if (removed > 0)
+            runtime.app.log.info(
+              { job: 'temporary-event-cleanup', worldId: runtime.context.world.id, removed },
+              'Expired temporary events removed.',
+            );
+        } catch (error) {
+          runtime.app.log.error({ err: error }, 'Temporary event cleanup failed.');
+        }
+      }
+      temporaryEventCleanup = undefined;
+      scheduleTemporaryEventCleanup();
+    }, nightlyCleanupDelay());
+    temporaryEventCleanup.unref();
+  }
   async function open(context: WorldStorage) {
-    cleanupExpiredTemporaryEvents(context.database);
-    const child = Fastify({ logger: options.logger ?? false });
+    const child = Fastify({
+      logger: options.logger ?? false,
+      logController: new DebugRequestLogController(),
+    });
     const host = createHostPlayback(
       context.database,
       context.directory,
@@ -53,6 +77,7 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
       (error) => child.log.error(error),
       context.world.status !== 'running',
       options.maintenanceMode,
+      (fields, message) => child.log.info({ worldId: context.world.id, ...fields }, message),
     );
     child.addHook('onClose', async () => {
       await host.close();
@@ -73,25 +98,21 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
         await host.resumeWorld(Number(saved.paused_at));
         phase(context.world.id, 'running');
       }
+      child.log.info(
+        {
+          event: 'opened',
+          worldId: context.world.id,
+          worldName: context.world.name,
+          maintenanceMode: Boolean(options.maintenanceMode),
+        },
+        'World runtime opened.',
+      );
+      scheduleTemporaryEventCleanup();
       return runtime;
     } catch (error) {
       await child.close();
       throw error;
     }
-    function scheduleTemporaryEventCleanup() {
-      temporaryEventCleanup = setTimeout(() => {
-        for (const runtime of runtimes.values()) {
-          try {
-            cleanupExpiredTemporaryEvents(runtime.context.database);
-          } catch (error) {
-            runtime.app.log.error({ err: error }, 'Temporary event cleanup failed.');
-          }
-        }
-        scheduleTemporaryEventCleanup();
-      }, nightlyCleanupDelay());
-      temporaryEventCleanup.unref();
-    }
-    scheduleTemporaryEventCleanup();
   }
   async function exclusive<T>(id: string, work: () => Promise<T>) {
     if (pending.has(id)) conflict('A world operation is already in progress.');
@@ -110,6 +131,7 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
       phase(id, 'pausing', now());
       const at = await runtime.host.pauseWorld();
       phase(id, 'paused', at);
+      runtime.app.log.debug({ event: 'paused', worldId: id }, 'World paused.');
     });
   }
   async function resume(id: string) {
@@ -124,6 +146,7 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
       phase(id, 'resuming', at);
       await runtime.host.resumeWorld(at);
       phase(id, 'running');
+      runtime.app.log.debug({ event: 'resumed', worldId: id }, 'World resumed.');
     });
   }
   async function remove(id: string) {
@@ -138,6 +161,10 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
       installation.release(id);
       await removeWorldFiles(installation.directory, world);
       installation.catalog.prepare('DELETE FROM world_editors WHERE world_id=?').run(id);
+      options.debug?.(
+        { job: 'world-deletion', event: 'completed', worldId: id, worldName: world.name },
+        'World deleted.',
+      );
     });
   }
   return {

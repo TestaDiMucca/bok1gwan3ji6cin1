@@ -22,8 +22,18 @@ import type { HostPlayback } from '#server/league/running/host-playback';
 import { activity } from '#server/management/accounts';
 import { readSeasonManager } from '#server/league/managers/assignments';
 import { readTeamRoster } from '#server/league/repository';
-import { resetManagerWorkingPlan } from '#server/league/managers/strategy/repository';
+import { readSeason } from '#server/league/repository';
+import { readInjuredList } from '#server/league/workload/injured-list';
+import { recentLineupWorkload } from '#server/league/workload/lineup-workload';
+import {
+  prepareManagerStrategy,
+  resetManagerWorkingPlan,
+} from '#server/league/managers/strategy/repository';
+import { readScoutingReport } from '#server/league/scouting/repository';
+import { shuffledManagerPlan } from '#server/league/managers/strategy/shuffle';
 import type { ManagerWorkingPlan } from '#models/league/manager-strategy';
+import { leagueTuningProfiles } from '#data/simulation/league-tuning';
+import { tuningForNewGame } from '#data/simulation/season-engine';
 import {
   createManagedLeague,
   createManagedTeam,
@@ -41,9 +51,11 @@ import {
   publishDraft,
   readDraft,
   saveDraft,
+  playbackSeasonGroup,
 } from '#server/management/leagues/drafts';
 import { compatibleLeagueDraft } from '#server/management/leagues/compatible';
-import { conflict, invalid, ManagementError, object } from '#server/management/errors';
+import { ManagementError } from '#errors/custom-errors';
+import { conflict, invalid, object } from '#server/management/errors';
 import {
   managedPlayer,
   managedPlayers,
@@ -232,17 +244,17 @@ function registerLeagues(app: FastifyInstance, db: DatabaseSync, host: HostPlayb
     const { seasonId, paused } = object(req.body);
     if (typeof paused !== 'boolean') invalid('Choose whether to pause or resume.');
     const league = managedLeague(db, req.params.id);
-    if (!league.playback || league.playback.seasonId !== seasonId)
-      conflict('Only an active standalone constant-play season can be paused.');
-    db.prepare('UPDATE seasons SET playback_paused=? WHERE id=?').run(
-      Number(paused),
-      league.playback.seasonId,
-    );
+    const seasons = playbackSeasonGroup(db, readSeason(db, league.id));
+    if (!league.playback || league.playback.seasonId !== seasonId || !seasons)
+      conflict('Only an active season or interleague pair can be paused.');
+    db.prepare(
+      `UPDATE seasons SET playback_paused=? WHERE id IN (${seasons.map(() => '?').join(',')})`,
+    ).run(Number(paused), ...seasons.map(({ id }) => id));
     if (paused) await host.pause(league.playback.seasonId);
     activity(
       db,
       account.username,
-      paused ? 'Paused constant play' : 'Resumed constant play',
+      paused ? 'Paused season playback' : 'Resumed season playback',
       league.name,
     );
     return managedLeague(db, league.id);
@@ -333,6 +345,10 @@ function registerClubs(app: FastifyInstance, db: DatabaseSync, host: HostPlaybac
   app.post<{ Params: Params }>(`${path}/manager-plan/reset`, async (req) => {
     const { account } = requireSession(db, req);
     return resetClubManagerPlan(db, host, req.params.id, account.username);
+  });
+  app.post<{ Params: Params }>(`${path}/manager-plan/shuffle`, async (req) => {
+    const { account } = requireSession(db, req, true);
+    return shuffleClubManagerPlan(db, host, req.params.id, account.username);
   });
   app.delete<{ Params: Params }>(path, (req) => {
     const { account } = requireSession(db, req);
@@ -428,4 +444,93 @@ async function resetClubManagerPlan(
     conflict('The manager plan changed before it could be reset. Try again.');
   activity(db, username, 'Reset manager plan', team.name);
   return { reset: true };
+}
+
+async function shuffleClubManagerPlan(
+  db: DatabaseSync,
+  host: HostPlayback,
+  teamId: string,
+  username: string,
+) {
+  const team = managedTeam(db, teamId);
+  const season = readSeason(db, team.leagueId);
+  if (!season?.schedulePublished) conflict('This club has no active published season.');
+  const manager = readSeasonManager(db, season.id, team.id);
+  if (!manager) conflict('Assign a manager in the active season before shuffling the plan.');
+  const previous = db
+    .prepare('SELECT plan FROM manager_working_plans WHERE season_id=? AND team_id=?')
+    .get(season.id, team.id) as { plan: string } | undefined;
+  const roster = readTeamRoster(db, team.id);
+  if (!roster) conflict('This club has no active roster to shuffle.');
+  const tuningId = tuningForNewGame(season.engine, season.tuningProfile);
+  const tuning = leagueTuningProfiles[tuningId];
+  if (season.engine < 7 || !tuning.lineup || !tuning.managerStrategy)
+    conflict('Manager shuffling is not available for this season.');
+  const injuredList = readInjuredList(db, team.id);
+  const managedRoster = prepareManagerStrategy(
+    db,
+    { ...roster, team: { ...roster.team, managerStrategy: undefined }, injuredList },
+    season.id,
+    manager,
+    tuning.lineup,
+    Boolean(tuning.differentiation?.quirks),
+    tuning.managerStrategy,
+  );
+  const strategy = managedRoster.team.managerStrategy;
+  const startingPitcher = managedRoster.rotation.find(
+    ({ id }) => !injuredList.some((injury) => injury.id === id),
+  );
+  if (!strategy || !startingPitcher)
+    conflict('The club has no manager strategy or healthy starter.');
+  const lineupWorkload = recentLineupWorkload(db, team.id, season.id, undefined, true);
+  const next = shuffledManagerPlan(
+    strategy,
+    {
+      ...managedRoster.team,
+      lineup: managedRoster.lineup,
+      startingPitcher,
+      available: { bench: managedRoster.bench, relief: [] },
+    },
+    { ...managedRoster, injuredList },
+    lineupWorkload,
+    tuning.lineup,
+    pitchingScoutPercentiles(db, team.leagueId, managedRoster.rotation),
+  );
+  const statement = previous
+    ? {
+        sql: 'UPDATE manager_working_plans SET plan=? WHERE season_id=? AND team_id=? AND plan=?',
+        values: [JSON.stringify(next), season.id, team.id, previous.plan],
+        expectChanges: 1,
+      }
+    : {
+        sql: 'INSERT INTO manager_working_plans(season_id,team_id,plan) VALUES(?,?,?) ON CONFLICT DO NOTHING',
+        values: [season.id, team.id, JSON.stringify(next)],
+        expectChanges: 1,
+      };
+  try {
+    await host.writeManagerPlan(statement);
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message === 'The manager plan changed before it could be saved.'
+    )
+      conflict('The manager plan changed before shuffling. Try again.');
+    throw error;
+  }
+  activity(db, username, 'Shuffled manager plan', team.name);
+  return { shuffled: true, workingRevision: next.workingRevision };
+}
+
+function pitchingScoutPercentiles(
+  db: DatabaseSync,
+  leagueId: string,
+  rotation: readonly { readonly id: string }[],
+) {
+  const percentiles: Record<string, number> = {};
+  for (const { id } of rotation) {
+    const pitching = readScoutingReport(db, leagueId, id)?.pitching;
+    if (pitching?.status === 'ready' && pitching.percentile !== undefined)
+      percentiles[id] = pitching.percentile;
+  }
+  return percentiles;
 }

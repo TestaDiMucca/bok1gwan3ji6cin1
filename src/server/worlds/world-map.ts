@@ -1,18 +1,11 @@
-import { LandPathError, landPaths } from './land-path.ts';
+import { landPaths } from './land-path.ts';
 import { SaxesParser } from 'saxes';
 import type { DatabaseSync } from 'node:sqlite';
-import type { MapPoint, MapPolygon, WorldMapData, WorldMapErrorPreview } from '#models/world-map';
+import type { MapPoint, MapPolygon, WorldMapData } from '#models/world-map';
+import { LandPathError, WorldMapValidationError } from '#errors/custom-errors';
 import { cityGenerationEdgeBuffer, inside, mapHeight, mapWidth, onLand } from '#helpers/world-map';
 import { parseArtwork } from '#server/management/artwork/svg-artwork';
-import { invalid, ManagementError } from '#server/management/errors';
-
-export class WorldMapValidationError extends ManagementError {
-  readonly preview: WorldMapErrorPreview;
-  constructor(message: string, preview: WorldMapErrorPreview) {
-    super(400, message);
-    this.preview = preview;
-  }
-}
+import { invalid } from '#server/management/errors';
 
 export function readWorldMap(db: DatabaseSync): WorldMapData | null {
   const value = db.prepare('SELECT map_data FROM world_settings WHERE id=1').get()?.map_data;

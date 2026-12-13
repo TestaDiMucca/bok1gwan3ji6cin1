@@ -55,7 +55,11 @@ export function registerArtwork(app: FastifyInstance, db: DatabaseSync, busy: ()
 
   function cleanup() {
     try {
-      if (!busy()) cleanupArtwork(db);
+      if (!busy()) {
+        const result = cleanupArtwork(db);
+        if (result && (result.flagged || result.removed || result.restored))
+          app.log.info({ job: 'artwork-cleanup', ...result }, 'Artwork cleanup completed.');
+      }
     } catch (error) {
       app.log.error(error, 'Upload cleanup failed');
     }

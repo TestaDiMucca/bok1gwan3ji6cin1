@@ -23,7 +23,7 @@ import { backfillSecondaryPositions } from '#server/management/players/secondary
 import {
   readReseedSelection,
   reseedLeagues,
-  resetCurrentSeasons,
+  resetCurrentSeasonsAndReplay,
 } from '#server/management/world/world-maintenance';
 import { backUpDatabase } from '#server/storage/world/world-backup';
 import { acquireWorldLease } from '#server/storage/world/world-lease';
@@ -105,17 +105,44 @@ export function registerWorldAdministration(
     const { directory } = host;
     if (!directory) conflict('World maintenance requires a persistent database.');
     return host.exclusive(async () => {
+      const startedAt = Date.now();
+      app.log.debug(
+        {
+          operation: selection ? 'league-reseed' : 'season-reset',
+          event: 'started',
+          seed: selection?.seed,
+          preset: selection?.preset,
+          skipBackup,
+        },
+        selection ? 'League reseed started.' : 'Current season reset started.',
+      );
       using publication = acquireWorldLease(directory, 'publication');
       const backup = skipBackup ? null : basename(await backUpDatabase(db, publication.directory));
       const { account } = requireSession(db, req, true);
+      const now = Date.now();
       const leagues = selection
         ? reseedLeagues(db, selection.seed, selection.preset)
-        : resetCurrentSeasons(db, Date.now());
+        : await resetCurrentSeasonsAndReplay(db, join(directory, 'world.sqlite'), now, {
+            slatePauseMs: host.settings().roundPauseMs,
+            leaguePacing: (id) => effectiveLeaguePlayback(db, id, host.settings()),
+          });
       activity(
         db,
         account.username,
         selection ? 'Reseeded leagues' : 'Reset current seasons',
         backup ?? 'Backup skipped',
+      );
+      app.log.debug(
+        {
+          operation: selection ? 'league-reseed' : 'season-reset',
+          event: 'completed',
+          leagues,
+          backupCreated: backup !== null,
+          seed: selection?.seed,
+          preset: selection?.preset,
+          durationMs: Date.now() - startedAt,
+        },
+        selection ? 'Leagues reseeded.' : 'Current seasons reset and replayed.',
       );
       return { backup, leagues };
     });
@@ -131,6 +158,11 @@ export function registerWorldAdministration(
     if (!directory) conflict('League catch-up requires a persistent database.');
     const cutoff = Date.now();
     return host.exclusive(async () => {
+      const startedAt = Date.now();
+      app.log.debug(
+        { operation: 'league-catch-up', event: 'started', leagueId, seasonId },
+        'League catch-up started.',
+      );
       const { account } = requireSession(db, req, true);
       using publication = acquireWorldLease(directory, 'publication');
       if (
@@ -152,6 +184,17 @@ export function registerWorldAdministration(
       }
       finishCatchUp(db, operation.seasonIds);
       activity(db, account.username, 'Caught up league', leagueId);
+      app.log.debug(
+        {
+          operation: 'league-catch-up',
+          event: 'completed',
+          leagueId,
+          seasonIds: operation.seasonIds,
+          finalized,
+          durationMs: Date.now() - startedAt,
+        },
+        'League catch-up completed.',
+      );
       return { finalized };
     });
   });
@@ -172,6 +215,11 @@ export function registerWorldAdministration(
     if (!directory) conflict('Round simulation requires a persistent database.');
     if (host.simulationsPaused()) conflict('Simulation is paused.');
     return host.exclusive(async () => {
+      const startedAt = Date.now();
+      app.log.debug(
+        { operation: 'league-round-simulation', event: 'started', leagueId, seasonId, slate },
+        'League round simulation started.',
+      );
       const { account } = requireSession(db, req, true);
       const round = simulatableRounds(db).find((candidate) => candidate.leagueId === leagueId);
       if (!round || round.seasonId !== seasonId || round.slate !== slate)
@@ -185,6 +233,18 @@ export function registerWorldAdministration(
         leaguePacing: (id) => effectiveLeaguePlayback(db, id, host.settings()),
       });
       activity(db, account.username, 'Simulated round', `${round.leagueName} · ${slate}`);
+      app.log.debug(
+        {
+          operation: 'league-round-simulation',
+          event: 'completed',
+          leagueId,
+          seasonId,
+          slate,
+          finalized,
+          durationMs: Date.now() - startedAt,
+        },
+        'League round simulation completed.',
+      );
       return { slate, finalized };
     });
   });

@@ -24,7 +24,12 @@ export const parkVenueTuning = {
   // Sets the lumpy-grass generation chance for each park tier.
   lumpyGrassChance: { sun: 0, earth: 0.1, moon: 0.3 } satisfies Record<ParkTier, number>,
   // Interpolates the alley chance from short to deep center-field walls.
-  triplesAlley: { minimumCenterFeet: 350, maximumCenterFeet: 460, minChance: 0.05, maxChance: 0.25 },
+  triplesAlley: {
+    minimumCenterFeet: 350,
+    maximumCenterFeet: 460,
+    minChance: 0.05,
+    maxChance: 0.25,
+  },
   wallGeneration: {
     sun: {
       sideSpread: 8,
@@ -99,12 +104,14 @@ export function generateParkProposal(cityTier: CityTier, random: Random): ParkPr
       : [];
   const centerField = center(standard.centerField + centerOffset);
   const lumpyChance = parkVenueTuning.lumpyGrassChance[tier];
-  if (lumpyChance > 0 && random() < lumpyChance)
-    quirks.push({ key: 'lumpyGrass', strength: 1 });
+  if (lumpyChance > 0 && random() < lumpyChance) quirks.push({ key: 'lumpyGrass', strength: 1 });
   const alley = parkVenueTuning.triplesAlley;
   const depth = Math.max(
     0,
-    Math.min(1, (centerField - alley.minimumCenterFeet) / (alley.maximumCenterFeet - alley.minimumCenterFeet)),
+    Math.min(
+      1,
+      (centerField - alley.minimumCenterFeet) / (alley.maximumCenterFeet - alley.minimumCenterFeet),
+    ),
   );
   if (random() < alley.minChance + depth * (alley.maxChance - alley.minChance))
     quirks.push({ key: 'triplesAlley', strength: 1 });

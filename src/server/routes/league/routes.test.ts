@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import type { LeagueOverview, LeagueSlate, LeagueTeamDetail } from '#models/league/league';
 import { buildApp } from '#server/app';
-import { initializeLeague } from '#server/league/repository';
+import { initializeLeague, readTeam, readTeamRoster } from '#server/league/repository';
 import { openLeagueDatabase } from '#server/storage/database';
+import type { ManagerWorkingPlan } from '#models/league/manager-strategy';
 
 it('serves an empty league, then reads the same roster after setup reruns and host restart', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-league-'));
@@ -48,6 +49,10 @@ it('serves an empty league, then reads the same roster after setup reruns and ho
     expect(finalSlate.games).toHaveLength(5);
     expect((await app.inject('/api/league/schedule?slate=163')).statusCode).toBe(404);
     expect((await app.inject('/api/league/schedule/calendar')).json()).toEqual({ games: [] });
+    expect((await app.inject('/api/league/schedule/list?team=north-1')).json()).toMatchObject({
+      currentSlate: 1,
+      slates: [{ number: 1, games: [expect.any(Object)] }, { number: 2 }, { number: 3 }],
+    });
     expect((await app.inject('/api/league/schedule?slate=2.5')).statusCode).toBe(400);
     const path = `/api/league/teams/${league.divisions[0].teams[0].id}`;
     const team = (await app.inject(path)).json<LeagueTeamDetail>();
@@ -58,6 +63,12 @@ it('serves an empty league, then reads the same roster after setup reruns and ho
       name: 'Chen Zhiming',
       position: firstBatter.position,
     });
+    expect(
+      (await app.inject(`/api/league/players/${firstBatter.id}/game-log?phase=regular`)).json(),
+    ).toMatchObject({ hitting: [], pitching: [] });
+    expect(
+      (await app.inject(`/api/league/players/${firstBatter.id}/game-log?phase=invalid`)).statusCode,
+    ).toBe(400);
     expect(team.rotation).toHaveLength(5);
     expect(team.bench).toHaveLength(4);
     expect(team.bullpen).toHaveLength(7);
@@ -91,6 +102,48 @@ it('serves an empty league, then reads the same roster after setup reruns and ho
     });
   } finally {
     await app.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it('shows the manager primary order while retaining every rostered player', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'baseball-working-order-'));
+  const database = openLeagueDatabase(directory);
+  try {
+    initializeLeague(database, { seed: 2011, preset: 'short' });
+    const roster = readTeamRoster(database, 'north-1')!;
+    const lineup = [...roster.lineup].reverse().map(({ id, position }) => ({ id, position }));
+    const rotation = roster.rotation.map(({ id }) => id).reverse();
+    const plan: ManagerWorkingPlan = {
+      version: 1,
+      baseline: JSON.stringify([
+        roster.lineup.map(({ id, position }) => [id, position]),
+        roster.rotation.map(({ id }) => id),
+      ]),
+      managerId: null,
+      managerRevision: 0,
+      workingRevision: 1,
+      completedGames: 0,
+      lineup,
+      rotation,
+      nextDue: rotation,
+      changedAt: {},
+    };
+    database
+      .prepare('INSERT INTO manager_working_plans(season_id,team_id,plan) VALUES(?,?,?)')
+      .run('continental-1', 'north-1', JSON.stringify(plan));
+
+    const team = readTeam(database, 'north-1')!;
+    expect(team.lineup.map(({ id }) => id)).toEqual(lineup.map(({ id }) => id));
+    expect(team.rotation.map(({ id }) => id)).toEqual(rotation);
+    expect([...team.lineup, ...team.bench].map(({ id }) => id).sort()).toEqual(
+      [...roster.lineup, ...roster.bench].map(({ id }) => id).sort(),
+    );
+    expect([...team.rotation, ...team.bullpen].map(({ id }) => id).sort()).toEqual(
+      [...roster.rotation, ...roster.bullpen].map(({ id }) => id).sort(),
+    );
+  } finally {
+    database.close();
     rmSync(directory, { recursive: true, force: true });
   }
 });

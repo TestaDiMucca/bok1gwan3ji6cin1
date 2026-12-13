@@ -130,6 +130,10 @@ function activateUtilityFixture(fixture: ExhibitionFixture, enabled: boolean): E
   return { ...fixture, away: club(fixture.away), home: club(fixture.home) };
 }
 
+function startingDesignatedHitter(team: ExhibitionFixture['home']) {
+  return team.lineup.find(({ position }) => position === 'DH')?.id;
+}
+
 export function* playGameV3(
   fixture: ExhibitionFixture,
   repertoires: PitchingMatchup,
@@ -149,10 +153,17 @@ export function* playGameV3(
   fixture = activateUtilityFixture(fixture, utilityEnabled(fixture, v3));
   const scoreTuning = { ...tuning, advanced, v3 };
   const scorecard = createScorecard(fixture, scorerVersion);
-  const fieldingBox = fieldingBoxScore(features.fielding, {
-    away: activeFielders(fixture.away),
-    home: activeFielders(fixture.home),
-  });
+  const fieldingBox = fieldingBoxScore(
+    features.fielding,
+    {
+      away: activeFielders(fixture.away),
+      home: activeFielders(fixture.home),
+    },
+    {
+      away: startingDesignatedHitter(fixture.away),
+      home: startingDesignatedHitter(fixture.home),
+    },
+  );
   const emergency = Boolean(features.emergency);
   const clubs = staff && createActiveClubs(fixture, staff, scorecard, emergency);
   requireEjectionSubstitutions(fixture, v3, clubs);

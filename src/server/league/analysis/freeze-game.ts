@@ -159,7 +159,7 @@ function momentumRoster(
   };
 }
 
-function frozenParkContext(
+export function frozenParkContext(
   database: DatabaseSync,
   parkId?: string | null,
 ): FrozenParkContext | undefined {

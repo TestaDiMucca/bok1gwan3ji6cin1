@@ -1,17 +1,24 @@
 import type { FastifyInstance } from 'fastify';
 import { exhibitionScenarios } from '#fixtures/exhibition-scenarios';
 import { createExhibitionSession } from '#server/exhibition/session';
+import { spectatorFixture } from '#server/games/spectator-fixture';
+import { freezeWorldExhibition, readExhibitionSetup } from '#server/exhibition/world-teams';
+import { gameModifierKinds } from '#models/game-modifiers';
+import type { ExhibitionSelection } from '#models/exhibition-setup';
+import { conflict, invalid, object } from '#server/management/errors';
+import type { DatabaseSync } from 'node:sqlite';
 import { registerTournament } from './tournament.ts';
 
 export function registerExhibition(
   app: FastifyInstance,
+  database: DatabaseSync,
   pitchMs: () => number,
   fieldDelayMs: () => number = () => 2_000,
   paused: () => boolean = () => false,
 ) {
-  registerTournament(app, pitchMs, fieldDelayMs, paused);
+  registerTournament(app, database, pitchMs, fieldDelayMs, paused);
   const onError = (error: unknown) => app.log.error(error);
-  const session = createExhibitionSession(pitchMs, onError, undefined, paused);
+  let session = createExhibitionSession(pitchMs, onError, undefined, paused);
   const scenarios = new Map<string, ReturnType<typeof createExhibitionSession>>(
     exhibitionScenarios.map(
       (scenario) =>
@@ -38,10 +45,56 @@ export function registerExhibition(
     },
   );
 
-  app.post('/api/exhibition/start', (_request, reply) => {
+  app.get('/api/exhibition/setup', (_request, reply) => {
+    return reply.header('Cache-Control', 'no-store').send(readExhibitionSetup(database));
+  });
+
+  app.post<{ Body: unknown }>('/api/exhibition/preview', (request, reply) => {
+    const game = freezeWorldExhibition(database, parseSelection(request.body));
+    const { away, home } = spectatorFixture(game.fixture);
+    return reply.header('Cache-Control', 'no-store').send({ away, home });
+  });
+
+  app.post<{ Body: unknown }>('/api/exhibition/start', (request, reply) => {
+    if (session.read().snapshot.status === 'waiting') {
+      const setup = readExhibitionSetup(database);
+      const selection =
+        request.body === undefined
+          ? setup.away && setup.home
+            ? {
+                away: setup.away,
+                home: setup.home,
+                designatedHitter: setup.designatedHitter,
+                regulationInnings: 9,
+                modifier: 'none' as const,
+              }
+            : undefined
+          : parseSelection(request.body);
+      if (selection) {
+        if (!setup.away || !setup.home) conflict('There are not two available teams.');
+        const game = freezeWorldExhibition(database, selection);
+        session.close();
+        session = createExhibitionSession(pitchMs, onError, undefined, paused, game);
+      }
+    }
     return reply
       .header('Cache-Control', 'no-store')
       .send({ ...session.start(), fieldInactiveDelayMs: fieldDelayMs() });
+  });
+
+  app.post('/api/exhibition/reset', (_request, reply) => {
+    const snapshot = session.read().snapshot;
+    if (snapshot.status === 'waiting')
+      return reply
+        .header('Cache-Control', 'no-store')
+        .send({ ...session.read(), fieldInactiveDelayMs: fieldDelayMs() });
+    if (snapshot.status !== 'final' || snapshot.lifecycle)
+      conflict('The exhibition must be complete before it can be reset.');
+    session.close();
+    session = createExhibitionSession(pitchMs, onError, undefined, paused);
+    return reply
+      .header('Cache-Control', 'no-store')
+      .send({ ...session.read(), fieldInactiveDelayMs: fieldDelayMs() });
   });
 
   app.get('/api/exhibition/scenarios', (_request, reply) => {
@@ -78,4 +131,32 @@ export function registerExhibition(
         : reply.code(404).send({ error: 'scenario-not-found' });
     },
   );
+}
+
+function parseSelection(input: unknown): ExhibitionSelection {
+  const selection = object(input);
+  const modifier =
+    selection.modifier === 'none'
+      ? 'none'
+      : gameModifierKinds.find((kind) => kind === selection.modifier);
+  if (
+    typeof selection.away !== 'string' ||
+    !selection.away ||
+    typeof selection.home !== 'string' ||
+    !selection.home ||
+    typeof selection.designatedHitter !== 'boolean' ||
+    typeof selection.regulationInnings !== 'number' ||
+    !Number.isSafeInteger(selection.regulationInnings) ||
+    selection.regulationInnings < 1 ||
+    selection.regulationInnings > 9 ||
+    !modifier
+  )
+    invalid('Choose valid exhibition teams, rules, and modifier.');
+  return {
+    away: selection.away,
+    home: selection.home,
+    designatedHitter: selection.designatedHitter,
+    regulationInnings: selection.regulationInnings,
+    modifier,
+  };
 }

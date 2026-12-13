@@ -10,6 +10,7 @@ export function startOffseasonRunner(
   writer: Pick<ReturnType<typeof createWriteQueue>, 'write'>,
   now: () => number,
   onError: (error: unknown) => void,
+  onInfo: (fields: Record<string, unknown>, message: string) => void = () => {},
 ) {
   const abort = new AbortController();
   const wait = (ms: number) => sleep(ms, undefined, { signal: abort.signal });
@@ -18,6 +19,7 @@ export function startOffseasonRunner(
   let rolloverCursor = 0;
   let nextPublicationScan = 0,
     publicationCursor = 0;
+  let offseasonActive = false;
   const done = run();
   async function run() {
     while (!abort.signal.aborted) {
@@ -29,8 +31,12 @@ export function startOffseasonRunner(
               offseason: { kind: 'open' as const, seasonId, now: now() },
             })),
           );
+          onInfo(
+            { job: 'offseason', event: 'windows-opened', seasonIds: missing },
+            'Offseason windows opened.',
+          );
         } else if (needsWork(db, now())) {
-          await writer.write([{ offseason: { kind: 'step', now: now() } }]);
+          await advanceOffseason();
         } else if (now() >= nextPublicationScan) {
           await scanPublications();
         } else if (now() >= nextRolloverScan) {
@@ -47,6 +53,10 @@ export function startOffseasonRunner(
             rolloverCursor = (rolloverCursor + selected.length) % candidates.length;
             await writer.write(
               selected.map((leagueId) => ({ monthlyRollover: { leagueId, now: now() } })),
+            );
+            onInfo(
+              { job: 'monthly-rollover', event: 'completed', leagueIds: selected },
+              'Monthly season rollover completed.',
             );
           } else await wait(250);
         } else await wait(250);
@@ -70,6 +80,17 @@ export function startOffseasonRunner(
         }
       }
     }
+    async function advanceOffseason() {
+      if (!offseasonActive) {
+        offseasonActive = true;
+        onInfo({ job: 'offseason', event: 'started' }, 'Offseason processing started.');
+      }
+      await writer.write([{ offseason: { kind: 'step', now: now() } }]);
+      if (!needsWork(db, now())) {
+        offseasonActive = false;
+        onInfo({ job: 'offseason', event: 'completed' }, 'Offseason processing completed.');
+      }
+    }
   }
   async function scanPublications() {
     nextPublicationScan = now() + 1000;
@@ -84,12 +105,18 @@ export function startOffseasonRunner(
     await writer.write(
       selected.map((id) => ({ publication: { kind: 'process' as const, id, now: now() } })),
     );
+    onInfo(
+      { job: 'season-publication', event: 'processed', publicationIds: selected },
+      'Queued season publications processed.',
+    );
   }
   return {
     failed: () => failure,
     close: async () => {
       abort.abort();
       await done;
+      if (offseasonActive)
+        onInfo({ job: 'offseason', event: 'stopped' }, 'Offseason processing stopped.');
     },
   };
 }

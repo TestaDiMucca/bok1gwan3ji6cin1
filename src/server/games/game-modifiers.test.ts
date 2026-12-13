@@ -48,9 +48,9 @@ it.each(gameModifierPolicy.choices)(
     expect(JSON.stringify(frozen)).toBe(serialized);
   },
 );
-it.each(gameModifierPolicyV2.choices.filter(({ kind }) =>
-  ['blowout', 'losingTheBall'].includes(kind),
-))('replays the frozen $kind modifier through the final result', (choice) => {
+it.each(
+  gameModifierPolicyV2.choices.filter(({ kind }) => ['blowout', 'losingTheBall'].includes(kind)),
+)('replays the frozen $kind modifier through the final result', (choice) => {
   const gameModifier = chooseGameModifier(base, { ...gameModifierPolicyV2, choices: [choice] })!;
   const frozen: FrozenGame = {
     fixture: { ...base, gameModifier },

@@ -8,7 +8,8 @@ import {
 } from '#models/artwork';
 import { inTransaction } from '#server/storage/database';
 import { conflict, invalid, object } from '#server/management/errors';
-import { ArtworkFormatError, parseArtwork } from './svg-artwork.ts';
+import { ArtworkFormatError } from '#errors/custom-errors';
+import { parseArtwork } from './svg-artwork.ts';
 
 const day = 86_400_000;
 
@@ -134,15 +135,22 @@ export function cleanupArtwork(db: DatabaseSync, now = Date.now()) {
     !settings.cleanupEnabled ||
     (settings.lastCleanup !== null && now - settings.lastCleanup < day)
   )
-    return;
-  inTransaction(db, () => {
-    db.exec(
-      `UPDATE artwork SET flagged_at=NULL WHERE flagged_at IS NOT NULL AND id IN (${referenced})`,
-    );
-    db.exec(`DELETE FROM artwork WHERE flagged_at IS NOT NULL AND id NOT IN (${referenced})`);
-    db.prepare(
-      `UPDATE artwork SET flagged_at=? WHERE flagged_at IS NULL AND id NOT IN (${referenced})`,
-    ).run(now);
+    return undefined;
+  return inTransaction(db, () => {
+    const restored = db
+      .prepare(
+        `UPDATE artwork SET flagged_at=NULL WHERE flagged_at IS NOT NULL AND id IN (${referenced})`,
+      )
+      .run().changes;
+    const removed = db
+      .prepare(`DELETE FROM artwork WHERE flagged_at IS NOT NULL AND id NOT IN (${referenced})`)
+      .run().changes;
+    const flagged = db
+      .prepare(
+        `UPDATE artwork SET flagged_at=? WHERE flagged_at IS NULL AND id NOT IN (${referenced})`,
+      )
+      .run(now).changes;
     db.prepare('UPDATE upload_settings SET last_cleanup=? WHERE id=1').run(now);
+    return { flagged, removed, restored };
   });
 }

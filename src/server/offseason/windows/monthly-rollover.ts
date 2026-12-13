@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { managedLeague, publishDraft, readDraft } from '#server/management/leagues/drafts';
 import { verifyMonthlyReadiness } from './monthly-readiness.ts';
-import { ManagementError } from '#server/management/errors';
+import { ManagementError } from '#errors/custom-errors';
 import { hasPublication } from '#server/management/publication/requests';
 
 /** Attempt publication only after each participating market has finished. */

@@ -19,13 +19,23 @@ export function chooseStrategicLineup(team: ExhibitionTeam, input: PregameContex
   const strategy = team.managerStrategy!,
     { policy, plan } = strategy;
   const context = configuredContext(input, strategy);
-  const score: Score = (player) =>
-    evaluateBatter(
+  const opening = plan.completedGames === 0;
+  const score: Score = (player) => {
+    const current = context.workload?.seasonBatting.get(player.id);
+    const historical =
+      opening && (!current || current.plateAppearances < policy.minimumPA)
+        ? context.workload?.historicalBatting?.get(player.id)
+        : undefined;
+    const sample = current && current.plateAppearances >= policy.minimumPA ? current : historical;
+    if (opening && (!sample || sample.plateAppearances < policy.minimumPA))
+      return traitEstimate(player);
+    return evaluateBatter(
       player,
       policy,
-      context.workload?.seasonBatting.get(player.id),
+      sample ?? current,
       `${strategy.managerId}/${plan.completedGames}`,
     );
+  };
   const eligible = (player: LineupPlayer) =>
     evidenceReady(
       player.id,
@@ -36,7 +46,14 @@ export function chooseStrategicLineup(team: ExhibitionTeam, input: PregameContex
     );
   let card: Card = { lineup: team.lineup, bench: team.available?.bench ?? [], changes: [] };
   card = promotions(card, context, score, eligible);
-  const preferred = preferredCard(team, card.changes, score, eligible, context.workload);
+  const preferred = preferredCard(
+    team,
+    card.changes,
+    score,
+    opening ? () => true : eligible,
+    context.workload,
+    opening,
+  );
   const lastingCount = card.changes.length;
   card = temporaryCard(card, context, score, strategy);
   const lineup = orderBatters(card.lineup, score, policy, strategy.traits.tactics);
@@ -49,12 +66,20 @@ export function chooseStrategicLineup(team: ExhibitionTeam, input: PregameContex
     strategy: {
       ...strategy,
       preferredLineup: preferred,
-      persistentChanges: preferenceChanges(strategy, preferred),
+      persistentChanges: opening ? [] : preferenceChanges(strategy, preferred),
       temporaryChanges: card.changes
         .slice(lastingCount)
         .filter((c) => c.reason === 'performance')
         .flatMap((c) => (c.replaces ? [c.replaces.id] : [])),
     },
+  };
+}
+
+function traitEstimate(player: LineupPlayer): BattingEstimate {
+  const reads = player.traits?.reads ?? 0;
+  return {
+    onBase: 0.315 + reads * 0.024 + (player.traits?.speed ?? 0) * 0.012,
+    slugging: 0.405 + (player.traits?.strength ?? 0) * 0.04 + reads * 0.008,
   };
 }
 function configuredContext(input: PregameContext, strategy: FrozenManagerStrategy): PregameContext {

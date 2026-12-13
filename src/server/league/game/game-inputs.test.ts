@@ -36,32 +36,84 @@ it('selects and freezes a rare modifier only for eligible new games', () => {
   ).toBeUndefined();
 });
 
-it('freezes both selected starters at ninth without changing the club lineup or DH games', () => {
+it('freezes selected starters and builds legal DH and non-DH lineups', () => {
   const { fixture } = leagueGameInputs(leagueGame);
   expect(fixture.park).toBe(home.park);
-  for (const [side, roster, starter] of [
-    ['away', away, away.rotation[2]],
-    ['home', home, home.rotation[4]],
+  for (const [side, starter] of [
+    ['away', away.rotation[2]],
+    ['home', home.rotation[4]],
   ] as const) {
     const club = fixture[side];
     expect(club.startingPitcher.id).toBe(starter.id);
     expect(club.lineup).toHaveLength(9);
-    expect(club.lineup.slice(0, 8)).toEqual(
-      roster.lineup.filter(({ position }) => position !== 'DH'),
-    );
+    expect(
+      club.lineup
+        .slice(0, 8)
+        .map(({ position }) => position)
+        .sort(),
+    ).toEqual(['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'].sort());
     expect(club.lineup[8]).toMatchObject({ id: starter.id, position: 'P' });
-    expect(roster.lineup.some(({ position }) => position === 'DH')).toBe(true);
   }
 
   const dh = leagueGameInputs({
     ...leagueGame,
     rules: { ...leagueGame.rules, designatedHitter: true },
   });
-  expect(dh.fixture.away.lineup).toEqual(away.lineup);
-  expect(dh.fixture.home.lineup).toEqual(home.lineup);
+  for (const [side, roster] of [
+    ['away', away],
+    ['home', home],
+  ] as const) {
+    expect(dh.fixture[side].lineup).toHaveLength(9);
+    expect(dh.fixture[side].lineup.filter(({ position }) => position === 'DH')).toHaveLength(1);
+    expect(
+      dh.fixture[side].lineup
+        .filter(({ position }) => position !== 'DH')
+        .map(({ position }) => position)
+        .sort(),
+    ).toEqual(['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'].sort());
+    expect(roster.lineup).toHaveLength(9);
+  }
   const legacy = leagueGameInputs({ ...leagueGame, engine: 3, tuningProfile: 'standard-v3' });
-  expect(legacy.fixture.away.lineup).toEqual(away.lineup);
-  expect(legacy.fixture.home.lineup).toEqual(home.lineup);
+  expect(legacy.fixture.away.lineup.filter(({ position }) => position === 'DH')).toHaveLength(1);
+  expect(legacy.fixture.home.lineup.filter(({ position }) => position === 'DH')).toHaveLength(1);
+});
+
+it('selects a legal DH from a field-only roster and keeps a pitcher slot in non-DH play', () => {
+  const fieldOnly = {
+    ...away,
+    lineup: away.lineup.map((player) =>
+      player.position === 'DH' ? { ...player, position: 'CF' as const } : player,
+    ),
+  };
+  const request = {
+    ...leagueGame,
+    away: { ...leagueGame.away, roster: fieldOnly },
+  };
+  const withDh = leagueGameInputs({
+    ...request,
+    rules: { ...leagueGame.rules, designatedHitter: true },
+  }).fixture.away.lineup;
+  expect(withDh.filter(({ position }) => position === 'DH')).toHaveLength(1);
+  expect(
+    withDh
+      .filter(({ position }) => position !== 'DH')
+      .map(({ position }) => position)
+      .sort(),
+  ).toEqual(['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'].sort());
+
+  const withoutDh = leagueGameInputs({
+    ...request,
+    engine: 4,
+    rules: { ...leagueGame.rules, designatedHitter: false },
+  }).fixture.away.lineup;
+  expect(withoutDh).toHaveLength(9);
+  expect(withoutDh.at(-1)).toMatchObject({ position: 'P' });
+  expect(
+    withoutDh
+      .slice(0, 8)
+      .map(({ position }) => position)
+      .sort(),
+  ).toEqual(['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'].sort());
 });
 
 it('uses the frozen pitcher in the batting order and the same game box across restart', () => {

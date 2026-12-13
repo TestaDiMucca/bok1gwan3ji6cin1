@@ -12,6 +12,9 @@ import {
 import { displayPlayerName } from '#server/players/display-name';
 import { invalid } from '#server/management/errors';
 import type { LineupPlayer, Player } from '#models/exhibition';
+import { readProgress } from '#server/league/clock-repository';
+import { scheduleLength } from '#server/league/scheduling/schedule-repository';
+import { seasonHasChampion } from '#server/league/scheduling/playoff-repository';
 
 const rawMetrics = [
   'g',
@@ -81,21 +84,42 @@ export function createStatsReader(db: DatabaseSync) {
 }
 
 function metadata(db: DatabaseSync): StatsMetadata {
-  const leagues = db
-    .prepare('SELECT id,name FROM leagues ORDER BY name,id')
-    .all() as unknown as StatsMetadata['leagues'];
-  const seasons = db
-    .prepare(
-      `SELECT s.id,s.league_id AS leagueId,s.number,coalesce(s.display_name,'Season '||s.number) AS name,
+  const leagueRows = db
+    .prepare('SELECT id,name,classification FROM leagues ORDER BY name,id')
+    .all() as unknown as Omit<StatsMetadata['leagues'][number], 'currentSlate' | 'seasonCount'>[];
+  const seasons = (
+    db
+      .prepare(
+        `SELECT s.id,s.league_id AS leagueId,s.number,coalesce(s.display_name,'Season '||s.number) AS name,
     s.number=(SELECT max(number) FROM seasons n WHERE n.league_id=s.league_id) AS latest FROM seasons s ORDER BY s.number DESC,s.id`,
-    )
-    .all() as unknown as StatsMetadata['seasons'];
+      )
+      .all() as unknown as StatsMetadata['seasons']
+  ).map((season) => ({
+    ...season,
+    latest: Boolean(season.latest),
+  }));
+  const seasonCountByLeague = new Map<string, number>();
+  const latestSeasonByLeague = new Map<string, string>();
+  for (const season of seasons) {
+    seasonCountByLeague.set(season.leagueId, (seasonCountByLeague.get(season.leagueId) ?? 0) + 1);
+    if (season.latest) latestSeasonByLeague.set(season.leagueId, season.id);
+  }
+  const leagues = leagueRows.map((league) => {
+    const seasonId = latestSeasonByLeague.get(league.id);
+    const completedSlate =
+      seasonId && seasonHasChampion(db, seasonId) ? scheduleLength(db, seasonId) : null;
+    return {
+      ...league,
+      seasonCount: seasonCountByLeague.get(league.id) ?? 0,
+      currentSlate: seasonId ? readProgress(db, seasonId, completedSlate).slate : 1,
+    };
+  });
   const teams = db
     .prepare(
       `SELECT t.id,t.name,s.league_id AS leagueId,s.number AS seasonNumber FROM season_clubs c JOIN teams t ON t.id=c.team_id JOIN seasons s ON s.id=c.season_id ORDER BY t.name,t.id`,
     )
     .all() as unknown as StatsMetadata['teams'];
-  return { leagues, seasons: seasons.map((s) => ({ ...s, latest: Boolean(s.latest) })), teams };
+  return { leagues, seasons, teams };
 }
 
 function readStats(

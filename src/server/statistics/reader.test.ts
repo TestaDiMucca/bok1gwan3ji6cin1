@@ -151,6 +151,22 @@ it('returns metadata while preparing and isolates phase/season scopes without re
   expect(JSON.stringify(plan)).toContain('INDEX');
 });
 
+it('includes the latest season progress and season count in league metadata', () => {
+  const f = fixture();
+  using db = f.db;
+  db.exec(`INSERT INTO seasons(id,league_id,number,seed,preset,rules,tuning_profile)
+    SELECT 'continental-2',league_id,2,seed,preset,rules,tuning_profile
+    FROM seasons WHERE id='continental-1';
+    INSERT INTO league_clock(season_id,slate,resume_at) VALUES('continental-2',4,0)`);
+  expect(f.read(parseStatsQuery({})).metadata.leagues).toContainEqual(
+    expect.objectContaining({
+      id: 'continental',
+      seasonCount: 2,
+      currentSlate: 4,
+    }),
+  );
+});
+
 it('keeps payloads bounded across a larger summary set and uses the scoped summary index', () => {
   const f = fixture();
   using db = f.db;

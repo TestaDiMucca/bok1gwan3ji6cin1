@@ -1,19 +1,16 @@
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
-import { applyMigrations } from '#server/storage/database';
-import { migrations } from '#server/storage/migrations';
-import { initializeLeague } from '#server/league/repository';
 import { expandedJerseySchema } from './season-branding-schema.ts';
 
 it('preserves existing and historical uniforms when adding new jersey styles', () => {
   using db = new DatabaseSync(':memory:');
-  const index = migrations.indexOf(expandedJerseySchema);
-  expect(index).toBeGreaterThan(0);
-  applyMigrations(db, migrations.slice(0, index));
-  initializeLeague(db, { seed: 81, preset: 'short' });
-  db.prepare("UPDATE teams SET jersey_style='3' WHERE id='north-1'").run();
-  db.prepare("UPDATE season_club_branding SET jersey_style='2' WHERE team_id='north-1'").run();
-  applyMigrations(db);
+  db.exec(`
+    CREATE TABLE teams (id TEXT PRIMARY KEY, jersey_style TEXT NOT NULL CHECK(jersey_style IN ('1','2','3')));
+    CREATE TABLE season_club_branding (team_id TEXT PRIMARY KEY, jersey_style TEXT CHECK(jersey_style IN ('1','2','3')));
+    INSERT INTO teams VALUES ('north-1','3');
+    INSERT INTO season_club_branding VALUES ('north-1','2');
+  `);
+  db.exec(expandedJerseySchema);
   expect(db.prepare("SELECT jersey_style FROM teams WHERE id='north-1'").get()?.jersey_style).toBe(
     '3',
   );

@@ -69,6 +69,64 @@ it('moves strong hitters across distant slots and keeps the non-DH pitcher fixed
   expect(ordered[8]).toBe(pitcher);
   expect(new Set(result.lineup.map((p) => p.id)).size).toBe(9);
 });
+it('uses trait-fit roles for a cold-start order and saves the opening card without manager move credits', () => {
+  const base = team();
+  const lead = base.lineup[0],
+    cleanup = base.lineup[1],
+    weak = base.lineup[8];
+  const lineup: (typeof base.lineup)[number][] = base.lineup.map((player) => ({
+    ...player,
+    traits: {},
+  }));
+  lineup[0] = { ...lead, traits: { reads: 1, speed: 1, strength: -1 } };
+  lineup[1] = { ...cleanup, traits: { strength: 1 } };
+  lineup[8] = { ...weak, traits: { reads: -1, speed: -1, strength: -1 } };
+  const openingTeam = {
+    ...base,
+    lineup,
+    managerStrategy: {
+      ...base.managerStrategy!,
+      plan: { ...base.managerStrategy!.plan, completedGames: 0 },
+    },
+  };
+  const result = chooseStrategicLineup(openingTeam, {
+    ...context,
+    workload: { recent: new Map(), seasonBatting: new Map(), historicalBatting: new Map() },
+  });
+
+  expect(result.lineup[0].id).toBe(lead.id);
+  expect(result.lineup[3].id).toBe(cleanup.id);
+  expect(result.lineup[8].id).toBe(weak.id);
+  expect(result.strategy.preferredLineup?.[0].id).toBe(lead.id);
+  expect(result.strategy.preferredLineup?.[3].id).toBe(cleanup.id);
+  expect(result.strategy.preferredLineup?.[8].id).toBe(weak.id);
+  expect(result.strategy.persistentChanges).toEqual([]);
+});
+it('uses historical batting results to rank an opening lineup when the sample is usable', () => {
+  const base = team(),
+    lineup = base.lineup.map((player) => ({ ...player, traits: {} })),
+    historical = lineup[8];
+  const openingTeam = {
+    ...base,
+    lineup,
+    managerStrategy: {
+      ...base.managerStrategy!,
+      plan: { ...base.managerStrategy!.plan, completedGames: 0 },
+    },
+  };
+  const result = chooseStrategicLineup(openingTeam, {
+    ...context,
+    workload: {
+      recent: new Map(),
+      seasonBatting: new Map(),
+      historicalBatting: new Map([
+        [historical.id, { plateAppearances: 2000, onBase: 0.6, slugging: 1 }],
+      ]),
+    },
+  });
+
+  expect(result.strategy.preferredLineup?.[3].id).toBe(historical.id);
+});
 it('performs matchup and order review after resting a catcher without reinserting the catcher', () => {
   const base = team(),
     catcher = base.lineup.find((p) => p.position === 'C')!,

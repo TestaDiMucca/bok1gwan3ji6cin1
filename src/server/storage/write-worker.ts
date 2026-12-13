@@ -1,4 +1,5 @@
 import { rollupSituational } from '#server/statistics/summaries/situational-rollup';
+import { recordLeagueStreakGame } from '#server/league/streaks/record';
 import { commitManagerStrategy } from '#server/league/managers/strategy/commits';
 import type { FrozenGame } from '#server/games/playback';
 import type { GameResult } from '#models/game-result';
@@ -134,6 +135,7 @@ function writeStatistics(
 > {
   if ('statsGameId' in statement) {
     rollupGame(database, statement.statsGameId);
+    recordLeagueStreakGame(database, statement.statsGameId);
     rollupPitchingMilestones(database, statement.statsGameId, statement.notables);
     rollupManagerGame(database, statement.statsGameId);
     if (statement.situational)

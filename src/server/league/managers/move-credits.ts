@@ -27,8 +27,10 @@ function countOpeningChanges(result: CreditedResult, card?: ExhibitionTeam) {
   const seen = new Set<string>();
   if (!card || result.forfeit?.stage === 'pregame')
     return { lineupChanges, rotationChanges, mandatoryChanges };
+  const openingSeason = card.managerStrategy?.plan.completedGames === 0;
   for (const change of card.openingChanges ?? []) {
     if (!finalOpeningChange(change, card)) continue;
+    if (!creditOpeningChange(change, openingSeason)) continue;
     const key = JSON.stringify([
       change.reason,
       change.player.id,
@@ -43,6 +45,10 @@ function countOpeningChanges(result: CreditedResult, card?: ExhibitionTeam) {
     else lineupChanges++;
   }
   return { lineupChanges, rotationChanges, mandatoryChanges };
+}
+
+function creditOpeningChange(change: OpeningLineupChange, openingSeason: boolean) {
+  return !openingSeason || change.reason === 'injury' || change.reason === 'availability';
 }
 
 export function managerMoveCredits(

@@ -15,6 +15,10 @@
       "source": "./src/data/*.ts",
       "default": "./dist/data/*.js"
     },
+    "#errors/*": {
+      "source": "./src/shared/errors/*.ts",
+      "default": "./dist/shared/errors/*.js"
+    },
     "#fixtures/*": {
       "source": "./src/fixtures/*.ts",
       "default": "./dist/fixtures/*.js"

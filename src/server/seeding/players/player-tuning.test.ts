@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { playerGeneration } from '#data/generation/player-tuning';
 import { randomFor } from '#helpers/generation/selection';
-import { generateDraftPlayer, generatePlayerTraits } from './roster.ts';
+import { generateDraftPlayer, generatePlayerTraits, generateRoster } from './roster.ts';
 import { validatePlayerProfile } from '#server/management/players/rosters';
 import { openLeagueDatabase } from '#server/storage/database';
 
@@ -44,4 +44,44 @@ it('uses independent deterministic rare draws for elevated traits and both secon
     return player.twoWay?.role === 'batter' && player.twoWay.position === 'DH';
   });
   expect(dh.length).toBeGreaterThan(hitters.length / 2);
+});
+
+it('generates some seeded lineups without a dedicated DH while keeping eight fielding positions covered', () => {
+  const rosterFor = (seed: number) =>
+    generateRoster({ teamId: 'dh-generation', seed, style: 'balanced' });
+  const rosters = Array.from({ length: 100 }, (_, seed) => rosterFor(seed));
+  const withoutDh = rosters
+    .map((roster, seed) => ({ roster, seed }))
+    .filter(({ roster }) => !roster.lineup.some(({ position }) => position === 'DH'));
+
+  expect(withoutDh.length).toBeGreaterThan(0);
+  expect(withoutDh.length).toBeLessThan(rosters.length);
+  for (const { roster, seed } of withoutDh) {
+    const positions = roster.lineup.map(({ position }) => position);
+    expect(positions).toHaveLength(9);
+    expect(new Set(positions).size).toBe(8);
+    expect(rosterFor(seed)).toEqual(roster);
+  }
+});
+
+it('varies bench position depth by club style and keeps batting-hand mixes seeded per club', () => {
+  const styles = ['balanced', 'contact', 'power', 'groundBall', 'strikeout'] as const;
+  const rosters = new Map(
+    styles.map((style) => [style, generateRoster({ teamId: `style-${style}`, seed: 91, style })]),
+  );
+  const benchPositions = (style: (typeof styles)[number]) =>
+    rosters.get(style)!.bench.map(({ position }) => position);
+
+  expect(benchPositions('balanced')).toEqual(['C', 'SS', 'CF', '1B']);
+  expect(benchPositions('contact')).toEqual(['C', 'SS', '2B', 'CF']);
+  expect(benchPositions('power')).toEqual(['C', 'SS', 'RF', '1B']);
+  expect(benchPositions('groundBall')).toEqual(['C', 'SS', 'CF', '3B']);
+  expect(benchPositions('strikeout')).toEqual(['C', '2B', 'CF', '1B']);
+
+  const battingHands = (teamId: string) => {
+    const roster = generateRoster({ teamId, seed: 91, style: 'balanced' });
+    return [...roster.lineup, ...roster.bench].map(({ bats }) => bats);
+  };
+  expect(battingHands('handedness-one')).toEqual(battingHands('handedness-one'));
+  expect(battingHands('handedness-one')).not.toEqual(battingHands('handedness-two'));
 });

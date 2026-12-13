@@ -42,6 +42,13 @@ export function chooseGameModifier(
     randomFor(fixture.seed, 'game-modifier/kind'),
   )[0];
   if (!chosen || suppressesParkWeather(fixture.parkContext, chosen.kind)) return undefined;
+  return gameModifierForChoice(fixture, chosen);
+}
+
+export function gameModifierForChoice(
+  fixture: ExhibitionFixture,
+  chosen: GameModifierPolicy['choices'][number],
+): GameModifier | undefined {
   const targets =
     chosen.kind === 'luckyBatter'
       ? [...fixture.away.lineup, ...fixture.home.lineup].map(({ id }) => id)

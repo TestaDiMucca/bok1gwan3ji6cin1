@@ -11,7 +11,8 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 const host = process.env.HOST ?? '127.0.0.1';
 const development = process.argv.includes('--api-only');
 const webRoot = development ? undefined : fileURLToPath(new URL('../web/', import.meta.url));
-const level = process.env.LOG_LEVEL ?? (development ? 'warn' : 'info');
+const level = process.env.LOG_LEVEL ?? 'info';
+const maintenanceMode = development && process.env.BASEBALL_MAINTENANCE === '1';
 const exhibitionPitchMs = Number(process.env.EXHIBITION_PITCH_MS ?? '1500');
 if (
   !Number.isSafeInteger(exhibitionPitchMs) ||
@@ -23,7 +24,7 @@ if (
 let stopping: Promise<void> | undefined;
 const app = buildApp({
   webRoot,
-  maintenanceMode: development && process.env.BASEBALL_MAINTENANCE === '1',
+  maintenanceMode,
   dataDirectory: leagueDataDirectory(),
   allowAdminBootstrap: !development && /^(127\.0\.0\.1|::1|localhost)$/.test(host),
   exhibitionPitchMs,
@@ -43,6 +44,7 @@ const app = buildApp({
 });
 try {
   await app.listen({ host, port });
+  app.log.info({ host, port, maintenanceMode }, 'Server listening');
   process.once('SIGTERM', () => void close());
   process.once('SIGINT', () => void close());
 } catch (error) {

@@ -1,6 +1,7 @@
 import type { FieldingPosition } from '#models/exhibition';
 import type {
   ActiveFielders,
+  BattingAppearance,
   BattingSide,
   DefensiveTouch,
   FieldingLine,
@@ -14,7 +15,7 @@ import type {
 
 type StartingFielders = Readonly<Record<BattingSide, ActiveFielders>>;
 
-function fieldingLine(playerId: string, position: FieldingPosition, started: boolean) {
+function fieldingLine(playerId: string, position: FieldingLine['position'], started: boolean) {
   return {
     playerId,
     position,
@@ -30,13 +31,31 @@ function fieldingLine(playerId: string, position: FieldingPosition, started: boo
 
 type FieldingAccumulator = ReturnType<typeof fieldingLine> & { passedBalls?: number };
 type CurrentFielders = ReadonlyMap<FieldingPosition, FieldingAccumulator>;
+type StartingDesignatedHitters = Readonly<Record<BattingSide, string | undefined>>;
 
-export function createFieldingScorecard(starters: StartingFielders) {
+export function createFieldingScorecard(
+  starters: StartingFielders,
+  designatedHitters: StartingDesignatedHitters = { away: undefined, home: undefined },
+) {
   const clubs = {
     away: new Map<string, ReturnType<typeof fieldingLine>>(),
     home: new Map<string, ReturnType<typeof fieldingLine>>(),
   };
   const clubsOnDefense = new Set<BattingSide>();
+
+  function recordDesignatedHitters(
+    side: BattingSide,
+    appearances: readonly BattingAppearance[] | undefined,
+  ) {
+    const club = clubs[side];
+    for (const { playerId, roles } of appearances ?? []) {
+      if (!roles.includes('DH')) continue;
+      const key = `DH/${playerId}`;
+      if (!club.has(key)) {
+        club.set(key, fieldingLine(playerId, 'DH', designatedHitters[side] === playerId));
+      }
+    }
+  }
 
   function record({ batting, inning, fielders, play, runnerPlay }: GamePitchEvent) {
     if (!fielders)
@@ -98,7 +117,7 @@ export function createFieldingScorecard(starters: StartingFielders) {
     if (outs === 2) for (const position of participants) fielderAt(current, position).doublePlays++;
   }
 
-  return { record, recordIncident, lines };
+  return { record, recordIncident, recordDesignatedHitters, lines };
 }
 
 function recordPlay(
@@ -167,15 +186,18 @@ function fielderAt(current: CurrentFielders, position: FieldingPosition) {
 export function fieldingBoxScore(
   enabled: boolean | undefined,
   starters: StartingFielders,
+  designatedHitters: StartingDesignatedHitters = { away: undefined, home: undefined },
 ): (box: GameBoxScore, event?: GameEvent) => GameBoxScore {
   if (!enabled) return (box) => box;
-  const fielding = createFieldingScorecard(starters);
+  const fielding = createFieldingScorecard(starters, designatedHitters);
   return (box, event) => {
     if (event?.pitch) fielding.record(event);
     if (event?.incident) {
       if (!event.fielders) throw new Error('Incident fielding requires the recorded defenders.');
       fielding.recordIncident(uncreditedIncident(event.incident, event.play), event.fielders);
     }
+    fielding.recordDesignatedHitters('away', box.away.battingOrder);
+    fielding.recordDesignatedHitters('home', box.home.battingOrder);
     return {
       away: { ...box.away, fielding: fielding.lines('away') },
       home: { ...box.home, fielding: fielding.lines('home') },

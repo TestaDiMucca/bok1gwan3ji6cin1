@@ -3,10 +3,22 @@ import type { LineupBattingStats } from '#simulation/models/lineup-policy';
 import type { TeamBoxScore } from '#models/game-result';
 
 export function strategicBatting(db: DatabaseSync, club: string, season: string) {
+  return readStrategicBatting(db, club, season, false);
+}
+export function historicalStrategicBatting(db: DatabaseSync, club: string, season: string) {
+  return readStrategicBatting(db, club, season, true);
+}
+function readStrategicBatting(
+  db: DatabaseSync,
+  club: string,
+  season: string,
+  excludeSeason: boolean,
+) {
   const rows = db
     .prepare(
       `SELECT player_id,batting,batting_missing FROM stats_player_totals
-    WHERE season_id=? AND phase='regular' AND player_id IN (SELECT id FROM club_roster WHERE team_id=?)`,
+    WHERE season_id${excludeSeason ? '<>' : '='}? AND phase='regular'
+      AND player_id IN (SELECT id FROM club_roster WHERE team_id=?)`,
     )
     .all(season, club);
   const totals = new Map<string, { values: Record<string, number>; missing: Set<string> }>();

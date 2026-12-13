@@ -7,6 +7,62 @@ import { openLeagueDatabase } from '#server/storage/database';
 import { initializeLeague } from '#server/league/repository';
 import { createHostPlayback } from './host-playback.ts';
 
+it('resets and replays current-season progress after a checkpoint mismatch', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'baseball-checkpoint-recovery-'));
+  let host: ReturnType<typeof createHostPlayback> | undefined;
+  try {
+    using db = openLeagueDatabase(directory);
+    initializeLeague(db, { seed: 81, preset: 'short' });
+    let time = 0;
+    const errors: unknown[] = [];
+    host = createHostPlayback(
+      db,
+      directory,
+      {
+        pitchMs: 2000,
+        slatePauseMs: 30000,
+        now: () => time,
+        wait: (ms: number, signal: AbortSignal) => sleep(Math.min(ms, 2), undefined, { signal }),
+      },
+      1500,
+      (error) => errors.push(error),
+    );
+    const read = () =>
+      db
+        .prepare(
+          'SELECT game_id AS id,snapshot,cursor,stage_until AS stageUntil FROM league_game_runs ORDER BY game_id LIMIT 1',
+        )
+        .get();
+    await vi.waitFor(() => expect(read()?.stageUntil).toBe(10000));
+    time = 10000;
+    await vi.waitFor(() => expect(Number(read()?.cursor)).toBeGreaterThan(0));
+    await host.pauseWorld();
+    const saved = read()!;
+    const snapshot = JSON.parse(String(saved.snapshot));
+    snapshot.position.inning++;
+    db.prepare('UPDATE league_game_runs SET snapshot=? WHERE game_id=?').run(
+      JSON.stringify(snapshot),
+      saved.id,
+    );
+
+    await host.resumeWorld(10000);
+    await vi.waitFor(
+      () =>
+        expect(db.prepare('SELECT count(*) AS count FROM league_game_results').get()?.count).toBe(
+          5,
+        ),
+      { timeout: 5000 },
+    );
+    expect(
+      db.prepare('SELECT slate FROM league_clock WHERE season_id=?').get('continental-1')?.slate,
+    ).toBe(2);
+    expect(errors).toEqual([]);
+  } finally {
+    await host?.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 10_000);
+
 it('drains a warming game, stays paused through restart and preserves its remaining delay', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-paused-host-'));
   let host: ReturnType<typeof createHostPlayback> | undefined;

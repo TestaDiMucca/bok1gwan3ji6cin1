@@ -69,6 +69,7 @@ function readSeries(
 }
 
 function winnerOfGame(game: PlayoffGame, score: NonNullable<PlayoffGame['status']>): string {
+  if (score.forfeitingSide) return score.forfeitingSide === 'home' ? game.away.id : game.home.id;
   if (score.away.runs === score.home.runs)
     throw new Error(`Final playoff game ${game.id} ended in a tie.`);
   return score.home.runs > score.away.runs ? game.home.id : game.away.id;

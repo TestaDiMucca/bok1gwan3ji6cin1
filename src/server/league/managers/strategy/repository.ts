@@ -1,5 +1,8 @@
 import { initialPitchingEvidence } from './pitching-observations.ts';
-import { pitcherProjection } from '#simulation/decisions/managers/strategy/rotation/evidence';
+import {
+  pitcherProjection,
+  pitcherValue,
+} from '#simulation/decisions/managers/strategy/rotation/evidence';
 import { reconcilePlan } from '#simulation/decisions/managers/strategy/state';
 import type { DatabaseSync } from 'node:sqlite';
 import type { LeagueTeamDetail } from '#models/league/league';
@@ -9,6 +12,7 @@ import {
   type ManagerTraits,
 } from '#models/league/manager';
 import type {
+  FrozenManagerStrategy,
   ManagerWorkingPlan,
   ManagerStrategyTuning,
   StrategyPolicy,
@@ -38,13 +42,12 @@ export function prepareManagerStrategy<T extends Roster>(
       pitchingEvidence: initialPitchingEvidence(
         db,
         roster.team.id,
-        season,
         tuning.rotation.observationGames,
         tuning.rotation.recentStarts,
       ),
     };
   const traits = manager?.traits ?? neutralManagerTraits;
-  const strategy = {
+  const baseStrategy = {
     policy: frozenPolicy(
       composedPolicy,
       policy,
@@ -58,6 +61,7 @@ export function prepareManagerStrategy<T extends Roster>(
     plan,
     ...pitchingContext(roster, tuning),
   };
+  const strategy = rankOpeningRotation({ ...baseStrategy, plan });
   const pool = [...roster.lineup, ...roster.bench];
   const lineup = plan.lineup.flatMap((entry) => {
     const player = pool.find((p) => p.id === entry.id);
@@ -74,6 +78,17 @@ export function prepareManagerStrategy<T extends Roster>(
     bench: pool.filter((p) => !used.has(p.id)),
     team: { ...roster.team, managerStrategy: strategy },
   };
+}
+
+function rankOpeningRotation(strategy: FrozenManagerStrategy): FrozenManagerStrategy {
+  const { plan } = strategy;
+  if (plan.completedGames !== 0 || !strategy.policy.tuning.rotation) return strategy;
+  const rotation = [...plan.rotation].sort(
+    (left, right) =>
+      pitcherValue(right, strategy) - pitcherValue(left, strategy) ||
+      plan.rotation.indexOf(left) - plan.rotation.indexOf(right),
+  );
+  return { ...strategy, plan: { ...plan, rotation, nextDue: rotation } };
 }
 
 export function resetManagerWorkingPlan(
@@ -93,6 +108,8 @@ export function resetManagerWorkingPlan(
     ...baseline,
     completedGames: previous?.completedGames ?? 0,
     workingRevision: (previous?.workingRevision ?? 0) + 1,
+    temporaryAt: undefined,
+    deferredStarts: undefined,
   };
 }
 

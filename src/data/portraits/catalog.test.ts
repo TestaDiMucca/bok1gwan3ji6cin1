@@ -29,8 +29,8 @@ it('discovers added variants from their filenames and composes their separate pi
   expect(portraitOptions(catalog, 'hair')).toEqual(['1', '2']);
   expect(portraitOptions(catalog, 'accessory')).toEqual(['none', '1']);
   expect(portraitOptionCounts(catalog)).toMatchObject({
-    totalAvailableOptions: 29,
-    nonClothingCombinations: 1536,
+    totalAvailableOptions: 30,
+    nonClothingCombinations: 1728,
   });
 
   const recipe = generatePortrait(catalog, () => 0.99);

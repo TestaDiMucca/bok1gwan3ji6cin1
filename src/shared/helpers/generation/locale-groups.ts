@@ -1,5 +1,24 @@
-import { generationLocaleGroups, type GenerationLocale } from '#models/generation-locales';
+import {
+  generationLocaleGroups,
+  generationLocales,
+  type GenerationLocale,
+} from '#models/generation-locales';
+import { pick, randomFor } from './selection.ts';
 import type { LocaleWeights } from '#models/world-enrichment';
+
+export function localeGroupId(locale: string) {
+  return generationLocaleGroups.find(
+    (group) => group.id === locale || group.locales.some((member) => member === locale),
+  )?.id;
+}
+
+export function resolveGroupedLocale(locale: string, seed: number, key: string): GenerationLocale {
+  const exact = generationLocales.find((candidate) => candidate === locale);
+  if (exact) return exact;
+  const group = generationLocaleGroups.find((candidate) => candidate.id === locale);
+  if (!group) throw new RangeError(`Unsupported generation locale: ${locale}`);
+  return pick(group.locales, randomFor(seed, key));
+}
 
 export function groupLocaleWeights(weights: LocaleWeights['weights']) {
   return generationLocaleGroups.map(({ id, locales }) => ({

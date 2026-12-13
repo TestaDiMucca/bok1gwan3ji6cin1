@@ -53,6 +53,10 @@ export function registerPublicationRoutes(
       now: host.now(),
     });
     activity(db, account.username, 'Queued season', req.params.id);
+    app.log.debug(
+      { operation: 'season-publication', event: 'queued', leagueId: req.params.id },
+      'Season publication queued.',
+    );
     return reply.code(202).send(readPublication(db, req.params.id));
   });
   app.delete<{ Params: { id: string } }>(`${path}/publication`, async (req) => {
@@ -66,6 +70,10 @@ export function registerPublicationRoutes(
       revision: Number(row.revision),
     });
     activity(db, account.username, 'Cancelled queued season', req.params.id);
+    app.log.debug(
+      { operation: 'season-publication', event: 'cancelled', leagueId: req.params.id },
+      'Season publication cancelled.',
+    );
     return publicationOptions(db, req.params.id, host.now());
   });
   app.post<{ Params: { id: string } }>(`${path}/retract`, (req) => {
@@ -82,6 +90,15 @@ export function registerPublicationRoutes(
         now: host.now(),
       });
       activity(db, account.username, 'Retracted scheduled season', req.params.id);
+      app.log.debug(
+        {
+          operation: 'season-publication',
+          event: 'retracted',
+          leagueId: req.params.id,
+          seasonId: String(row.seasonId),
+        },
+        'Scheduled season retracted.',
+      );
       return publicationOptions(db, req.params.id, host.now());
     }, true);
   });

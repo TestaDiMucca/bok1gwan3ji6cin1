@@ -14,6 +14,7 @@ it('freezes new manager effects while preserving standard-v14 snapshots', () => 
   ).toBeUndefined();
   expect(leagueTuningProfiles['standard-v16'].advanced.advanceForcedRunnersOnGroundout).toBe(true);
   expect(tuningForNewGame(9, 'standard-v15')).toBe('standard-v16');
+  expect(tuningForNewGame(9, 'standard-v16')).toBe('standard-v16');
 });
 
 it('gates Small baller tuning to standard-v16', () => {
@@ -35,4 +36,13 @@ it('gates park fielding and player momentum to v16', () => {
   expect(old.v3?.extendedQuirks?.momentum).toBeUndefined();
   expect(leagueTuningProfiles['standard-v16'].v3?.range.parkFielding).toBeDefined();
   expect(leagueTuningProfiles['standard-v16'].v3?.extendedQuirks?.momentum).toBeDefined();
+});
+
+it('gates relief-pitcher pinch-hit preferences to standard-v16', () => {
+  expect(leagueTuningProfiles['standard-v15'].staff.substitutions?.nonDh).not.toHaveProperty(
+    'reliefPinchHitPreference',
+  );
+  expect(
+    leagueTuningProfiles['standard-v16'].staff.substitutions?.nonDh?.reliefPinchHitPreference,
+  ).toBe(true);
 });

@@ -1,9 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { SeasonDraft } from '#models/management';
+import { StartingCardUnavailable } from '#errors/custom-errors';
 import { validateActiveRoster } from '#server/management/players/rosters';
 import { signingOrdinal } from '#server/offseason/finance/ordinals';
 import { readTeamRoster } from '#server/league/repository';
-import { startingCard, StartingCardUnavailable } from '#server/league/game/starting-card';
+import { startingCard } from '#server/league/game/starting-card';
 import { readInjuredList } from '#server/league/workload/injured-list';
 import { invalid } from '#server/management/errors';
 

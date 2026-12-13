@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { CheckpointMismatchError } from '#errors/custom-errors';
 import { confirmedCatchUpCutoff } from '#server/league/catch-up';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { LeaguePlaybackPacing } from '#models/admin';
@@ -24,6 +25,7 @@ export interface LeaguePacing {
 
 export type SimulationLimit =
   | { readonly kind: 'through-slate'; readonly slate: number }
+  | { readonly kind: 'through-progress'; readonly slate: number }
   | { readonly kind: 'single-round'; readonly slate: number }
   | { readonly kind: 'complete-season' }
   | { readonly kind: 'through-now'; readonly instant: number };
@@ -46,6 +48,8 @@ export function startSlateRunner(
   pacing: LeaguePacing,
   onError: (error: unknown) => void,
   sharedWriter?: ReturnType<typeof createWriteQueue>,
+  onInfo: (fields: Record<string, unknown>, message: string) => void = () => {},
+  onCheckpointMismatch?: (error: CheckpointMismatchError) => void,
 ) {
   const abort = new AbortController();
   const writer = sharedWriter ?? createWriteQueue(filename);
@@ -87,10 +91,10 @@ export function startSlateRunner(
           wait: (ms) => (pacing.wait ? pacing.wait(ms, signal) : sleep(ms, undefined, { signal })),
         };
         const done = guard(group, signal, () => runGroup(groupRuntime, group)).then(() => {
-          tasks.delete(first.id);
+          for (const season of group) tasks.delete(season.id);
           if (controller.signal.aborted) group.forEach(({ id }) => claimed.delete(id));
         });
-        tasks.set(first.id, { controller, done });
+        for (const season of group) tasks.set(season.id, { controller, done });
       }
       await runtime.wait(250);
     }
@@ -105,6 +109,14 @@ export function startSlateRunner(
       await run();
     } catch (error) {
       if (signal.aborted && error instanceof Error && error.name === 'AbortError') return;
+      if (error instanceof CheckpointMismatchError && onCheckpointMismatch) {
+        onInfo(
+          { event: 'checkpoint-recovery', gameId: error.gameId },
+          'Resetting and replaying seasons after a checkpoint mismatch.',
+        );
+        onCheckpointMismatch(error);
+        return;
+      }
       for (const season of seasons) failedLeagues.add(season.leagueId);
       onError(
         new Error(`Season runner failed for ${seasons.map(({ id }) => id).join(', ')}.`, {
@@ -115,6 +127,16 @@ export function startSlateRunner(
   }
 
   async function runGroup(runtime: SlateRuntime, seasons: readonly StoredSeason[]) {
+    const leagueIds = seasons.map(({ leagueId }) => leagueId);
+    onInfo(
+      {
+        job: 'league-simulation',
+        event: 'started',
+        leagueIds,
+        seasonIds: seasons.map(({ id }) => id),
+      },
+      'League simulation started.',
+    );
     await prepareClocks(runtime, seasons);
     const cutoff = confirmedCatchUpCutoff(database, seasons);
     if (cutoff !== undefined) {
@@ -126,7 +148,8 @@ export function startSlateRunner(
         { publication: { kind: 'finish-catch-up', seasonIds: seasons.map((s) => s.id) } },
       ]);
     }
-    if (await runRegularSeason(runtime, seasons, pacing.slatePauseMs)) {
+    const completed = await runRegularSeason(runtime, seasons, pacing.slatePauseMs);
+    if (completed) {
       await Promise.all(
         seasons.map((season) =>
           guard([season], runtime.signal, () =>
@@ -135,6 +158,16 @@ export function startSlateRunner(
         ),
       );
     }
+    if (!runtime.signal.aborted)
+      onInfo(
+        {
+          job: 'league-simulation',
+          event: completed ? 'completed' : 'stopped',
+          leagueIds,
+          seasonIds: seasons.map(({ id }) => id),
+        },
+        completed ? 'League simulation completed.' : 'League simulation stopped.',
+      );
   }
 
   return {
@@ -145,9 +178,15 @@ export function startSlateRunner(
       await task?.done;
     },
     async close() {
+      const activeSeasonIds = [...tasks.keys()];
       abort.abort();
       await discovery;
-      await Promise.all([...tasks.values()].map(({ done }) => done));
+      await Promise.all([...new Set(tasks.values())].map(({ done }) => done));
+      if (activeSeasonIds.length > 0)
+        onInfo(
+          { job: 'league-simulation', event: 'stopped', activeSeasons: activeSeasonIds },
+          'League simulations stopped.',
+        );
       if (!sharedWriter) await writer.close();
     },
   };
@@ -188,7 +227,9 @@ export async function fastForwardLeague(
     const cutoff = 'slate' in limit ? limit.slate : undefined;
     const regularComplete = await runRegularSeason(runtime, group, slatePauseMs, cutoff);
     if (regularComplete && limit.kind !== 'through-slate')
-      await runPostseason(runtime, selected, slatePauseMs, cutoff);
+      await Promise.all(
+        group.map((season) => runPostseason(runtime, season, slatePauseMs, cutoff)),
+      );
   } catch (error) {
     if (!signal.aborted || !(error instanceof Error) || error.name !== 'AbortError') throw error;
   } finally {
@@ -229,6 +270,11 @@ function validateSimulationLimit(
     if (!Number.isSafeInteger(limit.slate) || limit.slate < 1 || limit.slate > length) {
       throw new Error(`Choose a regular-season slate between 1 and ${length}.`);
     }
+  } else if (
+    limit.kind === 'through-progress' &&
+    (!Number.isSafeInteger(limit.slate) || limit.slate < 1)
+  ) {
+    throw new Error('The saved season progress is invalid.');
   }
 }
 

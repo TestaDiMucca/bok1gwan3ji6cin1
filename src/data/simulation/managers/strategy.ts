@@ -124,6 +124,12 @@ export const rotationStrategyTuning = {
   runWeight: 0.15,
   // Accounts for damaging home runs in supporting evidence.
   homeRunWeight: 2,
+  // Multiplies the weight of runs allowed when a Team-first manager shuffles the rotation.
+  teamFirstRunScale: 3,
+  // Scales strikeout, walk and home run weights down for a full-strength Team-first manager.
+  teamFirstSingleEventScale: 0.5,
+  // Converts a pitching scout percentile into the same scale as pitcher value for shuffling.
+  scoutGradeSpread: 0.2,
   // Limits a planned short opener before a legal bulk transition.
   openerPitches: 18,
   // Gives an initial bullpen-game arm a short planned outing.

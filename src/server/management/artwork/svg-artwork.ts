@@ -1,5 +1,6 @@
 import { SaxesParser } from 'saxes';
 import type { ArtworkKind } from '#models/artwork';
+import { ArtworkFormatError } from '#errors/custom-errors';
 
 const svgNamespace = 'http://www.w3.org/2000/svg';
 const supported = new Set([
@@ -56,7 +57,6 @@ export interface SvgOptions {
   readonly ignoreUnknownStyles?: boolean;
 }
 
-export class ArtworkFormatError extends Error {}
 const badSvg = () => {
   throw new ArtworkFormatError(
     'Use a plain, self-contained SVG with basic shapes and solid colors.',

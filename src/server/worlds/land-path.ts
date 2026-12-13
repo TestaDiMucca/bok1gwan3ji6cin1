@@ -1,12 +1,5 @@
 import type { MapPoint } from '#models/world-map';
-
-export class LandPathError extends Error {
-  readonly location?: { x: number; y: number; width: number; height: number };
-  constructor(message: string, location?: { x: number; y: number; width: number; height: number }) {
-    super(message);
-    this.location = location;
-  }
-}
+import { LandPathError } from '#errors/custom-errors';
 
 // Inkscape traces often combine many closed outlines in one path.
 export function landPaths(source: string | undefined): MapPoint[][] {

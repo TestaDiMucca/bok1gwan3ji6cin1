@@ -82,3 +82,33 @@ it('retains passed-ball coverage across career fielding totals', () => {
   );
   expect(totals.read().fielding[0].passedBalls).toBeNull();
 });
+
+it('aggregates designated hitter games and starts in career fielding totals', () => {
+  const hitter = exhibitionFixture.home.lineup.find(({ position }) => position === 'DH');
+  if (!hitter) throw new Error('The exhibition fixture must include a designated hitter.');
+  const box = createScorecard(exhibitionFixture, 5).boxScore().home;
+  const fielding = [
+    {
+      playerId: hitter.id,
+      position: 'DH' as const,
+      games: 1,
+      starts: 1,
+      outs: 0,
+      putouts: 0,
+      assists: 0,
+      errors: 0,
+      doublePlays: 0,
+    },
+  ];
+  const totals = careerTotals();
+  totals.add(
+    gameCredits({ ...box, fielding }, hitter.id, undefined, {
+      homers: 0,
+      homeRunsAllowed: 0,
+      engine: 9,
+    }),
+  );
+  expect(totals.read().fielding).toContainEqual(
+    expect.objectContaining({ position: 'DH', games: 1, starts: 1, outs: 0 }),
+  );
+});

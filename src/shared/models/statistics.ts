@@ -1,4 +1,5 @@
 import type { PlayerCardData } from './player-directory.ts';
+import type { LeagueSortInfo } from './league/league.ts';
 
 export const statsPositions = [
   'P',
@@ -110,7 +111,7 @@ export type StatsRow =
   | (StatsRowBase & { readonly kind: 'player'; readonly player: PlayerCardData })
   | (StatsRowBase & { readonly kind: 'team' });
 export interface StatsMetadata {
-  readonly leagues: readonly { id: string; name: string }[];
+  readonly leagues: readonly ({ readonly id: string; readonly name: string } & LeagueSortInfo)[];
   readonly teams: readonly { id: string; name: string; leagueId: string; seasonNumber: number }[];
   readonly seasons: readonly {
     id: string;

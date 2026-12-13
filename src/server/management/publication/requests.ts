@@ -13,7 +13,8 @@ import {
 } from '#server/management/leagues/drafts';
 import { readSeason } from '#server/league/repository';
 import { readWorld } from '#server/management/world/world';
-import { conflict, invalid, ManagementError } from '#server/management/errors';
+import { ManagementError } from '#errors/custom-errors';
+import { conflict, invalid } from '#server/management/errors';
 import { retractSeason } from './retraction.ts';
 import { checkPublicationPreview } from './preview.ts';
 

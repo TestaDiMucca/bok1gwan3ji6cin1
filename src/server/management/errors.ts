@@ -1,11 +1,4 @@
-export class ManagementError extends Error {
-  readonly statusCode: number;
-
-  constructor(statusCode: number, message: string) {
-    super(message);
-    this.statusCode = statusCode;
-  }
-}
+import { ManagementError } from '#errors/custom-errors';
 
 export function invalid(message: string): never {
   throw new ManagementError(400, message);

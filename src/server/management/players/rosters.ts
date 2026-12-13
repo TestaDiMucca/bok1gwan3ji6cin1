@@ -14,6 +14,7 @@ import { recordTemporaryEvent } from '#server/temporary-events/repository';
 import { rosterMoveMetadata } from '#server/players/roster-movement';
 
 const positions = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
+const fieldPositions = positions.filter((position) => position !== 'DH');
 const playerQuery = 'SELECT id,role,slot,player,revision,retired FROM club_roster';
 
 function playerRow(row: Record<string, unknown>): ManagedPlayer {
@@ -264,14 +265,17 @@ export function validateActiveRoster(db: DatabaseSync, team: string) {
   const active = managedPlayers(db, team).filter(({ retired }) => !retired);
   const lineup = active.filter(({ role, slot }) => role === 'batter' && slot <= 9);
   const rotation = active.filter(({ role, slot }) => role === 'pitcher' && slot <= 5);
-  if (
-    lineup.length !== 9 ||
-    new Set(lineup.map(({ profile }) => profile.position)).size !== 9 ||
-    lineup.some(({ profile }) => !positions.includes(String(profile.position))) ||
-    rotation.length !== 5
-  ) {
+  const lineupPositions = new Set(lineup.map(({ profile }) => profile.position));
+  const validPositions =
+    (lineupPositions.size === positions.length &&
+      positions.every((position) => lineupPositions.has(position)) &&
+      !lineup.some(({ profile }) => !positions.includes(String(profile.position)))) ||
+    (lineupPositions.size === fieldPositions.length &&
+      fieldPositions.every((position) => lineupPositions.has(position)) &&
+      !lineup.some(({ profile }) => !fieldPositions.includes(String(profile.position))));
+  if (lineup.length !== 9 || !validPositions || rotation.length !== 5) {
     invalid(
-      'Use nine starters with one at each position, including DH, and five starting pitchers.',
+      'Use nine starters with each field position and, if selected, a DH, plus five starting pitchers.',
     );
   }
 }

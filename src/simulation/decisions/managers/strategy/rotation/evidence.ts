@@ -66,6 +66,10 @@ export function observePitchers(
   }
   return evidence;
 }
+
+/**
+ * Extracts the most recent pitching appearances from the given sample.
+ */
 export function pitcherValue(
   id: string,
   strategy: FrozenManagerStrategy,
@@ -76,6 +80,7 @@ export function pitcherValue(
     tuning = strategy.policy.tuning.rotation;
   const sample = evidence[id];
   if (!tuning || !sample || !sample.batters) return prior;
+
   const season = observedValue(sample, tuning);
   const center =
     prior +
@@ -83,10 +88,13 @@ export function pitcherValue(
       (sample.batters + tuning.priorOpportunities);
   const recent = recentSample(sample);
   const observed = observedValue(recent, tuning);
+
   const weight =
     (tuning.observationWeight * recent.batters) / (recent.batters + tuning.priorOpportunities);
+
   return center + (observed - center) * weight;
 }
+
 export function rotationPatience(strategy: FrozenManagerStrategy) {
   const tuning = strategy.policy.tuning.rotation!;
   const manager = strategy.policy.tuning;
@@ -111,6 +119,10 @@ export function supportedPitcher(
   return Boolean(sample && sample.starts >= patience.starts && sample.batters >= patience.batters);
 }
 
+/**
+ * Higher strikeout rates and lower walk and home run rates contribute to a higher observed value.
+ * Runs allowed negatively impact the observed value.
+ */
 function observedValue(sample: PitchingStart, tuning: RotationStrategyTuning) {
   return (
     sample.outs / sample.batters +
@@ -120,9 +132,14 @@ function observedValue(sample: PitchingStart, tuning: RotationStrategyTuning) {
     (tuning.runWeight * sample.runs) / sample.batters
   );
 }
+
+/**
+ * Determines the most recent pitching sample from the given evidence.
+ */
 function recentSample(sample: PitchingEvidence): PitchingEvidence {
   if (!sample.recent?.length) return sample;
   const recent = sample.recent;
+
   return recent.reduce<PitchingEvidence>(
     (sum, game) => ({
       starts: sum.starts + 1,

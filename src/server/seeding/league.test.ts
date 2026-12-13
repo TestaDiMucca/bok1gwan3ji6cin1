@@ -40,25 +40,29 @@ describe('league seeding', () => {
       ),
     ).toBe(true);
     expect(new Set(players.map(({ traits }) => traits?.reads)).size).toBeGreaterThan(30);
+    const withoutDh = full.rosters.filter(({ lineup }) =>
+      lineup.every(({ position }) => position !== 'DH'),
+    );
+    expect(withoutDh.length).toBeGreaterThan(0);
+    expect(withoutDh.length).toBeLessThan(full.rosters.length);
     for (const { lineup, rotation, bench, bullpen } of full.rosters) {
-      expect(lineup.map(({ position }) => position).sort()).toEqual([
-        '1B',
-        '2B',
-        '3B',
-        'C',
-        'CF',
-        'DH',
-        'LF',
-        'RF',
-        'SS',
-      ]);
+      const positions = lineup.map(({ position }) => position).sort();
+      if (lineup.some(({ position }) => position === 'DH')) {
+        expect(positions).toEqual(['1B', '2B', '3B', 'C', 'CF', 'DH', 'LF', 'RF', 'SS']);
+      } else {
+        expect(positions).toHaveLength(9);
+        expect(new Set(positions).size).toBe(8);
+        expect([...new Set(positions)]).toEqual(['1B', '2B', '3B', 'C', 'CF', 'LF', 'RF', 'SS']);
+      }
       expect(
         new Set(lineup.map(({ battingProfile }) => JSON.stringify(battingProfile))).size,
       ).toBeGreaterThan(1);
       expect(rotation).toHaveLength(5);
       expect(bench).toHaveLength(4);
       expect(bullpen).toHaveLength(7);
-      expect(bench.find(({ position }) => position === '1B')?.throws).toBe('right');
+      expect(bench.find(({ position }) => position === 'SS' || position === '2B')?.throws).toBe(
+        'right',
+      );
       expect(rotation.some(({ throws }) => throws === 'left')).toBe(true);
       expect(lineup.find(({ position }) => position === 'C')?.fieldingProfile?.exchange).toBeTypeOf(
         'number',
@@ -91,7 +95,8 @@ describe('league seeding', () => {
       tuningProfile: full.tuningProfile,
     };
     const { fixture, pitchers, tuning } = leagueGameInputs({ ...game, phase: 'regular' });
-    expect(fixture.away.lineup).toBe(away.lineup);
+    expect(fixture.away.lineup).toHaveLength(9);
+    expect(fixture.away.lineup.filter(({ position }) => position === 'DH')).toHaveLength(1);
     expect(fixture.away.startingPitcher).toEqual(away.rotation[0]);
     expect(fixture.home.startingPitcher).toEqual(home.rotation[2]);
     expect(pitchers.home).toBe(home.rotation[2].repertoire);
@@ -101,7 +106,7 @@ describe('league seeding', () => {
     );
     expect(
       simulateGame(fixture, pitchers, tuning, 3).away.batting.map(({ playerId }) => playerId),
-    ).toEqual(away.lineup.map(({ id }) => id));
+    ).toEqual(fixture.away.lineup.map(({ id }) => id));
   });
 });
 

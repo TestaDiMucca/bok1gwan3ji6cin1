@@ -29,6 +29,7 @@ import {
 } from '#server/management/playback-settings';
 import { startSlateRunner, type LeaguePacing } from './slate-runner.ts';
 import { recordPlaybackPause, resumePlaybackTiming } from './world-pause-timing.ts';
+import { resetCurrentSeasonsAndReplay } from '#server/management/world/world-maintenance';
 
 export function createHostPlayback(
   database: DatabaseSync,
@@ -38,6 +39,7 @@ export function createHostPlayback(
   onError: (error: unknown) => void,
   initialPaused = false,
   maintenanceMode = false,
+  onInfo: (fields: Record<string, unknown>, message: string) => void = () => {},
 ) {
   const defaults = {
     leaguePitchMs: pacing?.pitchMs ?? 2000,
@@ -52,6 +54,7 @@ export function createHostPlayback(
   let paused = initialPaused;
   let closed = false;
   let stopping: Promise<void> | undefined;
+  let checkpointRecovery: Promise<void> | undefined;
   const writer = directory ? createWriteQueue(resolve(directory, 'world.sqlite')) : undefined;
   const initialize: ScrubWrite = { kind: 'initialize', now: now(), timeZone: hostTimeZone() };
   const completedSeasons = pendingContractSeasons(database);
@@ -70,12 +73,18 @@ export function createHostPlayback(
       );
   let scrub: ReturnType<typeof startScrubRunner> | undefined;
   let market: ReturnType<typeof startOffseasonRunner> | undefined;
-  let stats = startStatsBackfill(database, writer, onError);
+  if (maintenanceMode)
+    onInfo(
+      { option: 'maintenanceMode', enabled: true },
+      'Maintenance mode enabled; simulation runners are paused.',
+    );
+  let stats = startStatsBackfill(database, writer, onError, onInfo);
   let runner = start();
   function startScrub() {
     if (writer && !maintenanceMode && !closed && !busy && !market)
-      market = startOffseasonRunner(database, writer, now, onError);
-    if (writer && !maintenanceMode && !paused && !closed && !busy && !scrub)
+      market = startOffseasonRunner(database, writer, now, onError, onInfo);
+    if (writer && !maintenanceMode && !paused && !closed && !busy && !scrub) {
+      onInfo({ job: 'scrub-simulation', event: 'started' }, 'Scrub simulation started.');
       scrub = startScrubRunner(
         database,
         writer,
@@ -85,7 +94,9 @@ export function createHostPlayback(
           wait: pacing?.wait,
         },
         onError,
+        onInfo,
       );
+    }
   }
   void scrubReady.then(startScrub).catch(onError);
 
@@ -103,6 +114,27 @@ export function createHostPlayback(
       },
       onError,
       writer,
+      onInfo,
+      (error) => {
+        if (checkpointRecovery || !directory) return;
+        onInfo(
+          { event: 'checkpoint-recovery', gameId: error.gameId },
+          'Checkpoint recovery scheduled.',
+        );
+        checkpointRecovery = exclusive(() =>
+          resetCurrentSeasonsAndReplay(database, resolve(directory, 'world.sqlite'), now(), {
+            slatePauseMs: settings.roundPauseMs,
+            leaguePacing: (id) => effectiveLeaguePlayback(database, id, settings),
+          }),
+        )
+          .then(() => undefined)
+          .catch((recoveryError: unknown) => {
+            onError(recoveryError);
+          })
+          .finally(() => {
+            checkpointRecovery = undefined;
+          });
+      },
     );
   }
 
@@ -135,7 +167,7 @@ export function createHostPlayback(
       return await work();
     } finally {
       settings = readPlaybackSettings(database, defaults);
-      stats = startStatsBackfill(database, writer, onError);
+      stats = startStatsBackfill(database, writer, onError, onInfo);
       runner = start();
       busy = false;
       startScrub();
@@ -225,6 +257,7 @@ export function createHostPlayback(
       closed = true;
       await scrubReady.catch(() => {});
       await stop();
+      await checkpointRecovery;
       await stats.close();
       await writer?.close();
     },

@@ -444,7 +444,7 @@ export interface GameForfeit {
 
 export interface FieldingLine {
   readonly playerId: string;
-  readonly position: FieldingPosition;
+  readonly position: FieldingPosition | 'DH';
   readonly games: number;
   readonly starts: number;
   readonly outs: number;

@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { ManagementError, conflict } from '#server/management/errors';
+import { ManagementError } from '#errors/custom-errors';
+import { conflict } from '#server/management/errors';
 import { choosePlayerOffer } from '#server/offseason/evaluation/preferences';
 import { assignContractPlayer, renewContract } from '#server/offseason/finance/operations';
 import { validClub } from './proposals.ts';

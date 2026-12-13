@@ -11,6 +11,7 @@ describe('the test exhibition', () => {
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(new Date('2026-01-01T12:00:00Z'));
     app = buildApp({ exhibitionPitchMs: 20 });
   });
 
@@ -79,7 +80,14 @@ describe('the test exhibition', () => {
 
   it('finishes without any viewers and matches the unpaced result', async () => {
     await app.inject({ method: 'POST', url: '/api/exhibition/start' });
-    await vi.runAllTimersAsync();
+    expect((await app.inject({ method: 'POST', url: '/api/exhibition/reset' })).statusCode).toBe(
+      409,
+    );
+    for (let attempt = 0; attempt < 10_000; attempt++) {
+      const current = (await app.inject('/api/exhibition')).json<ExhibitionUpdate>();
+      if (current.snapshot.status === 'final') break;
+      await vi.advanceTimersToNextTimerAsync();
+    }
     const final = (await app.inject('/api/exhibition?after=0')).json<ExhibitionUpdate>();
     const expected = simulateGame(
       exhibitionV3Fixture,
@@ -91,7 +99,7 @@ describe('the test exhibition', () => {
     expect(final.snapshot).toMatchObject({
       lastBallInPlay: final.events.findLast(({ contact }) => contact !== undefined),
     });
-    expect(expected.away.details?.scoringVersion).toBe(3);
+    expect(expected.away.details?.scoringVersion).toBe(currentSeasonEngine.scorerVersion);
     expect(final.events.flatMap(({ play }) => (play ? [play] : []))).toEqual(expected.plays);
     expect(final.events.flatMap(({ runnerPlay }) => (runnerPlay ? [runnerPlay] : []))).toEqual(
       expected.runnerPlays,
@@ -105,6 +113,20 @@ describe('the test exhibition', () => {
     expect(final.events.map(({ sequence }) => sequence)).toEqual(
       Array.from({ length: final.cursor }, (_, index) => index + 1),
     );
+    const reset = await app.inject({ method: 'POST', url: '/api/exhibition/reset' });
+    expect(reset.statusCode).toBe(200);
+    expect(reset.json<ExhibitionUpdate>()).toMatchObject({
+      cursor: 0,
+      events: [],
+      snapshot: { status: 'waiting' },
+    });
+    expect((await app.inject({ method: 'POST', url: '/api/exhibition/reset' })).statusCode).toBe(
+      200,
+    );
+    expect(
+      (await app.inject({ method: 'POST', url: '/api/exhibition/start' })).json<ExhibitionUpdate>()
+        .snapshot.status,
+    ).toBe('playing');
   });
 
   it('uses progressively longer pauses between pitches, batters, and half innings', async () => {
@@ -208,7 +230,7 @@ describe('the test exhibition', () => {
     const disposable = buildApp({ exhibitionPitchMs: 20 });
     const timers = vi.getTimerCount();
     await disposable.inject({ method: 'POST', url: '/api/exhibition/start' });
-    expect(vi.getTimerCount()).toBe(timers + 1);
+    expect(vi.getTimerCount()).toBe(timers + 2);
     await disposable.close();
     expect(vi.getTimerCount()).toBe(timers);
   });

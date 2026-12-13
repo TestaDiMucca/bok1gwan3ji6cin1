@@ -2,7 +2,7 @@ import { uniqueAbbreviation } from '#server/management/leagues/clubs';
 import { generateDraftPlayer } from '#server/seeding/players/roster';
 import { originGenerator } from '#server/players/origin/origin';
 import type { Position } from '#models/exhibition';
-import { generationLocales } from '#models/generation-locales';
+import { localeGroupId, resolveGroupedLocale } from '#helpers/generation/locale-groups';
 import type { DatabaseSync } from 'node:sqlite';
 import type {
   CreationPlayer,
@@ -58,7 +58,7 @@ export function previewTeam(
     `${team.id}/generation/${team.generation}`,
     config.seed,
     team.style,
-    config.locale,
+    resolveGroupedLocale(config.locale, config.seed, `${team.id}/locale`),
   );
   const players: CreationPlayer[] = [];
   for (const [role, list, offset] of [
@@ -98,7 +98,7 @@ export function previewCreation(db: DatabaseSync, input: unknown): LeagueCreatio
   const cities = eligibleLeagueCities(db, classification);
   const count = templateClubCount(template, partner);
   const names = sampleDistinct(
-    localizedClubNamesFor(locale),
+    localizedClubNamesFor(resolveGroupedLocale(locale, seed, `${id}/club-locale`)),
     count,
     randomFor(seed, 'localized-clubs'),
   ).map((nickname, index) =>
@@ -119,7 +119,8 @@ export function previewCreation(db: DatabaseSync, input: unknown): LeagueCreatio
     name:
       typeof row.name === 'string' && row.name.trim()
         ? row.name
-        : previewNames(world, seed, locale)[0].league,
+        : previewNames(world, seed, resolveGroupedLocale(locale, seed, `${id}/league-locale`))[0]
+            .league,
     classification,
     motto: '',
     color: '#295444',
@@ -206,7 +207,11 @@ export function previewPlayer(
     position: row.role === 'batter' ? ((row.position ?? 'DH') as Position) : undefined,
     originFor: originGenerator(db, config.seed),
   });
-  const profile = worldPlayerProjector(db, config.seed, config.locale)(generated);
+  const profile = worldPlayerProjector(
+    db,
+    config.seed,
+    resolveGroupedLocale(config.locale, config.seed, `${row.key}/locale`),
+  )(generated);
   return {
     key: row.key,
     kind: 'generated',
@@ -226,8 +231,7 @@ function previewRequest(db: DatabaseSync, input: unknown) {
   if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff)
     invalid('Enter an unsigned generation seed.');
   const locale = typeof row.locale === 'string' ? row.locale : 'en-US';
-  if (!generationLocales.some((candidate) => candidate === locale))
-    invalid('Choose a supported generation locale.');
+  if (!localeGroupId(locale)) invalid('Choose a supported generation locale.');
   const classification = parseClass(row.classification);
   const world = readWorld(db, true);
   const partner = row.partnerLeagueId

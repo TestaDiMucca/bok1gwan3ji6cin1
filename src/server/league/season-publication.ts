@@ -81,14 +81,22 @@ export function calendarGameStart(
     );
   const rules = JSON.parse(season.rules) as { monthlyCalendar?: string };
   if (rules.monthlyCalendar === 'isle-weekly-v1')
-    return weeklyStartAt(season.openingDate, slate, season.calendarTimeZone, regularSlates) +
-      offset * 30 * 60_000;
+    return (
+      weeklyStartAt(season.openingDate, slate, season.calendarTimeZone, regularSlates) +
+      offset * 30 * 60_000
+    );
   const start =
     rules.monthlyCalendar === 'isle-full-v1'
-      ? recurringMonthlyStartAt(season.openingDate, season.calendarTimeZone, slate, regularSlates, 9)
+      ? recurringMonthlyStartAt(
+          season.openingDate,
+          season.calendarTimeZone,
+          slate,
+          regularSlates,
+          9,
+        )
       : rules.monthlyCalendar === 'recurring-v1'
         ? recurringMonthlyStartAt(season.openingDate, season.calendarTimeZone, slate, regularSlates)
-      : monthlyStartAt(season.openingDate, season.calendarTimeZone, slate, regularSlates);
+        : monthlyStartAt(season.openingDate, season.calendarTimeZone, slate, regularSlates);
   return start + offset * 30 * 60_000;
 }
 

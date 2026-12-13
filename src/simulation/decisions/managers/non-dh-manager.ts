@@ -4,6 +4,13 @@ import type { GameState } from '#simulation/rules/game-flow';
 import { bestDepthReplacement } from './bench-depth.ts';
 import { battingValue, defenseValue } from './manager.ts';
 import { mayReplacePitcher, workloadBudget, type Outing } from '#simulation/decisions/workload';
+import { canCover } from '#simulation/rules/substitutions/position-eligibility';
+
+export interface ReliefPinchHitDoubleSwitch {
+  readonly slot: number;
+  readonly position: LineupPlayer['position'];
+  readonly outgoingId: string;
+}
 
 export function preferReliefPinchHit(
   pitcher: GamePitcher & Partial<AvailablePitcher>,
@@ -25,11 +32,13 @@ export function preferReliefPinchHit(
     !mayReplacePitcher(outing)
   )
     return false;
+
   if (
     state.inning < innings - policy.reliefPinchHitFromEnd ||
     Math.abs(deficit) > policy.reliefPinchHitMargin
   )
     return false;
+
   const bulkStillUseful =
     pitcher.workloadRole === 'long' &&
     outing.pitches < workloadBudget(pitcher, tuning) * tuning.fatigueStart;
@@ -72,6 +81,32 @@ export function doubleSwitch(
     if (!best || merit > best.merit) best = { slot, player: candidate.player, merit };
   }
   return best;
+}
+
+export function reliefPinchHitDoubleSwitch(
+  lineup: readonly LineupPlayer[],
+  pitcherSlot: number,
+  due: number,
+  pinchHitter: LineupPlayer,
+  policy: SubstitutionPolicy,
+): ReliefPinchHitDoubleSwitch | undefined {
+  const settings = policy.nonDh;
+  if (!settings || pitcherSlot < 0) return undefined;
+  const distance = (slot: number) => (slot - due + lineup.length) % lineup.length;
+  let best: (ReliefPinchHitDoubleSwitch & { merit: number }) | undefined;
+  for (const [slot, fielder] of lineup.entries()) {
+    if (slot === pitcherSlot || fielder.position === 'P' || fielder.position === 'DH') continue;
+    const delay = distance(slot);
+    if (delay < settings.doubleSwitchMinimumDelay || !canCover(pinchHitter, fielder.position))
+      continue;
+    const defensiveGain = defenseValue(pinchHitter) - defenseValue(fielder);
+    if (defensiveGain < -settings.doubleSwitchMaximumValueDrop) continue;
+    const merit = defensiveGain + 0.02 * delay;
+    if (!best || merit > best.merit)
+      best = { slot, position: fielder.position, outgoingId: fielder.id, merit };
+  }
+  if (!best) return undefined;
+  return { slot: best.slot, position: best.position, outgoingId: best.outgoingId };
 }
 
 function canSpendFielder(

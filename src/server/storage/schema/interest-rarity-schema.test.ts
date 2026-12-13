@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { applyMigrations, openLeagueDatabase } from '#server/storage/database';
 import { initializeLeague } from '#server/league/repository';
 import { syncInterests } from '#server/players/interests';
+import { interestRaritySchema } from './interest-rarity-schema.ts';
 import { migrations } from '#server/storage/migrations';
 
 it('allows very rare interests and preserves existing interests and imports', () => {
@@ -31,9 +32,11 @@ it('allows very rare interests and preserves existing interests and imports', ()
     'Legacy interest',
     'imported-test',
   );
-  db.exec(`PRAGMA user_version=${migrations.length - 1}`);
+  const interestRarityVersion = migrations.indexOf(interestRaritySchema);
+  expect(interestRarityVersion).toBeGreaterThan(0);
+  db.exec(`PRAGMA user_version=${interestRarityVersion}`);
 
-  applyMigrations(db);
+  applyMigrations(db, migrations.slice(0, interestRarityVersion + 1));
   syncInterests(db);
 
   expect(db.prepare("SELECT rarity FROM world_interests WHERE id='chess'").get()).toEqual({
@@ -46,7 +49,7 @@ it('allows very rare interests and preserves existing interests and imports', ()
     rarity: 'veryRare',
   });
   expect(db.prepare("SELECT rarity FROM world_interests WHERE id='beerTasting'").get()).toEqual({
-    rarity: 'veryRare',
+    rarity: 'rare',
   });
   expect(db.prepare('SELECT * FROM player_interest_imports').get()).toEqual({
     player_id: playerId,

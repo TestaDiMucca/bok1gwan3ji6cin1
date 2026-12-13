@@ -4,6 +4,7 @@ import type { LeagueTuningId } from '#data/simulation/league-tuning';
 import type { DifferentiationSwitches } from '#models/differentiation';
 import { readPlaybackSettings } from '#server/management/playback-settings';
 import type { DatabaseSync } from 'node:sqlite';
+import { CheckpointMismatchError } from '#errors/custom-errors';
 import type { LeaguePlaybackPacing } from '#models/admin';
 import type { GamePhase } from '#models/league/league';
 import type { FrozenGame } from '#server/games/playback';
@@ -398,7 +399,7 @@ function verifyRestoredPlayback(
     if (playback.advance()) throw new Error('Terminal recovery unexpectedly produced a pitch.');
   }
   if (!matchesLiveCheckpoint(playback.snapshot(), stored.snapshot))
-    throw new Error(`Checkpoint mismatch for ${id}.`);
+    throw new CheckpointMismatchError(id);
 }
 
 function resumeTimeWrite(game: CurrentGame): WriteOperation {

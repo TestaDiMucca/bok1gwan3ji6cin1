@@ -2,7 +2,7 @@ import type { ScoutingReport } from '#models/scouting';
 import type { PlayerQuirk } from '#models/differentiation';
 import type { PlayerArtwork } from '#models/artwork';
 import type { BattingLine, FieldingLine, PitchingLine } from '#models/game-result';
-import type { GamePhase, LeagueTeamSummary, SeasonLabel } from './league.ts';
+import type { GamePhase, LeagueTeamSummary, SchedulingMode, SeasonLabel } from './league.ts';
 import type { PlayoffSeed } from './playoffs.ts';
 import type { Position, ThrowingHand } from '#models/exhibition';
 import type { PlayerTraits } from '#models/player-profile';
@@ -122,6 +122,33 @@ export interface CareerSeasonStats extends CareerTotals {
   readonly season: SeasonLabel;
   readonly team: LeagueTeamSummary;
   readonly phase: GamePhase;
+}
+
+interface PlayerGameLogBase {
+  readonly gameId: string;
+  readonly day: number;
+  readonly slot: number;
+  readonly scheduledAt?: number;
+  readonly homeTimeZone?: string;
+  readonly team: Pick<LeagueTeamSummary, 'id' | 'name' | 'abbreviation'>;
+}
+
+export interface PlayerHittingGameLog extends PlayerGameLogBase {
+  readonly line: CareerBatting;
+  readonly seasonToDate: CareerBatting;
+}
+
+export interface PlayerPitchingGameLog extends PlayerGameLogBase {
+  readonly line: CareerPitching;
+  readonly seasonToDate: CareerPitching;
+  readonly pitchingRecord?: PitcherRecord;
+  readonly pitchingRecordPartial?: boolean;
+}
+
+export interface PlayerGameLog {
+  readonly mode: SchedulingMode;
+  readonly hitting: readonly PlayerHittingGameLog[];
+  readonly pitching: readonly PlayerPitchingGameLog[];
 }
 
 export interface PlayerCareerStats extends Omit<PlayerSeasonStats, 'batting' | 'pitching'> {

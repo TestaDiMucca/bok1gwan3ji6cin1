@@ -11,7 +11,6 @@ import type {
   PitcherRecord,
   SeasonFielding,
 } from '#models/league/league-stats';
-import type { FieldingPosition } from '#models/exhibition';
 
 type FieldingCounts = Omit<SeasonFielding, 'position'>;
 type BattingDetails = NonNullable<TeamBoxScore['details']>['batting'][string];
@@ -167,7 +166,7 @@ export function careerTotals() {
   let pitching: CareerPitching | null = null;
   let pitchingRecord: PitcherRecord | null = null;
   let missingRecord = false;
-  const fielding = new Map<FieldingPosition, FieldingCounts>();
+  const fielding = new Map<FieldingLine['position'], FieldingCounts>();
   let fieldingRecorded = false;
   let missingFielding = false;
 
@@ -210,7 +209,7 @@ export function careerTotals() {
       }
     },
     read(): CareerTotals {
-      const positions: readonly FieldingPosition[] = [
+      const positions: readonly FieldingLine['position'][] = [
         'P',
         'C',
         '1B',
@@ -220,6 +219,7 @@ export function careerTotals() {
         'LF',
         'CF',
         'RF',
+        'DH',
       ];
       return {
         batting,

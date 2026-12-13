@@ -14,7 +14,12 @@ import { currentSeasonEngine } from '#data/simulation/season-engine';
 import { generateSeasonName } from '#server/league/season-label';
 import { generateRegularSchedule } from '#simulation/league/regular-schedule';
 import { generateInterleagueSchedule } from '#simulation/league/interleague-schedule';
-import { readDivisions, readSeason, type StoredSeason } from '#server/league/repository';
+import {
+  readCurrentSeasons,
+  readDivisions,
+  readSeason,
+  type StoredSeason,
+} from '#server/league/repository';
 import { seasonHasChampion } from '#server/league/scheduling/playoff-repository';
 import {
   publishInterleague,
@@ -47,9 +52,13 @@ export function managedLeague(db: DatabaseSync, id: string): ManagedLeague {
   const { caps, ...identity } = league;
   const completed = season ? seasonHasChampion(db, season.id) : false;
   const offseason = season ? readOffseason(db, season.id) : null;
+  const playbackSeasons = playbackSeasonGroup(db, season);
   const playback =
-    season?.mode === 'constant' && season.schedulePublished && !season.partnerSeasonId && !completed
-      ? { seasonId: season.id, paused: Boolean(season.playbackPaused) }
+    season && playbackSeasons
+      ? {
+          seasonId: season.id,
+          paused: playbackSeasons.some(({ playbackPaused }) => Boolean(playbackPaused)),
+        }
       : undefined;
   return {
     ...identity,
@@ -66,6 +75,23 @@ export function managedLeague(db: DatabaseSync, id: string): ManagedLeague {
       offseason?.phase,
     ),
   };
+}
+
+export function playbackSeasonGroup(
+  db: DatabaseSync,
+  season: StoredSeason | undefined,
+): StoredSeason[] | undefined {
+  if (!season || !season.schedulePublished || seasonHasChampion(db, season.id)) return undefined;
+  if (!season.partnerSeasonId) return season.mode === 'constant' ? [season] : undefined;
+  const partner = readCurrentSeasons(db).find(({ id }) => id === season.partnerSeasonId);
+  if (
+    !partner ||
+    partner.partnerSeasonId !== season.id ||
+    !partner.schedulePublished ||
+    partner.mode !== season.mode
+  )
+    return undefined;
+  return [season, partner];
 }
 
 function publicationAllowed(

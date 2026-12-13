@@ -4,8 +4,8 @@ import type { StatsMetadata, StatsQuery } from '#models/statistics';
 
 const metadata: StatsMetadata = {
   leagues: [
-    { id: 'a', name: 'A' },
-    { id: 'b', name: 'B' },
+    { id: 'a', name: 'A', currentSlate: 1, seasonCount: 1 },
+    { id: 'b', name: 'B', currentSlate: 2, seasonCount: 2 },
   ],
   seasons: [
     { id: 'a1', leagueId: 'a', number: 1, name: 'A one', latest: true },
@@ -30,8 +30,12 @@ const query: StatsQuery = {
   page: 1,
   limit: 25,
 };
-it('requires one available league and resolves its actual latest season', () => {
-  expect(resolveStatsScope(query, metadata)).toMatchObject({ league: 'a', season: 1 });
+it('defaults to the first sorted league and resolves its actual latest season', () => {
+  expect(resolveStatsScope(query, metadata)).toMatchObject({ league: 'b', season: 2 });
+  expect(resolveStatsScope({ ...query, league: 'a' }, metadata)).toMatchObject({
+    league: 'a',
+    season: 1,
+  });
   expect(
     resolveStatsScope({ ...query, league: 'b', season: 1, team: 'a-team' }, metadata),
   ).toMatchObject({ league: 'b', season: 2, team: undefined });

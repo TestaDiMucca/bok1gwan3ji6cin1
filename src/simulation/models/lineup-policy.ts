@@ -2,6 +2,7 @@ export interface LineupWorkload {
   readonly recentBatting?: ReadonlyMap<string, LineupBattingStats>;
   readonly recent: ReadonlyMap<string, RecentLineupWorkload>;
   readonly seasonBatting: ReadonlyMap<string, LineupBattingStats>;
+  readonly historicalBatting?: ReadonlyMap<string, LineupBattingStats>;
   readonly scheduledBreak?: boolean;
 }
 

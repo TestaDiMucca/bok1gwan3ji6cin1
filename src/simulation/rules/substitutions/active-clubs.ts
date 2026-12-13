@@ -49,7 +49,11 @@ import {
   shouldConsiderPinchHitter,
   upcomingBatters,
 } from '#simulation/decisions/managers/matchup-manager';
-import { doubleSwitch, preferReliefPinchHit } from '#simulation/decisions/managers/non-dh-manager';
+import {
+  doubleSwitch,
+  preferReliefPinchHit,
+  reliefPinchHitDoubleSwitch,
+} from '#simulation/decisions/managers/non-dh-manager';
 import {
   mayReplacePitcher,
   newOuting,
@@ -95,8 +99,16 @@ function club(
     used: new Set([...team.lineup.map(({ id }) => id), team.startingPitcher.id]),
     bench: register(team.available?.bench ?? []),
     relief: team.available?.relief ?? [],
+    dhSlot: team.lineup.findIndex(({ position }) => position === 'DH'),
     pitcherSlot: team.lineup.findIndex(({ position }) => position === 'P'),
     defensiveDebuts: new Map<string, number>(),
+    pendingReliefPinchHit: undefined as
+      | {
+          readonly hitterId: string;
+          readonly pitcherSlot: number;
+          readonly doubleSwitch?: NonNullable<ReturnType<typeof reliefPinchHitDoubleSwitch>>;
+        }
+      | undefined,
     pitched: new Set([team.startingPitcher.id]),
     pendingReliever: undefined as AvailablePitcher | undefined,
     pitcherInjured: false,
@@ -111,6 +123,93 @@ function club(
 }
 
 type Club = ReturnType<typeof club>;
+
+/**
+ * Determines the decision for using a relief pinch hitter based on the current game state and offensive club.
+ * @returns An object indicating whether to skip, consider, or prefer a relief pinch hit.
+ */
+function reliefPitcherPinchHitDecision(
+  offense: Club,
+  state: GameState,
+  hitterSlot: number,
+  deficit: number,
+  innings: number,
+) {
+  const reliefPitcherAtBat =
+    hitterSlot === offense.pitcherSlot &&
+    !vacancy(offense) &&
+    offense.pitcher.id !== offense.team.startingPitcher.id;
+  const preference =
+    Boolean(offense.staff.substitutions?.nonDh?.reliefPinchHitPreference) &&
+    managerQuirkStrength(offense.team.managerQuirks, 'passive') === 0;
+  const reliefHitter =
+    reliefPitcherAtBat &&
+    preferReliefPinchHit(
+      offense.pitcher,
+      offense.outing,
+      { state, innings, deficit, starterId: offense.team.startingPitcher.id },
+      offense.staff,
+    );
+
+  return {
+    skip: preference && reliefPitcherAtBat && deficit === 0 && state.inning > 8,
+    consider: reliefHitter,
+    prefer: preference && reliefHitter && Math.abs(deficit) <= 3,
+  };
+}
+
+function changePitcherForReliefPinchHit(
+  side: BattingSide,
+  defense: Club,
+  arm: AvailablePitcher,
+  state: GameState,
+  score: Scorecard,
+) {
+  const pending = defense.pendingReliefPinchHit;
+  const plan = pending?.doubleSwitch;
+  if (
+    !pending ||
+    !plan ||
+    defense.lineup[pending.pitcherSlot]?.id !== pending.hitterId ||
+    defense.lineup[plan.slot]?.id !== plan.outgoingId ||
+    defense.lineup[plan.slot]?.position !== plan.position
+  )
+    return undefined;
+  const outgoingPitcherId = defense.pitcher.id;
+  const pinchHitter = defense.lineup[pending.pitcherSlot];
+  claimEntrants(defense, [arm.id]);
+  installPitcher(side, defense, arm, state, score);
+  defense.lineup[pending.pitcherSlot] = { ...pinchHitter, position: plan.position };
+  defense.pitcherSlot = plan.slot;
+  enterBatterPosition(
+    side,
+    defense,
+    pending.pitcherSlot,
+    pinchHitter.id,
+    plan.position,
+    plan.position,
+    score,
+  );
+  const pitcherChange = replaceLineupSlot(
+    side,
+    defense,
+    plan.slot,
+    { ...arm, position: 'P' },
+    'doubleSwitch',
+    score,
+  );
+  return [
+    pitcherChange,
+    {
+      team: side,
+      outgoingId: outgoingPitcherId,
+      incomingId: pinchHitter.id,
+      slot: pending.pitcherSlot,
+      position: plan.position,
+      reason: 'doubleSwitch' as const,
+    },
+  ];
+}
 
 function teamProjection({ team, lineup, pitcher, managerPresent }: Club): ExhibitionTeam {
   return { ...team, managerAbsent: !managerPresent, lineup, startingPitcher: pitcher };
@@ -206,16 +305,44 @@ export function createActiveClubs(
       safetyHook,
     );
     if (holdManagerlessPitcher(defense, firstPitch, needsArm, safetyHook)) return [];
-    const arm =
-      reason &&
-      (defense.pendingReliever ??
-        plannedArm ??
-        replacementArm(relief, state, lead, tuning, teamProjection(defense)));
-    if (arm && reason) return replacePitcher(side, defense, arm, state, reason, lead);
+    const arm = selectedPitcherArm(reason, defense, plannedArm, relief, state, lead, tuning);
+    if (arm && reason) return replaceSelectedPitcher(side, defense, arm, state, reason, lead);
     if (trained && reason)
       return changeEmergency(side, defense, trained, state, injured, score, reason);
     if (!emergency && reason !== 'ejectedPitcher') return [];
     return prepareEmergency(side, defense, state, lead, injured, needsArm, reason, protectedTuning);
+  }
+
+  function selectedPitcherArm(
+    reason: SubstitutionReason | undefined,
+    defense: Club,
+    plannedArm: AvailablePitcher | undefined,
+    relief: readonly AvailablePitcher[],
+    state: GameState,
+    lead: number,
+    tuning: StaffTuning,
+  ) {
+    if (!reason) return undefined;
+    return (
+      defense.pendingReliever ??
+      plannedArm ??
+      replacementArm(relief, state, lead, tuning, teamProjection(defense))
+    );
+  }
+
+  function replaceSelectedPitcher(
+    side: BattingSide,
+    defense: Club,
+    arm: AvailablePitcher,
+    state: GameState,
+    reason: SubstitutionReason,
+    lead: number,
+  ) {
+    const pinchHitSwitch =
+      reason === 'pitcherSlot' && defense.managerPresent
+        ? changePitcherForReliefPinchHit(side, defense, arm, state, score)
+        : undefined;
+    return pinchHitSwitch ?? replacePitcher(side, defense, arm, state, reason, lead);
   }
 
   function selectPlannedArm(defense: Club, relief: AvailablePitcher[], needsArm: boolean) {
@@ -422,15 +549,15 @@ export function createActiveClubs(
       ? shouldConsiderPinchHitter(state, deficit, innings)
       : scoringOpportunity(state, deficit);
     const hitterSlot = state.nextBatter[side];
-    const reliefHitter =
-      hitterSlot === offense.pitcherSlot &&
-      !vacancy(offense) &&
-      preferReliefPinchHit(
-        offense.pitcher,
-        offense.outing,
-        { state, innings, deficit, starterId: offense.team.startingPitcher.id },
-        tuning,
-      );
+    // Determine if a pinch hitter should be considered for the current at-bat.
+    const reliefDecision = reliefPitcherPinchHitDecision(
+      offense,
+      state,
+      hitterSlot,
+      deficit,
+      innings,
+    );
+
     if (late && opportunity) {
       const running = pinchRun(side, offense, state, deficit, tuning, score);
       if (running) {
@@ -439,7 +566,7 @@ export function createActiveClubs(
       }
     }
 
-    if ((late && opportunity) || reliefHitter) {
+    if (!reliefDecision.skip && ((late && opportunity) || reliefDecision.consider)) {
       const hitter = pinchHit(
         side,
         offense,
@@ -451,6 +578,7 @@ export function createActiveClubs(
         original.rules.designatedHitter,
         emergency,
         clubs[opposite(side)].pitcher.throws,
+        reliefDecision.prefer,
       );
       if (hitter) changes.push(hitter);
     }
@@ -733,7 +861,7 @@ function replaceLineupSlot(
   const outgoingId = club.lineup[slot].id;
   club.lineup[slot] = player;
   club.used.add(player.id);
-  score.enterBatter(side, player.id, slot, player.position);
+  enterBatterPosition(side, club, slot, player.id, player.position, player.position, score);
   return { team: side, outgoingId, incomingId: player.id, slot, position: player.position, reason };
 }
 
@@ -747,6 +875,7 @@ function installPitcher(
   club.pitcher = pitcher;
   club.pitcherInjured = false;
   club.pendingReliever = undefined;
+  club.pendingReliefPinchHit = undefined;
   club.outing = newOuting();
   club.used.add(pitcher.id);
   club.pitched.add(pitcher.id);
@@ -771,6 +900,7 @@ function changeEmergency(
   club.pitcher = pitcher;
   club.pitcherInjured = false;
   club.pendingReliever = undefined;
+  club.pendingReliefPinchHit = undefined;
   club.outing = newOuting();
   club.used.add(pitcher.id);
   club.pitched.add(pitcher.id);
@@ -790,7 +920,7 @@ function changeEmergency(
     const previous = oldLineup[slot];
     if (previous.id === player.id && previous.position === player.position) continue;
     club.used.add(player.id);
-    score.enterBatter(side, player.id, slot, player.position);
+    enterBatterPosition(side, club, slot, player.id, player.position, player.position, score);
     const note =
       player.position === 'P' ? reason : previous.position === 'DH' ? 'dhLost' : 'reassignment';
     changes.push({
@@ -894,7 +1024,7 @@ function recordInjuryLineup(
     );
     if (position === 'PR') club.defensiveDebuts.set(player.id, slot);
     club.used.add(player.id);
-    score.enterBatter(side, player.id, slot, position);
+    enterBatterPosition(side, club, slot, player.id, position, player.position, score);
     changes.push({
       team: side,
       outgoingId: previous.id,
@@ -964,7 +1094,7 @@ function changeBatter(
   if (slot === club.pitcherSlot && club.pendingReliever?.id !== player.id)
     club.pendingReliever = undefined;
   club.used.add(player.id);
-  score.enterBatter(side, player.id, slot, role);
+  enterBatterPosition(side, club, slot, player.id, role, position, score);
   if ((role === 'PH' || role === 'PR') && slot !== club.pitcherSlot)
     club.defensiveDebuts.set(player.id, slot);
   return {
@@ -975,6 +1105,21 @@ function changeBatter(
     slot,
     reason,
   };
+}
+
+function enterBatterPosition(
+  side: BattingSide,
+  club: Club,
+  slot: number,
+  playerId: string,
+  role: BattingRole,
+  position: Position | 'P',
+  score: Scorecard,
+) {
+  const isDesignatedHitter = slot === club.dhSlot && position === 'DH';
+  if (slot === club.dhSlot && position !== 'DH') club.dhSlot = -1;
+  score.enterBatter(side, playerId, slot, role === 'DH' && !isDesignatedHitter ? 'PH' : role);
+  if (isDesignatedHitter) score.enterBatter(side, playerId, slot, 'DH');
 }
 
 function recordDefenders(side: BattingSide, club: Club, score: Scorecard) {
@@ -1011,6 +1156,7 @@ function pinchHit(
   designatedHitter: boolean,
   emergency: boolean,
   opponent: ThrowingHand,
+  preferReliefPitcher: boolean,
 ) {
   const batter = club.lineup[slot];
   const relief = slot === club.pitcherSlot ? availableRelief(club) : [];
@@ -1018,20 +1164,30 @@ function pinchHit(
   const bench = availableBench(club).filter(
     ({ id }) => slot !== club.pitcherSlot || relief.some((arm) => arm.id !== id),
   );
-  return (
-    regularPinchHit(
-      side,
-      club,
-      state,
-      slot,
-      tuning,
-      score,
-      seed,
-      designatedHitter,
-      opponent,
-      batter,
-      bench,
-    ) ?? emergencyPinchHit(side, club, slot, score, emergency, batter, relief)
+  const regular = regularPinchHit(
+    side,
+    club,
+    state,
+    slot,
+    tuning,
+    score,
+    seed,
+    designatedHitter,
+    opponent,
+    batter,
+    bench,
+    preferReliefPitcher,
+  );
+  if (regular) return regular;
+  return emergencyPinchHit(
+    side,
+    club,
+    slot,
+    score,
+    emergency,
+    batter,
+    relief,
+    preferReliefPitcher && bench.length === 0,
   );
 }
 
@@ -1047,6 +1203,7 @@ function regularPinchHit(
   opponent: ThrowingHand,
   batter: LineupPlayer,
   bench: readonly LineupPlayer[],
+  preferReliefPitcher: boolean,
 ) {
   const policy = tuning.substitutions;
   const value = policy
@@ -1062,9 +1219,33 @@ function regularPinchHit(
   const worthwhile =
     candidate &&
     candidate.gain > 0 &&
-    worthBenchMove(candidate.gain, tuning.manager.pinchHitThreshold, bench.length, tuning.manager);
+    (preferReliefPitcher ||
+      adaptiveReliefPinchHit({
+        club,
+        state,
+        side,
+        slot,
+        seed,
+        candidate: candidate.player,
+        policy,
+      }) ||
+      worthBenchMove(
+        candidate.gain,
+        tuning.manager.pinchHitThreshold,
+        bench.length,
+        tuning.manager,
+      ));
   if (candidate && worthwhile)
-    return changeBatter(side, club, slot, candidate.player, 'PH', 'pinchHit', score);
+    return changeReliefPitcherBatter(
+      side,
+      club,
+      state,
+      slot,
+      candidate.player,
+      score,
+      preferReliefPitcher,
+      tuning.substitutions,
+    );
   if (
     candidate &&
     candidate.gain > 0 &&
@@ -1082,8 +1263,99 @@ function regularPinchHit(
       slot,
     })
   )
-    return changeBatter(side, club, slot, candidate.player, 'PH', 'pinchHit', score);
+    return changeReliefPitcherBatter(
+      side,
+      club,
+      state,
+      slot,
+      candidate.player,
+      score,
+      preferReliefPitcher,
+      tuning.substitutions,
+    );
   return undefined;
+}
+
+function changeReliefPitcherBatter(
+  side: BattingSide,
+  club: Club,
+  state: GameState,
+  slot: number,
+  hitter: LineupPlayer,
+  score: Scorecard,
+  preferReliefPitcher: boolean,
+  policy: StaffTuning['substitutions'],
+) {
+  const change = changeBatter(side, club, slot, hitter, 'PH', 'pinchHit', score);
+  if (
+    !policy ||
+    slot !== club.pitcherSlot ||
+    (!preferReliefPitcher && policy.nonDh?.reliefPinchHitAdaptability !== true)
+  )
+    return change;
+  const candidatePlan = reliefPinchHitDoubleSwitch(
+    club.lineup,
+    slot,
+    state.nextBatter[side],
+    hitter,
+    policy,
+  );
+  const plan = candidatePlan;
+  if (plan) club.lineup[slot] = { ...club.lineup[slot], position: plan.position };
+
+  club.pendingReliefPinchHit = {
+    hitterId: hitter.id,
+    pitcherSlot: slot,
+    ...(plan && { doubleSwitch: plan }),
+  };
+
+  return change;
+}
+
+function adaptiveReliefPinchHit({
+  club,
+  state,
+  side,
+  slot,
+  seed,
+  candidate,
+  policy,
+}: {
+  readonly club: Club;
+  readonly state: GameState;
+  readonly side: BattingSide;
+  readonly slot: number;
+  readonly seed: number;
+  readonly candidate: LineupPlayer;
+  readonly policy: StaffTuning['substitutions'];
+}) {
+  if (
+    slot !== club.pitcherSlot ||
+    policy?.nonDh?.reliefPinchHitAdaptability !== true ||
+    !policy ||
+    !club.team.managerStrategy
+  )
+    return false;
+  const plan = reliefPinchHitDoubleSwitch(
+    club.lineup,
+    slot,
+    state.nextBatter[side],
+    candidate,
+    policy,
+  );
+  if (!plan) return false;
+
+  /**
+   * Calculates the probability of executing a relief-pitcher pinch-hit double switch based on manager adaptability.
+   */
+  const chance = (1 + club.team.managerStrategy.traits.adaptability) / 2;
+
+  return (
+    randomFor(
+      seed,
+      `manager/relief-pinch-hit-action-v1/${state.inning}/${side}/${club.pitcher.id}/${candidate.id}/${plan.slot}/${plan.outgoingId}`,
+    )() < chance
+  );
 }
 
 function emergencyPinchHit(
@@ -1094,8 +1366,14 @@ function emergencyPinchHit(
   emergency: boolean,
   batter: LineupPlayer,
   relief: readonly AvailablePitcher[],
+  preferExperiencedPitcher: boolean,
 ) {
-  if (!emergency || batter.position !== 'P' || slot !== club.pitcherSlot) return undefined;
+  if (
+    (!emergency && !preferExperiencedPitcher) ||
+    batter.position !== 'P' ||
+    slot !== club.pitcherSlot
+  )
+    return undefined;
   const experienced = bestPitcherHitter(relief, batter.pitcherBattingFamiliarity ?? 0.35);
   if (!experienced) return undefined;
   claimEntrants(club, [experienced.id]);

@@ -1,7 +1,44 @@
 import { expect, it } from 'vitest';
 import { initializeLeague } from '#server/league/repository';
 import { openLeagueDatabase } from '#server/storage/database';
-import { readScheduleWindow, readSlate } from './schedule-repository.ts';
+import { readScheduleList, readScheduleWindow, readSlate } from './schedule-repository.ts';
+
+it('returns two neighboring slates around the clock, bounded by the season and filtered by team', () => {
+  using database = openLeagueDatabase();
+  initializeLeague(database, { seed: 80, preset: 'short' });
+  const season = 'continental-1';
+  expect(readScheduleList(database, season).slates.map(({ number }) => number)).toEqual([1, 2, 3]);
+  database
+    .prepare(
+      'INSERT INTO league_clock(season_id,slate,resume_at) VALUES (?,4,0) ON CONFLICT(season_id) DO UPDATE SET slate=4',
+    )
+    .run(season);
+  expect(readScheduleList(database, season).currentSlate).toBe(3);
+  const game = database
+    .prepare('SELECT id FROM scheduled_games WHERE season_id=? AND slate=4 LIMIT 1')
+    .get(season);
+  database
+    .prepare(
+      `INSERT INTO league_game_runs (
+        game_id,inputs,snapshot,cursor,status,inning,batting,away_runs,home_runs,away_hits,home_hits,away_errors,home_errors,stage
+      ) VALUES (?,'{}','{}',0,'live',1,'away',0,0,0,0,0,0,'warming')`,
+    )
+    .run(game!.id!);
+  const middle = readScheduleList(database, season, 'north-1');
+  expect(middle.currentSlate).toBe(4);
+  expect(middle.slates.map(({ number }) => number)).toEqual([2, 3, 4, 5, 6]);
+  expect(middle.slates.every(({ games }) => games.length === 1)).toBe(true);
+  expect(
+    middle.slates.every(
+      ({ games }) => games[0].away.id === 'north-1' || games[0].home.id === 'north-1',
+    ),
+  ).toBe(true);
+  database.prepare('UPDATE league_clock SET slate=99 WHERE season_id=?').run(season);
+  expect(readScheduleList(database, season)).toMatchObject({
+    currentSlate: 5,
+    slates: [{ number: 3 }, { number: 4 }, { number: 5 }, { number: 6 }],
+  });
+});
 
 it('shows the previous game day until the next one is due within six hours', () => {
   using database = openLeagueDatabase();

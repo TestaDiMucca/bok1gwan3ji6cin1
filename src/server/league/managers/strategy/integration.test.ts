@@ -39,6 +39,9 @@ it('freezes traits and strategies without writes and preserves the old policy pa
   void database;
   expect(db.prepare('SELECT * FROM manager_working_plans').all()).toEqual([]);
   expect(frozen.fixture.away.managerStrategy?.policy.version).toBe(1);
+  const opening = frozen.fixture.away.managerStrategy!;
+  const openingQuality = opening.plan.rotation.map((id) => opening.pitcherQuality?.[id] ?? 0);
+  expect(openingQuality).toEqual([...openingQuality].sort((left, right) => right - left));
   const frozenEffects = frozen.fixture.away.managerStrategy?.policy.game;
   expect(frozenEffects?.leadership).toBe(frozen.fixture.away.managerStrategy?.traits.leadership);
   const id = frozen.fixture.away.managerStrategy!.managerId!;

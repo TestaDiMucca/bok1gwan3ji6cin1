@@ -33,6 +33,39 @@ const counts = (db: ReturnType<typeof fixture>) =>
       (table) => [table, db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n],
     ),
   );
+it.each(['es', 'yue'])('previews and completes a grouped %s locale', (locale) => {
+  using db = fixture();
+  const input = {
+    id: `group-${locale}`,
+    seed: 91,
+    locale,
+    template: 'continental',
+    name: 'Grouped League',
+    classification: 'moon',
+  };
+  const preview = previewCreation(db, input);
+  expect(preview.locale).toBe(locale);
+  expect(previewCreation(db, input)).toEqual(preview);
+  expect(previewTeam(db, preview, preview.teams[0])).toEqual(preview.teams[0]);
+  const teams = preview.teams.map((team) => {
+    const seen = new Set<unknown>();
+    return {
+      ...team,
+      players: team.players.map((player) => {
+        if (player.kind !== 'generated' || player.role !== 'batter' || player.slot > 9)
+          return player;
+        const position = player.profile.position;
+        if (seen.has(position))
+          return { ...player, profile: { ...player.profile, position: 'DH' } };
+        seen.add(position);
+        return player;
+      }),
+    };
+  });
+  const saved = storeCreation(db, input.id, 0, { ...preview, teams });
+  expect(readCreation(db, input.id)?.configuration.locale).toBe(locale);
+  expect(completeCreation(db, input.id, saved)).toMatchObject({ name: input.name });
+});
 it('previews deterministically, saves incomplete setups and resumes without allocating identities or claims', () => {
   using db = fixture();
   const before = counts(db);

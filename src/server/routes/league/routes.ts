@@ -3,6 +3,7 @@ import { readManagerProfile } from '#server/league/managers/profile';
 import { createBoxSeasonReader } from '#server/league/stats/box-season-totals';
 import { readTeamForm } from '#server/league/stats/team-form';
 import { readPlayerCareer } from '#server/league/stats/career/career-repository';
+import { readPlayerGameLog } from '#server/league/stats/career/game-log';
 import {
   divisionStandings,
   readPlayerStats,
@@ -23,11 +24,12 @@ import { readGameUpdate } from '#server/league/history/game-checkpoints';
 import {
   readSchedulePage,
   readScheduleCalendar,
+  readScheduleList,
   readScheduleWindow,
   readSlate,
   scheduledGameContext,
 } from '#server/league/scheduling/schedule-repository';
-import { scheduleViews, type ScheduleView } from '#models/league/league';
+import { scheduleViews, type GamePhase, type ScheduleView } from '#models/league/league';
 import {
   readLeagueBracket,
   readRegularSeasonDecisions,
@@ -47,6 +49,9 @@ interface MemberParams extends LeagueParams {
 }
 interface SeasonQuery {
   season?: string;
+}
+interface GameLogQuery extends SeasonQuery {
+  phase?: string;
 }
 interface ScheduleQuery extends SeasonQuery {
   slate?: string;
@@ -244,6 +249,30 @@ function registerLeagueScope(
       return reply.header('cache-control', 'no-store').send(player);
     },
   );
+  app.get<{ Params: MemberParams; Querystring: GameLogQuery }>(
+    `${path}/players/:id/game-log`,
+    ({ params, query }, reply) => {
+      const phase: GamePhase | undefined =
+        query.phase === undefined
+          ? 'regular'
+          : query.phase === 'regular' || query.phase === 'postseason'
+            ? query.phase
+            : undefined;
+      if (!phase) return reply.code(400).send({ error: 'invalid-phase' });
+      const log = readPlayerGameLog(
+        database,
+        params.id,
+        params.leagueId,
+        Number(query.season) || undefined,
+        phase,
+      );
+      if (!log)
+        return reply
+          .code(404)
+          .send({ error: params.leagueId ? 'league-not-found' : 'player-not-found' });
+      return reply.header('cache-control', 'no-store').send(log);
+    },
+  );
   app.get<{ Params: MemberParams; Querystring: { after?: string } }>(
     `${path}/games/:id`,
     ({ params, query }, reply) => {
@@ -287,6 +316,17 @@ function registerSchedule(
   path: string,
   now: () => number,
 ): void {
+  app.get<{ Params: LeagueParams; Querystring: SeasonQuery & { team?: string } }>(
+    `${path}/schedule/list`,
+    ({ params, query }, reply) => {
+      const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
+      if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
+      if (!season?.schedulePublished) return reply.header('cache-control', 'no-store').send(null);
+      return reply
+        .header('cache-control', 'no-store')
+        .send(readScheduleList(database, season.id, query.team, now()));
+    },
+  );
   app.get<{ Params: LeagueParams; Querystring: SeasonQuery & { team?: string } }>(
     `${path}/schedule/calendar`,
     ({ params, query }, reply) => {
@@ -357,7 +397,7 @@ function timedRead<T>(app: FastifyInstance, label: string, read: () => T): T {
   try {
     return read();
   } finally {
-    app.log.info(
+    app.log.debug(
       { read: label, elapsedMs: Math.round((performance.now() - start) * 100) / 100 },
       'Spectator read',
     );

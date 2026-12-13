@@ -121,6 +121,9 @@ export interface RotationStrategyTuning {
   readonly opportunityWeight: number;
   readonly runWeight: number;
   readonly homeRunWeight: number;
+  readonly teamFirstRunScale?: number;
+  readonly teamFirstSingleEventScale?: number;
+  readonly scoutGradeSpread?: number;
   readonly openerPitches: number;
   readonly bullpenPitches: number;
   readonly maximumBullpenRecent: number;

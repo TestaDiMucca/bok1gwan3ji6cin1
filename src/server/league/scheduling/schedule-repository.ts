@@ -2,6 +2,7 @@ import type { SeasonRecord } from '#models/league/league-stats';
 import type {
   GamePhase,
   LeagueScheduleCalendar,
+  LeagueScheduleList,
   LeagueScheduleWindow,
   ScheduleView,
 } from '#models/league/league';
@@ -390,6 +391,30 @@ function readSlateRange(
           games: full.games.filter(({ away, home }) => away.id === teamId || home.id === teamId),
         };
   });
+}
+
+export function readScheduleList(
+  database: DatabaseSync,
+  seasonId: string,
+  teamId?: string,
+  now = Date.now(),
+): LeagueScheduleList {
+  const total = scheduleLength(database, seasonId);
+  if (!total) return { currentSlate: 0, slates: [] };
+  const clockSlate = readClock(database, seasonId)?.slate ?? 1;
+  const currentSlate = currentScheduleSlate(database, seasonId, clockSlate, total, now);
+  return {
+    currentSlate,
+    slates: readSlateRange(
+      database,
+      seasonId,
+      Math.max(1, currentSlate - 2),
+      Math.min(total, currentSlate + 2),
+      total,
+      teamId,
+      now,
+    ),
+  };
 }
 
 export function readScheduleCalendar(

@@ -81,7 +81,9 @@ it('commits summaries with accelerated finals, retains them through pruning, and
     );
     expect(before.rows.reduce((sum, row) => sum + (row.values.r ?? 0), 0)).toBe(scored);
     const workingPlans = db
-      .prepare('SELECT season_id,team_id,plan FROM manager_working_plans ORDER BY season_id,team_id')
+      .prepare(
+        'SELECT season_id,team_id,plan FROM manager_working_plans ORDER BY season_id,team_id',
+      )
       .all();
     const strategyReceipts = db
       .prepare('SELECT game_id,team_id FROM manager_strategy_receipts ORDER BY game_id,team_id')

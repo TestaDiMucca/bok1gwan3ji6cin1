@@ -11,6 +11,17 @@ export const standardV16 = {
   advanced: { ...standardV15.advanced, advanceForcedRunnersOnGroundout: true },
   gameModifiers: gameModifierPolicyV2,
   managerQuirkTuning: defaultManagerQuirkTuning,
+  staff: {
+    ...standardV15.staff,
+    substitutions: {
+      ...standardV15.staff.substitutions,
+      nonDh: {
+        ...standardV15.staff.substitutions?.nonDh,
+        reliefPinchHitPreference: true,
+        reliefPinchHitAdaptability: true,
+      },
+    },
+  },
   v3: {
     ...standardV15.v3,
     range: { ...standardV15.v3.range, parkFielding: parkFieldingTuning },

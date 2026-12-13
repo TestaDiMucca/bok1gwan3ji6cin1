@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { initializeLeague, readDivisions, readSeason } from '#server/league/repository';
 import { openLeagueDatabase } from '#server/storage/database';
+import { currentSeasonEngine } from '#data/simulation/season-engine';
 import { createManagedLeague, createManagedTeam } from './clubs.ts';
 import { addDraftDivision, previewDraft, publishDraft, readDraft, saveDraft } from './drafts.ts';
 
@@ -59,7 +60,7 @@ it('keeps additions draft-only, supports creating and assigning a club, and publ
     revision: withClub.revision,
     draft: { ...withClub.draft, divisions: redistributed },
   });
-  expect(previewDraft(db, 'continental')).toMatchObject({ games: 30 });
+  expect(previewDraft(db, 'continental')).toMatchObject({ games: 810, slates: 162 });
   db.prepare(
     "INSERT INTO season_playoffs(season_id,seeds,champion_team_id) VALUES('continental-1','[]',?)",
   ).run(first.teams[0].id);
@@ -97,12 +98,16 @@ it('keeps additions draft-only, supports creating and assigning a club, and publ
     db.prepare('SELECT engine, scorer_version, tuning_profile FROM seasons ORDER BY number').all(),
   ).toEqual([
     { engine: 7, scorer_version: 3, tuning_profile: 'standard-v9' },
-    { engine: 9, scorer_version: 5, tuning_profile: 'standard-v12' },
+    {
+      engine: currentSeasonEngine.engine,
+      scorer_version: currentSeasonEngine.scorerVersion,
+      tuning_profile: currentSeasonEngine.tuningProfile,
+    },
   ]);
   expect(
     db.prepare("SELECT count(*) AS n FROM scheduled_games WHERE season_id='continental-2'").get()
       ?.n,
-  ).toBe(30);
+  ).toBe(810);
   expect(db.prepare('SELECT division_id AS id FROM teams WHERE id=?').get(created.id)?.id).toBe(
     newId,
   );

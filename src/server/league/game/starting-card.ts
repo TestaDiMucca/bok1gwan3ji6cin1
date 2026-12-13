@@ -1,6 +1,7 @@
 import type {
   AvailablePitcher,
   ExhibitionTeam,
+  FieldingPosition,
   LineupPlayer,
   OpeningLineupChange,
   Position,
@@ -17,12 +18,65 @@ import type { StaffTuning } from '#simulation/models/manager-policy';
 import type { PitchingPlan } from '#models/league/manager-strategy';
 import { chooseStart } from '#simulation/decisions/managers/strategy/rotation/start';
 import { chooseStrategicLineup } from '#simulation/decisions/managers/strategy/lineup/selection';
+import { defenseValue } from '#simulation/decisions/managers/manager';
+import { StartingCardUnavailable } from '#errors/custom-errors';
 
 type Roster = Pick<
   LeagueTeamDetail,
   'team' | 'lineup' | 'rotation' | 'bench' | 'bullpen' | 'injuredList'
 > & { readonly team: LeagueTeamDetail['team'] & Pick<ExhibitionTeam, 'managerStrategy'> };
-export class StartingCardUnavailable extends Error {}
+const fieldingPositions: readonly FieldingPosition[] = [
+  'C',
+  '1B',
+  '2B',
+  '3B',
+  'SS',
+  'LF',
+  'CF',
+  'RF',
+];
+
+export function ensureDesignatedHitter(
+  lineup: readonly LineupPlayer[],
+  depthPool: readonly LineupPlayer[] = lineup,
+) {
+  if (lineup.some(({ position }) => position === 'DH')) return [...lineup];
+
+  const used = new Set(lineup.map(({ id }) => id));
+  const candidates =
+    lineup.length === 8 &&
+    fieldingPositions.every((position) => lineup.some((player) => player.position === position))
+      ? depthPool.filter(
+          ({ id, position }) => !used.has(id) && position !== 'P' && position !== 'DH',
+        )
+      : lineup.filter(
+          (player) =>
+            player.position !== 'P' &&
+            player.position !== 'DH' &&
+            fieldingPositions.every((position) =>
+              lineup.some((other) => other.id !== player.id && other.position === position),
+            ),
+        );
+  const hitter = [...candidates].sort(
+    (left, right) =>
+      positionDepth(right, depthPool) - positionDepth(left, depthPool) ||
+      defenseValue(left) - defenseValue(right),
+  )[0];
+  if (!hitter)
+    throw new StartingCardUnavailable(
+      'The roster has no player who can fill a designated hitter role.',
+    );
+  const designatedHitter = { ...hitter, position: 'DH' as const };
+  return used.has(hitter.id)
+    ? lineup.map((player) => (player.id === hitter.id ? designatedHitter : player))
+    : [...lineup, designatedHitter];
+}
+
+function positionDepth(player: LineupPlayer, pool: readonly LineupPlayer[]) {
+  const position = player.position;
+  if (position === 'P' || position === 'DH') return 0;
+  return pool.filter((other) => other.id !== player.id && canCover(other, position)).length;
+}
 
 export function openWithLineup(
   team: ExhibitionTeam,
@@ -119,9 +173,16 @@ export function startingCard(
   if (!starter) throw new StartingCardUnavailable(`${roster.team.name} has no available pitcher.`);
   const preferred = roster.lineup.filter(({ position }) => dh || position !== 'DH');
   const bench = roster.bench.filter(healthy);
-  const card = assignVacancies(preferred, bench, healthy);
-  if (!card)
+  const assigned = assignVacancies(preferred, bench, healthy);
+  if (!assigned)
     throw new StartingCardUnavailable(`${roster.team.name} has no eligible starting lineup.`);
+  const depthPool = [...roster.lineup.filter(healthy), ...bench];
+  const withDh = dh
+    ? ensureDesignatedHitter(assigned, depthPool)
+    : assigned.length === 9
+      ? ensureDesignatedHitter(assigned, depthPool).filter(({ position }) => position !== 'DH')
+      : assigned;
+  const card = withDh;
   const starters = new Set(card.map(({ id }) => id));
   const available = twoWayReserves(
     [...bench, ...roster.lineup.filter(healthy)].filter(({ id }) => !starters.has(id)),

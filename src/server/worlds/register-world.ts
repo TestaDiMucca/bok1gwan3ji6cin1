@@ -32,6 +32,7 @@ export function registerWorld(
     registerArtwork(routes, database, host.busy);
     registerExhibition(
       routes,
+      database,
       () => host.settings().exhibitionPitchMs,
       () => fieldInactiveDelayMs(host.settings().roundPauseMs),
       host.simulationsPaused,

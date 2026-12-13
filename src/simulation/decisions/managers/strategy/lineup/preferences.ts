@@ -10,6 +10,7 @@ export function preferredCard(
   score: (p: LineupPlayer) => BattingEstimate,
   eligible: (p: LineupPlayer) => boolean,
   workload?: LineupWorkload,
+  opening = false,
 ) {
   const strategy = team.managerStrategy!,
     before = strategy.plan.lineup;
@@ -38,7 +39,8 @@ export function preferredCard(
     score,
     {
       ...strategy.policy,
-      orderThreshold: strategy.policy.orderThreshold + supportedMargin(card, strategy, workload),
+      orderThreshold:
+        strategy.policy.orderThreshold + (opening ? 0 : supportedMargin(card, strategy, workload)),
     },
     strategy.traits.tactics,
   );

@@ -10,11 +10,12 @@ import {
   activateSuperUtility,
   withTrainedPositions,
 } from '#simulation/rules/substitutions/position-eligibility';
-import { openWithLineup, StartingCardUnavailable, startingCard } from './starting-card.ts';
+import { ensureDesignatedHitter, openWithLineup, startingCard } from './starting-card.ts';
 import { emergencyStartingCard } from './emergency-card.ts';
 import type { StaffTuning } from '#simulation/models/manager-policy';
 import type { RotationWorkload } from '#server/league/workload/rotation-workload';
 import type { FrozenParkContext } from '#models/park';
+import { StartingCardUnavailable } from '#errors/custom-errors';
 
 interface ClubGame {
   readonly roster: Pick<LeagueTeamDetail, 'team' | 'lineup' | 'rotation' | 'park'> &
@@ -149,8 +150,8 @@ function gameCards(
       homeCard: { club: gameTeam(home, pitcherBats, engine >= 5, dh), legal: true },
     };
   }
-  const awayCard = nextCard(away, dh, Boolean(policy));
-  const homeCard = nextCard(home, dh, Boolean(policy));
+  const awayCard = prepareStartingCard(away, dh, Boolean(policy));
+  const homeCard = prepareStartingCard(home, dh, Boolean(policy));
   if (!policy || !awayCard.legal || !homeCard.legal) return { awayCard, homeCard };
   return {
     awayCard: {
@@ -193,7 +194,7 @@ function applyOpeningPolicy(
   );
 }
 
-function nextCard(
+export function prepareStartingCard(
   {
     roster,
     gameNumber,
@@ -255,7 +256,9 @@ function gameTeam(
       recentPitches,
     );
   const startingPitcher = roster.rotation[slot];
-  const lineup = pitcherBats ? pitcherLineup(roster.lineup, startingPitcher) : roster.lineup;
+  const lineup = pitcherBats
+    ? pitcherLineup(roster.lineup, startingPitcher)
+    : ensureDesignatedHitter(roster.lineup, [...roster.lineup, ...(roster.bench ?? [])]);
   return { ...roster.team, lineup, startingPitcher } satisfies ExhibitionTeam;
 }
 
@@ -263,7 +266,11 @@ function pitcherLineup(
   lineup: readonly LineupPlayer[],
   starter: ExhibitionTeam['startingPitcher'],
 ): readonly LineupPlayer[] {
-  const positionPlayers = lineup.filter(({ position }) => position !== 'DH');
+  const fielders = lineup.filter(({ position }) => position !== 'DH');
+  const positionPlayers =
+    fielders.length === 8
+      ? fielders
+      : ensureDesignatedHitter(fielders).filter(({ position }) => position !== 'DH');
   if (
     positionPlayers.length !== 8 ||
     new Set(positionPlayers.map(({ position }) => position)).size !== 8

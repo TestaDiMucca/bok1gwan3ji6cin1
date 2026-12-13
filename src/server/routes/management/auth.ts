@@ -17,7 +17,8 @@ import {
   updateAccount,
   username,
 } from '#server/management/accounts';
-import { ManagementError, invalid, object } from '#server/management/errors';
+import { ManagementError } from '#errors/custom-errors';
+import { invalid, object } from '#server/management/errors';
 import { hashPassword, matchesPassword, validPassword } from '#server/management/passwords';
 
 export function requireSession(

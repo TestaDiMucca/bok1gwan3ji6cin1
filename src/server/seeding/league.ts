@@ -31,6 +31,7 @@ export interface LeagueSeedOptions {
   readonly monthlyCalendar?: 'recurring-v1' | 'isle-weekly-v1' | 'isle-full-v1';
   readonly calendarTimeZone?: string;
   readonly originFor?: (id: string) => PlayerOrigin | undefined;
+  readonly reservedAbbreviations?: readonly string[];
 }
 
 export interface LeagueSeed extends LeagueOverview {
@@ -51,6 +52,7 @@ export function generateLeague({
   calendarTimeZone = hostTimeZone(),
   quirkRatings = true,
   originFor,
+  reservedAbbreviations = [],
 }: LeagueSeedOptions): LeagueSeed {
   const coastal = leagueId === 'coastal';
   const divisionNames = coastal ? ['Harbor', 'Sound'] : ['North', 'South'];
@@ -63,7 +65,7 @@ export function generateLeague({
   );
   const nicknames = sampleDistinct(clubNicknames, totalClubs, randomFor(seed, 'club-names'));
   const rosters: SeededTeam[] = [];
-  const usedAbbreviations = new Set<string>();
+  const usedAbbreviations = new Set(reservedAbbreviations);
   const divisions = divisionNames.map((name, divisionIndex) => {
     const id = coastal ? `${leagueId}-${name.toLowerCase()}` : name.toLowerCase();
     const available = Object.keys(clubStyles) as ClubStyle[];

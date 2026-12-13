@@ -50,11 +50,9 @@ it('captures club uniform choices when publishing and keeps them fixed for that 
   initializeLeague(db, { seed: 81, preset: 'short' });
   const season = 'continental-1';
   const team = 'north-1';
+  const originalBranding = readSeasonClubBranding(db, season, team);
   db.prepare('UPDATE teams SET cap_style=?,jersey_style=? WHERE id=?').run('2', '3', team);
-  expect(readSeasonClubBranding(db, season, team)).toMatchObject({
-    capStyle: '1',
-    jerseyStyle: '1',
-  });
+  expect(readSeasonClubBranding(db, season, team)).toEqual(originalBranding);
   db.prepare('DELETE FROM season_club_branding WHERE season_id=? AND team_id=?').run(season, team);
   freezeSeasonBranding(db, season);
   db.prepare('UPDATE teams SET cap_style=?,jersey_style=? WHERE id=?').run('1', '2', team);

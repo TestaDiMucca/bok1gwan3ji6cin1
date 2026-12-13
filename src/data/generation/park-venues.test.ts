@@ -54,10 +54,7 @@ describe('generated park venues', () => {
 
   it('makes triples alley more likely as the center-field fence gets deeper', () => {
     const generate = (size: number) =>
-      generateParkProposal(
-        'lowerLevel',
-        sequenceRandom(size, size, 0.5, 0.5, 0.99, 0.13),
-      );
+      generateParkProposal('lowerLevel', sequenceRandom(size, size, 0.5, 0.5, 0.99, 0.13));
     const short = generate(0);
     const long = generate(0.999);
     expect(long.wallDistances.centerField).toBeGreaterThan(short.wallDistances.centerField);

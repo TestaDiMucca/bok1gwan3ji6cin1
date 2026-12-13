@@ -1,16 +1,23 @@
 import type { FastifyInstance } from 'fastify';
 import { bracketSizes } from '#helpers/bracket/seeded-bracket';
 import { createExhibitionTournament } from '#server/exhibition/tournament';
+import type { DatabaseSync } from 'node:sqlite';
 
 export function registerTournament(
   app: FastifyInstance,
+  database: DatabaseSync,
   pitchMs: () => number,
   fieldDelayMs: () => number = () => 2_000,
   paused: () => boolean = () => false,
 ): void {
   let session: ReturnType<typeof createExhibitionTournament> | undefined;
   const tournament = () =>
-    (session ??= createExhibitionTournament(pitchMs, (error) => app.log.error(error), paused));
+    (session ??= createExhibitionTournament(
+      pitchMs,
+      (error) => app.log.error(error),
+      paused,
+      database,
+    ));
   app.addHook('onClose', async () => {
     await session?.close();
   });
@@ -39,6 +46,29 @@ export function registerTournament(
   app.post('/api/exhibition/tournament/start', (_request, reply) =>
     reply.header('cache-control', 'no-store').send(tournament().start()),
   );
+  app.put<{ Body: { selected: string[] } }>(
+    '/api/exhibition/tournament/selection',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['selected'],
+          properties: { selected: { type: 'array', items: { type: 'string', minLength: 1 } } },
+          additionalProperties: false,
+        },
+      },
+    },
+    ({ body }, reply) => {
+      const update = tournament().setSelection(body.selected);
+      if (!update) return reply.code(409).send({ error: 'invalid-selection' });
+      return reply.header('cache-control', 'no-store').send(update);
+    },
+  );
+  app.post('/api/exhibition/tournament/reset', (_request, reply) => {
+    const update = tournament().reset();
+    if (!update) return reply.code(409).send({ error: 'tournament-not-complete' });
+    return reply.header('cache-control', 'no-store').send(update);
+  });
   app.get<{ Params: { id: string }; Querystring: { after?: number } }>(
     '/api/exhibition/tournament/games/:id',
     {

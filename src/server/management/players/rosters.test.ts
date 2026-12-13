@@ -3,7 +3,7 @@ import { initializeLeague, readTeam } from '#server/league/repository';
 import { openLeagueDatabase } from '#server/storage/database';
 import { readTemporaryEvents } from '#server/temporary-events/repository';
 import { placeOnInjuredList } from '#server/league/workload/injured-list';
-import { managedPlayers, reorderRoster } from './rosters.ts';
+import { managedPlayers, reorderRoster, validateActiveRoster } from './rosters.ts';
 import { managedTeam } from '#server/management/leagues/clubs';
 
 it('records the latest roster promotions and demotions for team-view rows', () => {
@@ -129,4 +129,126 @@ it('records the latest roster promotions and demotions for team-view rows', () =
       move: 'injuredList',
     },
   });
+});
+
+it('marks players moved up into the manager working order in the team view', () => {
+  using database = openLeagueDatabase();
+  initializeLeague(database, { seed: 2000, preset: 'short' });
+  const teamId = 'north-1';
+  const detail = readTeam(database, teamId)!;
+  const promotedBatter = detail.bench.find(
+    ({ position }) => position === detail.lineup[0].position,
+  )!;
+  const promotedPitcher = detail.bullpen[0];
+  const movedUpPitcher = detail.rotation.at(-1)!;
+  const seasonId = database
+    .prepare(
+      `SELECT sc.season_id FROM season_clubs sc JOIN seasons s ON s.id=sc.season_id
+       WHERE sc.team_id=? ORDER BY s.number DESC LIMIT 1`,
+    )
+    .get(teamId)?.season_id;
+  if (typeof seasonId !== 'string') throw new Error('The test team has no season.');
+  const plan = {
+    version: 1,
+    baseline: JSON.stringify([
+      detail.lineup.map(({ id, position }) => [id, position]),
+      detail.rotation.map(({ id }) => id),
+    ]),
+    managerId: detail.manager?.id ?? null,
+    managerRevision: detail.manager?.revision ?? 0,
+    completedGames: 0,
+    lineup: [
+      { id: promotedBatter.id, position: detail.lineup[0].position },
+      ...detail.lineup.slice(1).map(({ id, position }) => ({ id, position })),
+    ],
+    rotation: [
+      movedUpPitcher.id,
+      promotedPitcher.id,
+      ...detail.rotation.slice(1, -1).map(({ id }) => id),
+    ],
+    nextDue: [
+      movedUpPitcher.id,
+      promotedPitcher.id,
+      ...detail.rotation.slice(1, -1).map(({ id }) => id),
+    ],
+    changedAt: {},
+  };
+  database
+    .prepare('INSERT INTO manager_working_plans(season_id,team_id,plan) VALUES(?,?,?)')
+    .run(seasonId, teamId, JSON.stringify(plan));
+
+  const working = readTeam(database, teamId)!;
+  expect(working.lineup[0]).toMatchObject({
+    id: promotedBatter.id,
+    rosterMovement: {
+      direction: 'up',
+      fromSection: 'bench',
+      toSection: 'lineup',
+      move: 'lineupPromotion',
+    },
+  });
+  expect(working.rotation[0]).toMatchObject({
+    id: movedUpPitcher.id,
+    rosterMovement: {
+      direction: 'up',
+      fromSection: 'rotation',
+      toSection: 'rotation',
+      move: 'rotationUp',
+    },
+  });
+  expect(working.rotation[1]).toMatchObject({
+    id: promotedPitcher.id,
+    rosterMovement: {
+      direction: 'up',
+      fromSection: 'bullpen',
+      toSection: 'rotation',
+      move: 'rotationPromotion',
+    },
+  });
+  expect(working.rotation[2]).toMatchObject({
+    id: detail.rotation[1].id,
+    rosterMovement: {
+      direction: 'down',
+      fromSection: 'rotation',
+      toSection: 'rotation',
+      move: 'rotationDown',
+    },
+  });
+  expect(working.bullpen[0]).toMatchObject({
+    id: detail.rotation[0].id,
+    rosterMovement: {
+      direction: 'down',
+      fromSection: 'rotation',
+      toSection: 'bullpen',
+      move: 'rotationDemotion',
+    },
+  });
+  expect(working.bench.find(({ id }) => id === detail.lineup[0].id)).toMatchObject({
+    rosterMovement: {
+      direction: 'down',
+      fromSection: 'lineup',
+      toSection: 'bench',
+      move: 'lineupDemotion',
+    },
+  });
+});
+
+it('accepts a no-DH lineup with all field positions and one repeated position', () => {
+  using database = openLeagueDatabase();
+  initializeLeague(database, { seed: 2000, preset: 'short' });
+  const teamId = 'north-1';
+  const lineup = managedPlayers(database, teamId)
+    .filter(({ role, slot }) => role === 'batter' && slot <= 9)
+    .sort((a, b) => a.slot - b.slot);
+  const fieldPositions = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
+  const assignPosition = database.prepare(
+    "UPDATE players SET player=json_set(player,'$.position',?) WHERE id=?",
+  );
+  lineup.forEach((player, index) =>
+    assignPosition.run(index < fieldPositions.length ? fieldPositions[index] : '1B', player.id),
+  );
+  expect(() => validateActiveRoster(database, teamId)).not.toThrow();
+
+  assignPosition.run('1B', lineup[7].id);
+  expect(() => validateActiveRoster(database, teamId)).toThrow();
 });

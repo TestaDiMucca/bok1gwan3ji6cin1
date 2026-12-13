@@ -2,7 +2,7 @@ import type { PlayerOrigin } from '#models/birthplace';
 import { interestPool, interestCountWeights } from '#data/generation/interests';
 import { sampleInterests } from '#helpers/generation/weighted-pool';
 import { generatedQuirkEffects } from './quirk-generation.ts';
-import { clubStyles } from '#data/generation/league-defaults';
+import { clubStyles, rosterGeneration } from '#data/generation/league-defaults';
 import {
   generateDhTraining,
   generateUtilityPositions,
@@ -23,10 +23,7 @@ import type {
 } from '#models/player-profile';
 import { rosterPlayerName } from './localized-player-names.ts';
 
-const positions: readonly Position[] = ['CF', 'SS', 'RF', '1B', 'DH', 'LF', '3B', '2B', 'C'];
-const leftThrowingPositions = new Set<Position>(['1B', 'LF', 'CF', 'RF', 'DH']);
-const secondaryPitches = ['slider', 'curveball', 'changeup'] as const;
-const fieldPositions = ['CF', 'SS', 'RF', '1B', 'LF', '3B', '2B', 'C'] as const;
+const leftThrowingPositions = new Set<Position>(rosterGeneration.leftThrowingPositions);
 
 interface RosterOptions {
   readonly teamId: string;
@@ -35,6 +32,12 @@ interface RosterOptions {
   readonly names?: PersonalNamePools;
   readonly quirkRatings?: boolean;
   readonly originFor?: (id: string) => PlayerOrigin | undefined;
+  readonly battingHands?: BattingHandDistribution;
+}
+
+interface BattingHandDistribution {
+  readonly leftChance: number;
+  readonly switchChance: number;
 }
 
 export function generateRoster({
@@ -46,8 +49,24 @@ export function generateRoster({
   originFor,
 }: RosterOptions) {
   const emphasis = clubStyles[style];
+  const battingHands = teamBattingHands(seed, teamId);
   const leftStarter = randomInteger(randomFor(seed, `${teamId}/rotation`), 0, 4);
-  const lineup = positions.map((position, slot) =>
+  const dedicatedDh =
+    randomFor(seed, `${teamId}/dedicated-dh`)() >= rosterGeneration.noDedicatedDhChance;
+  const lineupPositions = dedicatedDh
+    ? rosterGeneration.lineupPositions
+    : rosterGeneration.lineupPositions.map((position) =>
+        position === 'DH'
+          ? rosterGeneration.fieldPositions[
+              randomInteger(
+                randomFor(seed, `${teamId}/no-dh-position`),
+                0,
+                rosterGeneration.fieldPositions.length - 1,
+              )
+            ]
+          : position,
+      );
+  const lineup = lineupPositions.map((position, slot) =>
     withSecondaryPositions(
       batter(
         `${teamId}-b${slot + 1}`,
@@ -60,6 +79,9 @@ export function generateRoster({
         },
         quirkRatings,
         originFor,
+        1,
+        undefined,
+        battingHands,
       ),
       seed,
     ),
@@ -78,16 +100,9 @@ export function generateRoster({
   return {
     lineup,
     rotation,
-    ...generateReserves({ teamId, seed, style, names, quirkRatings, originFor }),
+    ...generateReserves({ teamId, seed, style, names, quirkRatings, originFor, battingHands }),
   };
 }
-
-const benchAssignments = [
-  ['C'],
-  ['SS', '2B', '3B'],
-  ['CF', 'LF', 'RF'],
-  ['1B', '3B', 'LF'],
-] as const;
 
 export function generateReserves({
   teamId,
@@ -96,37 +111,42 @@ export function generateReserves({
   names,
   quirkRatings = true,
   originFor,
+  battingHands = teamBattingHands(seed, teamId),
 }: RosterOptions) {
   const emphasis = clubStyles[style];
-  const bench = benchAssignments.map(([position, ...secondaryPositions], index): LeagueBatter => {
-    const player = batter(
-      `${teamId}-b${positions.length + index + 1}`,
-      position,
-      seed,
-      names,
-      emphasis.batting,
-      quirkRatings,
-      originFor,
-      playerGeneration.benchUtilityMultiplier,
-    );
-    const throws = secondaryPositions.every((assignment) => leftThrowingPositions.has(assignment))
-      ? player.throws
-      : 'right';
-    const catcherTraining =
-      position === 'C' ? generateSecondaryPositions(player.id, position, throws) : [];
-    const utility = generateUtilityPositions(
-      player.id,
-      seed,
-      position,
-      throws,
-      playerGeneration.benchUtilityMultiplier,
-    );
-    return {
-      ...player,
-      throws,
-      secondaryPositions: [...new Set([...secondaryPositions, ...catcherTraining, ...utility])],
-    };
-  });
+  const bench = rosterGeneration.benchAssignments[style].map(
+    ([position, ...secondaryPositions], index): LeagueBatter => {
+      const player = batter(
+        `${teamId}-b${rosterGeneration.lineupPositions.length + index + 1}`,
+        position,
+        seed,
+        names,
+        emphasis.batting,
+        quirkRatings,
+        originFor,
+        playerGeneration.benchUtilityMultiplier,
+        undefined,
+        battingHands,
+      );
+      const throws = secondaryPositions.every((assignment) => leftThrowingPositions.has(assignment))
+        ? player.throws
+        : 'right';
+      const catcherTraining =
+        position === 'C' ? generateSecondaryPositions(player.id, position, throws) : [];
+      const utility = generateUtilityPositions(
+        player.id,
+        seed,
+        position,
+        throws,
+        playerGeneration.benchUtilityMultiplier,
+      );
+      return {
+        ...player,
+        throws,
+        secondaryPositions: [...new Set([...secondaryPositions, ...catcherTraining, ...utility])],
+      };
+    },
+  );
   const leftReliever = randomInteger(randomFor(seed, `${teamId}/bullpen`), 0, 6);
   const bullpen = Array.from({ length: 7 }, (_, index) =>
     pitcher(
@@ -165,7 +185,9 @@ export function generateDraftPlayer({
     position ??
     (assignment() < 0.12
       ? 'DH'
-      : fieldPositions[randomInteger(assignment, 0, fieldPositions.length - 1)]);
+      : rosterGeneration.fieldPositions[
+          randomInteger(assignment, 0, rosterGeneration.fieldPositions.length - 1)
+        ]);
   return withSecondaryPositions(
     batter(
       id,
@@ -223,6 +245,10 @@ function batter(
   originFor?: (id: string) => PlayerOrigin | undefined,
   utilityMultiplier = 1,
   trainingKey = id,
+  battingHands: BattingHandDistribution = {
+    leftChance: rosterGeneration.handedness.leftBatterChance,
+    switchChance: rosterGeneration.handedness.switchHitterChance,
+  },
 ): LeagueBatter {
   const origin = originFor?.(id);
   const random = randomFor(seed, id);
@@ -247,7 +273,7 @@ function batter(
         interestCountWeights,
         randomFor(seed, `${id}/interests`),
       ),
-      bats: battingHand < 0.08 ? 'switch' : battingHand < 0.38 ? 'left' : 'right',
+      bats: battingSide(battingHand, battingHands),
       throws: leftHanded ? 'left' : 'right',
       ...(trainedPositions && { trainedPositions, secondaryPositions: trainedPositions }),
       traits,
@@ -265,6 +291,20 @@ function batter(
     quirkRatings,
     utilityMultiplier,
   );
+}
+
+function teamBattingHands(seed: number, teamId: string): BattingHandDistribution {
+  const { leftBatterChance, switchHitterChance, teamVariation } = rosterGeneration.handedness;
+  const variation = (randomFor(seed, `${teamId}/batting-handedness`)() * 2 - 1) * teamVariation;
+  return {
+    leftChance: Math.max(0, Math.min(1 - switchHitterChance, leftBatterChance + variation)),
+    switchChance: switchHitterChance,
+  };
+}
+
+function battingSide(draw: number, hands: BattingHandDistribution): LeagueBatter['bats'] {
+  if (draw < hands.switchChance) return 'switch';
+  return draw < hands.switchChance + hands.leftChance ? 'left' : 'right';
 }
 
 function playerAge(seed: number, id: string): number {
@@ -349,7 +389,9 @@ function twoWayBatting(
 ): Pick<LeaguePitcher, 'twoWay'> {
   const random = randomFor(seed, `${id}/two-way-batting`);
   if (random() >= playerGeneration.twoWayChance) return {};
-  const positions = leftHanded ? (['1B', 'LF', 'CF', 'RF'] as const) : fieldPositions;
+  const positions = leftHanded
+    ? (['1B', 'LF', 'CF', 'RF'] as const)
+    : rosterGeneration.fieldPositions;
   const position =
     random() < playerGeneration.twoWayDhChance
       ? 'DH'
@@ -405,7 +447,7 @@ function drawRating(random: Random, center: number): number {
 
 export function generateRepertoire(random: Random): PitchRepertoire {
   const fastball = randomInteger(random, 89, 97);
-  const alternates = sampleDistinct(secondaryPitches, 2, random).map((kind) => {
+  const alternates = sampleDistinct(rosterGeneration.secondaryPitches, 2, random).map((kind) => {
     const speed = {
       slider: () => Math.max(82, Math.min(89, fastball - randomInteger(random, 5, 10))),
       curveball: () => Math.max(74, Math.min(82, fastball - randomInteger(random, 10, 15))),

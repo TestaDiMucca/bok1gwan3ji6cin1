@@ -1,4 +1,5 @@
-import { parseWorldMap, WorldMapValidationError } from '#server/worlds/world-map';
+import { parseWorldMap } from '#server/worlds/world-map';
+import { WorldMapValidationError } from '#errors/custom-errors';
 import type { FastifyInstance } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import type { openInstallation } from '#server/worlds/installation';
@@ -69,6 +70,10 @@ export function registerWorldAdministration(
       await manager.remove(world.id);
       throw error;
     }
+    app.log.debug(
+      { operation: 'world-create', event: 'completed', worldId: world.id, worldName: world.name },
+      'World created.',
+    );
     return reply.code(201).send(world);
   });
   app.put<{ Params: { id: string } }>(`${path}/worlds/:id/editors`, (req) => {

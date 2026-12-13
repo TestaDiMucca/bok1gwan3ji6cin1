@@ -1,10 +1,11 @@
 import type { StatsMetadata, StatsQuery } from '#models/statistics';
+import { sortLeagueEntries } from '#helpers/league-order';
 
 /** Keep dependent pickers and the server query on the same single-league scope. */
 export function resolveStatsScope(query: StatsQuery, metadata: StatsMetadata): StatsQuery {
   if (query.timeframe === 'career')
     return { ...query, season: 'latest', team: undefined, qualified: false };
-  const league = query.league ?? metadata.leagues[0]?.id;
+  const league = query.league ?? sortLeagueEntries(metadata.leagues)[0]?.id;
   const seasons = metadata.seasons.filter((s) => s.leagueId === league);
   const selected =
     seasons.find((s) => s.number === query.season) ?? seasons.find((s) => s.latest) ?? seasons[0];

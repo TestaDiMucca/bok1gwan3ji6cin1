@@ -7,7 +7,8 @@ import {
 } from '#models/management';
 import { inTransaction } from '#server/storage/database';
 import { activity } from '#server/management/accounts';
-import { conflict, invalid, ManagementError, object } from '#server/management/errors';
+import { ManagementError } from '#errors/custom-errors';
+import { conflict, invalid, object } from '#server/management/errors';
 import { newPlayerDraft, playerRole } from './player-directory.ts';
 import { validatePlayerProfile } from './rosters.ts';
 import { readWorld } from '#server/management/world/world';

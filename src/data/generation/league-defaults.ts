@@ -1,4 +1,5 @@
 import type { ClubStyle, LeagueRules } from '#models/league/league';
+import type { Position } from '#models/exhibition';
 import type { BatterProfile, PitcherProfile } from '#models/player-profile';
 import type { LeagueTuningId } from '#data/simulation/league-tuning';
 
@@ -24,3 +25,39 @@ export const clubStyles: Readonly<
   groundBall: { batting: {}, pitching: { whiff: -0.08, groundBallTendency: 0.18 } },
   strikeout: { batting: {}, pitching: { whiff: 0.18, groundBallTendency: -0.08 } },
 };
+
+// Defines the standard generated roster shape and its controlled variation.
+export const rosterGeneration = {
+  noDedicatedDhChance: 0.15,
+  lineupPositions: [
+    'CF',
+    'SS',
+    'RF',
+    '1B',
+    'DH',
+    'LF',
+    '3B',
+    '2B',
+    'C',
+  ] as const satisfies readonly Position[],
+  leftThrowingPositions: ['1B', 'LF', 'CF', 'RF', 'DH'] as const satisfies readonly Position[],
+  secondaryPitches: ['slider', 'curveball', 'changeup'] as const,
+  fieldPositions: ['CF', 'SS', 'RF', '1B', 'LF', '3B', '2B', 'C'] as const,
+  benchAssignments: {
+    balanced: [
+      ['C', '1B'],
+      ['SS', '2B', '3B'],
+      ['CF', 'LF', 'RF'],
+      ['1B', '3B', 'LF'],
+    ],
+    contact: [['C'], ['SS', '2B', '3B'], ['2B', 'SS', '3B', '1B'], ['CF', 'LF', 'RF']],
+    power: [['C'], ['SS', '2B', '3B'], ['RF', 'LF', 'CF'], ['1B', '3B', 'LF']],
+    groundBall: [['C'], ['SS', '2B', '3B'], ['CF', 'LF', 'RF'], ['3B', '1B', 'SS', '2B']],
+    strikeout: [['C'], ['2B', 'SS', '3B'], ['CF', 'LF', 'RF'], ['1B', '3B', 'LF']],
+  } as const satisfies Readonly<Record<ClubStyle, readonly (readonly Position[])[]>>,
+  handedness: {
+    leftBatterChance: 0.3,
+    switchHitterChance: 0.08,
+    teamVariation: 0.04,
+  },
+} as const;

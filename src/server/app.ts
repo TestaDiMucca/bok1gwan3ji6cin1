@@ -1,10 +1,11 @@
-import { ManagementError } from '#server/management/errors';
+import { ManagementError } from '#errors/custom-errors';
 import { openInstallation } from '#server/worlds/installation';
 import { worldRuntimeManager } from '#server/worlds/runtime';
 import { registerWorldAdministration } from '#server/routes/worlds/routes';
 import { openLeagueDatabase } from '#server/storage/database';
 import { bindWorldAccounts } from '#server/worlds/account-ownership';
 import { registerEditorAuth } from '#server/routes/management/auth';
+import { DebugRequestLogController } from '#server/request-logging';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyServerOptions } from 'fastify';
 import type { LeaguePacing } from '#server/league/running/slate-runner';
@@ -29,7 +30,10 @@ export function buildApp({
   maintenanceMode = false,
   allowAdminBootstrap = Boolean(webRoot),
 }: AppOptions = {}) {
-  const app = Fastify({ logger });
+  const app = Fastify({
+    logger,
+    logController: new DebugRequestLogController(),
+  });
   const installation = openInstallation(dataDirectory);
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof ManagementError)
@@ -42,7 +46,10 @@ export function buildApp({
   });
   const authDb = openLeagueDatabase();
   bindWorldAccounts(authDb, installation.catalog, '');
-  const authApp = Fastify({ logger });
+  const authApp = Fastify({
+    logger,
+    logController: new DebugRequestLogController(),
+  });
   registerEditorAuth(authApp, authDb, allowAdminBootstrap);
   const manager = worldRuntimeManager(installation, {
     logger,
@@ -50,6 +57,7 @@ export function buildApp({
     maintenanceMode,
     exhibitionPitchMs,
     bootstrap: allowAdminBootstrap,
+    debug: (fields, message) => app.log.debug(fields, message),
   });
   app.addHook('onReady', async () => {
     await authApp.ready();

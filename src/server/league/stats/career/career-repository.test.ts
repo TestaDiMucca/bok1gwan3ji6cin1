@@ -1,12 +1,17 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
-import { battingAverage, sluggingPercentage } from '#helpers/statistics/stat-rates';
+import {
+  battingAverage,
+  earnedRunAverage,
+  sluggingPercentage,
+} from '#helpers/statistics/stat-rates';
 import type { GameBoxScore, TeamBoxScore } from '#models/game-result';
 import type { GamePhase } from '#models/league/league';
 import { inTransaction } from '#server/storage/database';
 import { rollupGame } from '#server/statistics/summaries/rollup';
 import { openLeagueDatabase } from '#server/storage/database';
 import { readPlayerCareer } from './career-repository.ts';
+import { readPlayerGameLog } from './game-log.ts';
 import { initializeLeague } from '#server/league/repository';
 
 const pitching = { outs: 3, hits: 1, runs: 1, walks: 0, strikeouts: 1, pitches: 12 };
@@ -220,6 +225,16 @@ it('uses frozen teams and final box credits across seasons and phases, including
   });
   expect(modern.batting).toMatchObject({ doubles: 0, triples: 0, totalBases: 4 });
   expect(sluggingPercentage(modern.batting!.totalBases, modern.batting!.atBats)).toBe(1);
+  expect(readPlayerGameLog(database, id, 'continental', 2, 'regular')?.hitting).toMatchObject([
+    {
+      day: expect.any(Number),
+      team: { id: 'north-1', abbreviation: 'FC' },
+      line: { hits: 1 },
+    },
+  ]);
+  expect(readPlayerGameLog(database, id, 'continental', 2, 'postseason')?.hitting).toMatchObject([
+    { line: { hits: 4 } },
+  ]);
   const { regular, postseason } = career.totals;
   expect(regular.batting).toMatchObject({
     games: 2,
@@ -257,6 +272,106 @@ it('uses frozen teams and final box credits across seasons and phases, including
   expect(partiallyBackfilled.totals.postseason.batting).toBeNull();
   expect(partiallyBackfilled.seasons.some((season) => season.phase === 'postseason')).toBe(false);
   expect(partiallyBackfilled.totals.regular.batting?.hits).toBe(3);
+});
+
+it('returns per-game lines with season-to-date rates and honors the selected phase', () => {
+  using database = openLeagueDatabase();
+  initializeLeague(database, { seed: 82, preset: 'short' });
+  const hitter = 'north-1-b1';
+  const pitcher = 'north-1-p1';
+  const club = {
+    id: 'north-1',
+    name: 'Frozen Club',
+    abbreviation: 'FC',
+    lineup: [],
+    startingPitcher: { id: pitcher, name: 'Starter', throws: 'right' as const },
+  };
+  const box = (atBats: number, hits: number, outs: number, earnedRuns: number): GameBoxScore => ({
+    away: empty,
+    home: {
+      ...empty,
+      batting: [
+        {
+          playerId: hitter,
+          atBats,
+          hits,
+          runs: hits,
+          runsBattedIn: hits,
+          walks: 0,
+          strikeouts: 0,
+        },
+      ],
+      pitchingAppearances: [
+        {
+          playerId: pitcher,
+          started: true,
+          outs,
+          hits: 1,
+          runs: earnedRuns,
+          walks: 0,
+          strikeouts: 1,
+          pitches: 12,
+          details: {
+            strikes: 8,
+            battersFaced: 3,
+            homeRunsAllowed: 0,
+            groundOuts: 2,
+            airOuts: 0,
+            earnedRuns,
+            hitBatters: 0,
+            wildPitches: 0,
+            balks: 0,
+            pickoffs: 0,
+          },
+        },
+      ],
+      details: {
+        scoringVersion: 5,
+        batting: {
+          [hitter]: {
+            doubles: 0,
+            triples: 0,
+            homeRuns: 0,
+            totalBases: hits,
+            plateAppearances: atBats,
+            hitByPitch: 0,
+            sacrificeFlies: 0,
+            sacrificeBunts: 0,
+            groundedIntoDoublePlay: 0,
+            stolenBases: 0,
+            caughtStealing: 0,
+          },
+        },
+        pitching: {},
+      },
+    },
+  });
+  persist(database, 'game-log-1', 'continental-1', 'regular', box(4, 1, 3, 1), {
+    home: club,
+  });
+  persist(database, 'game-log-2', 'continental-1', 'regular', box(5, 2, 6, 0), {
+    home: club,
+  });
+  const scheduledAt = Date.parse('2026-04-02T02:30:00Z');
+  database
+    .prepare(
+      `UPDATE scheduled_games SET scheduled_at=?,home_time_zone='America/Los_Angeles' WHERE id='game-log-1'`,
+    )
+    .run(scheduledAt);
+
+  const log = readPlayerGameLog(database, hitter, 'continental', 1, 'regular')!;
+  expect(log.hitting).toHaveLength(2);
+  expect(log.hitting[0]).toMatchObject({
+    scheduledAt,
+    homeTimeZone: 'America/Los_Angeles',
+  });
+  expect(log.hitting[1]?.line).toMatchObject({ atBats: 5, hits: 2 });
+  expect(battingAverage(log.hitting[1]!.seasonToDate)).toBeCloseTo(1 / 3);
+
+  const pitcherLog = readPlayerGameLog(database, pitcher, 'continental', 1, 'regular')!;
+  expect(pitcherLog.pitching).toHaveLength(2);
+  expect(pitcherLog.pitching[1]?.line).toMatchObject({ outs: 6, earnedRuns: 0 });
+  expect(earnedRunAverage(pitcherLog.pitching[1]!.seasonToDate)).toBe(3);
 });
 
 function persist(

@@ -49,6 +49,9 @@ import { generateSeasonName } from '#server/league/season-label';
 import { parkVenueTuning, parkTierForCapacity } from '#data/generation/park-venues';
 import { populationTier } from '#data/generation/city-regions';
 import { temporaryEventSchema } from '#server/storage/schema/temporary-event-schema';
+import { streakSchema } from '#server/league/streaks/schema';
+import { pitchingStreakSchema } from '#server/league/streaks/pitching-schema';
+import { streakActivationSchema } from '#server/league/streaks/activation-schema';
 
 export const migrations = [
   `
@@ -371,7 +374,20 @@ export const migrations = [
      game_id TEXT PRIMARY KEY REFERENCES league_game_results(game_id) ON DELETE CASCADE
    ) STRICT;
    UPDATE stats_progress SET ready=0 WHERE singleton=1;`,
+  streakSchema,
+  pitchingStreakSchema,
+  streakActivationSchema,
+  addStreakPitchingEvidence,
 ] as const;
+
+// Databases migrated while the streak ledger lacked this column still need it.
+function addStreakPitchingEvidence(database: DatabaseSync): void {
+  const columns = database.prepare('PRAGMA table_info(league_streak_games)').all();
+  if (columns.some(({ name }) => name === 'pitching_evidence')) return;
+  database.exec(
+    "ALTER TABLE league_streak_games ADD COLUMN pitching_evidence TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(pitching_evidence))",
+  );
+}
 
 function allowQuarterSeasonPreset(database: DatabaseSync): void {
   const columns = new Set(

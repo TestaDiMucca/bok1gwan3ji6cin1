@@ -1,0 +1,113 @@
+import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, it } from 'vitest';
+import { initializeLeague } from '#server/league/repository';
+import { fastForwardLeague } from '#server/league/running/slate-runner';
+import { openLeagueDatabase } from '#server/storage/database';
+import { createWriteQueue } from '#server/storage/write-queue';
+
+it('records finals in the writer transaction and rolls back and retries without duplicates', async () => {
+  const directory = join(process.cwd(), `.streak-test-${randomUUID()}`);
+  const db = openLeagueDatabase(directory);
+  const filename = join(directory, 'world.sqlite');
+  try {
+    initializeLeague(db, { seed: 19, preset: 'short' });
+    const finished = await fastForwardLeague(db, filename, {
+      leagueId: 'continental',
+      limit: { kind: 'through-slate', slate: 1 },
+      signal: new AbortController().signal,
+      slatePauseMs: 0,
+    });
+    expect(finished).toBe(5);
+    const tracked = db
+      .prepare('SELECT game_id,batting_complete,pitching_evidence FROM league_streak_games')
+      .all();
+    expect(tracked).toHaveLength(finished);
+    expect(tracked.every((game) => game.batting_complete === 1)).toBe(true);
+    const pitching = db
+      .prepare('SELECT pitcher_id,actions FROM league_pitching_streak_observations')
+      .all();
+    const pitchers = new Map<string, boolean>();
+    for (const { pitcher_id, actions } of pitching) {
+      const id = String(pitcher_id);
+      pitchers.set(id, Boolean(pitchers.get(id) || String(actions).includes('?')));
+    }
+    const unknown = [...pitchers.values()].filter(Boolean).length;
+    const usable = pitchers.size - unknown;
+    expect(pitchers.size).toBe(pitching.length);
+    expect(pitchers.size).toBe(40);
+    expect(usable, `${usable} usable pitchers; ${unknown} unknown`).toBeGreaterThanOrEqual(39);
+    expect(pitching.some(({ actions }) => String(actions).includes('+'))).toBe(true);
+    const prePitchEvidence = JSON.parse(
+      String(
+        tracked.find((game) => game.game_id === 'continental-1-regular-1-3')?.pitching_evidence,
+      ),
+    );
+    expect(
+      prePitchEvidence.events.find((event: { sequence: number }) => event.sequence === 207),
+    ).toMatchObject({ pitcherId: 'south-5-p9', countBefore: { balls: 0, strikes: 0 } });
+    const id = String(tracked[0].game_id);
+    const evidence = JSON.parse(String(tracked[0].pitching_evidence));
+    expect(evidence).toMatchObject({ status: 'unknown', sourceComplete: true });
+    expect(evidence.events.length).toBeGreaterThan(0);
+    const original = Number(
+      db.prepare('SELECT count(*) AS n FROM league_streak_observations WHERE game_id=?').get(id)?.n,
+    );
+    const originalPitching = Number(
+      db
+        .prepare('SELECT count(*) AS n FROM league_pitching_streak_observations WHERE game_id=?')
+        .get(id)?.n,
+    );
+    expect(original).toBeGreaterThan(2);
+    expect(originalPitching).toBeGreaterThan(0);
+
+    db.prepare('DELETE FROM league_streak_games WHERE game_id=?').run(id);
+    const writer = createWriteQueue(filename);
+    try {
+      await expect(
+        writer.write([
+          { statsGameId: id },
+          { sql: 'INSERT INTO missing_streak_table VALUES (?)', values: [id] },
+        ]),
+      ).rejects.toThrow();
+      expect(
+        db.prepare('SELECT 1 FROM league_streak_games WHERE game_id=?').get(id),
+      ).toBeUndefined();
+      expect(
+        db.prepare('SELECT 1 FROM league_pitching_streak_games WHERE game_id=?').get(id),
+      ).toBeUndefined();
+      await writer.write([{ statsGameId: id }]);
+      await writer.write([{ statsGameId: id }]);
+      expect(
+        Number(
+          db.prepare('SELECT count(*) AS n FROM league_streak_observations WHERE game_id=?').get(id)
+            ?.n,
+        ),
+      ).toBe(original);
+      expect(
+        Number(
+          db
+            .prepare(
+              'SELECT count(*) AS n FROM league_pitching_streak_observations WHERE game_id=?',
+            )
+            .get(id)?.n,
+        ),
+      ).toBe(originalPitching);
+      db.prepare('DELETE FROM league_game_events WHERE game_id=?').run(id);
+      expect(
+        JSON.parse(
+          String(
+            db.prepare('SELECT pitching_evidence FROM league_streak_games WHERE game_id=?').get(id)
+              ?.pitching_evidence,
+          ),
+        ).events.length,
+      ).toBeGreaterThan(0);
+    } finally {
+      await writer.close();
+    }
+  } finally {
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 30000);

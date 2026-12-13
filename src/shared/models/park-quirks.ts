@@ -1,6 +1,7 @@
 import type { ParkTier } from './park.ts';
 
-export type ParkQuirkKey = 'domed' | 'eventVenue' | 'lumpyGrass' | 'passionateFans' | 'triplesAlley';
+export type ParkQuirkKey =
+  'domed' | 'eventVenue' | 'lumpyGrass' | 'passionateFans' | 'triplesAlley';
 
 export interface ParkQuirk {
   readonly key: ParkQuirkKey;
