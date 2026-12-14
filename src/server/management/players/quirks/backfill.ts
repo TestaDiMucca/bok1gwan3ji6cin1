@@ -21,10 +21,9 @@ export function fillGeneratedQuirks(
     seed,
     id,
     role,
-    tuning.chance,
+    tuning.countWeights,
     hasValidTwoWay(profile.twoWay, role) ? [] : ['fullTwp'],
     tuning.weights,
-    tuning.superUtilityChance ?? playerQuirkTuning.superUtilityChance,
     previous?.utilityMultiplier,
   );
   const next: QuirkGeneration = {

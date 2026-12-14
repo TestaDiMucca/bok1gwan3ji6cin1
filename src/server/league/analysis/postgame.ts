@@ -1,10 +1,14 @@
 import type { FrozenGame } from '#server/games/playback';
 import type { BattingSide, GameResult, TeamBoxScore } from '#models/game-result';
-import type { Player } from '#models/exhibition';
+import type { ExhibitionTeam, Player } from '#models/exhibition';
 import type { DifferentiationPolicy } from '#models/differentiation';
 import type { WriteStatement } from '#server/storage/write-queue';
 import { simulatedInjuryWrite } from '#server/league/workload/injured-list';
-import { postgameForm, workloadInjury } from '#simulation/differentiation/review';
+import {
+  postgameForm,
+  postgameQuirkForm,
+  workloadInjury,
+} from '#simulation/differentiation/review';
 import { partyInjury } from '#simulation/differentiation/extended/extended-quirks';
 import { quirkStrength } from '#simulation/differentiation/quirks';
 import { recoverCold } from '#simulation/differentiation/composure';
@@ -41,16 +45,17 @@ function reviewClub(
   const played = wasPlayed(result);
   const appeared = clubAppearances(team.lineup, box, played);
   const innings = played ? playedInnings(result) : 0;
-  const won =
-    played && !result.forfeit && result[side].runs > result[side === 'away' ? 'home' : 'away'].runs;
+  const opponentRuns = result[side === 'away' ? 'home' : 'away'].runs;
+  const won = played && !result.forfeit && box.runs > opponentRuns;
   const managerLeadership = team.managerStrategy?.policy.game?.leadershipRecovery ?? 0;
+  const losingRecord = afterGameLosingRecord(team.record, box.runs, opponentRuns, played);
   const extended = frozen.fixture.differentiation?.quirks
     ? frozen.tuning.v3?.extendedQuirks
     : undefined;
   const subjects = Object.fromEntries(
-    Object.entries(input.subjects).map(([id, state]) => [
-      id,
-      recoverCold(
+    Object.entries(input.subjects).map(([id, state]) => {
+      const player = players.find((candidate) => candidate.id === id);
+      const progressed = recoverCold(
         postgameForm(
           state,
           innings,
@@ -64,13 +69,28 @@ function reviewClub(
             ),
           ),
         ),
-        players.find((player) => player.id === id),
+        player,
         frozen.fixture.seed,
         played && frozen.fixture.differentiation?.modifiers
           ? frozen.tuning.v3?.composure
           : undefined,
-      ),
-    ]),
+      );
+      const policy = frozen.fixture.differentiationPolicy;
+      const quirksEnabled =
+        played &&
+        Boolean(frozen.fixture.differentiation?.modifiers) &&
+        Boolean(frozen.fixture.differentiation?.quirks);
+      const form =
+        player && policy && quirksEnabled
+          ? postgameQuirkForm(progressed, player, frozen.fixture.seed, policy, {
+              played,
+              appeared: appeared.has(id),
+              losingRecord,
+              leagueClass: team.classification,
+            })
+          : progressed;
+      return [id, form];
+    }),
   );
   const workload = reviewWorkload(players, input, frozen, result, side, appeared, won);
   const review: ClubAnalysis & {
@@ -103,6 +123,16 @@ function reviewClub(
       }),
     ),
   ];
+}
+
+function afterGameLosingRecord(
+  record: ExhibitionTeam['record'],
+  runs: number,
+  opponentRuns: number,
+  played: boolean,
+) {
+  if (!record || !played) return false;
+  return record.wins + Number(runs > opponentRuns) < record.losses + Number(runs < opponentRuns);
 }
 
 function reviewWorkload(

@@ -15,6 +15,7 @@ import {
 import type { ExhibitionSnapshot } from '#models/exhibition';
 import type { ExhibitionSelection } from '#models/exhibition-setup';
 import type { GamePhase } from '#models/league/league';
+import type { AdminGameModifiers } from '#models/game-modifiers';
 
 export interface FieldAnimation {
   readonly sequence: number;
@@ -29,6 +30,7 @@ export interface PitchIntervalSignal {
 export function useExhibition(game?: SavedGameRoute) {
   const { id, source, leagueId } = game ?? {};
   const [exhibition, setExhibition] = useState<ExhibitionSnapshot | null>(null);
+  const [adminModifiers, setAdminModifiers] = useState<AdminGameModifiers>();
   const [phase, setPhase] = useState<GamePhase>();
   const [seasonNumber, setSeasonNumber] = useState<number>();
   const [fieldResumeInMs, setFieldResume] = useState<number>();
@@ -71,6 +73,7 @@ export function useExhibition(game?: SavedGameRoute) {
       fieldResumeInMs: resumeInMs,
       phase,
       seasonNumber,
+      adminModifiers,
     }: SavedGameUpdate) => {
       const previousCursor = cursor.current;
       const interval = pitchIntervalForUpdate(previousCursor, nextCursor, snapshot, resumeInMs);
@@ -105,6 +108,7 @@ export function useExhibition(game?: SavedGameRoute) {
       cursor.current = nextCursor;
       reconnecting.current = false;
       setExhibition(snapshot);
+      setAdminModifiers(adminModifiers);
       setFieldResume(resumeInMs);
       setFieldInactiveDelayMs(delayMs ?? 2_000);
       setPhase(phase);
@@ -188,6 +192,7 @@ export function useExhibition(game?: SavedGameRoute) {
   return {
     fieldReady,
     exhibition,
+    adminModifiers,
     phase,
     seasonNumber,
     pitchInterval,

@@ -31,4 +31,6 @@ export const standardLineupPolicy = {
   minimumSeasonPA: 120,
   // Limits the share of lineup value from season statistics.
   maximumSeasonWeight: 0.2,
+  // Sets the maximum chance that an Experimental player changes to an untrained fielding position.
+  experimentalPositionChance: 0.2,
 } satisfies LineupPolicy;

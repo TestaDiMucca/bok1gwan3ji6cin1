@@ -13,6 +13,7 @@ export const standardV16 = {
   managerQuirkTuning: defaultManagerQuirkTuning,
   staff: {
     ...standardV15.staff,
+    emergencyPositionPlayerGroundBallTendency: -0.4,
     substitutions: {
       ...standardV15.staff.substitutions,
       nonDh: {

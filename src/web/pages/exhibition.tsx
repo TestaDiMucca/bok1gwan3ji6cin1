@@ -27,10 +27,13 @@ import '#styles/game/connection-overlay.css';
 import { LoadingStatus } from '#components/ui/loading-status';
 import { Notify } from '#components/ui/notify';
 import { useExhibitionSetup } from '#hooks/use-exhibition-setup';
+import { useEditorSession } from '#components/management/session';
+import { GameModifierBadge } from '#components/exhibition/modifier-badges';
 
 export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
   const {
     exhibition,
+    adminModifiers,
     phase,
     seasonNumber,
     animation,
@@ -49,11 +52,19 @@ export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
     scheduled,
     historyAvailable,
   } = useExhibition(game);
+  const { session } = useEditorSession();
+  const admin = session?.account.role === 'admin' && !session.account.mustChange;
   const setup = useExhibitionSetup(!game && exhibition?.status === 'waiting');
 
   return (
     <PageLayout wide>
-      <GameHeading game={game} phase={phase} season={seasonNumber} exhibition={exhibition} />
+      <GameHeading
+        game={game}
+        phase={phase}
+        season={seasonNumber}
+        exhibition={exhibition}
+        adminModifiers={admin ? adminModifiers : undefined}
+      />
       {connectionError && <ConnectionOverlay />}
       {!exhibition && !connectionError && (
         <GamePlaceholder saved={Boolean(game)} missing={missing} scheduled={scheduled} />
@@ -75,6 +86,7 @@ export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
 
           <ExhibitionContent
             exhibition={exhibition}
+            adminModifiers={admin ? adminModifiers : undefined}
             animation={animation}
             pitchInterval={pitchInterval}
             fieldReady={fieldReady}
@@ -225,11 +237,13 @@ function GameHeading({
   phase,
   season,
   exhibition,
+  adminModifiers,
 }: {
   game?: SavedGameRoute;
   phase?: GamePhase;
   season?: number;
   exhibition: ExhibitionSnapshot | null;
+  adminModifiers?: import('#models/game-modifiers').AdminGameModifiers;
 }) {
   const title = game ? savedGameTitle(game, exhibition) : copy.title;
   const links = game ? gameBreadcrumb(game, phase, season) : null;
@@ -245,7 +259,10 @@ function GameHeading({
       ) : (
         links && <Breadcrumb links={links} current={title} />
       )}
-      <h1>{title}</h1>
+      <h1>
+        {title}
+        <GameModifierBadge modifiers={adminModifiers} teams={exhibition ?? undefined} />
+      </h1>
     </PageHeader>
   );
 }
@@ -312,6 +329,7 @@ function ConnectionOverlay() {
 
 export function ExhibitionContent({
   exhibition,
+  adminModifiers,
   animation,
   pitchInterval,
   fieldReady,
@@ -325,6 +343,7 @@ export function ExhibitionContent({
   fixtureMatchup = false,
 }: {
   exhibition: ExhibitionSnapshot;
+  adminModifiers?: import('#models/game-modifiers').AdminGameModifiers;
   animation: FieldAnimation | null;
   pitchInterval?: PitchIntervalSignal | null;
   fieldReady: boolean;
@@ -352,7 +371,12 @@ export function ExhibitionContent({
     );
   if (exhibition.status === 'final' && exhibition.result.forfeit && !exhibition.lifecycle)
     return (
-      <ForfeitedGame exhibition={exhibition} league={league} historyAvailable={historyAvailable} />
+      <ForfeitedGame
+        exhibition={exhibition}
+        league={league}
+        historyAvailable={historyAvailable}
+        adminModifiers={adminModifiers}
+      />
     );
   if (exhibition.status === 'final' && !historyAvailable) {
     return (
@@ -381,9 +405,9 @@ export function ExhibitionContent({
           />
           <BoxScore exhibition={exhibition} league={league} worldPlayers={worldPlayers} />
           {exhibition.status === 'playing' ? (
-            <RecentPlays exhibition={exhibition} />
+            <RecentPlays exhibition={exhibition} adminModifiers={adminModifiers} />
           ) : (
-            <PlayLog exhibition={exhibition} />
+            <PlayLog exhibition={exhibition} adminModifiers={adminModifiers} />
           )}
         </>
       );
@@ -431,11 +455,13 @@ function ForfeitedGame({
   exhibition,
   league,
   historyAvailable,
+  adminModifiers,
 }: {
   exhibition: Extract<ExhibitionSnapshot, { status: 'final' }>;
   league?: Pick<SavedGameRoute, 'leagueId'>;
   worldPlayers?: boolean;
   historyAvailable: boolean;
+  adminModifiers?: import('#models/game-modifiers').AdminGameModifiers;
 }) {
   const { result } = exhibition;
   const forfeit = result.forfeit!;
@@ -453,7 +479,7 @@ function ForfeitedGame({
       {forfeit.countsStats && <BoxScore exhibition={exhibition} league={league} />}
       {forfeit.stage === 'inGame' &&
         (historyAvailable ? (
-          <PlayLog exhibition={exhibition} />
+          <PlayLog exhibition={exhibition} adminModifiers={adminModifiers} />
         ) : (
           <p className="league-status">{leagueCopy.historyExpired}</p>
         ))}

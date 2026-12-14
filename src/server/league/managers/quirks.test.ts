@@ -2,14 +2,18 @@ import { expect, it } from 'vitest';
 import { managerQuirkCatalog, managerQuirksConflict } from '#models/manager-quirks';
 import { generatedManagerQuirks } from './quirks.ts';
 
-it('generates deterministic, distinct manager quirks within catalog ranges', () => {
+it('generates deterministic, distinct, non-conflicting manager quirks within catalog ranges', () => {
   const generatedKeys = new Set<string>();
   for (let index = 0; index < 100; index++) {
     const id = `manager-${index}`;
     const quirks = generatedManagerQuirks(id);
     expect(quirks).toEqual(generatedManagerQuirks(id));
-    expect(quirks).toHaveLength(2);
-    expect(managerQuirksConflict(quirks[0].key, quirks[1].key)).toBe(false);
+    expect(quirks.length).toBeLessThanOrEqual(4);
+    expect(new Set(quirks.map(({ key }) => key)).size).toBe(quirks.length);
+    for (let position = 1; position < quirks.length; position++) {
+      for (const previous of quirks.slice(0, position))
+        expect(managerQuirksConflict(previous.key, quirks[position].key)).toBe(false);
+    }
     for (const quirk of quirks) {
       generatedKeys.add(quirk.key);
       const definition = managerQuirkCatalog.find(({ key }) => key === quirk.key)!;
@@ -18,4 +22,10 @@ it('generates deterministic, distinct manager quirks within catalog ranges', () 
     }
   }
   expect(generatedKeys).toContain('smallBaller');
+});
+
+it('generates each configured manager quirk count up to four', () => {
+  for (const count of [0, 1, 2, 3, 4]) {
+    expect(generatedManagerQuirks(`count-${count}`, [{ count, weight: 1 }])).toHaveLength(count);
+  }
 });

@@ -1,3 +1,6 @@
+import type { BattingSide } from './game-result.ts';
+import type { TemporaryModifier } from './differentiation.ts';
+
 export const gameModifierKinds = [
   'pitchingDuel',
   'slugfest',
@@ -36,4 +39,10 @@ export interface GameModifierPolicy {
     readonly weight: number;
     readonly effects: GameModifierEffects;
   }[];
+}
+export interface AdminGameModifiers {
+  readonly game?: GameModifier;
+  readonly players: Readonly<Record<string, readonly TemporaryModifier[]>>;
+  readonly teams: Partial<Record<BattingSide, readonly TemporaryModifier[]>>;
+  readonly playPitchers?: readonly (string | null)[];
 }

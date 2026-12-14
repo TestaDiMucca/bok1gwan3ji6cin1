@@ -5,6 +5,8 @@ import { defaultMeasurements, fillPortraitDefaults } from '#server/management/po
 import type { DatabaseSync } from 'node:sqlite';
 import type { ClubStyle, LeagueBatter, LeaguePitcher } from '#models/league/league';
 import { generateReserves } from './roster.ts';
+import { ensureDefaultFarm } from '#server/farms/provisioning/default-farms';
+import { refreshPlayerDirectoryKeys } from '#server/players/directory-index';
 
 export function insertRosterPlayers(
   database: DatabaseSync,
@@ -38,6 +40,7 @@ export function insertRosterPlayers(
       fillPortraitDefaults(player.id, profile);
       if (membership) {
         insert.run(player.id, role, JSON.stringify(profile));
+        refreshPlayerDirectoryKeys(database, player.id, role, profile);
         membership.run(player.id, teamId, role, offset + index + 1);
         if (database.prepare("SELECT 1 FROM sqlite_schema WHERE name='player_readiness'").get()) {
           const league = database
@@ -54,7 +57,17 @@ export function insertRosterPlayers(
       } else insert.run(player.id, teamId, role, offset + index + 1, JSON.stringify(profile));
     });
   }
-  if (world) initializeTeamFinance(database, teamId);
+  if (world) {
+    initializeTeamFinance(database, teamId);
+    const eligible = database
+      .prepare(
+        `SELECT 1 FROM teams t JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id
+         WHERE t.id=? AND l.competition_kind='ordinary' AND l.archived=0
+         AND l.classification IN ('sun','earth')`,
+      )
+      .get(teamId);
+    if (eligible) ensureDefaultFarm(database, teamId);
+  }
 }
 
 export function backfillReserves(database: DatabaseSync): void {

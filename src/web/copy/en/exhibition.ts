@@ -39,6 +39,29 @@ export const exhibitionCopy = {
   awayTeam: 'Away team',
   homeTeam: 'Home team',
   gameModifier: 'Game modifier',
+  gameModifierBadge: 'Game modifier',
+  activePlayModifiers: 'Active play modifiers',
+  playModifierKinds: {
+    hot: 'Hot form',
+    cold: 'Cold form',
+    aggressive: 'Aggressive approach',
+    awareness: 'Improved awareness',
+  },
+  modifierEffects: {
+    contactScale: 'contact',
+    finalContactScale: 'final contact',
+    whiffScale: 'whiffs',
+    hitScale: 'hits',
+    commandShift: 'pitch command',
+    zoneShift: 'strike zone',
+    airCarry: 'ball carry',
+    pitchingEffectivenessScale: 'pitching effectiveness',
+    fieldingErrorScale: 'fielding errors',
+  },
+  gameModifierDetails: (name: string, target: string, effects: string) =>
+    `${name}${target ? ` · ${target}` : ''}${effects ? ` · ${effects}` : ''}`,
+  playModifierDetails: (kind: string, subject: string, magnitude: string, innings: number) =>
+    `${kind} · ${subject} · ${magnitude} · ${innings} innings remaining`,
   noModifier: 'None',
   innings: 'Regulation innings',
   on: 'On',
@@ -108,6 +131,8 @@ export const exhibitionCopy = {
       `${name} earns a start at ${position} in place of ${outgoing}.`,
     battingOrder: (name: string, slot: number) =>
       `${name} moves up to bat ${slot === 1 ? 'first' : `in spot ${slot}`}.`,
+    experimental: (name: string, position: string, outgoing: string) =>
+      `${name} tries ${position}; ${outgoing} shifts to cover ${name}'s usual position.`,
   },
   substitution: (incoming: string, outgoing: string, role: string) =>
     `${incoming} replaces ${outgoing} · ${role}`,

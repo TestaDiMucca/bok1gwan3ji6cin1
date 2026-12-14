@@ -21,6 +21,8 @@ import type { ReactNode } from 'react';
 import { InningTag } from './inning-tag.tsx';
 import { Scorebug } from './scorebug.tsx';
 import { SubstitutionLog } from '#components/exhibition/play-log/substitution-log';
+import { PlayModifierBadges } from './modifier-badges.tsx';
+import type { AdminGameModifiers } from '#models/game-modifiers';
 
 interface LiveGameProps {
   exhibition: Extract<ExhibitionSnapshot, { status: 'playing' }>;
@@ -110,7 +112,10 @@ function MatchupPlayer({
   );
 }
 
-export function RecentPlays({ exhibition }: Pick<LiveGameProps, 'exhibition'>) {
+export function RecentPlays({
+  exhibition,
+  adminModifiers,
+}: Pick<LiveGameProps, 'exhibition'> & { adminModifiers?: AdminGameModifiers }) {
   const { away, home, recentPlays } = exhibition;
   const players = new Map(
     [...gamePlayers(away), ...gamePlayers(home)].map(({ id, name }) => [id, name]),
@@ -129,6 +134,7 @@ export function RecentPlays({ exhibition }: Pick<LiveGameProps, 'exhibition'>) {
               batting,
               inning,
               batterId,
+              pitcherId,
               play,
               runnerPlay,
               runnerPlays,
@@ -155,6 +161,12 @@ export function RecentPlays({ exhibition }: Pick<LiveGameProps, 'exhibition'>) {
                           players,
                           fielders,
                         )}
+                    <PlayModifierBadges
+                      modifiers={adminModifiers}
+                      play={{ batterId, batting, inning }}
+                      pitcherId={pitcherId}
+                      teams={{ away, home }}
+                    />
                     {runnerPlays?.map((extra) => (
                       <span key={extra.runnerId}>
                         {' '}

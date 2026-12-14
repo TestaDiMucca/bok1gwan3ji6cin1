@@ -330,10 +330,11 @@ it('values a two-way pitcher batting and preserves a trained fielder pitching re
   );
   const pitching = {
     ...base,
+    unfamiliarPosition: true,
     twoWay: {
       role: 'pitcher',
       repertoire: [{ kind: 'fastball', velocity: 95 }],
-      pitchingProfile: { command: 0.7 },
+      pitchingProfile: { command: 0.7, groundBallTendency: 0.25 },
     },
   } as const;
   expect(emergencyPitcher(pitching)).toMatchObject({
@@ -341,7 +342,15 @@ it('values a two-way pitcher batting and preserves a trained fielder pitching re
     pitchingProfile: { command: 0.7 },
     trainedPitcher: false,
   });
-  expect(pitching.twoWay.pitchingProfile).toEqual({ command: 0.7 });
+  const emergencyPositionPlayer = { ...base, unfamiliarPosition: true } as typeof base;
+  expect(
+    emergencyPitcher(emergencyPositionPlayer).pitchingProfile?.groundBallTendency,
+  ).toBeUndefined();
+  expect(
+    emergencyPitcher(emergencyPositionPlayer, { positionPlayerGroundBallTendency: -0.4 })
+      .pitchingProfile?.groundBallTendency,
+  ).toBe(-0.4);
+  expect(emergencyPitcher(pitching).pitchingProfile).toEqual(pitching.twoWay.pitchingProfile);
 });
 
 it('uses qualified pitcher history in bullpen choice and falls back for thin or missing evidence', () => {

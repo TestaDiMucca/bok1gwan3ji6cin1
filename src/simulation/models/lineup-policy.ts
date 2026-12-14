@@ -35,6 +35,7 @@ export interface LineupPolicy {
   readonly postseasonMultiplier: number;
   readonly minimumSeasonPA: number;
   readonly maximumSeasonWeight: number;
+  readonly experimentalPositionChance?: number;
   readonly regulars?: {
     readonly performanceThreshold: number;
     readonly preferredStarterEdge: number;

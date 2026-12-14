@@ -74,6 +74,66 @@ test('manage teams lists editable clubs and opens the team editor', async ({ pag
   }
 });
 
+test('front-office policy editor persists quirks and prevents conflicting choices', async ({
+  page,
+}) => {
+  const world = await fixture(page);
+  try {
+    await page.goto(`${world.url}/manage/teams/north-1`);
+    await page.getByRole('button', { name: 'Edit Front-office policy' }).click();
+    const editor = page.getByRole('dialog', { name: 'Front-office policy' });
+    const stingy = editor.getByLabel('Stingy', { exact: true });
+    await stingy.check();
+    await expect(editor.getByLabel('Big spender', { exact: true })).toBeDisabled();
+    const saved = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/manage/teams/north-1/front-office-policy') &&
+        response.request().method() === 'PUT',
+    );
+    await editor.getByRole('button', { name: 'Save changes', exact: true }).click();
+    expect((await saved).status()).toBe(200);
+    await expect
+      .poll(async () =>
+        (
+          await page.request.get(`${world.url}/api/manage/teams/north-1/front-office-policy`)
+        ).json(),
+      )
+      .toMatchObject({
+        quirks: expect.arrayContaining([expect.objectContaining({ key: 'stingy' })]),
+      });
+  } finally {
+    await world.close();
+  }
+});
+
+test('farm assignment details hide the parent roster and use team roster statistics', async ({
+  page,
+}) => {
+  const world = await fixture(page);
+  try {
+    const navigation = page.getByRole('navigation', { name: 'Manage' });
+    await expect(navigation.locator('a').last()).toHaveText('Farm systems');
+    await page.goto(`${world.url}/manage/teams/north-1`);
+    await page.getByRole('button', { name: 'Edit Farm assignments' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Farm assignments' });
+    await expect(dialog.locator('.farm-assignment-summary')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Parent roster' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    const farmRoster = dialog.locator('.farm-roster-list:visible');
+    await expect(farmRoster.locator('strong').first()).toBeVisible();
+    await expect(farmRoster.locator('.league-roster-stats').first()).toBeVisible();
+    await expect(dialog.getByText('Assignment', { exact: true })).toHaveCount(0);
+    await expect(dialog.getByText('Employer', { exact: true })).toHaveCount(0);
+    await page.goto(`${world.url}/teams/north-1?league=continental`);
+    await expect(page.getByRole('tab', { name: 'Roster' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Schedule' })).toBeVisible();
+  } finally {
+    await world.close();
+  }
+});
+
 test('team identity accepts an Inkscape-style logo', async ({ page }) => {
   const world = await fixture(page);
   try {
@@ -112,6 +172,7 @@ test('team schedule link is in the next games card', async ({ page }) => {
   const world = await fixture(page);
   try {
     await page.goto(`${world.url}/teams/north-1`);
+    await page.getByRole('tab', { name: 'Schedule', exact: true }).click();
     const games = page.getByRole('region', { name: 'Next five games' });
     const link = games.getByRole('link', { name: 'Full team schedule' });
     await expect(link).toBeVisible();
@@ -222,7 +283,9 @@ test('division drill-in retains parent values, child values and one dialog', asy
     await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByText(/^Edited North · /)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Preview calendar', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Retract scheduled season', exact: true }),
+    ).toBeVisible();
   } finally {
     await world.close();
   }

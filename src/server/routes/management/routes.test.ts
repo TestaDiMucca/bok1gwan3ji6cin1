@@ -20,6 +20,7 @@ import { buildApp } from '#server/app';
 import type {
   EditorSession,
   ManagedLeague,
+  ManagedPlayer,
   ManagedTeam,
   PlayerDraftPreview,
   SeasonDraft,
@@ -32,6 +33,8 @@ import { onLand } from '#helpers/world-map';
 import { localizedClubNames } from '#data/generation/localized-club-names';
 import { resetCurrentSeasonsAndReplay } from '#server/management/world/world-maintenance';
 import { readClock } from '#server/league/clock-repository';
+import { managedTeam } from '#server/management/leagues/clubs';
+import { managedPlayers } from '#server/management/players/rosters';
 
 const origin = 'http://localhost:3000';
 const root = '/api/manage';
@@ -1055,6 +1058,28 @@ it('authorizes artwork uploads and persists a custom portrait and a league appea
     cleanupEnabled: false,
     quotaBytes: 100_000_000,
   });
+});
+
+it('rerolls all active team abilities through the protected management route', async () => {
+  worldDirectory = mkdtempSync(join(tmpdir(), 'baseball-team-abilities-'));
+  using db = openLeagueDatabase(worldDirectory);
+  initializeLeague(db, { seed: 101, preset: 'short' });
+  const teamId = 'north-1';
+  const team = managedTeam(db, teamId);
+  const before = managedPlayers(db, teamId).filter(({ retired }) => !retired);
+  const session = await admin(worldDirectory);
+  const path = `${root}/teams/${teamId}/players/reroll-abilities`;
+
+  expect((await call('POST', path, { revision: team.revision })).statusCode).toBe(401);
+  expect((await call('POST', path, { revision: team.revision + 1 }, session)).statusCode).toBe(409);
+  const response = await call('POST', path, { revision: team.revision }, session);
+
+  expect(response.statusCode).toBe(200);
+  const updated = response.json<ManagedPlayer[]>();
+  expect(updated.filter(({ retired }) => !retired)).toHaveLength(before.length);
+  for (const player of before) {
+    expect(updated.find(({ id }) => id === player.id)?.revision).toBe(player.revision + 1);
+  }
 });
 
 it('lets admins create manager candidates with public profiles and protects published assignments', async () => {

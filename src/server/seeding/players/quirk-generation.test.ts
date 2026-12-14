@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { generateRoster } from './roster.ts';
 import { applyGeneratedQuirks } from './quirk-generation.ts';
+import { validQuirks } from '#simulation/differentiation/quirks';
 import { openLeagueDatabase } from '#server/storage/database';
 import { validatePlayerProfile } from '#server/management/players/rosters';
 
@@ -57,6 +58,33 @@ it('trades offense for Finesse and defense, and builds both Full TWP role profil
   expect(applyGeneratedQuirks(pitcher, [{ key: 'fullTwp', strength: 1 }]).twoWay?.role).toBe(
     'batter',
   );
+});
+
+it('scales generated ratings for Journeyman and Born natural and applies Bullet skills', () => {
+  const average = {
+    ...batter,
+    traits: { strength: 0, speed: 0, reads: 0, riskAppetite: 0, composure: 0 },
+    battingProfile: { contact: 0.5, power: 0.5, zoneCoverage: 0.5 },
+  };
+  const journeyman = applyGeneratedQuirks(average, [{ key: 'journeyman', strength: 1 }]);
+  const natural = applyGeneratedQuirks(average, [{ key: 'bornNatural', strength: 1 }]);
+  expect(journeyman.battingProfile.contact).toBeCloseTo(-0.1);
+  expect(journeyman.traits.speed).toBeCloseTo(-0.4);
+  expect(natural.battingProfile.contact).toBeCloseTo(0.8);
+  expect(natural.traits.speed).toBeCloseTo(0.2);
+  const bullet = applyGeneratedQuirks(average, [{ key: 'bullet', strength: 1 }]);
+  expect(bullet.traits.speed).toBeCloseTo(0.3);
+  expect(bullet.battingProfile.contact).toBeGreaterThan(average.battingProfile.contact);
+  expect(bullet.battingProfile.power).toBeLessThan(average.battingProfile.power);
+  expect(
+    validQuirks(
+      [
+        { key: 'journeyman', strength: 1 },
+        { key: 'bornNatural', strength: 1 },
+      ],
+      'batter',
+    ),
+  ).toBe(false);
 });
 
 it('validates a generated knuckleball arsenal, usage and runtime grants without rewriting saved ratings', () => {
@@ -158,48 +186,28 @@ it('generates broad utility training with a higher relative bench chance without
   ).toBe(true);
 });
 
-it('keeps the bench super-utility roll deterministic when generated quirks are refreshed', async () => {
+it('uses the bench multiplier as Super Utility weight without exceeding the sampled count', async () => {
   const { fillGeneratedQuirks } = await import('#server/management/players/quirks/backfill');
   const { playerQuirkTuning } = await import('#data/differentiation/quirk-tuning');
   const { generateQuirks } = await import('#simulation/differentiation/quirks');
-  const tuning = { ...playerQuirkTuning, superUtilityChance: 0.5 };
+  const countWeights = [{ count: 1, weight: 1 }];
+  const weights = {
+    ...Object.fromEntries(Object.keys(playerQuirkTuning.weights).map((key) => [key, 0])),
+    patient: 1,
+    superUtility: 1,
+  } as typeof playerQuirkTuning.weights;
+  const tuning = { ...playerQuirkTuning, countWeights, weights };
   const id = Array.from({ length: 1000 }, (_, index) => `reserve-${index}`).find((candidate) => {
-    const normal = generateQuirks(
-      7,
-      candidate,
-      'batter',
-      tuning.chance,
-      [],
-      tuning.weights,
-      0.5,
-      1,
-    );
-    const reserve = generateQuirks(
-      7,
-      candidate,
-      'batter',
-      tuning.chance,
-      [],
-      tuning.weights,
-      0.5,
-      1.2,
-    );
+    const normal = generateQuirks(7, candidate, 'batter', countWeights, [], weights);
+    const reserve = generateQuirks(7, candidate, 'batter', countWeights, [], weights, 1.2);
     return (
       !normal.some(({ key }) => key === 'superUtility') &&
       reserve.some(({ key }) => key === 'superUtility')
     );
   })!;
   expect(id).toBeDefined();
-  const generated = generateQuirks(
-    7,
-    id,
-    'batter',
-    tuning.chance,
-    ['fullTwp'],
-    tuning.weights,
-    0.5,
-    1.2,
-  );
+  const generated = generateQuirks(7, id, 'batter', countWeights, ['fullTwp'], tuning.weights, 1.2);
+  expect(generated).toHaveLength(1);
   const profile = {
     quirks: generated,
     quirkGeneration: { source: 'generated', seed: 7, quirks: generated, utilityMultiplier: 1.2 },

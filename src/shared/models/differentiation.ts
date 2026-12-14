@@ -26,7 +26,12 @@ export type PlayerQuirkKey =
   | 'kbSpecialist'
   | 'hothead'
   | 'momentum'
-  | 'loveForTheGame';
+  | 'loveForTheGame'
+  | 'journeyman'
+  | 'bornNatural'
+  | 'loyal'
+  | 'experimental'
+  | 'bullet';
 
 export interface PlayerQuirk {
   readonly key: PlayerQuirkKey;
@@ -71,4 +76,11 @@ export interface DifferentiationPolicy {
   readonly workloadPitchThreshold: number;
   readonly workloadStartThreshold: number;
   readonly injuryGames: readonly [number, number];
+  readonly journeymanHotChance: number;
+  readonly bornNaturalColdChance: number;
+  readonly experimentalStreakChance: number;
+  readonly quirkStreakInnings: number;
+  readonly quirkStreakMultiplier: number;
+  readonly experimentalStreakMinimumInnings: number;
+  readonly experimentalStreakMaximumInnings: number;
 }

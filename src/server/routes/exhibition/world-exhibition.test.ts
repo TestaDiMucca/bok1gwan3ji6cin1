@@ -17,7 +17,11 @@ it('validates selections and completes a world-team exhibition without persistin
     mode: 'real-time',
     openingDate: '2099-01-01',
   });
-  const app = buildApp({ dataDirectory: directory, exhibitionPitchMs: 0 });
+  const app = buildApp({
+    dataDirectory: directory,
+    exhibitionPitchMs: 0,
+    allowAdminBootstrap: true,
+  });
   const tables = [
     'players',
     'player_injuries',
@@ -76,6 +80,7 @@ it('validates selections and completes a world-team exhibition without persistin
     ).toBe(true);
     const response = await start(selection);
     expect(response.statusCode).toBe(200);
+    expect(response.json<ExhibitionUpdate>()).not.toHaveProperty('adminModifiers');
     expect(response.json<ExhibitionUpdate>().snapshot).toMatchObject({
       status: 'playing',
       away: { id: selection.away },
@@ -87,6 +92,35 @@ it('validates selections and completes a world-team exhibition without persistin
       preview.away.lineup.map(({ id, position }) => ({ id, position })),
     );
     expect(started.home.startingPitcher.id).toBe(preview.home.startingPitcher.id);
+    const signIn = await app.inject({
+      method: 'POST',
+      url: '/api/manage/sign-in',
+      payload: { username: 'admin', password: 'beisbol' },
+      headers: { host: 'localhost:3000', origin: 'http://localhost:3000' },
+    });
+    expect(signIn.statusCode).toBe(200);
+    const signInSession = signIn.json<{ csrf: string }>();
+    const passwordChange = await app.inject({
+      method: 'POST',
+      url: '/api/manage/password',
+      payload: { password: 'permanent admin pass' },
+      headers: {
+        host: 'localhost:3000',
+        origin: 'http://localhost:3000',
+        cookie: String(signIn.headers['set-cookie']).split(';')[0],
+        'x-csrf-token': signInSession.csrf,
+      },
+    });
+    expect(passwordChange.statusCode).toBe(200);
+    const adminSession = passwordChange.json<{ csrf: string }>();
+    expect(adminSession.csrf).toBeTruthy();
+    const adminUpdate = await app.inject({
+      url: '/api/exhibition',
+      headers: { cookie: String(passwordChange.headers['set-cookie']).split(';')[0] },
+    });
+    expect(adminUpdate.json<ExhibitionUpdate>().adminModifiers?.game).toMatchObject({
+      kind: 'blowout',
+    });
     await expect
       .poll(
         async () => (await app.inject('/api/exhibition')).json<ExhibitionUpdate>().snapshot.status,
@@ -116,3 +150,45 @@ it('validates selections and completes a world-team exhibition without persistin
     rmSync(directory, { recursive: true, force: true });
   }
 }, 25_000);
+
+it('allows lineup preview while paused but blocks starting the exhibition', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'baseball-paused-exhibition-preview-'));
+  const db = openLeagueDatabase(directory);
+  initializeLeague(db, {
+    seed: 82,
+    preset: 'short',
+    mode: 'real-time',
+    openingDate: '2099-01-01',
+  });
+  db.close();
+  const app = buildApp({ dataDirectory: directory, maintenanceMode: true });
+  try {
+    await app.ready();
+    const setup = (await app.inject('/api/exhibition/setup')).json<ExhibitionSetup>();
+    const selection = {
+      away: setup.away!,
+      home: setup.home!,
+      modifier: 'none',
+      designatedHitter: setup.designatedHitter,
+      regulationInnings: 9,
+    };
+    const preview = await app.inject({
+      method: 'POST',
+      url: '/api/exhibition/preview',
+      payload: selection,
+    });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json<ExhibitionPreview>().away.lineup).toHaveLength(9);
+
+    const start = await app.inject({
+      method: 'POST',
+      url: '/api/exhibition/start',
+      payload: selection,
+    });
+    expect(start.statusCode).toBe(409);
+    expect(start.json()).toMatchObject({ error: 'Simulation is paused.' });
+  } finally {
+    await app.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

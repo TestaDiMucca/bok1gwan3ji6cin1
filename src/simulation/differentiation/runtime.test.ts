@@ -72,9 +72,10 @@ it('applies the homesick quirk as hot form only to the home side', () => {
 });
 
 it('generates deterministic eligible catalog entries and rejects conflicting or invalid grants', () => {
+  const oneQuirk = [{ count: 1, weight: 1 }];
   for (let seed = 0; seed < 50; seed++) {
-    const first = generateQuirks(seed, 'player', 'batter', 1);
-    expect(first).toEqual(generateQuirks(seed, 'player', 'batter', 1));
+    const first = generateQuirks(seed, 'player', 'batter', oneQuirk);
+    expect(first).toEqual(generateQuirks(seed, 'player', 'batter', oneQuirk));
     expect(validQuirks(first, 'batter')).toBe(true);
   }
   expect(
@@ -216,16 +217,30 @@ it('uses configurable weights and excludes ineligible quirks with deterministic 
     Object.keys(playerQuirkTuning.weights).map((key) => [key, 0]),
   ) as typeof playerQuirkTuning.weights;
   const weighted = { ...zero, patient: 1, flamethrower: 20 };
-  expect(generateQuirks(42, 'configured', 'batter', 0, [], weighted)).toEqual([]);
-  expect(generateQuirks(42, 'configured', 'batter', 1, [], weighted)).toEqual(
-    generateQuirks(42, 'configured', 'batter', 1, [], weighted),
+  const noQuirks = [{ count: 0, weight: 1 }];
+  const oneQuirk = [{ count: 1, weight: 1 }];
+  expect(generateQuirks(42, 'configured', 'batter', noQuirks, [], weighted)).toEqual([]);
+  expect(generateQuirks(42, 'configured', 'batter', oneQuirk, [], weighted)).toEqual(
+    generateQuirks(42, 'configured', 'batter', oneQuirk, [], weighted),
   );
-  expect(generateQuirks(42, 'configured', 'batter', 1, [], weighted)[0].key).toBe('patient');
-  expect(generateQuirks(42, 'configured', 'batter', 1, ['patient'], weighted)).toEqual([]);
+  expect(generateQuirks(42, 'configured', 'batter', oneQuirk, [], weighted)[0].key).toBe('patient');
+  expect(generateQuirks(42, 'configured', 'batter', oneQuirk, ['patient'], weighted)).toEqual([]);
   expect(() =>
-    generateQuirks(42, 'configured', 'batter', 1, [], { ...weighted, patient: Infinity }),
+    generateQuirks(42, 'configured', 'batter', oneQuirk, [], {
+      ...weighted,
+      patient: Infinity,
+    }),
   ).toThrow('Invalid quirk weight');
-  expect(() => generateQuirks(42, 'configured', 'batter', NaN, [], weighted)).toThrow(
-    'Quirk chance',
-  );
+  expect(() =>
+    generateQuirks(42, 'configured', 'batter', [{ count: 1.5, weight: 1 }], [], weighted),
+  ).toThrow('Invalid quirk count weights');
+});
+
+it('generates the requested number of non-conflicting quirks without replacement', () => {
+  for (const count of [0, 1, 2, 3, 4]) {
+    const quirks = generateQuirks(104, `player-${count}`, 'batter', [{ count, weight: 1 }]);
+    expect(quirks).toHaveLength(count);
+    expect(new Set(quirks.map(({ key }) => key)).size).toBe(count);
+    expect(validQuirks(quirks, 'batter')).toBe(true);
+  }
 });

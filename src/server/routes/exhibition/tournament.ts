@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { bracketSizes } from '#helpers/bracket/seeded-bracket';
 import { createExhibitionTournament } from '#server/exhibition/tournament';
 import type { DatabaseSync } from 'node:sqlite';
+import { canViewAdminGameDetails } from '#server/routes/management/auth';
 
 export function registerTournament(
   app: FastifyInstance,
@@ -79,11 +80,14 @@ export function registerTournament(
         },
       },
     },
-    ({ params, query }, reply) => {
+    (request, reply) => {
+      const { params, query } = request;
       const update = tournament().readGame(params.id, query.after);
       if (!update) return reply.code(404).send({ error: 'game-not-found' });
+      const { adminModifiers, ...publicUpdate } = update;
       return reply.header('cache-control', 'no-store').send({
-        ...update,
+        ...publicUpdate,
+        ...(canViewAdminGameDetails(database, request) && { adminModifiers }),
         phase: 'postseason',
         fieldInactiveDelayMs: fieldDelayMs(),
       });

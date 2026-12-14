@@ -1,16 +1,22 @@
 import type { PlayerQuirkKey } from '#models/differentiation';
 
-/** Relative weights among eligible quirks. Super Utility uses its own chance; zero disables it. */
+export const quirkCountWeights = [
+  { count: 0, weight: 2 },
+  { count: 1, weight: 5.5 },
+  { count: 2, weight: 3.5 },
+  { count: 3, weight: 2 },
+  { count: 4, weight: 0.7 },
+] as const;
+
+/** Relative weights among eligible quirks; zero disables a quirk. */
 export const playerQuirkTuning = {
-  // Sets the overall chance of a player having a functional quirk.
-  chance: 0.42,
-  // Sets the separate chance of the Super Utility quirk.
-  superUtilityChance: 0.015,
-  // Sets the relative chance of selecting each quirk.
+  // Sets the relative chance of generating each count from zero to four.
+  countWeights: quirkCountWeights,
+  // Sets the relative chance of selecting each quirk; bench multipliers affect Super Utility.
   weights: {
     homesick: 5,
     superUtility: 1,
-    lifeOfParty: 4,
+    lifeOfParty: 3,
     videoRoomHermit: 4,
     lockerRoomCoach: 4,
     postseasonHero: 0.3,
@@ -35,13 +41,17 @@ export const playerQuirkTuning = {
     kbSpecialist: 1,
     hothead: 4,
     momentum: 4,
+    journeyman: 4,
+    bornNatural: 4,
+    loyal: 4,
+    experimental: 4,
+    bullet: 4,
     // Sets this UI-only quirk to unavailable.
     loveForTheGame: 0,
   } satisfies Record<PlayerQuirkKey, number>,
 } as const;
 
 export interface PlayerQuirkTuning {
-  readonly chance: number;
-  readonly superUtilityChance?: number;
+  readonly countWeights: readonly { readonly count: number; readonly weight: number }[];
   readonly weights: Readonly<Record<PlayerQuirkKey, number>>;
 }

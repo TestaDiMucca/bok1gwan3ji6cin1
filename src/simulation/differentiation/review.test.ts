@@ -2,7 +2,13 @@ import { expect, it } from 'vitest';
 import { differentiationPolicy as policy } from '#data/differentiation/policy';
 import { exhibitionFixture } from '#fixtures/exhibition';
 import type { SubjectForm } from '#models/differentiation';
-import { jealousyModifiers, postgameForm, pregameForm, workloadInjury } from './review.ts';
+import {
+  jealousyModifiers,
+  postgameForm,
+  postgameQuirkForm,
+  pregameForm,
+  workloadInjury,
+} from './review.ts';
 import { modifierEffect } from './runtime.ts';
 
 const player = exhibitionFixture.away.lineup[0];
@@ -85,4 +91,72 @@ it('uses keyed workload draws, skips existing injuries and gives Workhorse a sma
       ),
     ).filter(Boolean).length;
   expect(count(true)).toBeLessThan(count(false));
+});
+
+it('gives eligible Journeyman and Born natural players 18-inning forms after games', () => {
+  const journeyman = { ...player, quirks: [{ key: 'journeyman' as const, strength: 1 }] };
+  const hot = Array.from({ length: 1000 }, (_, seed) =>
+    postgameQuirkForm(neutral, journeyman, seed, policy, {
+      played: true,
+      appeared: true,
+      losingRecord: false,
+    }),
+  ).find(({ modifiers }) => modifiers.length)!;
+  expect(hot.modifiers).toEqual([{ kind: 'hot', magnitude: 0.18, remainingInnings: 18 }]);
+  expect(
+    postgameQuirkForm(neutral, journeyman, 1, policy, {
+      played: true,
+      appeared: false,
+      losingRecord: false,
+    }),
+  ).toBe(neutral);
+
+  const natural = {
+    ...player,
+    traits: { ...player.traits, composure: -0.01 },
+    quirks: [{ key: 'bornNatural' as const, strength: 1 }],
+  };
+  const cold = Array.from({ length: 1000 }, (_, seed) =>
+    postgameQuirkForm(neutral, natural, seed, policy, {
+      played: true,
+      appeared: true,
+      losingRecord: true,
+    }),
+  ).find(({ modifiers }) => modifiers.length)!;
+  expect(cold.modifiers).toEqual([{ kind: 'cold', magnitude: 0.18, remainingInnings: 18 }]);
+  expect(
+    postgameQuirkForm(neutral, natural, 1, policy, {
+      played: true,
+      appeared: true,
+      losingRecord: false,
+    }),
+  ).toBe(neutral);
+});
+
+it('gives Experimental players a short random form only in Sun leagues', () => {
+  const experimental = {
+    ...player,
+    quirks: [{ key: 'experimental' as const, strength: 1 }],
+  };
+  const sun = Array.from({ length: 1000 }, (_, seed) =>
+    postgameQuirkForm(neutral, experimental, seed, policy, {
+      played: true,
+      appeared: true,
+      losingRecord: false,
+      leagueClass: 'sun',
+    }),
+  ).find(({ modifiers }) => modifiers.length)!;
+  expect(sun.modifiers).toHaveLength(1);
+  expect(sun.modifiers[0]).toMatchObject({ magnitude: 0.18 });
+  expect(sun.modifiers[0].kind === 'hot' || sun.modifiers[0].kind === 'cold').toBe(true);
+  expect(sun.modifiers[0].remainingInnings).toBeGreaterThanOrEqual(3);
+  expect(sun.modifiers[0].remainingInnings).toBeLessThanOrEqual(6);
+  expect(
+    postgameQuirkForm(neutral, experimental, 1, policy, {
+      played: true,
+      appeared: true,
+      losingRecord: false,
+      leagueClass: 'earth',
+    }),
+  ).toBe(neutral);
 });

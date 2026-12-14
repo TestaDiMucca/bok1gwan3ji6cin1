@@ -18,10 +18,17 @@ const emergencyArm = {
 };
 const familiarityContact = { zone: 0.062, chase: 0.044, prior: 0.35 };
 
-export function emergencyPitcher(player: LineupPlayer, throws?: ThrowingHand): AvailablePitcher {
+export function emergencyPitcher(
+  player: LineupPlayer,
+  options: {
+    readonly throws?: ThrowingHand;
+    readonly positionPlayerGroundBallTendency?: number;
+  } = {},
+): AvailablePitcher {
   const arm = boundedRating(player.fieldingProfile?.arm);
   const reads = boundedRating(player.traits?.reads);
-  const hand = throws ?? ('throws' in player && player.throws === 'left' ? 'left' : 'right');
+  const hand =
+    options.throws ?? ('throws' in player && player.throws === 'left' ? 'left' : 'right');
   if (player.twoWay?.role === 'pitcher')
     return {
       ...player,
@@ -45,6 +52,9 @@ export function emergencyPitcher(player: LineupPlayer, throws?: ThrowingHand): A
       whiff: emergencyArm.whiff,
       delivery: emergencyArm.delivery,
       stamina: emergencyArm.stamina,
+      ...(options.positionPlayerGroundBallTendency === undefined
+        ? {}
+        : { groundBallTendency: options.positionPlayerGroundBallTendency }),
     },
   };
 }

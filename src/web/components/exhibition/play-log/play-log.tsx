@@ -19,12 +19,15 @@ import type {
 } from '#models/game-result';
 import { InningTag } from '#components/exhibition/inning-tag';
 import { SubstitutionLog } from './substitution-log.tsx';
+import { PlayModifierBadges } from '../modifier-badges.tsx';
+import type { AdminGameModifiers } from '#models/game-modifiers';
 
 interface PlayLogProps {
   exhibition: Extract<ExhibitionSnapshot, { status: 'final' }>;
+  adminModifiers?: AdminGameModifiers;
 }
 
-export function PlayLog({ exhibition: { away, home, result } }: PlayLogProps) {
+export function PlayLog({ exhibition: { away, home, result }, adminModifiers }: PlayLogProps) {
   const names = new Map(
     [...gamePlayers(away), ...gamePlayers(home)].map(({ id, name }) => [id, name]),
   );
@@ -35,6 +38,9 @@ export function PlayLog({ exhibition: { away, home, result } }: PlayLogProps) {
     else byInning.set(play.inning, [play]);
   }
   const finalInning = Math.max(...byInning.keys());
+  const pitcherByPlay = new Map(
+    result.plays.map((play, index) => [play, adminModifiers?.playPitchers?.[index]]),
+  );
 
   return (
     <section className="play-log" aria-labelledby="play-log-title">
@@ -81,6 +87,12 @@ export function PlayLog({ exhibition: { away, home, result } }: PlayLogProps) {
                     <summary>
                       <InningTag batting={play.batting} inning={play.inning} />{' '}
                       {names.get(play.batterId)} · {playLabel(play)}
+                      <PlayModifierBadges
+                        modifiers={adminModifiers}
+                        play={play}
+                        pitcherId={pitcherByPlay.get(play)}
+                        teams={{ away, home }}
+                      />
                       {play.contact &&
                         ` · ${play.contact.launchAngle}°${play.contact.fielder ? ` · ${play.contact.fielder}` : ''}`}
                       {play.scoredPlayerIds.length > 0 &&

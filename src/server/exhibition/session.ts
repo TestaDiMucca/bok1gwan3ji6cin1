@@ -17,6 +17,7 @@ import type { GameEvent } from '#models/game-result';
 import { createPlayback } from '#server/games/playback';
 import type { FrozenGame } from '#server/games/playback';
 import { pitchDelay } from '#server/games/pacing';
+import { adminGameModifiers } from '#server/games/admin-modifiers';
 
 const scenarioReplayPause = 2_200;
 
@@ -119,5 +120,10 @@ export function createExhibitionSession(
     return read();
   }
 
-  return { read, start, close: () => clearTimeout(timer) };
+  return {
+    read,
+    start,
+    adminModifiers: () => adminGameModifiers(fixture, events),
+    close: () => clearTimeout(timer),
+  };
 }

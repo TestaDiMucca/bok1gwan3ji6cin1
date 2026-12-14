@@ -71,6 +71,16 @@ export const playerQuirkCatalog: readonly QuirkDefinition[] = [
   entry('kbSpecialist', ['generation', 'pitchUsage'], 'pitcher'),
   entry('hothead', ['ejection']),
   entry('momentum', ['previousGame']),
+  // Reduces generated ratings and can grant a hot streak after a game.
+  entry('journeyman', ['generation', 'postgame'], undefined, 'naturalTalent'),
+  // Raises generated ratings and can grant a cold streak to players on losing teams.
+  entry('bornNatural', ['generation', 'postgame'], undefined, 'naturalTalent'),
+  // Reserved for future contract and retention decisions.
+  entry('loyal', []),
+  // Can change a player's fielding position in Moon and Earth leagues or trigger a Sun-tier streak.
+  entry('experimental', ['lineup', 'postgame']),
+  // Improves speed and contact at the cost of power.
+  entry('bullet', ['generation', 'stealing', 'fielding']),
   // Has no gameplay effect.
   { key: 'loveForTheGame', strength: [0, 0], hooks: [] },
 ];

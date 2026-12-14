@@ -24,6 +24,8 @@ export interface ManagerPolicy {
 }
 
 export interface StaffTuning {
+  /** Sets an emergency position player's ground-ball tendency when they pitch. */
+  readonly emergencyPositionPlayerGroundBallTendency?: number;
   /** Enables optional injury exposure when a pitcher exceeds their workload budget. */
   readonly fatigueConsequences?: FatigueConsequences;
   /** Sets each pitcher role's baseline pitch budget and stamina-based adjustment. */

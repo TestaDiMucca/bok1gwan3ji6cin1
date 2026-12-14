@@ -7,6 +7,7 @@ import { playerGeneration } from '#data/generation/player-tuning';
 import { previewNames, readWorld } from '#server/management/world/world';
 import { originGenerator } from '#server/players/origin/origin';
 import { generateDraftPlayer } from '#server/seeding/players/roster';
+import { refreshPlayerDirectoryKeys } from '#server/players/directory-index';
 
 export function generatePlayerDraft(
   world: WorldSettings,
@@ -14,12 +15,13 @@ export function generatePlayerDraft(
   db?: DatabaseSync,
   options: {
     readonly id?: string;
+    readonly seed?: number;
     readonly position?: Position;
     readonly utilityMultiplier?: number;
   } = {},
 ): PlayerDraft {
   const id = options.id ?? randomUUID();
-  const seed = randomInt(0, 2 ** 32);
+  const seed = options.seed ?? randomInt(0, 2 ** 32);
   const appearanceKey = options.id ? `${id}/reroll/${seed}` : id;
   const generated = generateDraftPlayer({
     id,
@@ -47,7 +49,43 @@ export function generatePlayerDraft(
 
 /** Replace only the player profile; the player row, membership, and statistics keep their IDs. */
 export function writeRerolledPlayer(db: DatabaseSync, player: ManagedPlayer): void {
-  const profile = generatePlayerDraft(readWorld(db, true), player.role, db, {
+  const profile = rerolledProfile(db, player);
+  db.prepare('UPDATE players SET player=?,revision=revision+1 WHERE id=?').run(
+    JSON.stringify(profile),
+    player.id,
+  );
+  refreshPlayerDirectoryKeys(db, player.id, player.role, profile);
+}
+
+export function writeRerolledAbilities(db: DatabaseSync, player: ManagedPlayer): void {
+  const generated = rerolledProfile(db, player);
+  const profile = { ...player.profile };
+  const fields = [
+    'traits',
+    'fieldingProfile',
+    'battingProfile',
+    'pitchingProfile',
+    'repertoire',
+    'twoWay',
+    'secondaryPositions',
+    'trainedPositions',
+    'quirks',
+    'quirkGeneration',
+    'bats',
+    'throws',
+  ] as const;
+  for (const field of fields) {
+    if (generated[field] === undefined) delete profile[field];
+    else profile[field] = generated[field];
+  }
+  db.prepare('UPDATE players SET player=?,revision=revision+1 WHERE id=?').run(
+    JSON.stringify(profile),
+    player.id,
+  );
+}
+
+function rerolledProfile(db: DatabaseSync, player: ManagedPlayer) {
+  return generatePlayerDraft(readWorld(db, true), player.role, db, {
     id: player.id,
     ...(player.role === 'batter' &&
       typeof player.profile.position === 'string' && {
@@ -56,8 +94,4 @@ export function writeRerolledPlayer(db: DatabaseSync, player: ManagedPlayer): vo
     ...(player.role === 'batter' &&
       player.slot > 9 && { utilityMultiplier: playerGeneration.benchUtilityMultiplier }),
   }).profile;
-  db.prepare('UPDATE players SET player=?,revision=revision+1 WHERE id=?').run(
-    JSON.stringify(profile),
-    player.id,
-  );
 }

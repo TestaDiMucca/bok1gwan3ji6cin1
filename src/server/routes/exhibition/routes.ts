@@ -8,6 +8,7 @@ import type { ExhibitionSelection } from '#models/exhibition-setup';
 import { conflict, invalid, object } from '#server/management/errors';
 import type { DatabaseSync } from 'node:sqlite';
 import { registerTournament } from './tournament.ts';
+import { canViewAdminGameDetails } from '#server/routes/management/auth';
 
 export function registerExhibition(
   app: FastifyInstance,
@@ -39,9 +40,14 @@ export function registerExhibition(
       },
     },
     (request, reply) => {
-      return reply
-        .header('Cache-Control', 'no-store')
-        .send({ ...session.read(request.query.after), fieldInactiveDelayMs: fieldDelayMs() });
+      const update = session.read(request.query.after);
+      return reply.header('Cache-Control', 'no-store').send({
+        ...update,
+        ...(canViewAdminGameDetails(database, request) && {
+          adminModifiers: session.adminModifiers(),
+        }),
+        fieldInactiveDelayMs: fieldDelayMs(),
+      });
     },
   );
 
@@ -77,12 +83,17 @@ export function registerExhibition(
         session = createExhibitionSession(pitchMs, onError, undefined, paused, game);
       }
     }
-    return reply
-      .header('Cache-Control', 'no-store')
-      .send({ ...session.start(), fieldInactiveDelayMs: fieldDelayMs() });
+    const update = session.start();
+    return reply.header('Cache-Control', 'no-store').send({
+      ...update,
+      ...(canViewAdminGameDetails(database, request) && {
+        adminModifiers: session.adminModifiers(),
+      }),
+      fieldInactiveDelayMs: fieldDelayMs(),
+    });
   });
 
-  app.post('/api/exhibition/reset', (_request, reply) => {
+  app.post('/api/exhibition/reset', (request, reply) => {
     const snapshot = session.read().snapshot;
     if (snapshot.status === 'waiting')
       return reply
@@ -92,9 +103,14 @@ export function registerExhibition(
       conflict('The exhibition must be complete before it can be reset.');
     session.close();
     session = createExhibitionSession(pitchMs, onError, undefined, paused);
-    return reply
-      .header('Cache-Control', 'no-store')
-      .send({ ...session.read(), fieldInactiveDelayMs: fieldDelayMs() });
+    const update = session.read();
+    return reply.header('Cache-Control', 'no-store').send({
+      ...update,
+      ...(canViewAdminGameDetails(database, request) && {
+        adminModifiers: session.adminModifiers(),
+      }),
+      fieldInactiveDelayMs: fieldDelayMs(),
+    });
   });
 
   app.get('/api/exhibition/scenarios', (_request, reply) => {
@@ -110,27 +126,34 @@ export function registerExhibition(
         querystring: { type: 'object', properties: { after: { type: 'integer', minimum: 0 } } },
       },
     },
-    ({ params, query }, reply) => {
+    (request, reply) => {
+      const { params, query } = request;
       const scenario = scenarios.get(params.id);
       return scenario
-        ? reply
-            .header('Cache-Control', 'no-store')
-            .send({ ...scenario.read(query.after), fieldInactiveDelayMs: fieldDelayMs() })
+        ? reply.header('Cache-Control', 'no-store').send({
+            ...scenario.read(query.after),
+            ...(canViewAdminGameDetails(database, request) && {
+              adminModifiers: scenario.adminModifiers(),
+            }),
+            fieldInactiveDelayMs: fieldDelayMs(),
+          })
         : reply.code(404).send({ error: 'scenario-not-found' });
     },
   );
 
-  app.post<{ Params: { id: string } }>(
-    '/api/exhibition/scenarios/:id/start',
-    ({ params }, reply) => {
-      const scenario = scenarios.get(params.id);
-      return scenario
-        ? reply
-            .header('Cache-Control', 'no-store')
-            .send({ ...scenario.start(), fieldInactiveDelayMs: fieldDelayMs() })
-        : reply.code(404).send({ error: 'scenario-not-found' });
-    },
-  );
+  app.post<{ Params: { id: string } }>('/api/exhibition/scenarios/:id/start', (request, reply) => {
+    const { params } = request;
+    const scenario = scenarios.get(params.id);
+    return scenario
+      ? reply.header('Cache-Control', 'no-store').send({
+          ...scenario.start(),
+          ...(canViewAdminGameDetails(database, request) && {
+            adminModifiers: scenario.adminModifiers(),
+          }),
+          fieldInactiveDelayMs: fieldDelayMs(),
+        })
+      : reply.code(404).send({ error: 'scenario-not-found' });
+  });
 }
 
 function parseSelection(input: unknown): ExhibitionSelection {

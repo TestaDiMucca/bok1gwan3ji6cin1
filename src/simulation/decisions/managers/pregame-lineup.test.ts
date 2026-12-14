@@ -8,7 +8,7 @@ import {
   canCover,
   withTrainedPositions,
 } from '#simulation/rules/substitutions/position-eligibility';
-import { choosePregameLineup } from './pregame-lineup.ts';
+import { choosePregameLineup, experimentalPositionChange } from './pregame-lineup.ts';
 
 const context = { opposingHand: 'right', phase: 'regular', policy: standardLineupPolicy } as const;
 
@@ -76,6 +76,45 @@ it('gives a catcher a rest start to a qualified backup and keeps the regular ava
       ...inputs,
       workload: { ...inputs.workload, scheduledBreak: true },
     }),
+  ).toBeUndefined();
+});
+
+it('lets an Experimental player take an untrained position while the manager reassigns coverage', () => {
+  const base = team();
+  const experimental = base.lineup.find(({ position }) => position === 'LF')!;
+  const replacement = base.lineup.find(({ position }) => position === 'RF')!;
+  const lineup = base.lineup.map((player) => {
+    if (player.id === experimental.id)
+      return {
+        ...player,
+        quirks: [{ key: 'experimental' as const, strength: 1 }],
+        trainedPositions: ['LF'] as const,
+        secondaryPositions: [] as const,
+      };
+    if (player.id === replacement.id)
+      return {
+        ...player,
+        trainedPositions: ['RF', 'LF'] as const,
+        secondaryPositions: ['LF'] as const,
+      };
+    return {
+      ...player,
+      trainedPositions:
+        player.position === 'DH' || player.position === 'P' ? [] : [player.position],
+      secondaryPositions: [] as const,
+    };
+  });
+  const change = experimentalPositionChange({ ...base, classification: 'moon', lineup }, 42, 1);
+  expect(change?.lineup.find(({ id }) => id === experimental.id)).toMatchObject({
+    position: 'RF',
+    unfamiliarPosition: true,
+  });
+  expect(change?.lineup.find(({ id }) => id === replacement.id)).toMatchObject({
+    position: 'LF',
+  });
+  expect(change?.changes).toHaveLength(1);
+  expect(
+    experimentalPositionChange({ ...base, classification: 'sun', lineup }, 42, 1),
   ).toBeUndefined();
 });
 

@@ -26,12 +26,15 @@ import { freezeWorldTournamentClubs, readExhibitionSetup } from './world-teams.t
 import { exhibitionFixture } from '#fixtures/exhibition';
 import { advanceClubWorkload, type ClubGameRecord } from './tournament-workload.ts';
 import { conflict } from '#server/management/errors';
+import { adminGameModifiers } from '#server/games/admin-modifiers';
+import type { ExhibitionFixture } from '#models/exhibition';
 
 type TournamentState = 'waiting' | 'playing' | 'complete' | 'failed';
 
 interface TournamentGame {
   nextPlayAt?: number;
   readonly fixture: PlayoffGame;
+  readonly modifierFixture: ExhibitionFixture;
   readonly playback: ReturnType<typeof createPlayback>;
   readonly events: GameEvent[];
 }
@@ -124,6 +127,7 @@ export function createExhibitionTournament(
       snapshot: game.playback.snapshot(),
       cursor,
       events: after === undefined ? [] : game.events.slice(Math.max(after, cursor - 40)),
+      adminModifiers: adminGameModifiers(game.modifierFixture, game.events),
     };
   }
 
@@ -271,6 +275,7 @@ function openGame(
   };
   const game = {
     fixture,
+    modifierFixture: fixtureWithPolicy,
     playback: createPlayback({ ...inputs, fixture: fixtureWithPolicy, ...profile }),
     events: [],
   };

@@ -32,6 +32,11 @@ export const quirkCopy = {
     hothead: 'Hothead',
     momentum: 'Momentum',
     loveForTheGame: 'Love for the Game',
+    journeyman: 'Journeyman',
+    bornNatural: 'Born natural',
+    loyal: 'Loyal',
+    experimental: 'Experimental',
+    bullet: 'Bullet',
   } satisfies Record<PlayerQuirkKey, string>,
   descriptions: {
     homesick: 'Gets a hot-streak boost when playing at home.',
@@ -63,6 +68,14 @@ export const quirkCopy = {
     hothead: 'May be ejected for arguing a close called strike or ball four.',
     momentum: 'Improves performance after a hit or an individual shutout in the last game.',
     loveForTheGame: 'A shared love of baseball, with no gameplay effect.',
+    journeyman: 'Generated ratings are lower; may receive a hot streak after a game.',
+    bornNatural:
+      'Generated ratings are higher; may receive a cold streak after a loss when composure is below average.',
+    loyal: 'Has no gameplay effect yet; may later increase the chance of staying with the team.',
+    experimental:
+      'May play an untrained fielding position in Moon or Earth leagues, or get a short streak in Sun leagues.',
+    bullet:
+      'Runs faster, makes more contact, hits for less power, and covers more ground on defense.',
   } satisfies Record<PlayerQuirkKey, string>,
   selected: (count: number) => `${count} selected`,
   manager: {

@@ -17,10 +17,9 @@ export function generatedQuirkEffects<T extends LeagueBatter | LeaguePitcher>(
     seed,
     player.id,
     role,
-    playerQuirkTuning.chance,
+    playerQuirkTuning.countWeights,
     [],
     playerQuirkTuning.weights,
-    playerQuirkTuning.superUtilityChance,
     utilityMultiplier,
   );
   return {
@@ -39,7 +38,17 @@ export function applyGeneratedQuirks<T extends LeagueBatter | LeaguePitcher>(
   quirks: readonly PlayerQuirk[],
   ratingsEnabled = true,
 ): T {
-  const subject = { ...player, quirks };
+  const naturalTalent = quirkStrength({ quirks }, 'bornNatural');
+  const journeyman = quirkStrength({ quirks }, 'journeyman');
+  const bullet = quirkStrength({ quirks }, 'bullet');
+  const factor =
+    ratingsEnabled && journeyman
+      ? 1 - (0.2 + 0.2 * journeyman)
+      : ratingsEnabled && naturalTalent
+        ? 1 + (0.1 + 0.1 * naturalTalent)
+        : 1;
+  const adjusted = scaleGeneratedRatings(player, factor);
+  const subject = { ...adjusted, quirks };
   const strength = (key: Parameters<typeof quirkStrength>[1]) => quirkStrength(subject, key);
   const finesse = strength('finesse');
   const defense = strength('defensiveSpecialist');
@@ -49,22 +58,32 @@ export function applyGeneratedQuirks<T extends LeagueBatter | LeaguePitcher>(
   const ratingScale = Number(ratingsEnabled);
   const delta = (base: number | undefined, effect: number) =>
     bound((base ?? 0) + ratingScale * effect);
-  const traits = { ...player.traits, composure: delta(player.traits?.composure, 0.22 * patient) };
+  const traits = {
+    ...adjusted.traits,
+    speed: delta(adjusted.traits?.speed, 0.3 * bullet),
+    composure: delta(adjusted.traits?.composure, 0.22 * patient),
+  };
   const fieldingProfile = {
-    ...player.fieldingProfile,
-    handling: delta(player.fieldingProfile?.handling, 0.22 * defense),
-    arm: delta(player.fieldingProfile?.arm, 0.18 * defense + 0.22 * flame),
-    exchange: delta(player.fieldingProfile?.exchange, 0.22 * defense),
+    ...adjusted.fieldingProfile,
+    handling: delta(adjusted.fieldingProfile?.handling, 0.22 * defense),
+    arm: delta(adjusted.fieldingProfile?.arm, 0.18 * defense + 0.22 * flame),
+    exchange: delta(adjusted.fieldingProfile?.exchange, 0.22 * defense),
   };
   const battingProfile = {
-    ...player.battingProfile,
-    contact: delta(player.battingProfile?.contact, 0.18 * finesse - 0.12 * defense - 0.08 * twp),
-    power: delta(player.battingProfile?.power, -0.25 * finesse - 0.15 * defense - 0.08 * twp),
-    ...(player.battingProfile?.boxSetup && { boxSetup: player.battingProfile.boxSetup }),
+    ...adjusted.battingProfile,
+    contact: delta(
+      adjusted.battingProfile?.contact,
+      0.18 * finesse - 0.12 * defense - 0.08 * twp + 0.2 * bullet,
+    ),
+    power: delta(
+      adjusted.battingProfile?.power,
+      -0.25 * finesse - 0.15 * defense - 0.08 * twp - 0.2 * bullet,
+    ),
+    ...(adjusted.battingProfile?.boxSetup && { boxSetup: adjusted.battingProfile.boxSetup }),
   };
-  if ('repertoire' in player)
+  if ('repertoire' in adjusted)
     return generatedPitcher(
-      { ...player, quirks, traits, fieldingProfile, battingProfile },
+      { ...adjusted, quirks, traits, fieldingProfile, battingProfile },
       strength,
       delta,
       ratingsEnabled,
@@ -86,6 +105,73 @@ export function applyGeneratedQuirks<T extends LeagueBatter | LeaguePitcher>(
           pitchingProfile: { command: -0.15, whiff: -0.15, stamina: -0.2 },
         },
       }),
+  } as T;
+}
+
+function scaleGeneratedRatings<T extends LeagueBatter | LeaguePitcher>(
+  player: T,
+  factor: number,
+): T {
+  if (factor === 1) return player;
+  const scale = <Profile extends object, Key extends keyof Profile>(
+    profile: Profile | undefined,
+    keys: readonly Key[],
+  ): Profile | undefined => {
+    if (!profile) return profile;
+    const adjusted = { ...profile };
+    for (const key of keys) {
+      const value = profile[key];
+      if (typeof value === 'number')
+        Object.assign(adjusted, { [key]: bound((value + 1) * factor - 1) });
+    }
+    return adjusted;
+  };
+  const pitchingProfile =
+    'pitchingProfile' in player
+      ? scale(player.pitchingProfile, [
+          'whiff',
+          'groundBallTendency',
+          'command',
+          'delivery',
+          'stamina',
+        ] as const)
+      : undefined;
+  const battingProfile = scale(player.battingProfile, [
+    'zoneCoverage',
+    'contact',
+    'power',
+  ] as const);
+  const twoWay =
+    player.twoWay?.role === 'pitcher'
+      ? {
+          ...player.twoWay,
+          pitchingProfile: scale(player.twoWay.pitchingProfile, [
+            'whiff',
+            'groundBallTendency',
+            'command',
+            'delivery',
+            'stamina',
+          ] as const)!,
+        }
+      : player.twoWay?.role === 'batter'
+        ? {
+            ...player.twoWay,
+            battingProfile: scale(player.twoWay.battingProfile, ['contact', 'power'] as const)!,
+          }
+        : player.twoWay;
+  return {
+    ...player,
+    traits: scale(player.traits, [
+      'strength',
+      'speed',
+      'reads',
+      'riskAppetite',
+      'composure',
+    ] as const),
+    fieldingProfile: scale(player.fieldingProfile, ['handling', 'arm', 'exchange'] as const),
+    ...(battingProfile && { battingProfile }),
+    ...(pitchingProfile && { pitchingProfile }),
+    twoWay,
   } as T;
 }
 

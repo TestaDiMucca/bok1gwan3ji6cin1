@@ -90,6 +90,75 @@ export function postgameForm(
   };
 }
 
+export function postgameQuirkForm(
+  state: SubjectForm,
+  player: Player,
+  seed: number,
+  policy: DifferentiationPolicy,
+  context: {
+    readonly played: boolean;
+    readonly appeared: boolean;
+    readonly losingRecord: boolean;
+    readonly leagueClass?: 'sun' | 'earth' | 'moon';
+  },
+): SubjectForm {
+  if (
+    !context.played ||
+    !context.appeared ||
+    state.cooldown > 0 ||
+    state.modifiers.some(({ kind }) => kind === 'hot' || kind === 'cold')
+  )
+    return state;
+
+  const journeyman = quirkStrength(player, 'journeyman');
+  const bornNatural = quirkStrength(player, 'bornNatural');
+  const experimental = quirkStrength(player, 'experimental');
+  const trigger = journeyman
+    ? {
+        key: 'journeyman',
+        chance: policy.journeymanHotChance,
+        kind: 'hot' as const,
+        minimum: policy.quirkStreakInnings,
+        maximum: policy.quirkStreakInnings,
+        strength: journeyman,
+      }
+    : bornNatural && (player.traits?.composure ?? 0) < 0 && context.losingRecord
+      ? {
+          key: 'born-natural',
+          chance: policy.bornNaturalColdChance,
+          kind: 'cold' as const,
+          minimum: policy.quirkStreakInnings,
+          maximum: policy.quirkStreakInnings,
+          strength: bornNatural,
+        }
+      : experimental && context.leagueClass === 'sun'
+        ? {
+            key: 'experimental-sun',
+            chance: policy.experimentalStreakChance,
+            kind: undefined,
+            minimum: policy.experimentalStreakMinimumInnings,
+            maximum: policy.experimentalStreakMaximumInnings,
+            strength: experimental,
+          }
+        : undefined;
+  if (!trigger) return state;
+
+  const random = randomFor(seed, `${player.id}/${trigger.key}-streak-v1`);
+  if (random() >= trigger.chance * trigger.strength) return state;
+  const kind = trigger.kind ?? (random() < 0.5 ? ('hot' as const) : ('cold' as const));
+  const duration = trigger.minimum + Math.floor(random() * (trigger.maximum - trigger.minimum + 1));
+  const modifier: TemporaryModifier = {
+    kind,
+    magnitude: policy.formStrength * policy.quirkStreakMultiplier,
+    remainingInnings: duration,
+  };
+  return {
+    ...state,
+    cooldown: Math.max(state.cooldown, duration + policy.cooldownInnings),
+    modifiers: [...state.modifiers, modifier],
+  };
+}
+
 export function workloadInjury(
   seed: number,
   player: Player,

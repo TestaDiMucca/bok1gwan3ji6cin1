@@ -1,3 +1,4 @@
+import { pendingExpiryPlayers } from '#server/offseason/market/expiry';
 import { prepareManagerStrategy } from '#server/league/managers/strategy/repository';
 import { projectRoster, type FrozenReadiness } from '#server/players/readiness/repository';
 import type { ExhibitionTeam, Player } from '#models/exhibition';
@@ -23,6 +24,7 @@ import { recentLineupWorkload } from '#server/league/workload/lineup-workload';
 import { readRotationWorkload } from '#server/league/workload/rotation-workload';
 import { readPark } from '#server/cities/parks/repository';
 import { readCity } from '#server/cities/repository';
+import { readRecords } from '#server/league/stats/stats-repository';
 import { parkEffectPolicy } from '#data/simulation/park-effects';
 import type { FrozenParkContext } from '#models/park';
 import type { DatabaseSync } from 'node:sqlite';
@@ -66,9 +68,12 @@ function freezeInputs(
   frozenAt = Date.now(),
 ): FrozenGame {
   const season = seasons.get(fixture.seasonId);
-  const away = readTeamRoster(database, fixture.awayId);
-  const home = readTeamRoster(database, fixture.homeId);
-  if (!season || !away || !home) throw new Error(`Missing season or roster for ${fixture.id}.`);
+  const awayRoster = availableRoster(database, fixture.awayId);
+  const homeRoster = availableRoster(database, fixture.homeId);
+  if (!season || !awayRoster || !homeRoster)
+    throw new Error(`Missing season or roster for ${fixture.id}.`);
+  const away = rosterWithRecord(database, awayRoster, fixture.awaySeasonId ?? season.id);
+  const home = rosterWithRecord(database, homeRoster, season.id);
   const tuningProfile = tuningOverride ?? tuningForNewGame(season.engine, season.tuningProfile);
   const tuning: SimulationTuning = leagueTuningProfiles[tuningProfile];
   const switches = differentiation ?? tuning.differentiation ?? { modifiers: false, quirks: false };
@@ -121,6 +126,21 @@ function freezeInputs(
     tuningProfile,
     engine: season.engine,
     scorerVersion: season.scorerVersion,
+  };
+}
+
+function rosterWithRecord(
+  database: DatabaseSync,
+  roster: NonNullable<ReturnType<typeof readTeamRoster>>,
+  seasonId: string,
+) {
+  const record = readRecords(database, seasonId).get(roster.team.id);
+  return {
+    ...roster,
+    team: {
+      ...roster.team,
+      record: { wins: record?.wins ?? 0, losses: record?.losses ?? 0 },
+    },
   };
 }
 
@@ -399,5 +419,19 @@ function frozenClubWorkload(
         scheduledAt,
       ),
     }),
+  };
+}
+
+function availableRoster(database: DatabaseSync, teamId: string) {
+  const roster = readTeamRoster(database, teamId);
+  if (!roster) return roster;
+  const held = pendingExpiryPlayers(database, teamId);
+  const available = ({ id }: { id: string }) => !held.has(id);
+  return {
+    ...roster,
+    lineup: roster.lineup.filter(available),
+    bench: roster.bench.filter(available),
+    rotation: roster.rotation.filter(available),
+    bullpen: roster.bullpen.filter(available),
   };
 }

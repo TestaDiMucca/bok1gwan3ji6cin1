@@ -1,0 +1,26 @@
+.modifier-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-inline-start: 0.35rem;
+  vertical-align: middle;
+}
+
+.modifier-badge {
+  display: inline-flex;
+  width: 1.45rem;
+  height: 1.45rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-subtle);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--muted-foreground);
+  cursor: help;
+}
+
+.modifier-badge:hover,
+.modifier-badge:focus-visible {
+  border-color: var(--border-strong);
+  color: var(--foreground);
+}

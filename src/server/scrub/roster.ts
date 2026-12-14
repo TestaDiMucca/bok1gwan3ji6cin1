@@ -148,7 +148,7 @@ function projectPerson({ role, profile, readiness }: ScrubPerson): ProjectedPers
           workloadRole: 'long',
           trainedPitcher: true,
         }
-      : emergencyPitcher(base, profile.throws);
+      : emergencyPitcher(base, { throws: profile.throws });
   return {
     batter: projectGameSkills(base, readiness),
     pitcher: projectGameSkills(arm, readiness),

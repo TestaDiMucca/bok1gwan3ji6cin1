@@ -894,7 +894,9 @@ function changeEmergency(
   claimEntrants(club, [...plan.lineup.map(({ id }) => id), plan.pitcher.id]);
   const oldLineup = club.lineup;
   const oldPitcher = club.pitcher.id;
-  const pitcher = emergencyPitcher(plan.pitcher);
+  const pitcher = emergencyPitcher(plan.pitcher, {
+    positionPlayerGroundBallTendency: club.staff.emergencyPositionPlayerGroundBallTendency,
+  });
   club.lineup = plan.lineup;
   club.pitcherSlot = plan.pitcherSlot;
   club.pitcher = pitcher;

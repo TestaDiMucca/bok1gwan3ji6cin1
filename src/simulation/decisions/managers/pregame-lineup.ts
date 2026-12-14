@@ -15,11 +15,14 @@ import { canCover } from '#simulation/rules/substitutions/position-eligibility';
 import { battingHand } from '#simulation/decisions/pitch-contact/plate-pitch-v3';
 import { hasSpareCoverage } from './bench-depth.ts';
 import { managerLineupPolicy } from '#simulation/decisions/managers/personalities/policy';
+import { randomFor } from '#helpers/generation/selection';
+import { quirkStrength } from '#simulation/differentiation/quirks';
 
 export interface PregameContext {
   readonly opposingHand: ThrowingHand;
   readonly phase: GamePhase;
   readonly policy: LineupPolicy;
+  readonly seed?: number;
   readonly workload?: LineupWorkload;
 }
 
@@ -35,6 +38,58 @@ interface Adjustment {
   readonly bench: Lineup;
   readonly change: OpeningLineupChange;
   readonly extraChanges?: readonly OpeningLineupChange[];
+}
+
+export function experimentalPositionChange(
+  team: ExhibitionTeam,
+  seed: number | undefined,
+  chance: number,
+): { readonly lineup: Lineup; readonly changes: readonly OpeningLineupChange[] } | undefined {
+  if (
+    seed === undefined ||
+    (team.classification !== 'moon' && team.classification !== 'earth') ||
+    chance <= 0
+  )
+    return undefined;
+  const candidates = [...team.lineup].sort((a, b) => a.id.localeCompare(b.id));
+  for (const experimental of candidates) {
+    const strength = quirkStrength(experimental, 'experimental');
+    if (!strength) continue;
+    if (randomFor(seed, `${experimental.id}/experimental-position-v1`)() >= chance * strength)
+      continue;
+    if (experimental.position === 'DH' || experimental.position === 'P') continue;
+    const originalPosition = experimental.position;
+    const alternatives = candidates.filter(
+      (other) =>
+        other.id !== experimental.id &&
+        other.position !== 'DH' &&
+        other.position !== 'P' &&
+        !canCover(experimental, other.position) &&
+        canCover(other, originalPosition),
+    );
+    if (!alternatives.length) continue;
+    const random = randomFor(seed, `${experimental.id}/experimental-target-v1`);
+    const replacement = alternatives[Math.floor(random() * alternatives.length)];
+    const lineup = team.lineup.map((player) =>
+      player.id === experimental.id
+        ? { ...player, position: replacement.position, unfamiliarPosition: true }
+        : player.id === replacement.id
+          ? { ...player, position: originalPosition, unfamiliarPosition: undefined }
+          : player,
+    );
+    return {
+      lineup,
+      changes: [
+        {
+          reason: 'experimental',
+          player: identity(experimental),
+          replaces: identity(replacement),
+          position: replacement.position,
+        },
+      ],
+    };
+  }
+  return undefined;
 }
 
 const onBaseWeights = [0.9, 0.7, 0.53, 0.35, 0.27, 0.37, 0.47, 0.51, 0.56];

@@ -89,6 +89,7 @@ it('freezes the scheduled home park identity, dimensions, quirks, and policy', (
 
   expect(frozen.fixture.park).toBe(park.name);
   expect(park.tier).toBe('sun');
+  expect(frozen.fixture.home.record).toEqual({ wins: 0, losses: 0 });
   expect(frozen.fixture.parkContext).toMatchObject({
     id: park.id,
     revision: park.revision,

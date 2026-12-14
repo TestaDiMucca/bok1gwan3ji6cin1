@@ -85,7 +85,14 @@ export interface LineupPlayer extends Player {
 
 export interface OpeningLineupChange {
   readonly reason:
-    'injury' | 'availability' | 'rest' | 'dhRest' | 'matchup' | 'performance' | 'battingOrder';
+    | 'injury'
+    | 'availability'
+    | 'rest'
+    | 'dhRest'
+    | 'matchup'
+    | 'performance'
+    | 'battingOrder'
+    | 'experimental';
   readonly player: Pick<Player, 'id' | 'name'>;
   readonly replaces?: Pick<Player, 'id' | 'name'>;
   readonly position: Position | 'P';
@@ -106,6 +113,8 @@ export type AvailablePitcher = GamePitcher & {
 };
 
 export interface ExhibitionTeam extends ClubUniform {
+  readonly classification?: import('#models/league/classification').LeagueClass;
+  readonly record?: import('#models/league/league-stats').SeasonRecord;
   readonly manager?: import('#models/league/manager').ManagerIdentity | null;
   readonly managerStrategy?: import('#models/league/manager-strategy').FrozenManagerStrategy;
   readonly managerAbsent?: boolean;
@@ -209,4 +218,5 @@ export interface ExhibitionUpdate {
   readonly historyAvailable?: boolean;
   readonly fieldResumeInMs?: number;
   readonly fieldInactiveDelayMs?: number;
+  readonly adminModifiers?: import('./game-modifiers.ts').AdminGameModifiers;
 }

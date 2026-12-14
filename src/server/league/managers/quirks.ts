@@ -1,21 +1,35 @@
 import { randomFor } from '#helpers/generation/selection';
+import { quirkCountWeights } from '#data/differentiation/quirk-tuning';
+import { sampleWeighted } from '#helpers/generation/weighted-pool';
 import {
   managerQuirkCatalog,
   managerQuirksConflict,
   type ManagerQuirk,
 } from '#models/manager-quirks';
 
-export function generatedManagerQuirks(id: string): readonly ManagerQuirk[] {
-  const random = randomFor(775, `${id}/personality-v1`);
-  const options = managerQuirkCatalog;
-  const first = options[Math.floor(random() * options.length)];
-  const remaining = options.filter(
-    ({ key }) => key !== first.key && !managerQuirksConflict(first.key, key),
-  );
-  return [first, remaining[Math.floor(random() * remaining.length)]].map(
-    ({ key, strength: [minimum, maximum] }) => ({
-      key,
+export function generatedManagerQuirks(
+  id: string,
+  countWeights: readonly { readonly count: number; readonly weight: number }[] = quirkCountWeights,
+): readonly ManagerQuirk[] {
+  const count =
+    sampleWeighted(countWeights, 1, randomFor(775, `${id}/manager-quirk-count-v2`))[0]?.count ?? 0;
+  const random = randomFor(775, `${id}/manager-quirk-selection-v2`);
+  const selected: ManagerQuirk[] = [];
+  while (selected.length < count) {
+    const available = managerQuirkCatalog
+      .filter(({ key }) =>
+        selected.every(
+          (existing) => existing.key !== key && !managerQuirksConflict(existing.key, key),
+        ),
+      )
+      .map((quirk) => ({ quirk, weight: 1 }));
+    const choice = sampleWeighted(available, 1, random)[0]?.quirk;
+    if (!choice) break;
+    const [minimum, maximum] = choice.strength;
+    selected.push({
+      key: choice.key,
       strength: Math.round((minimum + random() * (maximum - minimum)) * 100) / 100,
-    }),
-  );
+    });
+  }
+  return selected;
 }
