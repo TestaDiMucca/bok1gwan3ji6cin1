@@ -1,32 +1,17 @@
 ---
 name: ui-consistency
-description: Audit UI for design-system consistency. Flag spacing/typography drift, non-token colors, inconsistent primitives, and overlay clipping risks. Perform when creating new pages or substantial components (pages, dialogs, major layout changes).
+description: Review new pages, substantial UI components or requested UI audits for shared design patterns, interaction, accessibility and permissions.
 ---
 
 # UI Consistency Audit
 
-## What to check
+Read [frontend guidance](../../../src/web/AGENTS.md), the relevant existing page and its shared components/styles. That guidance owns design requirements; compare the change with it rather than creating a second set of controls or tokens.
 
-1. Components
-   - Buttons/inputs/dialogs/menus should use ui components, whether from library or custom implementations.
-   - Icons should use lucide-react with consistent sizing.
-2. Styling tokens
-   - Prefer token classes (bg-background, bg-card, border-border, text-muted-foreground).
-   - Avoid hard-coded colors unless necessary.
-3. Spacing + layout
-   - Use the approved spacing scale (2,3,4,6,8).
-   - Avoid random padding/margin values.
-4. Overlays
-   - DropdownMenu/Popover/Tooltip must portal and not clip in scroll containers.
-   - No layout shift when opening menus.
-5. Patterns
-   - Selection behavior consistent between table and tiles.
-   - Kebab menu actions consistent everywhere.
-6. Copy
-   - Ensure copy is consistent in tone, style, and terminology across the UI.
-   - Do not add explanatory text that is redundant or inconsistent with existing copy.
-   - Avoid introducing new terminology that is not already established in the UI.
-   - Maintain consistent capitalization and punctuation in all UI text.
+1. Trace the user flow through its real route and actions. Check navigation, selection consistency, role permissions and server response boundaries.
+2. Compare controls, icons, typography, colors, spacing, overlays and copy with existing consumers. Check consistent terminology, capitalization and punctuation without adding redundant explanation.
+3. Inspect loading, empty, error, saved and refreshed states. Confirm that focus and controls remain stable, wide content scrolls locally, and portaled overlays remain visible.
+4. Exercise keyboard operation, tabs, modal focus/close/restore and supported viewport widths. Check that stale requests and background refresh do not replace the user's selection or expose management controls to spectators.
+5. Apply high-confidence styling corrections within scope. Verify important changed flows with [focused-checks](../focused-checks/SKILL.md).
 
 ## Output format
 
@@ -34,9 +19,9 @@ description: Audit UI for design-system consistency. Flag spacing/typography dri
   - P0: breaks usability (clipping, unreadable text, broken focus)
   - P1: inconsistent but functional
   - P2: polish
-- For each finding: file path(s), what to change, and the recommended component/token to use.
+- For each finding: file path(s), observable effect, what to change, and the recommended shared component/token.
 - If the finding is styling and the mismatch is of high degree of confidence, apply the fix.
 
 ## Optional follow-up
 
-If requested, apply fixes in small commits: (1) primitives, (2) layouts, (3) overlays.
+If commits are requested, use [commit-from-staged](../commit-staged/SKILL.md). UI changes can be grouped by primitives, layouts and overlays when those groups form useful commits.

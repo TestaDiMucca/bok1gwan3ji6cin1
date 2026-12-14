@@ -18,11 +18,25 @@ An individual pitching milestone requires one starter to pitch the complete game
 
 ## Traits
 
-todo: fill this in with same format as modifiers and quirks
+Player traits use normalized ratings from -1 to 1. Zero is average and maps to 5 on the editor's 1–10 scale. The simulation uses each trait only where it affects a baseball decision or outcome.
 
 ### Player traits
 
+- Strength helps set generated power and throwing-arm ratings, and informs lineup estimates.
+- Speed helps runners take bases and beat throws. It also helps fielders cover ground.
+- Reads helps batters make swing decisions, runners get jumps, and fielders react.
+- Risk appetite makes runners more likely to attempt steals and take extra bases.
+- Composure reduces the effect of cold forms. High composure can also end a cold form after a game.
+
 ### Manager traits
+
+Manager traits guide decisions rather than player performance.
+
+- Evaluation changes how much the manager trusts player estimates.
+- Tactics affects lineup choices and tactical actions.
+- Staff management affects pitching plans.
+- Adaptability affects responses to new evidence.
+- Leadership affects team talks and recovery.
 
 ## Modifiers and quirks
 
@@ -46,44 +60,64 @@ These are designed to mimic "baseball magic" where sometimes game is just someth
 | Blowout         | Reduces pitching effectiveness for one selected team.                 |
 | Losing the Ball | Increases fielding misplay and throwing error rates.                  |
 
+### Player modifiers
+
+Temporary modifiers affect a player's decisions or performance for a set number of innings.
+
+| Modifier   | Effect                                                  |
+| ---------- | ------------------------------------------------------- |
+| Hot        | Improves batting contact and power or pitching command. |
+| Cold       | Reduces batting contact and power or pitching command.  |
+| Aggressive | Increases swing frequency and runner risk.              |
+| Awareness  | Improves player reads.                                  |
+
+Composure can damp or remove cold forms, and leader effects can shorten them. Modifiers do not rewrite a player's saved ratings.
+
 ### Player quirks
 
-Player quirks can affect generated ratings, game decisions, or postgame outcomes. Hot starter and Late starter are mutually exclusive, as are Clutch and Choker.
+Player quirks can affect generated ratings, game decisions, or postgame outcomes. Hot starter and Late starter are mutually exclusive, as are Clutch and Choker and Born natural and Journeyman.
+
+Player and manager generation choose zero to four quirks. The chances for each count are 9.35%, 32.71%, 32.71%, 18.69%, and 6.54%. The generator selects eligible quirks by weight without replacement and skips conflicts. Super Utility counts toward the total; the bench multiplier increases its selection weight.
 
 These are designed to give players differentiation on top of their position, inherent traits, and baseline stats.
 
-| Quirk                | Effect                                                                                                           |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Air mailer           | Increases the chance of a poor defensive throw.                                                                  |
-| Arrogant             | Increases risk-taking when the player performs well.                                                             |
-| Choker               | Reduces performance with runners in scoring position.                                                            |
-| Clutch               | Improves performance with runners in scoring position.                                                           |
-| Defensive specialist | Favors fielding over hitting in generated players.                                                               |
-| Desperate            | Increases risk-taking when the player performs poorly.                                                           |
-| Finesse              | Favors contact and bunting; pitchers throw slower and induce weaker contact.                                     |
-| Flamethrower         | Favors fastballs and increases generated pitcher velocity.                                                       |
-| Full TWP             | Gives the player a secondary pitching or batting role.                                                           |
-| Helpless flailing    | Reduces contact when a pitcher bats.                                                                             |
-| Homesick             | Improves form when the player is on the home team.                                                               |
-| Hot starter          | Improves performance early in the season.                                                                        |
-| Hothead              | Can cause an ejection after an eligible close called strike or fourth ball.                                      |
-| Jealousy             | Can increase aggression when teammates perform better.                                                           |
-| KB Specialist        | Favors knuckleballs and gives generated pitchers a knuckleball repertoire.                                       |
-| Late starter         | Reduces performance early in the season.                                                                         |
-| Leader               | Helps teammates recover from cold streaks after games.                                                           |
-| Life of the Party    | Helps teammates recover from slumps after wins, with a risk of postgame injury.                                  |
-| Locker room coach    | Can briefly inspire teammates or improve their awareness.                                                        |
-| Love for the Game    | Has no gameplay effect.                                                                                          |
-| Momentum             | Improves contact after a hit or command after an individual shutout in the player's latest completed appearance. |
-| Patient              | Reduces swings, especially at pitches outside the strike zone.                                                   |
-| Postseason Hero      | Strengthens performance boosts in the postseason.                                                                |
-| Shaky hands          | Increases the chance of a fielding error.                                                                        |
-| Streaky              | Makes hot and cold streaks more likely.                                                                          |
-| Super utility        | Allows a batter to cover more defensive positions with a small fielding penalty.                                 |
-| Video room hermit    | Improves preparation for the starting pitcher but worsens performance against replacements.                      |
-| Workhorse            | Reduces workload injury risk; generated pitchers have more stamina.                                              |
+| Quirk                | Effect                                                                                                                                                                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Air mailer           | Increases the chance of a poor defensive throw.                                                                                                                                                                                      |
+| Arrogant             | Increases risk-taking when the player performs well.                                                                                                                                                                                 |
+| Choker               | Reduces performance with runners in scoring position.                                                                                                                                                                                |
+| Clutch               | Improves performance with runners in scoring position.                                                                                                                                                                               |
+| Defensive specialist | Favors fielding over hitting in generated players.                                                                                                                                                                                   |
+| Desperate            | Increases risk-taking when the player performs poorly.                                                                                                                                                                               |
+| Finesse              | Favors contact and bunting; pitchers throw slower and induce weaker contact.                                                                                                                                                         |
+| Flamethrower         | Favors fastballs and increases generated pitcher velocity.                                                                                                                                                                           |
+| Full TWP             | Gives the player a secondary pitching or batting role.                                                                                                                                                                               |
+| Helpless flailing    | Reduces contact when a pitcher bats.                                                                                                                                                                                                 |
+| Homesick             | Improves form when the player is on the home team.                                                                                                                                                                                   |
+| Hot starter          | Improves performance early in the season.                                                                                                                                                                                            |
+| Hothead              | Can cause an ejection after an eligible close called strike or fourth ball.                                                                                                                                                          |
+| Jealousy             | Can increase aggression when teammates perform better.                                                                                                                                                                               |
+| KB Specialist        | Favors knuckleballs and gives generated pitchers a knuckleball repertoire.                                                                                                                                                           |
+| Late starter         | Reduces performance early in the season.                                                                                                                                                                                             |
+| Leader               | Helps teammates recover from cold streaks after games.                                                                                                                                                                               |
+| Life of the Party    | Helps teammates recover from slumps after wins, with a risk of postgame injury.                                                                                                                                                      |
+| Locker room coach    | Can briefly inspire teammates or improve their awareness.                                                                                                                                                                            |
+| Born natural         | Raises generated ratings by 10–20%. A player with below-average composure on a losing team has up to a 20% chance to receive a two-times cold form for 18 innings.                                                                   |
+| Bullet               | Raises speed and contact, lowers power, and improves fielding range through speed.                                                                                                                                                   |
+| Experimental         | Has up to a 20% chance to prompt an untrained position change in Earth or Moon leagues, with a teammate covering the vacated position. In Sun leagues, has up to a 10% chance to grant a two-times hot or cold form for 3–6 innings. |
+| Love for the Game    | Has no gameplay effect.                                                                                                                                                                                                              |
+| Momentum             | Improves contact after a hit or command after an individual shutout in the player's latest completed appearance.                                                                                                                     |
+| Patient              | Reduces swings, especially at pitches outside the strike zone.                                                                                                                                                                       |
+| Postseason Hero      | Strengthens performance boosts in the postseason.                                                                                                                                                                                    |
+| Shaky hands          | Increases the chance of a fielding error.                                                                                                                                                                                            |
+| Streaky              | Makes hot and cold streaks more likely.                                                                                                                                                                                              |
+| Super utility        | Allows a batter to cover more defensive positions with a small fielding penalty.                                                                                                                                                     |
+| Video room hermit    | Improves preparation for the starting pitcher but worsens performance against replacements.                                                                                                                                          |
+| Workhorse            | Reduces workload injury risk; generated pitchers have more stamina.                                                                                                                                                                  |
+| Journeyman           | Lowers generated ratings by 20–40%. After a game, has up to a 10% chance to receive a two-times hot form for 18 innings.                                                                                                             |
+| Loyal                | Has no gameplay effect yet; a future effect may increase the chance that the player stays with the team.                                                                                                                             |
 
-A Hothead ejection requires a replacement. Momentum does not count a combined shutout.
+A quirk's strength scales its generated-rating change and postgame chance. A two-times form uses twice the normal form magnitude, subject to the frozen decision-effect cap. The Journeyman and Born natural forms apply after a played game. Born natural requires below-average composure and a losing record. Experimental forms in Sun leagues choose hot or cold at random. A Hothead ejection requires a replacement. Momentum does not count a combined shutout.
 
 ### Manager quirks
 

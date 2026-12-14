@@ -1,11 +1,29 @@
 ---
 name: focused-checks
-description: Run focused type, lint, format, shell syntax, unit, and browser checks in the bok1gwan3ji6cin1 repository through its interactive launcher.
+description: Select and run focused verification for changed behavior, using the repository launcher for types, lint, formatting, shell, unit and browser checks.
 ---
 
 # Focused checks
 
-Use this workflow when checking changes in the `bok1gwan3ji6cin1` repository. Follow the repository's `AGENTS.md` for which checks are appropriate. Reserve full suites and simulation calibrations for slice wrap-up, cleanup, or an explicit request.
+Follow the check scope in the root instructions. Select evidence for the changed behavior and its callers, then execute it through the launcher below.
+
+## Select checks
+
+| Changed behavior         | Focused evidence                                                                                                                       |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Calculation or rule      | Deterministic fixtures at meaningful boundaries, including zero, missing data and eligibility where relevant                           |
+| Mutation or lifecycle    | Normal service/route/worker integration; rollback, retry, multiple distinct needs, stale revisions and restart for affected operations |
+| Shared execution paths   | Equivalent recorded inputs through the affected ordinary, farm, accelerated, recovery or management paths                              |
+| Clock or background work | Injected clock, bounded steps, writer acknowledgements and progress by unrelated work                                                  |
+| Query or response        | Field/identity privacy, historical context, bounded pages and relevant query plans; filter hidden data before profile loading          |
+| UI flow                  | Browser checks through the real route, keyboard input, supported widths and loading/error/refresh behavior                             |
+| Prose or script          | Formatting and link/example review; shell syntax or executable checks when script behavior changes                                     |
+
+Include the required type, lint/complexity and formatting checks for changed code. Prefer regressions that fail for the observed defect. A helper-only or configuration-field test does not verify its integration. Keep fixtures valid under production rules; do not bypass a new guard to make an old fixture pass.
+
+Run meaningful focused checks once they cover the final change. Broaden or repeat them when a new edit, failure or unresolved concern warrants it. Report the commands, results and material coverage limits accurately. Do not turn a small reversible edit into a broad test campaign.
+
+## Execute checks
 
 For focused checks with command approval enabled, use the local config workflow:
 
@@ -15,3 +33,5 @@ For focused checks with command approval enabled, use the local config workflow:
 4. Wait for completion and report failures accurately. The launcher selects Node and the browser cache and prints the command it runs. Remove `.test.env` when it is no longer needed; it is local and ignored by Git.
 
 If `.test.env` is absent, the launcher uses its interactive menu when a terminal is available. For CI and direct manual use, argument-based forms remain available but can require separate command approval. Use the absolute launcher path and prefix `["bash", "<absolute repository root>/scripts/check.sh"]` when requesting reusable permission. If a browser test cannot start its local server in the sandbox, rerun the same launcher invocation with the required escalation and explain the permission request. Do not use the launcher to bypass an approval decision.
+
+Agents use the no-argument form unless that launcher fails and a retry requires an argument form. Keep Node and browser-cache setup inside the scripts.
