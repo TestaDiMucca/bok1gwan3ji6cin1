@@ -36,14 +36,26 @@ export function effectiveLeaguePlayback(
 }
 
 export function readPlaybackSettings(db: DatabaseSync, defaults: PlaybackPacing): PlaybackSettings {
-  return (
-    (db
-      .prepare(
-        `SELECT max(1000, league_pitch_ms) AS leaguePitchMs, max(1000, round_pause_ms) AS roundPauseMs,
-    max(1000, exhibition_pitch_ms) AS exhibitionPitchMs, warmup_ms AS warmupMs, wrapup_ms AS wrapupMs, revision FROM playback_settings WHERE id=1`,
-      )
-      .get() as PlaybackSettings | undefined) ?? { ...defaults, revision: 0 }
-  );
+  const settings = db
+    .prepare(
+      `SELECT max(1000, league_pitch_ms) AS leaguePitchMs, max(1000, round_pause_ms) AS roundPauseMs,
+    max(1000, exhibition_pitch_ms) AS exhibitionPitchMs, warmup_ms AS warmupMs, wrapup_ms AS wrapupMs,
+    rest_start_minute AS restStartMinute, rest_end_minute AS restEndMinute, revision FROM playback_settings WHERE id=1`,
+    )
+    .get() as
+    | (PlaybackPacing & {
+        restStartMinute: number | null;
+        restEndMinute: number | null;
+        revision: number;
+      })
+    | undefined;
+  return settings
+    ? {
+        ...settings,
+        restStart: formatRestTime(settings.restStartMinute),
+        restEnd: formatRestTime(settings.restEndMinute),
+      }
+    : { ...defaults, restStart: null, restEnd: null, revision: 0 };
 }
 
 export function parsePlaybackSettings(input: unknown): PlaybackSettings {
@@ -59,7 +71,33 @@ export function parsePlaybackSettings(input: unknown): PlaybackSettings {
     ),
     warmupMs: duration(body.warmupMs ?? 10000, 'warmupMs', 'Warmup'),
     wrapupMs: duration(body.wrapupMs ?? 2000, 'wrapupMs', 'Wrap-up'),
+    ...parseRestHours(body.restStart, body.restEnd),
   };
+}
+
+function parseRestHours(start: unknown, end: unknown) {
+  if ((start == null || start === '') && (end == null || end === ''))
+    return { restStart: null, restEnd: null };
+  const startMinute = parseRestTime(start);
+  const endMinute = parseRestTime(end);
+  if (startMinute === endMinute) invalid('Rest start and end times must be different.');
+  return { restStart: formatRestTime(startMinute), restEnd: formatRestTime(endMinute) };
+}
+
+function parseRestTime(value: unknown) {
+  if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value))
+    invalid('Enter both rest times in 24-hour format.');
+  const [hours, minutes] = value.split(':').map(Number);
+  return hours! * 60 + minutes!;
+}
+
+function formatRestTime(minute: number | null) {
+  if (minute === null) return null;
+  return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+}
+
+function restTimeMinute(value: string | null) {
+  return value === null ? null : parseRestTime(value);
 }
 
 export function parseLeaguePlaybackSettings(input: unknown): LeaguePlaybackSettings {
@@ -115,17 +153,25 @@ export function savePlaybackSettings(
   settings: PlaybackSettings,
 ): PlaybackSettings {
   const { leaguePitchMs, roundPauseMs, exhibitionPitchMs, warmupMs, wrapupMs, revision } = settings;
-  const values = [leaguePitchMs, roundPauseMs, exhibitionPitchMs, warmupMs, wrapupMs] as const;
+  const values = [
+    leaguePitchMs,
+    roundPauseMs,
+    exhibitionPitchMs,
+    warmupMs,
+    wrapupMs,
+    restTimeMinute(settings.restStart),
+    restTimeMinute(settings.restEnd),
+  ] as const;
   const update =
     revision === 0
       ? db
           .prepare(
-            'INSERT INTO playback_settings(id,league_pitch_ms,round_pause_ms,exhibition_pitch_ms,warmup_ms,wrapup_ms,revision) VALUES (1,?,?,?,?,?,1) ON CONFLICT(id) DO NOTHING',
+            'INSERT INTO playback_settings(id,league_pitch_ms,round_pause_ms,exhibition_pitch_ms,warmup_ms,wrapup_ms,rest_start_minute,rest_end_minute,revision) VALUES (1,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO NOTHING',
           )
           .run(...values)
       : db
           .prepare(
-            `UPDATE playback_settings SET league_pitch_ms=?, round_pause_ms=?, exhibition_pitch_ms=?, warmup_ms=?, wrapup_ms=?, revision=revision+1
+            `UPDATE playback_settings SET league_pitch_ms=?, round_pause_ms=?, exhibition_pitch_ms=?, warmup_ms=?, wrapup_ms=?, rest_start_minute=?, rest_end_minute=?, revision=revision+1
       WHERE id=1 AND revision=?`,
           )
           .run(...values, revision);

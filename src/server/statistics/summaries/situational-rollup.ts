@@ -8,9 +8,10 @@ export function rollupSituational(db: DatabaseSync, gameId: string, totals?: Sit
   if (!db.isTransaction) throw new Error('Statistics rollups require a transaction.');
   const row = db
     .prepare(
-      `SELECT g.season_id,g.away_season_id,g.phase,g.away_team_id,g.home_team_id,
+      `SELECT g.season_id,g.away_season_id,g.phase,g.away_team_id,g.home_team_id,l.competition_kind,
     r.box_score,r.counts_stats FROM league_game_results r JOIN scheduled_games g ON g.id=r.game_id
-    JOIN stats_receipts s ON s.game_id=r.game_id WHERE r.game_id=?`,
+    JOIN stats_receipts receipt ON receipt.game_id=r.game_id
+    JOIN seasons season ON season.id=g.season_id JOIN leagues l ON l.id=season.league_id WHERE r.game_id=?`,
     )
     .get(gameId);
   if (!row) return false;
@@ -43,7 +44,9 @@ export function rollupSituational(db: DatabaseSync, gameId: string, totals?: Sit
     add(db, 'stats_team_totals', keys, 'batting', teamBatting);
     add(db, 'stats_team_totals', keys, 'pitching', teamPitching);
   }
-  db.prepare('UPDATE stats_progress SET revision=revision+1 WHERE singleton=1').run();
+  db.prepare(
+    'UPDATE stats_progress SET revision=revision+1,ordinary_revision=ordinary_revision+? WHERE singleton=1',
+  ).run(Number(row.competition_kind === 'ordinary'));
   return true;
 }
 

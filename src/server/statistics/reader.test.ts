@@ -124,7 +124,7 @@ it('bounds pages, preserves tie ranks across pages and invalidates cached summar
   expect(second.total).toBe(28);
   expect(new Set([...first.rows, ...second.rows].map((r) => r.id)).size).toBe(28);
   db.exec(
-    "UPDATE stats_player_totals SET batting=json_set(batting,'$.hr',5) WHERE player_id='p27'; UPDATE stats_progress SET revision=revision+1",
+    "UPDATE stats_player_totals SET batting=json_set(batting,'$.hr',5) WHERE player_id='p27'; UPDATE stats_progress SET ordinary_revision=ordinary_revision+1",
   );
   expect(f.read(parseStatsQuery({})).rows[0].id).toBe('p27');
   expect(() => parseStatsQuery({ limit: 1000 })).toThrow();
@@ -194,7 +194,7 @@ it('resolves latest seasons independently and uses postseason qualification game
     SELECT 'continental-2',league_id,2,seed,preset,rules,tuning_profile FROM seasons WHERE id='continental-1';
     INSERT INTO stats_team_totals SELECT 'continental-2','postseason',team_id,1,batting,pitching,batting_missing,pitching_missing FROM stats_team_totals WHERE team_id=(SELECT min(team_id) FROM stats_team_totals);
     INSERT INTO stats_player_totals SELECT 'continental-2','postseason',team_id,player_id,'{"g":1,"pa":3,"hr":1}','{}','{}','{}' FROM stats_player_totals;
-    UPDATE stats_progress SET revision=revision+1;`);
+    UPDATE stats_progress SET ordinary_revision=ordinary_revision+1;`);
   expect(f.read(parseStatsQuery({})).total).toBe(0);
   expect(f.read(parseStatsQuery({ season: 1 })).rows[0].values.hr).toBe(2);
   const post = f.read(parseStatsQuery({ phase: 'postseason', pool: 'qualified' }));

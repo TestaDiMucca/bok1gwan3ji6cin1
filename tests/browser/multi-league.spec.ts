@@ -128,7 +128,7 @@ test('directory switches context and keeps cross-league links and team-local tim
   await expect(page.getByRole('heading', { name: continental.name })).toBeVisible();
 });
 
-test('both real league schedules open the same played interleague fixture', async ({ page }) => {
+test('both real league schedules open the same scheduled interleague fixture', async ({ page }) => {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-browser-paired-'));
   const database = openLeagueDatabase(directory);
   initializeInterleague(database, { seed: 2000, preset: 'full' });
@@ -153,7 +153,7 @@ test('both real league schedules open the same played interleague fixture', asyn
       await page.goto(`${url}/leagues/${league}/schedule?slate=${fixture.slate}`);
       await page.locator(`a.slate-card-header[href="${gamePath}"]`).click();
       await expect(page).toHaveURL(`${url}${gamePath}`);
-      await expect(page.getByRole('table', { name: 'Line score' })).toBeVisible({ timeout: 12000 });
+      await expect(page.getByText('Waiting for first pitch.')).toBeVisible();
       titles.push(await page.getByRole('heading', { level: 1 }).innerText());
       await expect(
         page

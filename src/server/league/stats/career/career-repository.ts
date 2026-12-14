@@ -50,6 +50,7 @@ const careerGames = `
   SELECT c.seasonId,s.league_id AS leagueId,s.number,s.seed,s.display_name AS displayName,s.abbreviation AS abbreviation,
     c.phase,c.teamId,t.name AS teamName,t.abbreviation AS teamAbbreviation,t.location,c.frozen,c.box
   FROM credits c JOIN seasons s ON s.id=c.seasonId JOIN teams t ON t.id=c.teamId
+  JOIN leagues l ON l.id=s.league_id AND l.competition_kind='ordinary'
   WHERE EXISTS (SELECT 1 FROM json_each(c.box, '$.batting') b WHERE b.value ->> '$.playerId' = $player)
      OR EXISTS (SELECT 1 FROM json_each(c.box, '$.pitchingAppearances') p WHERE p.value ->> '$.playerId' = $player)
      OR EXISTS (SELECT 1 FROM json_each(c.box, '$.fielding') f WHERE f.value ->> '$.playerId' = $player)

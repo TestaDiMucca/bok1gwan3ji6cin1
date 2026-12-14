@@ -34,6 +34,8 @@ export const leagueCopy = {
     return `${tied ? 'T-' : ''}${place}${suffix}`;
   },
   schedule: 'Schedule',
+  roster: 'Roster',
+  teamTabs: 'Team sections',
   scheduleLayout: 'Schedule layout',
   scheduleLayouts: { gameday: 'Gameday', calendar: 'Calendar', list: 'List' },
   scheduleList: 'Schedule list',
@@ -102,6 +104,7 @@ export const leagueCopy = {
     live: 'Live',
     final: 'Final',
     break: 'Between rounds',
+    resting: 'Resting',
     complete: 'Season complete',
     paused: 'Paused',
   },
@@ -123,6 +126,26 @@ export const leagueCopy = {
   schedulePending: 'Schedule pending',
   hotStove: 'Hot Stove',
   hotStoveEmpty: 'No offseason activity yet.',
+  offseasonPhase: {
+    renewing: 'Renewals',
+    market: 'Player market',
+    repair: 'Roster repair',
+    ready: 'Ready to publish',
+    published: 'Published',
+  },
+  offseasonRound: (round: number, rounds: number) =>
+    rounds ? `Round ${round} of ${rounds}` : 'Complete',
+  offseasonPaused: 'Paused',
+  offseasonBlocked: 'Needs attention',
+  offseasonProcessing: 'Processing',
+  offseasonNextRound: (time: string) => `Next round: ${time}`,
+  transactionFeed: 'Transactions',
+  transactionLoading: 'Loading transactions…',
+  transactionFailed: 'Transactions could not be loaded.',
+  transactionEmpty: 'No public transactions yet.',
+  transactionKinds: { signing: 'Signed', renewal: 'Renewed', release: 'Released' },
+  transactionTerms: (salary: number, seasons: number) =>
+    `${salary} per season · ${seasons} seasons`,
   schedulePublished: 'Schedule published',
   currentSlateTitle: (mode: SchedulingMode) =>
     mode === 'constant' ? 'Current round' : 'Current game day',

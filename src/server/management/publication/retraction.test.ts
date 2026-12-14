@@ -77,6 +77,8 @@ it('retracts both reciprocal calendars and invalidates both drafts atomically', 
 
 it('restores only the prior completed offseason and preserves its credits and ordinal', () => {
   using db = fixture();
+  // This fixture skips the market; keep its guarantees valid for the next season.
+  db.prepare('UPDATE player_contracts SET seasons=5').run();
   complete(db, 'continental', now);
   db.exec("UPDATE offseason_windows SET phase='ready',round=12 WHERE season_id='continental-1'");
   const draft = readDraft(db, 'continental');

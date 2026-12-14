@@ -32,6 +32,7 @@ it('upgrades old warmup limits, preserves settings and accepts the admin five-to
   };
   const upgraded = readPlaybackSettings(db, defaults);
   expect(upgraded.warmupMs).toBe(10000);
+  expect(upgraded).toMatchObject({ restStart: null, restEnd: null });
   const long = savePlaybackSettings(db, parsePlaybackSettings({ ...upgraded, warmupMs: 60000 }));
   expect(readPlaybackSettings(db, defaults).warmupMs).toBe(60000);
   expect(() => parsePlaybackSettings({ ...long, warmupMs: 4999 })).toThrow('between 5 and 60');
@@ -40,4 +41,37 @@ it('upgrades old warmup limits, preserves settings and accepts the admin five-to
     savePlaybackSettings(db, parsePlaybackSettings({ ...long, warmupMs: 5000 })).warmupMs,
   ).toBe(5000);
   expect(readPlaybackSettings(db, defaults).leaguePitchMs).toBe(1500);
+  const withRest = savePlaybackSettings(
+    db,
+    parsePlaybackSettings({
+      ...readPlaybackSettings(db, defaults),
+      restStart: '22:30',
+      restEnd: '05:45',
+    }),
+  );
+  expect(readPlaybackSettings(db, defaults)).toMatchObject({
+    restStart: '22:30',
+    restEnd: '05:45',
+    revision: withRest.revision,
+  });
+});
+
+it('stores an optional pair of rest hours and rejects incomplete or full-day windows', () => {
+  const settings = {
+    revision: 0,
+    leaguePitchMs: 1500,
+    roundPauseMs: 30000,
+    exhibitionPitchMs: 1500,
+    warmupMs: 10000,
+    wrapupMs: 2000,
+    restStart: '22:30',
+    restEnd: '05:45',
+  };
+  expect(parsePlaybackSettings(settings)).toMatchObject({ restStart: '22:30', restEnd: '05:45' });
+  expect(() => parsePlaybackSettings({ ...settings, restEnd: null })).toThrow(
+    'Enter both rest times',
+  );
+  expect(() => parsePlaybackSettings({ ...settings, restEnd: '22:30' })).toThrow(
+    'must be different',
+  );
 });

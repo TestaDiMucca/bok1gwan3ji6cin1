@@ -63,14 +63,9 @@ export function createStatsReader(db: DatabaseSync) {
     db.exec('BEGIN');
     try {
       const progress = db
-        .prepare('SELECT revision,ready FROM stats_progress WHERE singleton=1')
+        .prepare('SELECT ordinary_revision AS revision,ready FROM stats_progress WHERE singleton=1')
         .get()!;
-      const key = JSON.stringify([
-        db.prepare('PRAGMA data_version').get(),
-        db.prepare('SELECT total_changes() AS n').get(),
-        progress.revision,
-        query,
-      ]);
+      const key = JSON.stringify([progress.revision, progress.ready, query]);
       const previous = cache.get(key);
       if (previous) return previous;
       const result = readStats(db, query, Number(progress.revision), Boolean(progress.ready));
@@ -85,13 +80,17 @@ export function createStatsReader(db: DatabaseSync) {
 
 function metadata(db: DatabaseSync): StatsMetadata {
   const leagueRows = db
-    .prepare('SELECT id,name,classification FROM leagues ORDER BY name,id')
+    .prepare(
+      "SELECT id,name,classification FROM leagues WHERE competition_kind='ordinary' ORDER BY name,id",
+    )
     .all() as unknown as Omit<StatsMetadata['leagues'][number], 'currentSlate' | 'seasonCount'>[];
   const seasons = (
     db
       .prepare(
         `SELECT s.id,s.league_id AS leagueId,s.number,coalesce(s.display_name,'Season '||s.number) AS name,
-    s.number=(SELECT max(number) FROM seasons n WHERE n.league_id=s.league_id) AS latest FROM seasons s ORDER BY s.number DESC,s.id`,
+    s.number=(SELECT max(number) FROM seasons n WHERE n.league_id=s.league_id) AS latest
+    FROM seasons s JOIN leagues l ON l.id=s.league_id WHERE l.competition_kind='ordinary'
+    ORDER BY s.number DESC,s.id`,
       )
       .all() as unknown as StatsMetadata['seasons']
   ).map((season) => ({
@@ -116,7 +115,9 @@ function metadata(db: DatabaseSync): StatsMetadata {
   });
   const teams = db
     .prepare(
-      `SELECT t.id,t.name,s.league_id AS leagueId,s.number AS seasonNumber FROM season_clubs c JOIN teams t ON t.id=c.team_id JOIN seasons s ON s.id=c.season_id ORDER BY t.name,t.id`,
+      `SELECT t.id,t.name,s.league_id AS leagueId,s.number AS seasonNumber FROM season_clubs c
+       JOIN teams t ON t.id=c.team_id JOIN seasons s ON s.id=c.season_id
+       JOIN leagues l ON l.id=s.league_id WHERE l.competition_kind='ordinary' ORDER BY t.name,t.id`,
     )
     .all() as unknown as StatsMetadata['teams'];
   return { leagues, seasons, teams };
@@ -198,7 +199,8 @@ function statsSql(query: StatsQuery, seasons: readonly string[]) {
   const cte = `WITH scoped AS (SELECT a.*,${id} AS id,${query.view === 'players' ? 'a.player_id' : 't.name'} AS fallbackName,t.name AS teamName,t.abbreviation,s.league_id AS leagueId,l.name AS leagueName,CASE WHEN s.schedule_published=1 THEN b.logo_id ELSE l.logo_id END AS leagueLogoId,coalesce(b.color,l.color) AS leagueColor,coalesce(b.accent,l.accent) AS leagueAccent,s.number AS seasonNumber,coalesce(s.display_name,'Season '||s.number) AS seasonName,
     coalesce(tg.games,0) AS clubGames FROM ${table} a JOIN seasons s ON s.id=a.season_id JOIN leagues l ON l.id=s.league_id JOIN teams t ON t.id=a.team_id
     LEFT JOIN season_league_branding b ON b.season_id=s.id
-    LEFT JOIN stats_team_totals tg ON tg.season_id=a.season_id AND tg.phase=a.phase AND tg.team_id=a.team_id WHERE ${where}),
+    LEFT JOIN stats_team_totals tg ON tg.season_id=a.season_id AND tg.phase=a.phase AND tg.team_id=a.team_id
+    WHERE ${where} AND l.competition_kind='ordinary'),
     combined AS (SELECT id,min(fallbackName) AS fallbackName, json_group_array(DISTINCT ${affiliation}) AS affiliations,${expressions.join(',')} FROM scoped a WHERE 1=1 ${eligibility} GROUP BY id),
     totals AS (SELECT *,${rateExpressions(query.discipline)} FROM combined)`;
   return { cte, values };

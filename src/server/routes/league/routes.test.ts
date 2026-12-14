@@ -14,6 +14,13 @@ it('serves an empty league, then reads the same roster after setup reruns and ho
   try {
     expect((await app.inject('/api/league')).json()).toBeNull();
     expect((await app.inject('/api/league/schedule')).json()).toBeNull();
+    expect((await app.inject('/api/league/offseason')).json()).toBeNull();
+    expect((await app.inject('/api/league/transactions')).json()).toEqual({
+      entries: [],
+      nextCursor: null,
+    });
+    expect((await app.inject('/api/league/transactions?limit=101')).statusCode).toBe(400);
+    expect((await app.inject('/api/league/transactions?cursor=bad')).statusCode).toBe(400);
     expect((await app.inject('/api/league/teams/north-1')).statusCode).toBe(404);
 
     const database = openLeagueDatabase(directory);

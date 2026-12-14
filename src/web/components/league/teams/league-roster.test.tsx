@@ -1,11 +1,49 @@
 import { MemoryRouter } from 'react-router';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
+import { LeagueScope } from '#hooks/use-league-scope';
+import type { LeagueTeamDetail } from '#models/league/league';
 import type { RosterMoveMetadata, TemporaryEvent } from '#models/temporary-event';
-import { RosterMovement } from './league-roster.tsx';
+import { LeagueRoster, RosterMovement } from './league-roster.tsx';
 import { TooltipScope } from '#components/ui/menu-controls';
 
 vi.mock('#components/portraits/appearance', () => ({ PlayerThumbnail: () => null }));
+
+it('links the primary lineup and rotation to team-filtered hitting and pitching stats', () => {
+  const detail: LeagueTeamDetail = {
+    team: {
+      id: 'north-1',
+      name: 'North',
+      location: 'North',
+      abbreviation: 'NOR',
+      leagueId: 'coastal',
+      seasonNumber: 4,
+    },
+    divisionName: 'North',
+    park: 'North Park',
+    style: 'balanced',
+    lineup: [],
+    rotation: [],
+    bench: [],
+    bullpen: [],
+    nextGames: [],
+    recentResults: [],
+  };
+  const markup = renderToStaticMarkup(
+    <MemoryRouter>
+      <LeagueScope.Provider value="coastal">
+        <LeagueRoster detail={detail} />
+      </LeagueScope.Provider>
+    </MemoryRouter>,
+  );
+  expect(markup).toContain(
+    'href="/stats?league=coastal&amp;timeframe=season&amp;discipline=hitting&amp;season=4&amp;team=north-1"',
+  );
+  expect(markup).toContain(
+    'href="/stats?league=coastal&amp;timeframe=season&amp;discipline=pitching&amp;season=4&amp;team=north-1"',
+  );
+  expect(markup.match(/>Full stats<\/a>/g)).toHaveLength(2);
+});
 
 it('renders an accessible move arrow only in the destination roster section', () => {
   const events: TemporaryEvent[] = [

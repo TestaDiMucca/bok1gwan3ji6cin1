@@ -21,6 +21,8 @@ export interface LeaguePacing {
   readonly now?: () => number;
   readonly bootTime?: number;
   readonly wait?: (ms: number, signal: AbortSignal) => Promise<void>;
+  readonly restStart?: string | null;
+  readonly restEnd?: string | null;
 }
 
 export type SimulationLimit =
@@ -65,6 +67,8 @@ export function startSlateRunner(
     bootTime: pacing.bootTime ?? now(),
     pitchMs: pacing.pitchMs,
     leaguePacing: pacing.leaguePacing,
+    restStart: pacing.restStart,
+    restEnd: pacing.restEnd,
     wait: (ms) =>
       pacing.wait ? pacing.wait(ms, abort.signal) : sleep(ms, undefined, { signal: abort.signal }),
   };

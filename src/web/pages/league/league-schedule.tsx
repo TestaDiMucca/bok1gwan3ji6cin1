@@ -1,6 +1,8 @@
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { leaguePath } from '#api/league-path';
+import { readPublicOffseason } from '#api/league';
+import { OffseasonActivity } from '#components/league/offseason-activity';
 import { LeagueSchedule } from '#components/league/league-schedule';
 import { SeasonSelection } from '#components/league/season-selection';
 import { ReadError } from '#components/league/read-error';
@@ -21,6 +23,7 @@ import {
 import { playoffCopy } from '#copy/en/playoffs';
 import { LeaguePlayoffsContent } from '#pages/playoffs';
 import { LoadingStatus } from '#components/ui/loading-status';
+import { usePollingRead } from '#hooks/use-polling-read';
 
 export type ScheduleRoute = {
   kind: 'schedule';
@@ -332,8 +335,53 @@ function LayoutToggle({
 
 function hotStoveTab(offseason: boolean) {
   return offseason
-    ? [{ id: 'hot-stove' as const, label: copy.hotStove, content: <p>{copy.hotStoveEmpty}</p> }]
+    ? [{ id: 'hot-stove' as const, label: copy.hotStove, content: <HotStoveContent /> }]
     : [];
+}
+
+function HotStoveContent() {
+  const leagueId = useLeagueId();
+  const [query] = useSearchParams();
+  const season = query.get('season') ?? undefined;
+  const read = useCallback(
+    (signal: AbortSignal) => readPublicOffseason(leagueId, signal, season),
+    [leagueId, season],
+  );
+  const { result, retry } = usePollingRead(read, 5000, true);
+  if (result.status === 'loading') return <LoadingStatus>{copy.loadingSchedule}</LoadingStatus>;
+  if (result.status === 'error')
+    return <ReadError message={copy.transactionFailed} retry={retry} />;
+  return (
+    <div className="league-sections">
+      {result.value && (
+        <section className="league-panel" aria-labelledby="hot-stove-progress">
+          <div className="league-panel-heading">
+            <h2 id="hot-stove-progress">{copy.offseasonPhase[result.value.phase]}</h2>
+            <span>{copy.offseasonRound(result.value.round, result.value.rounds)}</span>
+            {result.value.blocked && (
+              <span className="league-status" data-state="failed">
+                {copy.offseasonBlocked}
+              </span>
+            )}
+            {result.value.advancing && !result.value.paused && !result.value.blocked && (
+              <span className="league-status">{copy.offseasonProcessing}</span>
+            )}
+            {result.value.nextDue !== null && (
+              <time dateTime={new Date(result.value.nextDue).toISOString()}>
+                {copy.offseasonNextRound(new Date(result.value.nextDue).toLocaleTimeString())}
+              </time>
+            )}
+            {result.value.paused && (
+              <span className="league-status" data-state="paused">
+                {copy.offseasonPaused}
+              </span>
+            )}
+          </div>
+        </section>
+      )}
+      <OffseasonActivity />
+    </div>
+  );
 }
 
 function playoffTab(active: boolean, paused: boolean) {

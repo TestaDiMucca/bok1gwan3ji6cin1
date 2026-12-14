@@ -187,7 +187,7 @@ export interface LeagueScheduledGame {
 export interface LeagueSlate {
   readonly number: number;
   readonly totalSlates: number;
-  readonly status?: 'scheduled' | 'live' | 'final' | 'break';
+  readonly status?: 'scheduled' | 'live' | 'final' | 'break' | 'resting';
   readonly games: readonly LeagueScheduledGame[];
 }
 
@@ -242,7 +242,7 @@ export interface LeagueGameScore {
 }
 
 export interface LeagueProgress {
-  readonly state: 'scheduled' | 'live' | 'break' | 'complete' | 'paused';
+  readonly state: 'scheduled' | 'live' | 'break' | 'resting' | 'complete' | 'paused';
   readonly slate: number;
   readonly resumeAt?: number;
 }

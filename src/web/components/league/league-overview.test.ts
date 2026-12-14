@@ -49,26 +49,49 @@ function render(value: LeagueOverview) {
   );
 }
 
-it('shows only the current round while an actual game is live, including postseason', () => {
+it('shows the current round before past games while a game is live, including postseason', () => {
   const html = render(league);
   expect(html).toContain('Current round');
-  expect(html).not.toContain('Previous round');
+  expect(html).toContain('Previous round');
   expect(html).not.toContain('Upcoming round');
+  expect(html.indexOf('Current round')).toBeLessThan(html.indexOf('Previous round'));
   expect(
     render({ ...league, season: { ...league.season, phase: 'postseason', mode: 'real-time' } }),
   ).toContain('Current game day');
+});
+
+it('keeps a live current round first when progress metadata is stale', () => {
+  const stale = {
+    ...league,
+    season: { ...league.season, progress: { state: 'paused', slate: 2 } },
+  } as unknown as LeagueOverview;
+  const html = render(stale);
+  expect(html.indexOf('Current round')).toBeLessThan(html.indexOf('Previous round'));
+});
+
+it('keeps a resting round current above past games', () => {
+  const resting = {
+    ...league,
+    upcoming: { ...slate, status: 'resting', games: [] },
+    previous: { ...slate, number: 1, status: 'final' },
+    season: { ...league.season, progress: { state: 'resting', slate: 2 } },
+  } as unknown as LeagueOverview;
+  const html = render(resting);
+  expect(html.indexOf('Current round')).toBeLessThan(html.indexOf('Previous round'));
+  expect(html).toContain('Resting');
 });
 
 it('keeps previous and upcoming sections when no game is playing', () => {
   const final = { ...game, status: { ...game.status, state: 'final' } };
   const pending = {
     ...league,
-    upcoming: { ...slate, games: [final] },
+    upcoming: { ...slate, status: 'scheduled', games: [final] },
   } as unknown as LeagueOverview;
   expect(render(pending)).toContain('Previous round');
   expect(render(pending)).toContain('Upcoming round');
   const paused = {
     ...league,
+    upcoming: { ...slate, status: 'scheduled', games: [final] },
     season: { ...league.season, progress: { state: 'paused', slate: 2 } },
   } as LeagueOverview;
   expect(render(paused)).toContain('Previous round');

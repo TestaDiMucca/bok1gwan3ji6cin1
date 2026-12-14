@@ -26,10 +26,11 @@ export function rollupGame(db: DatabaseSync, gameId: string): boolean {
   if (!db.isTransaction) throw new Error('Statistics rollups require a transaction.');
   const row = db
     .prepare(
-      `SELECT g.season_id,g.away_season_id,g.phase,g.away_team_id,g.home_team_id,
+      `SELECT g.season_id,g.away_season_id,g.phase,g.away_team_id,g.home_team_id,l.competition_kind,
     r.box_score,r.home_runs_by_batter,r.pitching_decisions,r.counts_stats,r.forfeiting_side,run.inputs,run.snapshot
     FROM league_game_results r JOIN scheduled_games g ON g.id=r.game_id
-    JOIN league_game_runs run ON run.game_id=r.game_id WHERE r.game_id=?`,
+    JOIN league_game_runs run ON run.game_id=r.game_id JOIN seasons s ON s.id=g.season_id
+    JOIN leagues l ON l.id=s.league_id WHERE r.game_id=?`,
     )
     .get(gameId);
   if (!row) return false;
@@ -39,7 +40,9 @@ export function rollupGame(db: DatabaseSync, gameId: string): boolean {
   )
     return false;
   if (row.counts_stats) writeGame(db, row, gameId);
-  db.prepare('UPDATE stats_progress SET revision=revision+1 WHERE singleton=1').run();
+  db.prepare(
+    'UPDATE stats_progress SET revision=revision+1,ordinary_revision=ordinary_revision+? WHERE singleton=1',
+  ).run(Number(row.competition_kind === 'ordinary'));
   return true;
 }
 
@@ -51,10 +54,11 @@ export function rollupPitchingMilestones(
   if (!db.isTransaction) throw new Error('Statistics rollups require a transaction.');
   const row = db
     .prepare(
-      `SELECT g.season_id,g.away_season_id,g.phase,g.away_team_id,g.home_team_id,
+      `SELECT g.season_id,g.away_season_id,g.phase,g.away_team_id,g.home_team_id,l.competition_kind,
     r.box_score,r.counts_stats,run.inputs,run.snapshot
     FROM league_game_results r JOIN scheduled_games g ON g.id=r.game_id
-    JOIN league_game_runs run ON run.game_id=r.game_id WHERE r.game_id=?`,
+    JOIN league_game_runs run ON run.game_id=r.game_id JOIN seasons s ON s.id=g.season_id
+    JOIN leagues l ON l.id=s.league_id WHERE r.game_id=?`,
     )
     .get(gameId);
   if (!row) return false;
@@ -90,7 +94,9 @@ export function rollupPitchingMilestones(
       });
     }
   }
-  db.prepare('UPDATE stats_progress SET revision=revision+1 WHERE singleton=1').run();
+  db.prepare(
+    'UPDATE stats_progress SET revision=revision+1,ordinary_revision=ordinary_revision+? WHERE singleton=1',
+  ).run(Number(row.competition_kind === 'ordinary'));
   return true;
 }
 

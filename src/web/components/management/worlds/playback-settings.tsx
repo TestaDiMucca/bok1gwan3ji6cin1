@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useWorldSaveSection } from './world-save.tsx';
 import { FormPanel, ReadStatus, SaveStatus } from '#components/management/forms';
 import { PlaybackDelayField } from '#components/management/playback-delay-field';
+import { RestHoursTimeline } from './rest-hours-timeline.tsx';
 import { adminCopy as copy } from '#copy/en/admin';
 import { useManagementRead, useManagementWrite } from '#hooks/use-management';
 import {
@@ -42,6 +43,8 @@ function PlaybackForm({
   const form = useManagementWrite();
   const ref = useRef<HTMLFormElement>(null);
   const [revision, setRevision] = useState(settings.revision);
+  const [restStart, setRestStart] = useState(settings.restStart ?? '');
+  const [restEnd, setRestEnd] = useState(settings.restEnd ?? '');
 
   async function save(fields: FormData) {
     const pacing = Object.fromEntries(
@@ -49,6 +52,8 @@ function PlaybackForm({
     );
     const response = await form.write<PlaybackSettings>(`${path}/playback`, 'PUT', {
       ...pacing,
+      restStart: fields.get('restStart') || null,
+      restEnd: fields.get('restEnd') || null,
       revision,
     });
     if (response.ok) {
@@ -80,6 +85,25 @@ function PlaybackForm({
       {pacingFields.map((key) => (
         <PlaybackDelayField key={key} field={key} value={settings[key]} />
       ))}
+      <label>
+        {copy.restStart}
+        <input
+          name="restStart"
+          type="time"
+          value={restStart}
+          onChange={(event) => setRestStart(event.currentTarget.value)}
+        />
+      </label>
+      <label>
+        {copy.restEnd}
+        <input
+          name="restEnd"
+          type="time"
+          value={restEnd}
+          onChange={(event) => setRestEnd(event.currentTarget.value)}
+        />
+      </label>
+      <RestHoursTimeline start={restStart} end={restEnd} />
     </FormPanel>
   );
 }

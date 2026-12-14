@@ -13,6 +13,7 @@ import { TeamManagerSection } from '#components/league/teams/team-manager-sectio
 import { TeamGames } from '#components/league/league-schedule';
 import { LeagueTeams } from '#components/league/teams/league-teams';
 import { TeamStatsSection } from '#components/league/teams/team-stats-section';
+import { OffseasonActivity } from '#components/league/offseason-activity';
 import { ReadError } from '#components/league/read-error';
 import { leagueCopy as copy } from '#copy/en/league';
 import { useLeague, useLeagueDirectory, useLeagueTeam } from '#hooks/use-league';
@@ -27,6 +28,7 @@ import { EntityAdminTitle } from '#components/management/entity-admin-menu';
 import { useManagementWrite } from '#hooks/use-management';
 import { managementCopy } from '#copy/en/management';
 import { Notify } from '#components/ui/notify';
+import { TabBlock } from '#components/layout/tab-block';
 
 export type LeagueRoute =
   | { kind: 'overview' }
@@ -267,6 +269,7 @@ export function TeamContent({
   standalone: boolean;
 }) {
   const { result, retry } = useLeagueTeam(teamId);
+  const [selectedTab, setSelectedTab] = useState<'roster' | 'schedule' | 'transactions'>('roster');
   const detail = result.status === 'ready' ? result.value : undefined;
   const name = detail?.team.name;
   const breadcrumbCurrent =
@@ -313,32 +316,52 @@ export function TeamContent({
     );
   }
 
+  const roster = (
+    <div className="league-sections">
+      <LeagueRoster detail={detail} />
+      {detail.manager && <TeamManagerSection manager={detail.manager} />}
+    </div>
+  );
+  const schedule = (
+    <div className="league-sections">
+      {detail.nextGames.length > 0 && (
+        <TeamGames
+          teamId={detail.team.id}
+          games={detail.nextGames}
+          mode={mode}
+          seasonNumber={detail.team.seasonNumber}
+          showSchedule
+        />
+      )}
+      {detail.recentResults.length > 0 && (
+        <TeamGames
+          teamId={detail.team.id}
+          games={detail.recentResults}
+          mode={mode}
+          seasonNumber={detail.team.seasonNumber}
+          showSchedule={detail.nextGames.length === 0}
+          final
+        />
+      )}
+    </div>
+  );
   return (
     <>
       {header}
-      <div className="league-sections">
-        {detail.nextGames.length > 0 && (
-          <TeamGames
-            teamId={detail.team.id}
-            games={detail.nextGames}
-            mode={mode}
-            seasonNumber={detail.team.seasonNumber}
-            showSchedule
-          />
-        )}
-        {detail.recentResults.length > 0 && (
-          <TeamGames
-            teamId={detail.team.id}
-            games={detail.recentResults}
-            mode={mode}
-            seasonNumber={detail.team.seasonNumber}
-            showSchedule={detail.nextGames.length === 0}
-            final
-          />
-        )}
-        <LeagueRoster detail={detail} />
-        {detail.manager && <TeamManagerSection manager={detail.manager} />}
-      </div>
+      <TabBlock
+        label={copy.teamTabs}
+        selected={selectedTab}
+        onSelect={setSelectedTab}
+        tabs={[
+          { id: 'roster', label: copy.roster, content: roster },
+          { id: 'schedule', label: copy.schedule, content: schedule },
+          {
+            id: 'transactions',
+            label: copy.transactionFeed,
+            content: <OffseasonActivity teamId={teamId} />,
+          },
+        ]}
+      />
     </>
   );
 }

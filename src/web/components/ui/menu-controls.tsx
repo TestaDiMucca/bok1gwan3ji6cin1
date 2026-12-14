@@ -52,6 +52,8 @@ export function SiteMenu({
   exhibitionCurrent,
   exhibitionTournamentCurrent,
   manageLabel,
+  signInLabel,
+  signInCurrent,
   current,
   signOutLabel,
   signOut,
@@ -68,6 +70,8 @@ export function SiteMenu({
   exhibitionCurrent?: 'page' | 'location';
   exhibitionTournamentCurrent: boolean;
   manageLabel?: string;
+  signInLabel?: string;
+  signInCurrent?: boolean;
   current: boolean;
   signOutLabel?: string;
   signOut?: () => void;
@@ -156,6 +160,21 @@ export function SiteMenu({
                 >
                   <span aria-hidden="true" />
                   {manageLabel}
+                </Link>
+              </DropdownMenu.Item>
+            </>
+          )}
+          {signInLabel && (
+            <>
+              <DropdownMenu.Separator className="ui-dropdown-separator" />
+              <DropdownMenu.Item asChild>
+                <Link
+                  className="ui-dropdown-item ui-dropdown-link"
+                  to="/sign-in"
+                  aria-current={signInCurrent ? 'page' : undefined}
+                >
+                  <span aria-hidden="true" />
+                  {signInLabel}
                 </Link>
               </DropdownMenu.Item>
             </>

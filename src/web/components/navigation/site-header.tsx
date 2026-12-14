@@ -126,7 +126,9 @@ export function SiteHeader({
               exhibitionTournamentLabel={exhibitionCopy.tournament}
               exhibitionCurrent={exhibition}
               exhibitionTournamentCurrent={pathname === '/exhibition/tournament'}
-              manageLabel={managementCopy.manage}
+              manageLabel={session ? managementCopy.manage : undefined}
+              signInLabel={session ? undefined : managementCopy.signIn}
+              signInCurrent={pathname === '/sign-in'}
               current={managing}
               pending={form.pending}
               signOutLabel={managementCopy.signOut}

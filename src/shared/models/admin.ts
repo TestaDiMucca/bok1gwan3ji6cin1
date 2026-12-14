@@ -8,7 +8,11 @@ export const playbackLimits = {
 } as const;
 
 export type PlaybackPacing = Readonly<Record<keyof typeof playbackLimits, number>>;
-export type PlaybackSettings = PlaybackPacing & { readonly revision: number };
+export type PlaybackSettings = PlaybackPacing & {
+  readonly restStart: string | null;
+  readonly restEnd: string | null;
+  readonly revision: number;
+};
 
 export const leaguePlaybackFields = ['leaguePitchMs', 'roundPauseMs'] as const;
 export type LeaguePlaybackPacing = Readonly<Record<(typeof leaguePlaybackFields)[number], number>>;

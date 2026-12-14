@@ -11,7 +11,10 @@ export function careerSummaryCredits(db: DatabaseSync, playerId: string) {
   >();
   const rows = db
     .prepare(
-      'SELECT season_id,team_id,phase,batting,pitching,batting_missing,pitching_missing FROM stats_player_totals WHERE player_id=?',
+      `SELECT p.season_id,p.team_id,p.phase,p.batting,p.pitching,p.batting_missing,p.pitching_missing
+       FROM stats_player_totals p JOIN seasons s ON s.id=p.season_id
+       JOIN leagues l ON l.id=s.league_id AND l.competition_kind='ordinary'
+       WHERE p.player_id=?`,
     )
     .all(playerId);
   for (const row of rows) {

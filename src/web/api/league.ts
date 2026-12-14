@@ -20,6 +20,7 @@ import type {
 } from '#models/league/league-stats';
 import type { PlayoffBracket } from '#models/league/playoffs';
 import { leagueApiPath } from './league-path.ts';
+import type { PublicOffseasonProgress, PublicTransactionPage } from '#models/offseason';
 
 async function read<T>(path: string, signal: AbortSignal, season?: string): Promise<T | null> {
   const response = await worldFetch(
@@ -61,6 +62,28 @@ export function readLeagueTeam(
   season?: string,
 ): Promise<LeagueTeamDetail | null> {
   return read(leagueApiPath(leagueId, `/teams/${encodeURIComponent(teamId)}`), signal, season);
+}
+
+export function readPublicOffseason(
+  leagueId: string | undefined,
+  signal: AbortSignal,
+  season?: string,
+) {
+  return read<PublicOffseasonProgress>(leagueApiPath(leagueId, '/offseason'), signal, season);
+}
+
+export function readPublicTransactions(
+  leagueId: string | undefined,
+  signal: AbortSignal,
+  options: { teamId?: string; cursor?: string; season?: string } = {},
+) {
+  const query = new URLSearchParams({ limit: '25' });
+  if (options.cursor) query.set('cursor', options.cursor);
+  if (options.season) query.set('season', options.season);
+  const suffix = options.teamId
+    ? `/teams/${encodeURIComponent(options.teamId)}/transactions`
+    : '/transactions';
+  return read<PublicTransactionPage>(leagueApiPath(leagueId, `${suffix}?${query}`), signal);
 }
 
 export function readLeagueSchedule(

@@ -11,6 +11,7 @@ import { Link } from 'react-router';
 import { exhibitionCopy } from '#copy/en/exhibition';
 import { portraitCopy } from '#copy/en/portraits';
 import { Notify } from '#components/ui/notify';
+import { offseasonSimulatorCopy } from '#copy/en/offseason-simulator/copy';
 
 const path = '/api/manage/admin';
 type MaintenanceAction = keyof typeof copy.actions;
@@ -44,6 +45,11 @@ export function WorldMaintenance() {
           >
             <h2 id="admin-other-tools-title">{copy.otherTools}</h2>
             <ul className="management-list">
+              {import.meta.env.DEV && (
+                <li>
+                  <Link to="/manage/offseason-simulator">{offseasonSimulatorCopy.title}</Link>
+                </li>
+              )}
               <li>
                 <Link to="/exhibition/scenarios">{exhibitionCopy.playScenarios}</Link>
               </li>

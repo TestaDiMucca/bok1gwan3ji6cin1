@@ -30,6 +30,9 @@ import {
 import { startSlateRunner, type LeaguePacing } from './slate-runner.ts';
 import { recordPlaybackPause, resumePlaybackTiming } from './world-pause-timing.ts';
 import { resetCurrentSeasonsAndReplay } from '#server/management/world/world-maintenance';
+import { runDefaultFarmProvisioningBatch } from '#server/farms/provisioning/default-farms';
+import { startFarmDailyRunner } from '#server/farms/daily/runner';
+import { applyFarmDailyWrite, type FarmDailyWrite } from '#server/farms/daily/repository';
 
 export function createHostPlayback(
   database: DatabaseSync,
@@ -57,21 +60,26 @@ export function createHostPlayback(
   let checkpointRecovery: Promise<void> | undefined;
   const writer = directory ? createWriteQueue(resolve(directory, 'world.sqlite')) : undefined;
   const initialize: ScrubWrite = { kind: 'initialize', now: now(), timeZone: hostTimeZone() };
+  const farmTimeZone = hostTimeZone();
+  const initializeFarm: FarmDailyWrite = { kind: 'initialize', now: now(), timeZone: farmTimeZone };
   const completedSeasons = pendingContractSeasons(database);
   const scrubReady = writer
     ? writer.write([
         { scrub: initialize },
+        { farmDaily: initializeFarm },
         { offseason: { kind: 'world-pause', paused: initialPaused, now: now() } },
         ...completedSeasons.map((contractSeasonId) => ({ contractSeasonId, now: now() })),
       ])
     : Promise.resolve(
         inTransaction(database, () => {
           applyScrubWrite(database, initialize);
+          applyFarmDailyWrite(database, initializeFarm);
           applyOffseasonWrite(database, { kind: 'world-pause', paused: initialPaused, now: now() });
           for (const id of completedSeasons) creditCompletedContracts(database, id);
         }),
       );
   let scrub: ReturnType<typeof startScrubRunner> | undefined;
+  let farm: ReturnType<typeof startFarmDailyRunner> | undefined;
   let market: ReturnType<typeof startOffseasonRunner> | undefined;
   if (maintenanceMode)
     onInfo(
@@ -98,7 +106,24 @@ export function createHostPlayback(
       );
     }
   }
-  void scrubReady.then(startScrub).catch(onError);
+  function startFarm() {
+    if (!writer || maintenanceMode || paused || closed || busy || farm) return;
+    const timeZone = hostTimeZone();
+    farm = startFarmDailyRunner(
+      database,
+      writer,
+      { now, wait: pacing?.wait },
+      timeZone,
+      onError,
+      onInfo,
+    );
+  }
+  void scrubReady
+    .then(() => {
+      startScrub();
+      startFarm();
+    })
+    .catch(onError);
 
   function start() {
     if (!directory || !pacing || maintenanceMode || paused || closed) return undefined;
@@ -110,6 +135,8 @@ export function createHostPlayback(
         bootTime: now(),
         pitchMs: settings.leaguePitchMs,
         slatePauseMs: settings.roundPauseMs,
+        restStart: settings.restStart,
+        restEnd: settings.restEnd,
         leaguePacing: (id) => effectiveLeaguePlayback(database, id, settings),
       },
       onError,
@@ -146,9 +173,14 @@ export function createHostPlayback(
     scrub = undefined;
     const currentMarket = market;
     market = undefined;
-    stopping = Promise.all([current?.close(), currentScrub?.close(), currentMarket?.close()]).then(
-      () => {},
-    );
+    const currentFarm = farm;
+    farm = undefined;
+    stopping = Promise.all([
+      current?.close(),
+      currentScrub?.close(),
+      currentMarket?.close(),
+      currentFarm?.close(),
+    ]).then(() => {});
     try {
       await stopping;
     } finally {
@@ -171,6 +203,7 @@ export function createHostPlayback(
       runner = start();
       busy = false;
       startScrub();
+      startFarm();
     }
   }
 
@@ -199,6 +232,7 @@ export function createHostPlayback(
     try {
       runner = start();
       startScrub();
+      startFarm();
     } catch (error) {
       paused = true;
       throw error;
@@ -244,6 +278,17 @@ export function createHostPlayback(
       if (writer) await writer.write([{ scrub: write }]);
       else inTransaction(database, () => applyScrubWrite(database, write));
     },
+    writeFarmProvisioning: async () => {
+      await scrubReady;
+      if (writer) await writer.write([{ farmProvisioning: { now: now() } }]);
+      else inTransaction(database, () => runDefaultFarmProvisioningBatch(database, now()));
+    },
+    writeFarmDaily: async (command: FarmDailyWrite) => {
+      await scrubReady;
+      if (writer) await writer.write([{ farmDaily: command }]);
+      else inTransaction(database, () => applyFarmDailyWrite(database, command));
+    },
+    farmDailyFailed: () => farm?.failed() ?? false,
     settings: (): PlaybackSettings => settings,
     busy: () => busy,
     paused: () => paused,

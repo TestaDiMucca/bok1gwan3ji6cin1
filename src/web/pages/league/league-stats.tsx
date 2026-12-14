@@ -18,6 +18,8 @@ import { useLeagueId } from '#hooks/use-league-scope';
 import type { LeagueDivision, LeagueOverview } from '#models/league/league';
 import { LoadingStatus } from '#components/ui/loading-status';
 import { EntityAdminTitle } from '#components/management/entity-admin-menu';
+import { fullStatsHref } from '#components/statistics/links';
+export { fullStatsHref } from '#components/statistics/links';
 
 export function StandingsContent({ switchingSeason }: { switchingSeason: boolean }) {
   const { result, retry } = useStandings();
@@ -153,22 +155,6 @@ export function LeadersContent({
       />
     </>
   );
-}
-
-export function fullStatsHref(
-  leagueId: string | undefined,
-  season: string | null,
-  discipline: 'batting' | 'pitching',
-  scope: 'players' | 'teams' = 'players',
-) {
-  const query = new URLSearchParams({
-    league: leagueId ?? 'continental',
-    timeframe: 'season',
-    discipline: discipline === 'pitching' ? 'pitching' : 'hitting',
-  });
-  if (scope === 'teams') query.set('view', 'teams');
-  if (season) query.set('season', season);
-  return `/stats?${query}`;
 }
 
 export function PlayerContent({

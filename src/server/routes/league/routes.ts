@@ -20,7 +20,11 @@ import {
   seasonLabels,
   seasonNumbers,
 } from '#server/league/repository';
-import { readGameUpdate } from '#server/league/history/game-checkpoints';
+import { readGameUpdate, readStoredGame } from '#server/league/history/game-checkpoints';
+import type { FrozenGame } from '#server/games/playback';
+import type { GameEvent } from '#models/game-result';
+import { adminGameModifiers } from '#server/games/admin-modifiers';
+import { canViewAdminGameDetails } from '#server/routes/management/auth';
 import {
   readSchedulePage,
   readScheduleCalendar,
@@ -40,6 +44,11 @@ import type { LeagueRules } from '#models/league/league';
 import { seasonPlayoffFormat } from '#simulation/league/season-format';
 import { createLeaderboardReader } from '#server/league/stats/leaderboard-reader';
 import { displayLeagueGame } from '#server/league/history/game-display';
+import {
+  parseTransactionCursor,
+  readPublicOffseasonProgress,
+  readPublicTransactions,
+} from '#server/offseason/public-read';
 
 interface LeagueParams {
   leagueId?: string;
@@ -58,6 +67,10 @@ interface ScheduleQuery extends SeasonQuery {
   page?: string;
   team?: string;
   view?: ScheduleView;
+}
+interface TransactionQuery extends SeasonQuery {
+  cursor?: string;
+  limit?: string;
 }
 
 export function registerLeague(
@@ -145,6 +158,49 @@ function registerLeagueScope(
       );
       if (!team) return reply.code(404).send({ error: 'team-not-found' });
       return reply.header('cache-control', 'no-store').send(team);
+    },
+  );
+  app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(
+    `${path}/offseason`,
+    ({ params, query }, reply) => {
+      const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
+      if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
+      return reply
+        .header('cache-control', 'no-store')
+        .send(season ? readPublicOffseasonProgress(database, season.id) : null);
+    },
+  );
+  app.get<{ Params: LeagueParams; Querystring: TransactionQuery }>(
+    `${path}/transactions`,
+    ({ params, query }, reply) => {
+      const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
+      if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
+      const cursor = parseTransactionCursor(query.cursor);
+      const limit = query.limit === undefined ? 25 : Number(query.limit);
+      if ((query.cursor && !cursor) || !Number.isSafeInteger(limit) || limit < 1 || limit > 100)
+        return reply.code(400).send({ error: 'Choose a valid transaction page.' });
+      return reply
+        .header('cache-control', 'no-store')
+        .send(readPublicTransactions(database, { leagueId: season?.leagueId, cursor, limit }));
+    },
+  );
+  app.get<{ Params: MemberParams; Querystring: TransactionQuery }>(
+    `${path}/teams/:id/transactions`,
+    ({ params, query }, reply) => {
+      const cursor = parseTransactionCursor(query.cursor);
+      const limit = query.limit === undefined ? 25 : Number(query.limit);
+      const team = database
+        .prepare(
+          `SELECT t.id FROM teams t JOIN divisions d ON d.id=t.division_id
+           JOIN leagues l ON l.id=d.league_id WHERE t.id=? AND (? IS NULL OR l.id=?)`,
+        )
+        .get(params.id, params.leagueId ?? null, params.leagueId ?? null);
+      if (!team) return reply.code(404).send({ error: 'team-not-found' });
+      if ((query.cursor && !cursor) || !Number.isSafeInteger(limit) || limit < 1 || limit > 100)
+        return reply.code(400).send({ error: 'Choose a valid transaction page.' });
+      return reply
+        .header('cache-control', 'no-store')
+        .send(readPublicTransactions(database, { teamId: params.id, cursor, limit }));
     },
   );
   registerSchedule(app, database, path, reads.now);
@@ -275,7 +331,8 @@ function registerLeagueScope(
   );
   app.get<{ Params: MemberParams; Querystring: { after?: string } }>(
     `${path}/games/:id`,
-    ({ params, query }, reply) => {
+    (request, reply) => {
+      const { params, query } = request;
       const after = query.after === undefined ? undefined : Number(query.after);
       if (
         after !== undefined &&
@@ -289,13 +346,34 @@ function registerLeagueScope(
       const view = update
         ? displayGameUpdate(database, params.id, update, reads.boxSeason)
         : { snapshot: null, cursor: 0, events: [] };
+      const adminModifiers = canViewAdminGameDetails(database, request)
+        ? storedAdminModifiers(database, params.id)
+        : undefined;
       return reply.header('cache-control', 'no-store').send({
         ...view,
+        ...(adminModifiers && { adminModifiers }),
         ...context,
         fieldInactiveDelayMs: reads.fieldDelayMs(params.leagueId ?? 'continental'),
       });
     },
   );
+}
+
+function storedAdminModifiers(database: DatabaseSync, id: string) {
+  const stored = readStoredGame(database, id);
+  if (!stored) return undefined;
+  try {
+    const game = JSON.parse(stored.inputs) as FrozenGame;
+    const events = database
+      .prepare('SELECT event FROM league_game_events WHERE game_id = ? ORDER BY sequence')
+      .all(id) as { event: string }[];
+    return adminGameModifiers(
+      game.fixture,
+      events.map(({ event }) => JSON.parse(event) as GameEvent),
+    );
+  } catch {
+    return undefined;
+  }
 }
 
 function displayGameUpdate(

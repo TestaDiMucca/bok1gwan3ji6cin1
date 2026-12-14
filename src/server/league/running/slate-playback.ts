@@ -23,6 +23,7 @@ import { pruneHistoryWrites } from '#server/league/history/history-retention';
 import { notableGameWrites } from '#server/league/history/notable-writes';
 import { createLeaguePlayback } from './league-playback.ts';
 import { type StoredSeason } from '#server/league/repository';
+import { restingUntil } from '#server/league/rest-hours';
 
 interface FixtureRow {
   id: string;
@@ -63,6 +64,8 @@ export interface SlateRuntime {
   acceleratedBatchSize?: number;
   bootTime: number;
   fastForward?: { readonly throughTime?: number };
+  restStart?: string | null;
+  restEnd?: string | null;
 }
 
 export async function playCalendarSlate(
@@ -97,8 +100,22 @@ export async function playCalendarSlate(
   let active: CurrentGame[] = [];
   while (!signal.aborted && (pending.length || active.length)) {
     const time = now();
-    const due = fastForward ? pending : pending.filter((game) => dueAt(game) <= time);
-    pending = fastForward ? [] : pending.filter((game) => dueAt(game) > time);
+    const restEnd = fastForward
+      ? undefined
+      : restingUntil(time, runtime.restStart ?? null, runtime.restEnd ?? null);
+    const due = fastForward
+      ? pending
+      : pending.filter(
+          (game) =>
+            dueAt(game) <= time &&
+            !(
+              restEnd !== undefined &&
+              game.status === null &&
+              bySeason.get(game.seasonId)?.mode === 'constant'
+            ),
+        );
+    const dueIds = new Set(due.map(({ id }) => id));
+    pending = pending.filter((game) => !dueIds.has(game.id));
     active.push(...(await openGames(runtime, bySeason, due, slate, time, startDelays)));
 
     const writes = active.flatMap((game) => {
@@ -112,8 +129,18 @@ export async function playCalendarSlate(
     active = remaining;
 
     if (pending.length || active.length) {
-      const next = Math.min(...pending.map(dueAt), ...active.map(({ nextPitch }) => nextPitch));
-      await wait(Math.min(500, Math.max(0, next - now())));
+      const next = Math.min(
+        ...pending.map((game) =>
+          restEnd !== undefined &&
+          game.status === null &&
+          bySeason.get(game.seasonId)?.mode === 'constant'
+            ? Math.max(dueAt(game), restEnd)
+            : dueAt(game),
+        ),
+        ...active.map(({ nextPitch }) => nextPitch),
+      );
+      const delay = Math.max(0, next - now());
+      await wait(active.length ? Math.min(500, delay) : delay);
     }
   }
   return !signal.aborted && !deferred;
@@ -165,6 +192,10 @@ async function openGames(
       runtime.leaguePacing?.(leagueId).leaguePitchMs ?? pitchMs,
     ]),
   );
+  const decisionWrites = fixtures
+    .filter(({ status }) => status === null)
+    .map(({ id }) => ({ farmDecision: { sourceGameId: id, now, phase: 'prepare' as const } }));
+  if (decisionWrites.length) await writer.write(decisionWrites);
   const prepared = fixtures.map((fixture) => {
     const stored = readStoredGame(database, fixture.id);
     const frozen = stored
@@ -224,6 +255,7 @@ async function openGames(
             },
             ...notableGameWrites(game.id, game.playback.notablePlays()!),
             ...game.playback.reviewWrites(game.id),
+            { farmDecision: { sourceGameId: game.id, now } },
           ]
         : [...strategyPreparationWrites(frozen), insert];
     });
@@ -283,6 +315,7 @@ function advanceDueGame(
         game.playback.situationalStats(),
       ),
       ...game.playback.reviewWrites(game.id),
+      { farmDecision: { sourceGameId: game.id, now } },
       {
         sql: 'UPDATE league_game_runs SET stage=NULL,stage_until=NULL WHERE game_id=?',
         values: [game.id],
@@ -345,6 +378,7 @@ function advanceDueGame(
       game.playback.situationalStats(),
     ),
     ...(game.closed ? game.playback.reviewWrites(game.id) : []),
+    ...(game.closed ? [{ farmDecision: { sourceGameId: game.id, now } }] : []),
   ];
 }
 

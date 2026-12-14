@@ -337,10 +337,14 @@ export function TeamGames({
           return (
             <li key={id}>
               <Link
-                to={leaguePath(
-                  leagueId,
-                  `/schedule?slate=${slate}&team=${encodeURIComponent(teamId)}#slate-${slate}`,
-                )}
+                to={
+                  final
+                    ? leaguePath(leagueId, `/games/${encodeURIComponent(id)}`)
+                    : leaguePath(
+                        leagueId,
+                        `/schedule?slate=${slate}&team=${encodeURIComponent(teamId)}#slate-${slate}`,
+                      )
+                }
               >
                 {copy.slate(mode, slate)}
               </Link>

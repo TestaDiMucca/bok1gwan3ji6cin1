@@ -25,6 +25,15 @@ it('moves a pending season and simulates only games through the fixed cutoff, in
     const first = Number(
       db.prepare('SELECT min(scheduled_at) AS start FROM scheduled_games').get()?.start,
     );
+    const minute = new Date(first).getUTCHours() * 60 + new Date(first).getUTCMinutes();
+    const restStart = (minute + 1439) % 1440;
+    const restEnd = (minute + 1) % 1440;
+    db.prepare(
+      'INSERT INTO playback_settings(id,league_pitch_ms,round_pause_ms,exhibition_pitch_ms,warmup_ms,wrapup_ms,rest_start_minute,rest_end_minute,revision) VALUES(1,1500,30000,1500,10000,2000,?,?,1)',
+    ).run(restStart, restEnd);
+    expect(
+      db.prepare('SELECT rest_start_minute,rest_end_minute FROM playback_settings').get(),
+    ).toEqual({ rest_start_minute: restStart, rest_end_minute: restEnd });
     expect(first).toBeGreaterThan(firstDay);
     const advance = (instant: number) =>
       fastForwardLeague(db, join(directory, 'world.sqlite'), {

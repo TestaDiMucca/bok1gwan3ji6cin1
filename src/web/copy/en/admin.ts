@@ -8,7 +8,12 @@ export const adminCopy = {
   updatedClubColors: (count: number) => `Regenerated colors for ${count} clubs.`,
   playback: 'Playback settings',
   playbackHelp:
-    'Delays are in seconds. Warmup defaults to 10 seconds and allows 5–60 seconds. Other fields show their limits. An existing round break ends at its scheduled time.',
+    'Delays are in seconds. Warmup defaults to 10 seconds and allows 5–60 seconds. Other fields show their limits. Rest hours use UTC and apply to constant-play leagues.',
+  restStart: 'Rest starts (UTC)',
+  restEnd: 'Rest ends (UTC)',
+  restTimeline: 'Daily rest window · UTC',
+  restTimelineRange: (start: string, end: string) => `Rest hours from ${start} to ${end} UTC`,
+  restTimelineEmpty: 'No rest window configured.',
   leaguePlayback: 'League playback overrides',
   playbackLeague: 'League to configure',
   noPlaybackLeagues: 'Create a league to configure its playback.',

@@ -7,7 +7,10 @@ import type { ExhibitionUpdate } from '#models/exhibition';
 import type { DivisionStandings, PlayerSeasonStats } from '#models/league/league-stats';
 import { buildApp } from '#server/app';
 import type { FrozenGame } from '#server/games/playback';
-import { saveLeaguePlaybackSettings } from '#server/management/playback-settings';
+import {
+  saveLeaguePlaybackSettings,
+  savePlaybackSettings,
+} from '#server/management/playback-settings';
 import { openLeagueDatabase } from '#server/storage/database';
 import { simulateGame } from '#simulation/game';
 import { readClock } from '#server/league/clock-repository';
@@ -62,6 +65,46 @@ it('paces each league independently and uses the global default for an unset ove
     expect(cursor('coastal')).toBe(1);
     time += 40_000;
     await expect.poll(() => cursor('coastal')).toBe(2);
+  } finally {
+    await app.close();
+    database.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it('holds new constant-play games until the configured rest window ends', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'baseball-league-rest-'));
+  using database = openLeagueDatabase(directory);
+  initializeLeague(database, { seed: 85, preset: 'short', mode: 'constant' });
+  savePlaybackSettings(database, {
+    leaguePitchMs: 1000,
+    roundPauseMs: 1000,
+    exhibitionPitchMs: 1000,
+    warmupMs: 5000,
+    wrapupMs: 2000,
+    restStart: '00:00',
+    restEnd: '06:00',
+    revision: 0,
+  });
+  database.prepare('UPDATE scheduled_games SET scheduled_at=0 WHERE slate=1').run();
+  let time = Date.UTC(2026, 11, 14, 2);
+  const app = buildApp({
+    dataDirectory: directory,
+    leaguePacing: {
+      pitchMs: 1000,
+      slatePauseMs: 1000,
+      now: () => time,
+      wait: (_, signal) => sleep(5, undefined, { signal }),
+    },
+  });
+  try {
+    await app.ready();
+    await sleep(50);
+    expect(readStoredGame(database, 'continental-1-regular-1-1')).toBeUndefined();
+    time = Date.UTC(2026, 11, 14, 6);
+    await expect
+      .poll(() => readStoredGame(database, 'continental-1-regular-1-1'), { timeout: 2500 })
+      .toBeDefined();
   } finally {
     await app.close();
     database.close();

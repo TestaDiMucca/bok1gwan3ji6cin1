@@ -77,67 +77,79 @@ export function LeagueHome({ league }: { league: LeagueOverview }) {
 function OverviewSlates({ league }: { league: LeagueOverview }) {
   const leagueId = useLeagueId();
   const { previous, upcoming, season } = league;
-  const currentLive =
-    season.progress?.state === 'live' &&
+  const currentSlate =
+    upcoming?.status === 'live' ||
+    upcoming?.status === 'resting' ||
     upcoming?.games.some(
       (game) => game.status?.state === 'live' || game.status?.state === 'warming',
     );
   return (
     <>
-      {previous && !currentLive && (
-        <section className="league-panel" aria-labelledby="league-previous-title">
-          <div className="league-panel-heading">
-            <div>
-              <h2 id="league-previous-title">{copy.previousSlate(season.mode)}</h2>
-              <p className="league-slate-count">
-                {copy.slateOf(season.mode, previous.number, previous.totalSlates)}
-              </p>
-            </div>
-            <Link
-              to={leaguePath(
-                leagueId,
-                `/schedule?slate=${previous.number}#slate-${previous.number}`,
-              )}
-            >
-              {copy.viewSchedule}
-            </Link>
-          </div>
-          <SlateGames games={previous.games} paused={season.progress?.state === 'paused'} />
-        </section>
+      {upcoming && currentSlate && (
+        <OverviewSlate
+          leagueId={leagueId}
+          slate={upcoming}
+          title={copy.currentSlateTitle(season.mode)}
+          mode={season.mode}
+          paused={season.progress?.state === 'paused'}
+        />
       )}
-
-      {upcoming && (currentLive || season.phase !== 'postseason') && (
-        <section className="league-panel" aria-labelledby="league-upcoming-title">
-          <div className="league-panel-heading">
-            <div>
-              <h2 id="league-upcoming-title">
-                {currentLive
-                  ? copy.currentSlateTitle(season.mode)
-                  : copy.upcomingSlate(season.mode)}
-              </h2>
-              <p className="league-slate-count">
-                {copy.slateOf(season.mode, upcoming.number, upcoming.totalSlates)}
-                {upcoming.status && upcoming.status !== 'live' && (
-                  <>
-                    {' '}
-                    · <LeagueStatus state={upcoming.status} />
-                  </>
-                )}
-              </p>
-            </div>
-            <Link
-              to={leaguePath(
-                leagueId,
-                `/schedule?slate=${upcoming.number}#slate-${upcoming.number}`,
-              )}
-            >
-              {copy.viewSchedule}
-            </Link>
-          </div>
-          <SlateGames games={upcoming.games} paused={season.progress?.state === 'paused'} />
-        </section>
+      {previous && (
+        <OverviewSlate
+          leagueId={leagueId}
+          slate={previous}
+          title={copy.previousSlate(season.mode)}
+          mode={season.mode}
+          paused={season.progress?.state === 'paused'}
+        />
+      )}
+      {upcoming && !currentSlate && season.phase !== 'postseason' && (
+        <OverviewSlate
+          leagueId={leagueId}
+          slate={upcoming}
+          title={copy.upcomingSlate(season.mode)}
+          mode={season.mode}
+          paused={season.progress?.state === 'paused'}
+        />
       )}
     </>
+  );
+}
+
+function OverviewSlate({
+  leagueId,
+  slate,
+  title,
+  mode,
+  paused,
+}: {
+  leagueId?: string;
+  slate: NonNullable<LeagueOverview['upcoming']>;
+  title: string;
+  mode: LeagueOverview['season']['mode'];
+  paused: boolean;
+}) {
+  return (
+    <section className="league-panel" aria-label={title}>
+      <div className="league-panel-heading">
+        <div>
+          <h2>{title}</h2>
+          <p className="league-slate-count">
+            {copy.slateOf(mode, slate.number, slate.totalSlates)}
+            {slate.status && slate.status !== 'live' && (
+              <>
+                {' '}
+                · <LeagueStatus state={slate.status} />
+              </>
+            )}
+          </p>
+        </div>
+        <Link to={leaguePath(leagueId, `/schedule?slate=${slate.number}#slate-${slate.number}`)}>
+          {copy.viewSchedule}
+        </Link>
+      </div>
+      <SlateGames games={slate.games} paused={paused} />
+    </section>
   );
 }
 

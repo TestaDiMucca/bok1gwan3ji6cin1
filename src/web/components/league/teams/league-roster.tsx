@@ -1,4 +1,5 @@
 import { PlayerThumbnail } from '#components/portraits/appearance';
+import { Link } from 'react-router';
 import { leagueCopy as copy } from '#copy/en/league';
 import type {
   LeagueBatter,
@@ -12,6 +13,8 @@ import { BatterRosterStats, PitcherRosterStats } from './roster-stats.tsx';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { FieldTooltip, TooltipScope } from '#components/ui/menu-controls';
 import type { RosterMoveMetadata, RosterSection, TemporaryEvent } from '#models/temporary-event';
+import { useLeagueId } from '#hooks/use-league-scope';
+import { fullStatsHref } from '#components/statistics/links';
 
 export function LeagueRoster({ detail }: { detail: LeagueTeamDetail }) {
   return (
@@ -98,7 +101,12 @@ function PositionPlayers({
 }) {
   return (
     <section className="league-panel league-roster" aria-labelledby={id}>
-      <h3 id={id}>{title}</h3>
+      <RosterHeading
+        id={id}
+        title={title}
+        identity={identity}
+        discipline={section === 'lineup' ? 'batting' : undefined}
+      />
       <table aria-labelledby={id}>
         <thead>
           <tr>
@@ -160,7 +168,12 @@ function Pitchers({
 }) {
   return (
     <section className="league-panel league-roster" aria-labelledby={id}>
-      <h3 id={id}>{title}</h3>
+      <RosterHeading
+        id={id}
+        title={title}
+        identity={identity}
+        discipline={section === 'rotation' ? 'pitching' : undefined}
+      />
       <table aria-labelledby={id}>
         <thead>
           <tr>
@@ -193,6 +206,39 @@ function Pitchers({
         </tbody>
       </table>
     </section>
+  );
+}
+
+function RosterHeading({
+  id,
+  title,
+  identity,
+  discipline,
+}: {
+  id: string;
+  title: string;
+  identity: LeagueTeamSummary;
+  discipline?: 'batting' | 'pitching';
+}) {
+  const leagueId = useLeagueId();
+  return (
+    <div className="league-panel-heading">
+      <h3 id={id}>{title}</h3>
+      {discipline && (
+        <Link
+          className="league-action team-schedule-link"
+          to={fullStatsHref(
+            leagueId ?? identity.leagueId,
+            identity.seasonNumber ? String(identity.seasonNumber) : null,
+            discipline,
+            'players',
+            identity.id,
+          )}
+        >
+          {copy.fullStats}
+        </Link>
+      )}
+    </div>
   );
 }
 
