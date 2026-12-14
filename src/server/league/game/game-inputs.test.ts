@@ -6,6 +6,8 @@ import { simulateGame } from '#simulation/game';
 import { randomFor } from '#helpers/generation/selection';
 import { chooseGameModifier } from '#simulation/differentiation/game-modifiers';
 import { leagueGameInputs } from './game-inputs.ts';
+import { startingCard } from './starting-card.ts';
+import type { StaffTuning } from '#simulation/models/manager-policy';
 
 const league = generateLeague({ seed: 2019, preset: 'short' });
 const [away, home] = league.rosters;
@@ -18,6 +20,56 @@ const leagueGame = {
   engine: 4,
   rules: { ...league.season.rules, designatedHitter: false },
 } as const;
+
+it.each([true, false])(
+  'fits trained secondary coverage after a roster assignment (DH=%s)',
+  (dh) => {
+    const catcher = away.lineup.find(({ position }) => position === 'C')!;
+    const replacement = {
+      ...catcher,
+      position: 'SS' as const,
+      secondaryPositions: ['C' as const],
+      trainedPositions: ['SS' as const, 'C' as const],
+    };
+    const roster = {
+      ...away,
+      lineup: away.lineup.map((player) => (player.id === catcher.id ? replacement : player)),
+    };
+    const card = startingCard(roster, 0, dh, new Map());
+    expect(card.lineup).toHaveLength(9);
+    expect(card.lineup.find(({ id }) => id === replacement.id)?.position).toBe('C');
+    expect(new Set(card.lineup.map(({ position }) => position)).size).toBe(9);
+    expect(replacement.position).toBe('SS');
+  },
+);
+
+it('fits eight non-DH slots and rejects missing trained coverage', () => {
+  const lineup = away.lineup.filter(({ position }) => position !== 'DH');
+  const catcher = lineup.find(({ position }) => position === 'C')!;
+  const replacement = {
+    ...catcher,
+    position: 'SS' as const,
+    trainedPositions: ['SS' as const, 'C' as const],
+  };
+  const roster = {
+    ...away,
+    bench: [],
+    lineup: lineup.map((player) => (player.id === catcher.id ? replacement : player)),
+  };
+  expect(
+    startingCard(roster, 0, false, new Map()).lineup.find(({ id }) => id === replacement.id)
+      ?.position,
+  ).toBe('C');
+  const ineligible = {
+    ...roster,
+    lineup: roster.lineup.map((player) =>
+      player.id === replacement.id
+        ? { ...player, trainedPositions: ['SS' as const], secondaryPositions: [] }
+        : player,
+    ),
+  };
+  expect(() => startingCard(ineligible, 0, false, new Map())).toThrow(/eligible starting lineup/);
+});
 
 it('selects and freezes a rare modifier only for eligible new games', () => {
   const seed = Array.from({ length: 100 }, (_, value) => value).find(
@@ -152,6 +204,23 @@ it('freezes a qualified reserve at catcher and skips an injured rotation slot in
   expect(club.lineup[8].id).toBe(club.startingPitcher.id);
   expect(JSON.stringify(club)).not.toContain(injuredStarter.id);
   expect(club.available?.bench.some(({ id }) => id === catcher.id)).toBe(false);
+});
+
+it('freezes the profile ground-ball tendency for an emergency position-player starter', () => {
+  const injuredList = [...away.rotation, ...away.bullpen].map((player) => ({
+    ...player,
+    gamesRemaining: 2,
+  }));
+  const input = leagueGameInputs({
+    ...leagueGame,
+    engine: 7,
+    tuningProfile: 'standard-v16',
+    away: { ...leagueGame.away, roster: { ...away, injuredList } },
+  });
+
+  const staff = input.tuning.staff as StaffTuning | undefined;
+  expect(staff?.emergencyPositionPlayerGroundBallTendency).toBe(-0.4);
+  expect(input.fixture.away.startingPitcher.pitchingProfile?.groundBallTendency).toBe(-0.4);
 });
 
 it('uses a legal emergency defensive assignment and lets only the short club decline the DH', () => {

@@ -17,6 +17,7 @@ export function emergencyStartingCard(
   dh: boolean,
   recent: ReadonlyMap<string, number>,
   workload?: RotationWorkload,
+  positionPlayerGroundBallTendency?: number,
 ): { club: ExhibitionTeam; legal: boolean } {
   const injured = new Set(roster.injuredList?.map(({ id }) => id));
   const healthy = ({ id }: { id: string }) => !injured.has(id);
@@ -38,7 +39,13 @@ export function emergencyStartingCard(
         }));
   const injuredPitchers = [...roster.rotation, ...roster.bullpen].some(({ id }) => injured.has(id));
   const starter =
-    staff[0] ?? (batters[0] && injuredPitchers && emergencyPitcher(batters[0], batters[0].throws));
+    staff[0] ??
+    (batters[0] &&
+      injuredPitchers &&
+      emergencyPitcher(batters[0], {
+        throws: batters[0].throws,
+        positionPlayerGroundBallTendency,
+      }));
   const available = batters.filter(({ id }) => id !== starter?.id);
   const useDh = dh && available.length >= 9;
   const positions = [

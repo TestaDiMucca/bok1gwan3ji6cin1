@@ -21,6 +21,7 @@ interface ClubGame {
   readonly roster: Pick<LeagueTeamDetail, 'team' | 'lineup' | 'rotation' | 'park'> &
     Partial<Pick<LeagueTeamDetail, 'bench' | 'bullpen' | 'injuredList'>>;
   readonly gameNumber: number;
+  readonly seed?: number;
   readonly recentPitches?: ReadonlyMap<string, number>;
   readonly pitcherBatting?: ReadonlyMap<string, number>;
   readonly nonDhHome?: boolean;
@@ -67,6 +68,7 @@ export function leagueGameInputs({
     dh,
     phase,
     lineupPolicy,
+    seed,
   );
   if (!awayCard.legal && !homeCard.legal)
     throw new Error(
@@ -142,6 +144,7 @@ function gameCards(
   dh: boolean,
   phase: LeagueGame['phase'],
   policy?: LineupPolicy,
+  seed?: number,
 ) {
   if (engine < 7) {
     const pitcherBats = engine === 4 && !dh;
@@ -150,8 +153,8 @@ function gameCards(
       homeCard: { club: gameTeam(home, pitcherBats, engine >= 5, dh), legal: true },
     };
   }
-  const awayCard = prepareStartingCard(away, dh, Boolean(policy));
-  const homeCard = prepareStartingCard(home, dh, Boolean(policy));
+  const awayCard = prepareStartingCard({ ...away, seed }, dh, Boolean(policy));
+  const homeCard = prepareStartingCard({ ...home, seed }, dh, Boolean(policy));
   if (!policy || !awayCard.legal || !homeCard.legal) return { awayCard, homeCard };
   return {
     awayCard: {
@@ -189,7 +192,13 @@ function applyOpeningPolicy(
     team,
     completeRoster(club.roster),
     slot,
-    { phase, policy, opposingHand: opponent.startingPitcher.throws, workload: club.lineupWorkload },
+    {
+      phase,
+      policy,
+      opposingHand: opponent.startingPitcher.throws,
+      workload: club.lineupWorkload,
+      seed: club.seed,
+    },
     club.recentPitches,
   );
 }
@@ -228,7 +237,14 @@ export function prepareStartingCard(
   } catch (error) {
     if (!(error instanceof StartingCardUnavailable)) throw error;
   }
-  return emergencyStartingCard(team, slot, dh, recentPitches, rotationWorkload);
+  return emergencyStartingCard(
+    team,
+    slot,
+    dh,
+    recentPitches,
+    rotationWorkload,
+    staffTuning?.emergencyPositionPlayerGroundBallTendency,
+  );
 }
 
 function normalizePositions<T extends LineupPlayer>(

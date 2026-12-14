@@ -17,6 +17,8 @@ import { artworkSelection } from '#server/management/artwork/artwork';
 import { validateActiveRoster, validatePlayerProfile } from '#server/management/players/rosters';
 import { unsignedPlayer } from '#server/management/players/player-directory';
 import { initializeReadiness } from '#server/players/readiness/repository';
+import { refreshPlayerDirectoryKeys } from '#server/players/directory-index';
+import { ensureDefaultFarm } from '#server/farms/provisioning/default-farms';
 import { associatePlayer } from '#server/players/memberships';
 import { validateCalendarOptions } from '#server/league/season-publication';
 import { readCreation, storeCreation } from './repository.ts';
@@ -217,6 +219,7 @@ function storeTeam(
         player.role,
         JSON.stringify(profile),
       );
+      refreshPlayerDirectoryKeys(db, personId, player.role, profile);
       db.prepare('INSERT INTO player_memberships(player_id,team_id,role,slot) VALUES(?,?,?,?)').run(
         personId,
         id,
@@ -228,6 +231,8 @@ function storeTeam(
   }
   validateActiveRoster(db, id);
   initializeTeamFinance(db, id);
+  if (config.classification === 'sun' || config.classification === 'earth')
+    ensureDefaultFarm(db, id);
   return { id, cityId: city.id, managerId: team.managerId ?? generatedManagerId };
 }
 

@@ -20,6 +20,7 @@ import { displayPlayerName } from '#server/players/display-name';
 import { createBoxSeasonReader } from '#server/league/stats/box-season-totals';
 import { liveScorebug } from './live-scorebug.ts';
 import { readClock } from '#server/league/clock-repository';
+import { readRestingUntil } from '#server/league/rest-hours';
 
 interface GameRow {
   id: string;
@@ -259,6 +260,7 @@ export function readSlate(
     },
     readClock(database, seasonId),
     now,
+    readRestingUntil(database, seasonId, now),
   );
 }
 
@@ -336,6 +338,7 @@ function currentScheduleSlate(
   now: number,
 ) {
   const next = Math.max(1, Math.min(clockSlate, totalSlates));
+  if (readRestingUntil(database, seasonId, now)) return next;
   if (next === 1) return next;
   const row = database
     .prepare(
@@ -380,10 +383,11 @@ function readSlateRange(
     )
     .all(seasonId, first, last) as unknown as GameRow[];
   const clock = readClock(database, seasonId);
+  const restEnd = readRestingUntil(database, seasonId, now);
   const records = calendarRecords(database, seasonId);
   for (const row of rows) slates[row.slate - first].games.push(gameFromRow(row, records, database));
   return slates.map((slate) => {
-    const full = slateStatus(slate, clock, now);
+    const full = slateStatus(slate, clock, now, restEnd);
     return teamId === undefined
       ? full
       : {
@@ -472,9 +476,14 @@ function slateStatus(
   slate: LeagueSlate,
   clock: ReturnType<typeof readClock>,
   now: number,
+  restEnd?: number,
 ): LeagueSlate {
   if (slate.games.length && slate.games.every(({ status }) => status?.state === 'final'))
     return { ...slate, status: 'final' };
+  if (slate.games.some(({ status }) => status && status.state !== 'final'))
+    return { ...slate, status: 'live' };
+  if (restEnd !== undefined && clock?.slate === slate.number)
+    return { ...slate, status: 'resting' };
   if (slate.games.some(({ status }) => status)) return { ...slate, status: 'live' };
   if (clock?.slate === slate.number && clock.resumeAt > now) return { ...slate, status: 'break' };
   return { ...slate, status: 'scheduled' };
@@ -484,7 +493,10 @@ export function scheduledGameContext(database: DatabaseSync, gameId: string, lea
   return database
     .prepare(
       `
-    SELECT g.phase,s.number AS seasonNumber FROM season_schedule g JOIN seasons s ON s.id = g.calendar_season_id WHERE g.id = ? AND s.league_id = ?
+    SELECT g.phase,s.number AS seasonNumber FROM season_schedule g
+    JOIN seasons s ON s.id = g.calendar_season_id
+    JOIN leagues l ON l.id=s.league_id AND l.competition_kind='ordinary'
+    WHERE g.id = ? AND s.league_id = ?
   `,
     )
     .get(gameId, leagueId) as { phase: GamePhase; seasonNumber: number } | undefined;

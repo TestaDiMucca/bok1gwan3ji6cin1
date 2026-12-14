@@ -21,6 +21,16 @@ interface WorkloadCard {
 }
 const maximumGames = 16;
 
+/** A new ordinary season starts rested; only current assignments receive this boundary. */
+export function resetClubSeasonWorkload(db: DatabaseSync, clubId: string) {
+  db.prepare(
+    `INSERT INTO player_workload_carry(player_id,club_id,after_completed,history)
+    SELECT id,team_id,?,'[]' FROM club_roster WHERE team_id=? AND retired=0
+    ON CONFLICT(player_id) DO UPDATE SET club_id=excluded.club_id,
+      after_completed=excluded.after_completed,history=excluded.history`,
+  ).run(completedClubGames(db, clubId), clubId);
+}
+
 /** Capture before ending membership. Unsigned time does not consume club-game rest. */
 export function rebasePlayerWorkload(
   db: DatabaseSync,

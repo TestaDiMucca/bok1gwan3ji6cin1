@@ -12,6 +12,7 @@ import {
   cleanupExpiredTemporaryEvents,
   nightlyCleanupDelay,
 } from '#server/temporary-events/repository';
+import { hasDefaultFarmProvisioningWork } from '#server/farms/provisioning/default-farms';
 
 type Installation = ReturnType<typeof openInstallation>;
 export interface RuntimeOptions {
@@ -82,11 +83,34 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
     child.addHook('onClose', async () => {
       await host.close();
     });
+    let farmProvisioningTimer: ReturnType<typeof setTimeout> | undefined;
+    let farmProvisioningBusy = false;
+    const scheduleFarmProvisioning = (delay = 0) => {
+      if (farmProvisioningTimer || !hasDefaultFarmProvisioningWork(context.database)) return;
+      farmProvisioningTimer = setTimeout(async () => {
+        farmProvisioningTimer = undefined;
+        if (farmProvisioningBusy) return scheduleFarmProvisioning(100);
+        farmProvisioningBusy = true;
+        let nextDelay = 100;
+        try {
+          await host.writeFarmProvisioning();
+        } catch (error) {
+          nextDelay = 5_000;
+          child.log.error({ err: error, worldId: context.world.id }, 'Farm provisioning failed.');
+        } finally {
+          farmProvisioningBusy = false;
+          scheduleFarmProvisioning(nextDelay);
+        }
+      }, delay);
+      farmProvisioningTimer.unref();
+    };
+    child.addHook('onClose', async () => clearTimeout(farmProvisioningTimer));
     try {
       registerWorld(child, context, host, options.bootstrap, options.pacing);
       await child.ready();
       const runtime = { context, app: child, host };
       runtimes.set(context.world.id, runtime);
+      scheduleFarmProvisioning();
       const saved = installation.catalog
         .prepare('SELECT phase,paused_at FROM world_lifecycle WHERE world_id=?')
         .get(context.world.id);

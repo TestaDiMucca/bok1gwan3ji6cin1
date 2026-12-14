@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { initializeLeague } from '#server/league/repository';
 import { openLeagueDatabase } from '#server/storage/database';
 import { readScheduleList, readScheduleWindow, readSlate } from './schedule-repository.ts';
+import { readProgress } from '#server/league/clock-repository';
 
 it('returns two neighboring slates around the clock, bounded by the season and filtered by team', () => {
   using database = openLeagueDatabase();
@@ -98,4 +99,39 @@ it('reports games in their persisted warm-up stage as warming up', () => {
   const slate = readSlate(database, 'continental-1', 1);
   expect(slate?.status).toBe('live');
   expect(slate?.games.find(({ id }) => id === game.id)?.status?.state).toBe('warming');
+});
+
+it('keeps a constant-play slate current and reports Resting during configured UTC hours', () => {
+  using database = openLeagueDatabase();
+  initializeLeague(database, { seed: 84, preset: 'short' });
+  database.prepare("UPDATE seasons SET scheduling_mode='constant' WHERE id=?").run('continental-1');
+  database
+    .prepare(
+      'INSERT INTO playback_settings(id,league_pitch_ms,round_pause_ms,exhibition_pitch_ms,warmup_ms,wrapup_ms,revision,rest_start_minute,rest_end_minute) VALUES(1,1500,30000,1500,10000,2000,1,1320,360)',
+    )
+    .run();
+  database
+    .prepare('INSERT INTO league_clock(season_id,slate,resume_at) VALUES (?,2,0)')
+    .run('continental-1');
+  const now = Date.UTC(2026, 11, 14, 2, 15);
+
+  expect(readProgress(database, 'continental-1', null, now)).toMatchObject({
+    state: 'resting',
+    slate: 2,
+    resumeAt: Date.UTC(2026, 11, 14, 6),
+  });
+  expect(readScheduleList(database, 'continental-1', undefined, now).currentSlate).toBe(2);
+  expect(readSlate(database, 'continental-1', 2, now)?.status).toBe('resting');
+  const started = database
+    .prepare('SELECT id FROM scheduled_games WHERE season_id=? AND slate=2 LIMIT 1')
+    .get('continental-1') as { id: string };
+  database
+    .prepare(
+      `INSERT INTO league_game_runs (
+        game_id,inputs,snapshot,cursor,status,inning,batting,away_runs,home_runs,away_hits,home_hits,away_errors,home_errors
+      ) VALUES (?,'{}','{}',0,'final',1,'away',0,0,0,0,0,0)`,
+    )
+    .run(started.id);
+  expect(readProgress(database, 'continental-1', null, now).state).toBe('resting');
+  expect(readSlate(database, 'continental-1', 2, now)?.status).toBe('resting');
 });

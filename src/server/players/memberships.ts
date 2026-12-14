@@ -37,9 +37,14 @@ export function associatePlayer(
         .get(previousTeam, teamId, previousTeam, teamId)
     )
       conflict('Finish the current games before changing club membership.');
-    changeMembershipContract(db, playerId, teamId, now, terms);
+    changeMembershipContract(db, playerId, terms?.contractTeamId ?? teamId, now, terms);
     rebasePlayerWorkload(db, playerId, teamId);
     rebasePlayerInjuries(db, playerId, teamId);
+    if (previousTeam)
+      db.prepare('DELETE FROM medical_roster_reserves WHERE player_id=? AND team_id=?').run(
+        playerId,
+        previousTeam,
+      );
     db.prepare(
       'UPDATE player_memberships SET ended_at=? WHERE player_id=? AND ended_at IS NULL',
     ).run(now, playerId);
@@ -48,7 +53,12 @@ export function associatePlayer(
         'INSERT INTO player_memberships(player_id,team_id,role,slot,started_at) VALUES(?,?,?,?,?)',
       ).run(playerId, teamId, player.role, slot!, now);
     recordMembershipRosterMove(db, playerId, player.role, previous, teamId, slot!, now);
-    db.prepare('UPDATE players SET revision=revision+1 WHERE id=?').run(playerId);
+    db.prepare(
+      `UPDATE players SET revision=revision+1,public_known=CASE WHEN ? IS NULL OR EXISTS(
+        SELECT 1 FROM teams t JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id
+        WHERE t.id=? AND l.competition_kind='ordinary'
+      ) THEN 1 ELSE public_known END WHERE id=?`,
+    ).run(teamId, teamId, playerId);
     db.prepare('UPDATE teams SET revision=revision+1 WHERE id IN (?,?)').run(previousTeam, teamId);
   };
   return db.isTransaction ? change() : inTransaction(db, change);

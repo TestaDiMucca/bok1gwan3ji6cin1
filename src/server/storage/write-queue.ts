@@ -1,4 +1,5 @@
 import type { ScrubWrite } from '#server/scrub/runtime/repository';
+import type { FarmDailyWrite } from '#server/farms/daily/repository';
 import type { OffseasonWrite } from '#server/offseason/market/models';
 import type { PublicationWrite } from '#server/management/publication/requests';
 import type { NotableGameTracking } from '#models/game-result';
@@ -33,7 +34,23 @@ export type WriteOperation =
   | { readonly offseason: OffseasonWrite }
   | { readonly publication: PublicationWrite }
   | { readonly monthlyRollover: { readonly leagueId: string; readonly now: number } }
-  | { readonly scrub: ScrubWrite };
+  | { readonly scrub: ScrubWrite }
+  | { readonly farmProvisioning: { readonly now: number } }
+  | { readonly farmDaily: FarmDailyWrite }
+  | {
+      readonly farmDecision: {
+        readonly sourceGameId: string;
+        readonly now: number;
+        readonly phase?: 'prepare' | 'final';
+      };
+    }
+  | {
+      readonly farmFinal: {
+        readonly gameId: string;
+        readonly now: number;
+        readonly situational?: import('#server/statistics/summaries/situational').SituationalStats;
+      };
+    };
 
 interface WriteRequest {
   readonly statements: readonly WriteOperation[];

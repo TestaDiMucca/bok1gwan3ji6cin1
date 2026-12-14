@@ -9,6 +9,7 @@ import type {
 import type { LeaguePitcher, LeagueTeamDetail } from '#models/league/league';
 import {
   choosePregameLineup,
+  experimentalPositionChange,
   type PregameContext,
 } from '#simulation/decisions/managers/pregame-lineup';
 import { canCover } from '#simulation/rules/substitutions/position-eligibility';
@@ -25,7 +26,7 @@ type Roster = Pick<
   LeagueTeamDetail,
   'team' | 'lineup' | 'rotation' | 'bench' | 'bullpen' | 'injuredList'
 > & { readonly team: LeagueTeamDetail['team'] & Pick<ExhibitionTeam, 'managerStrategy'> };
-const fieldingPositions: readonly FieldingPosition[] = [
+const fieldingPositions = [
   'C',
   '1B',
   '2B',
@@ -34,7 +35,7 @@ const fieldingPositions: readonly FieldingPosition[] = [
   'LF',
   'CF',
   'RF',
-];
+] as const satisfies readonly FieldingPosition[];
 
 export function ensureDesignatedHitter(
   lineup: readonly LineupPlayer[],
@@ -87,35 +88,72 @@ export function openWithLineup(
 ): ExhibitionTeam {
   const injured = new Set(roster.injuredList?.map(({ id }) => id));
   const changes = requiredChanges(team, roster, slot, injured);
-  if (team.managerStrategy) {
-    const selected = chooseStrategicLineup(team, context);
-    const used = new Set([...selected.lineup.map((p) => p.id), team.startingPitcher.id]);
-    return {
-      ...team,
-      lineup: selected.lineup,
-      managerStrategy: selected.strategy,
-      openingChanges: [...changes, ...selected.changes],
-      available: twoWayReserves(
-        selected.bench.filter((p) => !used.has(p.id)),
-        (team.available?.relief ?? []).filter((p) => !used.has(p.id)),
-        recent,
-      ),
-    };
-  }
+  return team.managerStrategy
+    ? openWithStrategicLineup(team, context, recent, changes)
+    : openWithManagerLineup(team, context, recent, changes);
+}
+
+function openWithStrategicLineup(
+  team: ExhibitionTeam,
+  context: PregameContext,
+  recent: ReadonlyMap<string, number>,
+  changes: readonly OpeningLineupChange[],
+) {
+  const selected = chooseStrategicLineup(team, context);
+  const experimental = tryExperimentalLineup(team, selected.lineup, context);
+  const lineup = experimental?.lineup ?? selected.lineup;
+  const used = new Set([...lineup.map((p) => p.id), team.startingPitcher.id]);
+  return {
+    ...team,
+    lineup,
+    managerStrategy: selected.strategy,
+    openingChanges: [...changes, ...selected.changes, ...(experimental?.changes ?? [])],
+    available: twoWayReserves(
+      selected.bench.filter((p) => !used.has(p.id)),
+      (team.available?.relief ?? []).filter((p) => !used.has(p.id)),
+      recent,
+    ),
+  };
+}
+
+function openWithManagerLineup(
+  team: ExhibitionTeam,
+  context: PregameContext,
+  recent: ReadonlyMap<string, number>,
+  changes: readonly OpeningLineupChange[],
+) {
   const adjustment = choosePregameLineup(team, context);
-  if (!adjustment) return { ...team, openingChanges: changes };
-  const used = new Set([...adjustment.lineup.map(({ id }) => id), team.startingPitcher.id]);
+  const experimental = tryExperimentalLineup(team, adjustment?.lineup ?? team.lineup, context);
+  const lineup = experimental?.lineup ?? adjustment?.lineup ?? team.lineup;
+  if (!adjustment && !experimental) return { ...team, openingChanges: changes };
+  const used = new Set([...lineup.map(({ id }) => id), team.startingPitcher.id]);
   const reserves = twoWayReserves(
-    adjustment.bench.filter(({ id }) => !used.has(id)),
+    (adjustment?.bench ?? team.available?.bench ?? []).filter(({ id }) => !used.has(id)),
     (team.available?.relief ?? []).filter(({ id }) => !used.has(id)),
     recent,
   );
   return {
     ...team,
-    lineup: adjustment.lineup,
-    openingChanges: [...changes, adjustment.change, ...(adjustment.extraChanges ?? [])],
+    lineup,
+    openingChanges: [
+      ...changes,
+      ...(adjustment ? [adjustment.change, ...(adjustment.extraChanges ?? [])] : []),
+      ...(experimental?.changes ?? []),
+    ],
     available: reserves,
   };
+}
+
+function tryExperimentalLineup(
+  team: ExhibitionTeam,
+  lineup: readonly LineupPlayer[],
+  context: PregameContext,
+) {
+  return experimentalPositionChange(
+    { ...team, lineup },
+    context.seed,
+    context.policy.experimentalPositionChance ?? 0,
+  );
 }
 
 function requiredChanges(
@@ -265,7 +303,7 @@ function assignVacancies(
   bench: Roster['bench'],
   healthy: (player: LineupPlayer) => boolean,
 ) {
-  const vacancies = preferred.map((player) => player.position);
+  const vacancies = defensiveSlots(preferred);
   const used = new Set<string>();
   function fill(slot: number, allowShuffle: boolean): LineupPlayer[] | undefined {
     if (slot === preferred.length) return [];
@@ -284,6 +322,22 @@ function assignVacancies(
     return undefined;
   }
   return fill(0, false) ?? fill(0, true);
+}
+
+/** Assignments retain natural positions; repair duplicate slots through trained coverage. */
+function defensiveSlots(preferred: Roster['lineup']): Position[] {
+  const positions = preferred.map((player) => player.position);
+  if (positions.length !== 8 && positions.length !== 9) return positions;
+  const required: readonly Position[] =
+    positions.length === 9 ? [...fieldingPositions, 'DH'] : fieldingPositions;
+  if (positions.some((position) => !required.includes(position))) return positions;
+  const missing = required.filter((position) => !positions.includes(position));
+  const used = new Set<Position>();
+  return positions.map((position) => {
+    const selected = used.has(position) ? missing.shift()! : position;
+    used.add(selected);
+    return selected;
+  });
 }
 
 function strategicStaff(

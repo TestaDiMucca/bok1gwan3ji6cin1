@@ -71,7 +71,9 @@ export function resetCurrentSeasons(db: DatabaseSync, now: number) {
       'manager_working_plans',
     ])
       db.prepare(`DELETE FROM ${table} WHERE season_id IN (${placeholders})`).run(...ids);
-    db.exec('UPDATE stats_progress SET revision=revision+1 WHERE singleton=1');
+    db.exec(
+      'UPDATE stats_progress SET revision=revision+1,ordinary_revision=ordinary_revision+1 WHERE singleton=1',
+    );
     db.prepare(`DELETE FROM scouting_refreshes WHERE season_id IN (${placeholders})`).run(...ids);
     db.prepare(`DELETE FROM notable_plays WHERE game_id IN (${games})`).run(...ids, ...ids);
     db.prepare(`DELETE FROM notable_game_tracking WHERE game_id IN (${games})`).run(...ids, ...ids);
@@ -135,6 +137,21 @@ function constantReplayLimit(
 export function reseedLeagues(db: DatabaseSync, seed: number, preset: SeasonPreset) {
   return inTransaction(db, () => {
     const branding = captureBranding(db);
+    db.exec(`
+      DELETE FROM farm_day_player_claims;
+      DELETE FROM farm_final_receipts;
+      DELETE FROM farm_day_teams;
+      DELETE FROM farm_days;
+      DELETE FROM farm_skipped_ranges;
+      DELETE FROM farm_move_receipts;
+      DELETE FROM farm_decision_receipts;
+      DELETE FROM farm_decision_state;
+      DELETE FROM farm_pool_team_metrics;
+      DELETE FROM farm_provisioning;
+      DELETE FROM club_farm_links;
+      DELETE FROM farm_bootstrap_receipts;
+      UPDATE farm_settings SET last_date=NULL,last_outcome=NULL,revision=revision+1 WHERE singleton=1;
+    `);
     db.exec(`
       DELETE FROM season_publication_requests;
       DELETE FROM league_publication_holds;

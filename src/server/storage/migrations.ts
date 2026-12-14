@@ -52,6 +52,7 @@ import { temporaryEventSchema } from '#server/storage/schema/temporary-event-sch
 import { streakSchema } from '#server/league/streaks/schema';
 import { pitchingStreakSchema } from '#server/league/streaks/pitching-schema';
 import { streakActivationSchema } from '#server/league/streaks/activation-schema';
+import { backfillFarmDirectoryKeys, farmSchema } from '#server/storage/schema/farm-schema';
 
 export const migrations = [
   `
@@ -378,7 +379,99 @@ export const migrations = [
   pitchingStreakSchema,
   streakActivationSchema,
   addStreakPitchingEvidence,
+  farmSchema,
+  backfillFarmDirectoryKeys,
+  `CREATE INDEX results_with_replay ON league_game_results(game_id) WHERE detail_retained=1;`,
+  `ALTER TABLE playback_settings ADD COLUMN rest_start_minute INTEGER CHECK(rest_start_minute BETWEEN 0 AND 1439);
+   ALTER TABLE playback_settings ADD COLUMN rest_end_minute INTEGER CHECK(rest_end_minute BETWEEN 0 AND 1439);`,
+  `CREATE TABLE club_front_office_policies (
+     team_id TEXT PRIMARY KEY REFERENCES teams(id) ON DELETE CASCADE,
+     revision INTEGER NOT NULL DEFAULT 0,
+     seed INTEGER NOT NULL,
+     policy_version TEXT NOT NULL,
+     quirks TEXT NOT NULL CHECK(json_valid(quirks))
+   ) STRICT;`,
+  `ALTER TABLE offseason_clock ADD COLUMN repair_cursor TEXT;`,
+  `CREATE TABLE offseason_tick_org_claims (
+     tick_id INTEGER NOT NULL REFERENCES offseason_ticks(id) ON DELETE CASCADE,
+     root_team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+     player_id TEXT NOT NULL REFERENCES players(id),
+     team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+     role TEXT NOT NULL CHECK(role IN ('batter','pitcher')),
+     need TEXT NOT NULL,
+     PRIMARY KEY(tick_id,root_team_id,player_id)
+   ) STRICT;
+   CREATE INDEX offseason_org_claims_by_club ON offseason_tick_org_claims(tick_id,team_id);
+   CREATE TABLE offseason_repair_receipts (
+     operation_key TEXT PRIMARY KEY,
+     need_key TEXT NOT NULL,
+     season_id TEXT NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+     team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+     role TEXT NOT NULL CHECK(role IN ('batter','pitcher')),
+     outcome TEXT NOT NULL CHECK(outcome IN ('callup','generated','blocked')),
+     player_id TEXT REFERENCES players(id),
+     actor TEXT NOT NULL,
+     reason TEXT NOT NULL,
+     salary INTEGER NOT NULL DEFAULT 0 CHECK(salary>=0),
+     budget_overrun INTEGER NOT NULL DEFAULT 0 CHECK(budget_overrun>=0),
+     payload TEXT NOT NULL CHECK(json_valid(payload)),
+     completed_at INTEGER NOT NULL
+   ) STRICT;
+   CREATE INDEX offseason_repairs_by_team ON offseason_repair_receipts(season_id,team_id,completed_at);
+   CREATE TABLE medical_roster_reserves (
+     player_id TEXT PRIMARY KEY REFERENCES players(id),
+     team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+     role TEXT NOT NULL CHECK(role IN ('batter','pitcher')),
+     injured_player_id TEXT NOT NULL REFERENCES players(id),
+     operation_key TEXT NOT NULL UNIQUE REFERENCES offseason_repair_receipts(operation_key),
+     created_at INTEGER NOT NULL
+   ) STRICT;
+   CREATE INDEX medical_reserves_by_team ON medical_roster_reserves(team_id,role);`,
+  addRepairEmployerTeam,
+  `CREATE INDEX transactions_by_team ON offseason_transactions(team_id,occurred_at DESC,id DESC);
+   CREATE INDEX transactions_by_player ON offseason_transactions(player_id,occurred_at DESC,id DESC);`,
+  addPublicTransactionVisibility,
 ] as const;
+
+function addRepairEmployerTeam(database: DatabaseSync): void {
+  const columns = database.prepare('PRAGMA table_info(offseason_repair_receipts)').all();
+  if (!columns.some(({ name }) => name === 'employer_team_id'))
+    database.exec(
+      'ALTER TABLE offseason_repair_receipts ADD COLUMN employer_team_id TEXT REFERENCES teams(id) ON DELETE CASCADE',
+    );
+  database.exec(
+    'UPDATE offseason_repair_receipts SET employer_team_id=team_id WHERE employer_team_id IS NULL',
+  );
+}
+
+function addPublicTransactionVisibility(database: DatabaseSync): void {
+  if (
+    !database
+      .prepare('PRAGMA table_info(offseason_transactions)')
+      .all()
+      .some(({ name }) => name === 'public_visible')
+  ) {
+    database.exec(
+      'ALTER TABLE offseason_transactions ADD COLUMN public_visible INTEGER NOT NULL DEFAULT 0 CHECK(public_visible IN (0,1))',
+    );
+  }
+  database.exec(`
+    UPDATE offseason_transactions AS tx SET public_visible=1
+    WHERE EXISTS (
+      SELECT 1 FROM players p WHERE p.id=tx.player_id AND p.public_known=1 AND (
+        tx.occurred_at >= (SELECT min(m.started_at) FROM player_memberships m
+          JOIN teams t ON t.id=m.team_id JOIN divisions d ON d.id=t.division_id
+          JOIN leagues l ON l.id=d.league_id WHERE m.player_id=p.id AND l.competition_kind='ordinary')
+        OR tx.occurred_at>(SELECT tx2.occurred_at FROM offseason_transactions tx2
+          WHERE tx2.player_id=p.id AND tx2.kind='release' AND tx2.source<>'contract-expiry'
+          ORDER BY tx2.occurred_at,tx2.id LIMIT 1)
+        OR tx.id=(SELECT tx2.id FROM offseason_transactions tx2
+          WHERE tx2.player_id=p.id AND tx2.kind='release' AND tx2.source<>'contract-expiry'
+          ORDER BY tx2.occurred_at,tx2.id LIMIT 1)
+      )
+    );
+  `);
+}
 
 // Databases migrated while the streak ledger lacked this column still need it.
 function addStreakPitchingEvidence(database: DatabaseSync): void {

@@ -30,6 +30,7 @@ export interface LeagueSeedOptions {
   readonly openingDate?: string;
   readonly monthlyCalendar?: 'recurring-v1' | 'isle-weekly-v1' | 'isle-full-v1';
   readonly calendarTimeZone?: string;
+  readonly stableCityIds?: boolean;
   readonly originFor?: (id: string) => PlayerOrigin | undefined;
   readonly reservedAbbreviations?: readonly string[];
 }

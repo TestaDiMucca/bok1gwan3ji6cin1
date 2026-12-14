@@ -14,6 +14,7 @@ import {
 } from '#server/statistics/summaries/rollup';
 import { creditCompletedContracts } from '#server/offseason/finance/ordinals';
 import { applyOffseasonWrite } from '#server/offseason/market/repository';
+import { createMarketDecisionObserver } from '#server/offseason/market/diagnostics';
 import { openOffseason } from '#server/offseason/windows/repository';
 import { applyScrubWrite } from '#server/scrub/runtime/repository';
 import { applyGameReadiness } from '#server/players/readiness/repository';
@@ -23,6 +24,9 @@ import { workerData } from 'node:worker_threads';
 import { inTransaction } from './database.ts';
 import { serializeWriteError, type WriteReply } from './write-errors.ts';
 import type { WriteOperation, WriteWorkerData } from './write-queue.ts';
+import { runDefaultFarmProvisioningBatch } from '#server/farms/provisioning/default-farms';
+import { applyFarmDailyWrite, finalizeFarmGame } from '#server/farms/daily/repository';
+import { applyFarmDecision } from '#server/farms/decisions/repository';
 
 const { filename, port } = workerData as WriteWorkerData;
 const database = new DatabaseSync(filename, { timeout: 5000 });
@@ -44,7 +48,11 @@ function writeRequest(statements: readonly WriteOperation[]): WriteReply {
     for (const statement of statements) {
       if (writeSeasonStart(statement)) continue;
       if ('offseason' in statement) {
-        applyOffseasonWrite(database, statement.offseason);
+        const diagnostics =
+          statement.offseason.kind === 'step' && statement.offseason.diagnostics
+            ? createMarketDecisionObserver(database, statement.offseason.diagnostics)
+            : undefined;
+        applyOffseasonWrite(database, statement.offseason, diagnostics);
         continue;
       }
       if ('contractSeasonId' in statement) {
@@ -55,6 +63,31 @@ function writeRequest(statements: readonly WriteOperation[]): WriteReply {
       if (writeStatistics(statement)) continue;
       if ('scrub' in statement) {
         applyScrubWrite(database, statement.scrub);
+        continue;
+      }
+      if ('farmProvisioning' in statement) {
+        runDefaultFarmProvisioningBatch(database, statement.farmProvisioning.now);
+        continue;
+      }
+      if ('farmDaily' in statement) {
+        applyFarmDailyWrite(database, statement.farmDaily);
+        continue;
+      }
+      if ('farmFinal' in statement) {
+        rollupGame(database, statement.farmFinal.gameId);
+        rollupPitchingMilestones(database, statement.farmFinal.gameId);
+        rollupSituational(database, statement.farmFinal.gameId, statement.farmFinal.situational);
+        applyGameReadiness(database, statement.farmFinal.gameId);
+        finalizeFarmGame(database, statement.farmFinal.gameId, statement.farmFinal.now);
+        continue;
+      }
+      if ('farmDecision' in statement) {
+        applyFarmDecision(
+          database,
+          statement.farmDecision.sourceGameId,
+          statement.farmDecision.now,
+          statement.farmDecision.phase,
+        );
         continue;
       }
       if ('readinessGameId' in statement) {

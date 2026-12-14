@@ -7,11 +7,15 @@ import { portraitLocale, validatedArtwork } from '#server/management/portraits';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ManagedPlayer } from '#models/management';
 import { inTransaction } from '#server/storage/database';
-import { writeRerolledPlayer } from '#server/management/players/generation/player-draft';
+import {
+  writeRerolledAbilities,
+  writeRerolledPlayer,
+} from '#server/management/players/generation/player-draft';
 import { managedTeam } from '#server/management/leagues/clubs';
 import { conflict, invalid, missing, object, validateText } from '#server/management/errors';
 import { recordTemporaryEvent } from '#server/temporary-events/repository';
 import { rosterMoveMetadata } from '#server/players/roster-movement';
+import { refreshPlayerDirectoryKeys } from '#server/players/directory-index';
 
 const positions = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
 const fieldPositions = positions.filter((position) => position !== 'DH');
@@ -255,6 +259,7 @@ export function savePlayer(db: DatabaseSync, team: string, id: string, input: un
       JSON.stringify(edited),
       id,
     );
+    refreshPlayerDirectoryKeys(db, id, player.role, edited);
     validateActiveRoster(db, team);
     bumpRoster(db, team);
     return managedPlayer(db, team, id);
@@ -373,5 +378,35 @@ export function rerollManagedPlayer(db: DatabaseSync, team: string, id: string, 
     if (player.revision !== row.revision) conflict();
     writeRerolledPlayer(db, player);
     return managedPlayer(db, team, id);
+  });
+}
+
+export function rerollManagedPlayerAbilities(
+  db: DatabaseSync,
+  team: string,
+  id: string,
+  input: unknown,
+) {
+  const row = object(input);
+  return inTransaction(db, () => {
+    const player = managedPlayer(db, team, id);
+    if (player.revision !== row.revision) conflict();
+    writeRerolledAbilities(db, player);
+    return managedPlayer(db, team, id);
+  });
+}
+
+export function rerollManagedTeamAbilities(db: DatabaseSync, team: string, input: unknown) {
+  const row = object(input);
+  return inTransaction(db, () => {
+    const managed = managedTeam(db, team);
+    if (managed.revision !== row.revision) conflict();
+    const league = db.prepare('SELECT class_locked FROM leagues WHERE id=?').get(managed.leagueId)!;
+    if (league.class_locked)
+      conflict('Team-wide ability rerolls are locked after the first game starts.');
+    const players = managedPlayers(db, team).filter(({ retired }) => !retired);
+    if (players.length === 0) conflict('This club has no active players to update.');
+    for (const player of players) writeRerolledAbilities(db, player);
+    return managedPlayers(db, team);
   });
 }

@@ -62,6 +62,8 @@ import {
   reorderRoster,
   replacePlayer,
   rerollManagedPlayer,
+  rerollManagedPlayerAbilities,
+  rerollManagedTeamAbilities,
   savePlayer,
 } from '#server/management/players/rosters';
 import {
@@ -76,6 +78,7 @@ import {
 import { registerPlayerDirectory } from './player-directory.ts';
 import { registerEditorAuth, requireSession } from './auth.ts';
 import { registerWorldAdministration } from './admin.ts';
+import { registerFarmManagement } from './farms.ts';
 
 type Params = { id: string };
 type ParkParams = { id: string; parkId: string };
@@ -112,6 +115,7 @@ export function registerManagement(
     registerEditorAuth(scope, db, directBootstrap);
     registerLeagueCreations(scope, db);
     registerWorldAdministration(scope, db, host);
+    registerFarmManagement(scope, db, host);
     registerArtworkManagement(scope, db);
     registerWorld(scope, db);
     registerLeagues(scope, db, host);
@@ -373,6 +377,12 @@ function registerClubs(app: FastifyInstance, db: DatabaseSync, host: HostPlaybac
     activity(db, account.username, 'Added setup player', player.id);
     return reply.code(201).send(player);
   });
+  app.post<{ Params: Params }>(`${path}/players/reroll-abilities`, (req) => {
+    const { account } = requireSession(db, req);
+    const players = rerollManagedTeamAbilities(db, req.params.id, req.body);
+    activity(db, account.username, 'Re-rolled team abilities', req.params.id);
+    return players;
+  });
   app.get<{ Params: PlayerParams }>(`${path}/players/:player`, (req) => {
     requireSession(db, req);
     return {
@@ -391,6 +401,12 @@ function registerClubs(app: FastifyInstance, db: DatabaseSync, host: HostPlaybac
     const { account } = requireSession(db, req);
     const player = rerollManagedPlayer(db, req.params.id, req.params.player, req.body);
     activity(db, account.username, 'Re-rolled player', player.id);
+    return player;
+  });
+  app.post<{ Params: PlayerParams }>(`${path}/players/:player/reroll-abilities`, (req) => {
+    const { account } = requireSession(db, req);
+    const player = rerollManagedPlayerAbilities(db, req.params.id, req.params.player, req.body);
+    activity(db, account.username, 'Re-rolled player abilities', player.id);
     return player;
   });
   app.post<{ Params: PlayerParams }>(`${path}/players/:player/replace`, (req) => {

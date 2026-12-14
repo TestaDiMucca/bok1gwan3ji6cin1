@@ -1,5 +1,6 @@
 import { interleagueSlots } from '#server/league/scheduling/fixture-slots';
-import { verifyMonthlyReadiness } from '#server/offseason/windows/monthly-readiness';
+import { verifySeasonReadiness } from '#server/offseason/windows/monthly-readiness';
+import { resetClubSeasonWorkload } from '#server/league/workload/history/player-history';
 import { rebaseCityBudget } from '#server/offseason/finance/city-budget';
 import { parkForTeam } from '#server/cities/parks/repository';
 import { readOffseason } from '#server/offseason/windows/repository';
@@ -39,7 +40,7 @@ type DraftRecord = { revision: number; draft: SeasonDraft };
 export function managedLeague(db: DatabaseSync, id: string): ManagedLeague {
   const league = db
     .prepare(
-      'SELECT id,name,accent,color,classification,motto,class_locked AS classLocked,revision,archived,logo_id AS logoId,portrait_caps AS caps FROM leagues WHERE id=?',
+      "SELECT id,name,accent,color,classification,motto,class_locked AS classLocked,revision,archived,logo_id AS logoId,portrait_caps AS caps FROM leagues WHERE id=? AND competition_kind='ordinary'",
     )
     .get(id) as
     | (Omit<ManagedLeague, 'season' | 'canPublish' | 'archived' | 'portraitCaps'> & {
@@ -584,13 +585,22 @@ export function publishDraft(
     if (calendars.some(({ league }) => !league.canPublish))
       conflict('Finish the current season before publishing a new one.');
     calendars.forEach((draft) => {
-      if (draft.season.mode === 'monthly' && draft.league.offseason)
-        verifyMonthlyReadiness(db, draft.draft);
-      for (const division of draft.divisions) {
-        for (const team of division.teams) validateActiveRoster(db, team.id);
-      }
+      if (draft.league.offseason) verifySeasonReadiness(db, draft.draft);
+      else
+        for (const division of draft.divisions)
+          for (const team of division.teams) validateActiveRoster(db, team.id);
       publishDivisionCatalog(db, draft);
       insertSeason(db, draft);
+      const returning = db
+        .prepare(
+          `SELECT 1 FROM seasons s JOIN leagues l ON l.id=s.league_id
+          WHERE s.league_id=? AND s.id<>? AND s.schedule_published=1
+            AND l.competition_kind='ordinary' LIMIT 1`,
+        )
+        .get(draft.league.id, draft.season.id);
+      if (returning)
+        for (const division of draft.divisions)
+          for (const team of division.teams) resetClubSeasonWorkload(db, team.id);
     });
     const selectionsFor = (draft: DraftSeason) =>
       new Map(

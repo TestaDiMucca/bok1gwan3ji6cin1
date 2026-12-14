@@ -10,6 +10,8 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyServerOptions } from 'fastify';
 import type { LeaguePacing } from '#server/league/running/slate-runner';
 import type { AppStatus } from '#models/app-status';
+import { closeAllSimulatorRuns } from '#server/offseason/simulator/runtime';
+import { simulatorRoutesEnabled } from '#server/offseason/simulator/routes';
 
 interface AppOptions {
   webRoot?: string;
@@ -67,9 +69,13 @@ export function buildApp({
     try {
       await manager.close();
     } finally {
-      await authApp.close();
-      authDb.close();
-      installation.close();
+      try {
+        await closeAllSimulatorRuns();
+      } finally {
+        await authApp.close();
+        authDb.close();
+        installation.close();
+      }
     }
   });
   app.get('/api/health', () => ({ status: 'ok' }));
@@ -159,6 +165,7 @@ export function buildApp({
       '/admin/accounts',
       '/manage',
       '/manage/world',
+      '/manage/farms',
       '/manage/world/settings',
       '/manage/world/cities/:id',
       '/manage/scrub',
@@ -184,6 +191,10 @@ export function buildApp({
     ]) {
       app.get(path, (_request, reply) => reply.sendFile('index.html', { cacheControl: false }));
     }
+    if (simulatorRoutesEnabled())
+      app.get('/manage/offseason-simulator', (_request, reply) =>
+        reply.sendFile('index.html', { cacheControl: false }),
+      );
   }
 
   return app;

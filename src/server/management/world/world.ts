@@ -15,7 +15,6 @@ import { locationNames } from '#data/generation/name-pools';
 import { rosterPlayerName } from '#server/seeding/players/localized-player-names';
 import { inTransaction } from '#server/storage/database';
 import { conflict, invalid, missing, object, validateText } from '#server/management/errors';
-import { readParks } from '#server/cities/parks/repository';
 
 const poolKinds = ['city', 'league', 'first', 'last'] as const;
 
@@ -41,6 +40,7 @@ export function readWorld(db: DatabaseSync, includePools = false) {
         CASE WHEN ? THEN t.logo_id ELSE coalesce(b.logo_id,t.logo_id) END AS logoId,
         CASE WHEN ? THEN t.secondary_color ELSE coalesce(b.secondary_color,t.secondary_color) END AS secondaryColor
       FROM teams t JOIN divisions d ON d.id=t.division_id
+      JOIN leagues l ON l.id=d.league_id AND l.competition_kind='ordinary'
       JOIN seasons s ON s.league_id=d.league_id AND s.number=(SELECT max(number) FROM seasons WHERE league_id=d.league_id)
       JOIN season_clubs sc ON sc.season_id=s.id AND sc.team_id=t.id
       LEFT JOIN season_club_branding b ON b.season_id=sc.season_id AND b.team_id=sc.team_id
@@ -129,12 +129,12 @@ export function deleteCity(db: DatabaseSync, id: string, revision: number) {
   });
 }
 
-export function ensureCity(db: DatabaseSync, name: string): string {
+export function ensureCity(db: DatabaseSync, name: string, stableId?: string): string {
   const existing = db
     .prepare('SELECT id FROM world_cities WHERE name=? ORDER BY id LIMIT 1')
     .get(name);
   if (existing) return String(existing.id);
-  const id = randomUUID();
+  const id = stableId ?? randomUUID();
   const random = randomFor(91241, name);
   const { x, y } = pointOnLand(random, readWorldMap(db)?.land);
   db.prepare('INSERT INTO world_cities(id,name,x,y,population) VALUES (?,?,?,?,?)').run(

@@ -38,7 +38,7 @@ const clubQuery = `SELECT t.id,t.name,t.abbreviation,coalesce(p.name,'') AS park
 
 export function managedTeams(db: DatabaseSync, leagueId: string): ManagedTeam[] {
   return db
-    .prepare(`${clubQuery} WHERE d.league_id=? ORDER BY t.name`)
+    .prepare(`${clubQuery} WHERE d.league_id=? AND l.competition_kind='ordinary' ORDER BY t.name`)
     .all(leagueId)
     .map(
       (row) =>
@@ -53,7 +53,7 @@ export function managedTeams(db: DatabaseSync, leagueId: string): ManagedTeam[] 
 }
 
 export function managedTeam(db: DatabaseSync, id: string): ManagedTeam {
-  const team = db.prepare(`${clubQuery} WHERE t.id=?`).get(id) as ManagedTeam | undefined;
+  const team = db.prepare(`${clubQuery} WHERE t.id=? AND l.competition_kind='ordinary'`).get(id) as ManagedTeam | undefined;
   if (!team) missing('Club not found.');
   return {
     ...team,
@@ -66,7 +66,7 @@ export function managedTeam(db: DatabaseSync, id: string): ManagedTeam {
 
 export function managedLeagues(db: DatabaseSync) {
   return db
-    .prepare('SELECT id FROM leagues ORDER BY name')
+    .prepare("SELECT id FROM leagues WHERE competition_kind='ordinary' ORDER BY name")
     .all()
     .map(({ id }) => managedLeague(db, String(id)));
 }
@@ -546,6 +546,7 @@ function stageClubPlacement(
 export function removeTeam(db: DatabaseSync, id: string, revision: unknown) {
   return inTransaction(db, () => {
     const club = managedTeam(db, id);
+    assertNoFarmAffiliations(db, [id]);
     const { draft } = readDraft(db, club.leagueId);
     writeDraft(db, club.leagueId, revision, {
       ...draft,
@@ -586,7 +587,9 @@ export function removeLeague(db: DatabaseSync, id: string, revision: unknown) {
     if (league.season !== null) {
       if (!league.canPublish && !league.offseason)
         conflict('Finish the current season before archiving the league.');
-      for (const team of managedTeams(db, id))
+      const teams = managedTeams(db, id);
+      assertNoFarmAffiliations(db, teams.map(({ id: teamId }) => teamId));
+      for (const team of teams)
         closeClubFinance(db, team.id, 'archived-league', Date.now());
       db.prepare(
         "UPDATE offseason_windows SET phase='published',paused=1,revision=revision+1,next_due=NULL,blocked_reason='League archived.' WHERE league_id=?",
@@ -595,6 +598,7 @@ export function removeLeague(db: DatabaseSync, id: string, revision: unknown) {
       return 'Archived league';
     }
     const teams = managedTeams(db, id);
+    assertNoFarmAffiliations(db, teams.map(({ id: teamId }) => teamId));
     for (const team of teams) {
       closeClubFinance(db, team.id, 'deleted-draft-league', Date.now(), true);
       detachClubInjuries(db, String(team.id));
@@ -606,6 +610,20 @@ export function removeLeague(db: DatabaseSync, id: string, revision: unknown) {
     db.prepare('DELETE FROM leagues WHERE id=?').run(id);
     return 'Deleted draft league';
   });
+}
+
+function assertNoFarmAffiliations(db: DatabaseSync, teamIds: readonly string[]) {
+  if (!teamIds.length) return;
+  const placeholders = teamIds.map(() => '?').join(',');
+  if (
+    db
+      .prepare(
+        `SELECT 1 FROM club_farm_links WHERE parent_team_id IN (${placeholders})
+         OR farm_team_id IN (${placeholders}) LIMIT 1`,
+      )
+      .get(...teamIds, ...teamIds)
+  )
+    conflict('Reconcile farm affiliations before removing or archiving a club.');
 }
 
 function setupManager(

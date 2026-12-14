@@ -13,6 +13,10 @@ import type { HostPlayback } from '#server/league/running/host-playback';
 import type { LeaguePacing } from '#server/league/running/slate-runner';
 import type { WorldStorage } from './installation.ts';
 import { worldRoutes } from './route-scope.ts';
+import {
+  registerOffseasonSimulator,
+  simulatorRoutesEnabled,
+} from '#server/offseason/simulator/routes';
 
 export function registerWorld(
   app: FastifyInstance,
@@ -26,7 +30,14 @@ export function registerWorld(
     const routes = worldRoutes(scope, world.id, world.isDefault);
     scope.addHook('onRequest', async (_req, reply) => {
       reply.header('X-Baseball-World', world.id);
-      if (host.simulationsPaused() && _req.method !== 'GET' && _req.url.includes('/exhibition'))
+      const previewRequest =
+        _req.method === 'POST' && _req.url.split('?')[0].endsWith('/exhibition/preview');
+      if (
+        host.simulationsPaused() &&
+        _req.method !== 'GET' &&
+        _req.url.includes('/exhibition') &&
+        !previewRequest
+      )
         return reply.code(409).send({ error: 'Simulation is paused.' });
     });
     registerArtwork(routes, database, host.busy);
@@ -49,6 +60,7 @@ export function registerWorld(
       host.simulationsPaused,
     );
     registerManagement(routes, database, directBootstrap, host);
+    if (simulatorRoutesEnabled()) registerOffseasonSimulator(routes, database, world.id);
     registerStats(routes, database);
     registerScrub(routes, database, host, pacing?.now);
     registerPlayers(routes, database);

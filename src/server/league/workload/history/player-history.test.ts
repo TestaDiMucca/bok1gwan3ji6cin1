@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
-import { openLeagueDatabase } from '#server/storage/database';
+import { inTransaction, openLeagueDatabase } from '#server/storage/database';
 import { initializeLeague, readTeamRoster } from '#server/league/repository';
 import { exhibitionFixture } from '#fixtures/exhibition';
 import { createScorecard } from '#simulation/scoring/score-game';
@@ -9,7 +9,11 @@ import { standardV8 } from '#data/simulation/profiles/standard-v8';
 import { recentPitching } from '#server/league/workload/recent-pitching';
 import { recentLineupWorkload } from '#server/league/workload/lineup-workload';
 import { readRotationWorkload, canStart } from '#server/league/workload/rotation-workload';
-import { playerWorkloadHistory, rebasePlayerWorkload } from './player-history.ts';
+import {
+  playerWorkloadHistory,
+  rebasePlayerWorkload,
+  resetClubSeasonWorkload,
+} from './player-history.ts';
 
 function setup() {
   const db = openLeagueDatabase();
@@ -91,6 +95,39 @@ function move(
       slot,
     );
 }
+
+it('resets current assignments at a season boundary without clearing other clubs or history', () => {
+  using db = setup();
+  const { pitcher, catcher } = final(db, 'north-1', 0, 90);
+  const other = final(db, 'south-1', 1, 80);
+  expect(recentPitching(db, 'north-1').get(pitcher)).toBe(90);
+  const before = db.prepare('SELECT count(*) AS n FROM league_game_results').get()!.n;
+  expect(() =>
+    inTransaction(db, () => {
+      resetClubSeasonWorkload(db, 'north-1');
+      throw new Error('rollback');
+    }),
+  ).toThrow('rollback');
+  expect(recentPitching(db, 'north-1').get(pitcher)).toBe(90);
+  inTransaction(db, () => resetClubSeasonWorkload(db, 'north-1'));
+  expect(playerWorkloadHistory(db, pitcher, 'north-1')).toEqual([]);
+  expect(recentPitching(db, 'north-1').get(pitcher)).toBe(0);
+  expect(
+    canStart(
+      pitcher,
+      readRotationWorkload(db, 'north-1', 'continental-1', standardV8.lineup.rotation),
+    ),
+  ).toBe(true);
+  expect(
+    recentLineupWorkload(db, 'north-1', 'continental-1').recent.get(catcher)
+      ?.consecutiveCatcherStarts ?? 0,
+  ).toBe(0);
+  expect(recentPitching(db, 'south-1').get(other.pitcher)).toBe(80);
+  expect(db.prepare('SELECT count(*) AS n FROM league_game_results').get()!.n).toBe(before);
+  const next = final(db, 'north-1', 2, 40);
+  expect(playerWorkloadHistory(db, pitcher, 'north-1')).toHaveLength(1);
+  expect(recentPitching(db, 'north-1').get(next.pitcher)).toBe(40);
+});
 
 it('keeps pitcher use across release and cross-class signing, then ages it with receiving-club games', () => {
   using db = setup();

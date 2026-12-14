@@ -134,6 +134,7 @@ export function readCurrentSeasons(database: DatabaseSync): StoredSeason[] {
   return database
     .prepare(
       `${seasonQuery} WHERE l.archived = 0 AND s.number = (SELECT max(number) FROM seasons WHERE league_id = l.id)
+        AND l.competition_kind='ordinary'
     ORDER BY l.id`,
     )
     .all() as unknown as StoredSeason[];
@@ -586,7 +587,7 @@ export function provisionStandaloneLeague(database: DatabaseSync, options: Leagu
     originFor: originGenerator(database, calendar.seed),
     reservedAbbreviations: existingTeamAbbreviations(database),
   });
-  insertLeague(database, league);
+  insertLeague(database, league, options.stableCityIds);
   publishRegularSchedule(database, readSeason(database, league.id)!, league.divisions);
   return {
     created: true,
@@ -639,8 +640,8 @@ export function initializeInterleague(
         ...continental.rosters.map(({ team }) => team.abbreviation),
       ],
     });
-    insertLeague(database, continental);
-    insertLeague(database, coastal);
+    insertLeague(database, continental, options.stableCityIds);
+    insertLeague(database, coastal, options.stableCityIds);
     publishInterleague(
       database,
       [readSeason(database, continental.id)!, readSeason(database, coastal.id)!],
@@ -657,7 +658,7 @@ function existingTeamAbbreviations(database: DatabaseSync) {
     .map(({ abbreviation }) => String(abbreviation));
 }
 
-function insertLeague(database: DatabaseSync, league: LeagueSeed): void {
+function insertLeague(database: DatabaseSync, league: LeagueSeed, stableCityIds = false): void {
   const { id, number, preset, rules, mode, openingDate, calendarTimeZone } = league.season;
   const { tuningProfile, engine, scorerVersion } = currentSeasonEngine;
   const { name: displayName, abbreviation } = generateSeasonName(
@@ -716,7 +717,11 @@ function insertLeague(database: DatabaseSync, league: LeagueSeed): void {
       const roster = rosters.get(team.id);
       if (!roster) throw new Error(`Missing seeded roster for ${team.id}.`);
       const zone = team.timeZone ?? 'America/New_York';
-      const cityId = ensureCity(database, team.location);
+      const cityId = ensureCity(
+        database,
+        team.location,
+        stableCityIds ? `league-city/${league.id}/${league.seed}/${team.id}` : undefined,
+      );
       const park = parkForTeam(database, cityId, roster.park, 'sun', team.id);
       const colors = generateClubColors(randomFor(league.seed, `club-colors/${team.id}`));
       const jerseyStyle = pick(jerseyStyles, randomFor(league.seed, `club-jersey/${team.id}`));
