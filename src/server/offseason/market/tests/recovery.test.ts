@@ -152,6 +152,7 @@ it('allows a paused partial round to be reconsidered without reusing a different
 
 it('bounds candidate evaluation and blocks an unavailable saved policy without changing its decisions', () => {
   using db = fixture();
+  db.exec('DELETE FROM club_farm_links');
   const source = db
     .prepare(
       "SELECT player_id FROM player_memberships WHERE team_id='north-1' AND role='batter' AND slot>9 AND ended_at IS NULL LIMIT 1",
@@ -213,16 +214,25 @@ it('clears pending reservations and captured rounds when a season is reset', () 
   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 });
 
-it('closes an archived league window without leaving automatic bidding active', () => {
+it('closes an archived league window while retaining affiliate contracts', () => {
   using db = fixture();
   complete(db);
   step(db, 30000);
+  db.exec(
+    "DELETE FROM club_farm_links WHERE parent_team_id IN (SELECT team_id FROM season_clubs WHERE season_id='continental-1') OR farm_team_id IN (SELECT team_id FROM season_clubs WHERE season_id='continental-1')",
+  );
   removeLeague(db, 'continental', managedLeague(db, 'continental').revision);
   round(db, 30000);
   expect(readOffseason(db, 'continental-1')).toMatchObject({ phase: 'published', paused: true });
   expect(
-    db.prepare("SELECT count(*) AS n FROM player_contracts WHERE status='active'").get()!.n,
-  ).toBe(0);
+    db
+      .prepare(
+        `SELECT count(*) AS n FROM player_contracts c JOIN teams t ON t.id=c.team_id
+        JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id
+        WHERE l.id='continental' AND c.status='active'`,
+      )
+      .get()!.n,
+  ).toBe(250);
   expect(db.prepare('SELECT count(*) AS n FROM contract_closures').get()!.n).toBe(10);
   expect(db.prepare('SELECT count(*) AS n FROM seasons').get()!.n).toBe(1);
   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);

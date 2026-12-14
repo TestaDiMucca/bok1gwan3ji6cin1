@@ -8,15 +8,21 @@ import type {
   PlayerOffer,
 } from '#server/offseason/evaluation/models';
 import type { ClubPolicy } from '#data/offseason/market-policy';
+import type { EffectiveFrontOfficePolicy, FrontOfficePolicyRecord } from '#models/front-office';
+import type { PrivateFarmPerformance } from '#server/farms/evidence/summaries';
 
 export type OffseasonWrite =
   | { readonly kind: 'open'; readonly seasonId: string; readonly now: number }
-  | { readonly kind: 'step'; readonly now: number }
+  | {
+      readonly kind: 'step';
+      readonly now: number;
+      readonly diagnostics?: MarketTraceOptions;
+    }
   | {
       readonly kind: 'control';
       readonly seasonId: string;
       readonly revision: number;
-      readonly action: 'pause' | 'resume' | 'advance';
+      readonly action: 'pause' | 'resume' | 'advance' | 'retry';
       readonly now: number;
     }
   | { readonly kind: 'world-pause'; readonly paused: boolean; readonly now: number }
@@ -26,7 +32,31 @@ export type OffseasonWrite =
       readonly teamId: string;
       readonly revision: number;
       readonly policy: ClubPolicy;
+    }
+  | {
+      readonly kind: 'front-office';
+      readonly teamId: string;
+      readonly revision: number;
+      readonly quirks: unknown;
     };
+
+export interface MarketTraceOptions {
+  readonly runId: string;
+  readonly maxRows: number;
+  readonly maxBytes: number;
+}
+
+export interface MarketDecisionTrace {
+  readonly tickId: number;
+  readonly teamId: string;
+  readonly playerId: string;
+  readonly stage: 'evaluation' | 'reservation' | 'settlement';
+  readonly outcome: string;
+  readonly reason?: string;
+  readonly details?: unknown;
+}
+
+export type MarketDecisionObserver = (trace: MarketDecisionTrace) => void;
 
 export interface WindowRow {
   season_id: string;
@@ -52,6 +82,19 @@ export interface TickWindow {
 export interface ClubData {
   classification: LeagueClass;
   policy: ClubPolicy;
+  frontOffice?: FrontOfficePolicyRecord;
+  effectiveFrontOffice?: EffectiveFrontOfficePolicy;
+  organizationRootId?: string;
+  lowerClassExperience?: Readonly<Record<string, boolean>>;
+  assignmentContexts?: Readonly<
+    Record<
+      string,
+      { classification: LeagueClass; city: PlayerSnapshot['affinity']['city']; revision: number }
+    >
+  >;
+  privateFarmExperience?: Readonly<Record<string, boolean>>;
+  privateEvidenceCutoffYear?: number;
+  privateFarmPerformance?: Readonly<Record<string, PrivateFarmPerformance | null>>;
   city: PlayerSnapshot['affinity']['city'];
   roster: readonly {
     id: string;
@@ -77,6 +120,8 @@ export interface TickPlayer {
   player_revision: number;
   role: 'batter' | 'pitcher';
   source_team_id: string | null;
+  employer_team_id: string | null;
+  source_slot: number | null;
   last_team_id: string | null;
   base: string;
   readiness: string | null;

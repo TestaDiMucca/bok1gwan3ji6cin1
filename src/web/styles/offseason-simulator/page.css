@@ -1,0 +1,203 @@
+.simulator-setup {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(12rem, 1fr));
+  gap: var(--space-md);
+  align-items: end;
+}
+.simulator-setup > label,
+.simulator-advanced > label {
+  display: grid;
+  gap: var(--space-xs);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+.simulator-setup input,
+.simulator-setup select,
+.simulator-advanced input {
+  box-sizing: border-box;
+  width: 100%;
+  min-block-size: var(--control-height);
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--foreground);
+  background: var(--card);
+  font: inherit;
+}
+.simulator-advanced {
+  grid-column: 1 / -1;
+  padding: var(--space-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.simulator-advanced summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.simulator-advanced[open] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(12rem, 1fr));
+  gap: var(--space-md);
+}
+.simulator-advanced[open] summary {
+  grid-column: 1 / -1;
+}
+.simulator-check {
+  grid-column: 1 / -1;
+  display: flex !important;
+  align-items: center;
+  gap: var(--space-sm) !important;
+}
+.simulator-check input {
+  width: auto;
+  min-block-size: auto;
+}
+.simulator-actions {
+  grid-column: 1 / -1;
+}
+.simulator-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  margin-block-start: var(--space-md);
+  color: var(--muted-foreground);
+  font-size: var(--font-size-sm);
+}
+.simulator-status p {
+  flex-basis: 100%;
+}
+.simulator-inspector > label {
+  display: grid;
+  gap: var(--space-xs);
+  max-width: 40rem;
+  margin-block: var(--space-md);
+}
+.simulator-inspector select {
+  min-block-size: var(--control-height);
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--foreground);
+  background: var(--card);
+  font: inherit;
+}
+.simulator-inspector pre {
+  max-block-size: 34rem;
+  overflow: auto;
+  padding: var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  font-size: var(--font-size-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.simulator-timeline {
+  display: grid;
+  gap: var(--space-xs);
+  padding-inline-start: var(--space-lg);
+}
+.simulator-completion {
+  display: grid;
+  gap: var(--space-lg);
+  margin-block-start: var(--space-md);
+}
+.simulator-completion-heading,
+.simulator-team-summary-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+.simulator-completion-heading h2,
+.simulator-completion h3,
+.simulator-team-summary h4 {
+  margin: 0;
+}
+.simulator-completion-counts,
+.simulator-team-summary-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-md);
+  color: var(--muted-foreground);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+.simulator-completion h3 {
+  margin-block-end: var(--space-sm);
+  font-size: var(--font-size-subheading);
+}
+.simulator-completion-teams {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: var(--space-sm);
+}
+.simulator-team-summary {
+  display: grid;
+  align-content: start;
+  gap: var(--space-sm);
+  min-inline-size: 0;
+  padding: var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  cursor: help;
+}
+.simulator-team-summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.simulator-team-summary-heading h4 {
+  font-size: var(--font-size-sm);
+}
+.simulator-team-tier {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--muted-foreground);
+  background: var(--card);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+.simulator-team-summary-metrics {
+  display: grid;
+  gap: var(--space-xs);
+}
+.simulator-completion-moves {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.simulator-completion-move-groups {
+  display: grid;
+  gap: var(--space-xs);
+}
+.simulator-completion-move-group {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+.simulator-completion-move-group > summary {
+  padding: var(--space-sm) var(--space-md);
+  cursor: pointer;
+  font-weight: 600;
+}
+.simulator-completion-move-group > .simulator-completion-moves {
+  padding: 0 var(--space-sm) var(--space-sm);
+}
+.simulator-completion-moves li {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: baseline;
+  gap: var(--space-sm) var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+}

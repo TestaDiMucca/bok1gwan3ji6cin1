@@ -13,8 +13,12 @@ import {
 it('assigns repeatable budgets, staggered terms and affordable initial salaries', () => {
   for (const classification of ['sun', 'earth', 'moon'] as const) {
     const budget = initialBudget('club', classification, policy);
-    expect(budget).toBeGreaterThanOrEqual(policy.baseBudgets[classification] * 0.9 - 0.5);
-    expect(budget).toBeLessThanOrEqual(policy.baseBudgets[classification] * 1.1 + 0.5);
+    expect(budget).toBeGreaterThanOrEqual(
+      policy.baseBudgets[classification] * (1 - policy.budgetVariation) - 0.5,
+    );
+    expect(budget).toBeLessThanOrEqual(
+      policy.baseBudgets[classification] * (1 + policy.budgetVariation) + 0.5,
+    );
     const ids = Array.from({ length: 25 }, (_, index) => `player-${index}`);
     const result = initialTerms('club', ids, budget, policy);
     expect(initialTerms('club', ids.toReversed(), budget, policy)).toEqual(result);
@@ -37,6 +41,45 @@ it('assigns repeatable budgets, staggered terms and affordable initial salaries'
       policy,
     ).migrationException,
   ).toBe(150);
+});
+
+it('shifts generated budgets for spending quirks and keeps minimum rosters affordable', () => {
+  const teamId = Array.from({ length: 100 }, (_, index) => `budget-${index}`).find((id) => {
+    const draw = randomFor(68441, `${policy.budgetDrawVersion}/${id}/budget`)();
+    return draw >= 0.2 && draw <= 0.8;
+  })!;
+  const base = initialBudget(teamId, 'sun', policy);
+  const stingy = initialBudget(teamId, 'sun', policy, undefined, undefined, [], {
+    frontOfficeQuirks: [{ key: 'stingy', strength: 1 }],
+  });
+  const bigSpender = initialBudget(teamId, 'sun', policy, undefined, undefined, [], {
+    frontOfficeQuirks: [{ key: 'bigSpender', strength: 1 }],
+  });
+  expect(stingy).toBeLessThan(base);
+  expect(bigSpender).toBeGreaterThan(base);
+  expect(bigSpender - stingy).toBeCloseTo(policy.baseBudgets.sun * policy.budgetQuirkShift * 2, 0);
+
+  const rosterSize = 25;
+  const lowMarket = initialBudget(
+    'low-market-moon',
+    'moon',
+    policy,
+    { population: 1, hostTier: 'lowerLevel' },
+    1,
+    [],
+    { rosterSize },
+  );
+  expect(lowMarket).toBeGreaterThanOrEqual(
+    Math.ceil((policy.minimumSalary * rosterSize) / policy.initialPayrollShare),
+  );
+  expect(
+    initialTerms(
+      'low-market-moon',
+      Array.from({ length: rosterSize }, (_, index) => `player-${index}`),
+      lowMarket,
+      policy,
+    ).migrationException,
+  ).toBe(0);
 });
 
 it('accounts for contracts and competing offer reservations in each club season', () => {

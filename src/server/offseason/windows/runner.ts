@@ -1,9 +1,11 @@
+import { pendingExpirySeason } from '#server/offseason/market/expiry';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { DatabaseSync } from 'node:sqlite';
 import type { createWriteQueue } from '#server/storage/write-queue';
 import { monthlyRolloverCandidates } from './monthly-rollover.ts';
 import { publicationCandidates } from '#server/management/publication/requests';
 import { missingWindows } from './repository.ts';
+import { legacyRepairPolicyBlocks } from './repair.ts';
 
 export function startOffseasonRunner(
   db: DatabaseSync,
@@ -35,8 +37,6 @@ export function startOffseasonRunner(
             { job: 'offseason', event: 'windows-opened', seasonIds: missing },
             'Offseason windows opened.',
           );
-        } else if (needsWork(db, now())) {
-          await advanceOffseason();
         } else if (now() >= nextPublicationScan) {
           await scanPublications();
         } else if (now() >= nextRolloverScan) {
@@ -55,10 +55,12 @@ export function startOffseasonRunner(
               selected.map((leagueId) => ({ monthlyRollover: { leagueId, now: now() } })),
             );
             onInfo(
-              { job: 'monthly-rollover', event: 'completed', leagueIds: selected },
-              'Monthly season rollover completed.',
+              { job: 'season-rollover', event: 'completed', leagueIds: selected },
+              'Automatic season rollover completed.',
             );
           } else await wait(250);
+        } else if (needsWork(db, now())) {
+          await advanceOffseason();
         } else await wait(250);
         failure = false;
       } catch (error) {
@@ -86,6 +88,10 @@ export function startOffseasonRunner(
         onInfo({ job: 'offseason', event: 'started' }, 'Offseason processing started.');
       }
       await writer.write([{ offseason: { kind: 'step', now: now() } }]);
+      if (
+        db.prepare('SELECT active_tick FROM offseason_clock WHERE id=1').get()?.active_tick === null
+      )
+        await wait(250);
       if (!needsWork(db, now())) {
         offseasonActive = false;
         onInfo({ job: 'offseason', event: 'completed' }, 'Offseason processing completed.');
@@ -154,13 +160,14 @@ function affectedWindows(db: DatabaseSync): string[] {
 export function needsWork(db: DatabaseSync, now: number) {
   const clock = db.prepare('SELECT * FROM offseason_clock WHERE id=1').get()!;
   if (clock.paused) return false;
-  if (clock.active_tick) return true;
+  if (clock.active_tick || pendingExpirySeason(db)) return true;
   return Boolean(
     db
       .prepare(
-        `SELECT 1 FROM offseason_windows WHERE phase IN ('renewing','market')
+        `SELECT 1 FROM offseason_windows WHERE phase='repair' AND paused=0 AND (blocked_reason IS NULL OR blocked_reason IN (?,?))
+    OR (phase='market' OR (phase='renewing' AND round<3))
     AND (force_round=1 OR (paused=0 AND next_due<=?)) LIMIT 1`,
       )
-      .get(now),
+      .get(...legacyRepairPolicyBlocks, now),
   );
 }

@@ -1,20 +1,27 @@
+import { finishPendingExpiry } from './expiry.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   controlOffseason,
   openOffseason,
   pauseOffseasonWorld,
   saveClubPolicy,
+  saveFrontOfficePolicy,
 } from '#server/offseason/windows/repository';
-import type { OffseasonWrite, TickClub } from './models.ts';
+import type { MarketDecisionObserver, OffseasonWrite, TickClub } from './models.ts';
 import { beginTick } from './capture.ts';
 import { collectClub } from './proposals.ts';
 import { settleNext } from './settlement.ts';
 import { finishNextWindow } from './rounds.ts';
 import { resolveProposal } from './settlement.ts';
 import { marketPolicy } from '#data/offseason/market-policy';
+import { repairNextRoster } from '#server/offseason/windows/repair';
 
 /** All automatic state changes run inside a SQLite writer request. */
-export function applyOffseasonWrite(db: DatabaseSync, command: OffseasonWrite) {
+export function applyOffseasonWrite(
+  db: DatabaseSync,
+  command: OffseasonWrite,
+  observer?: MarketDecisionObserver,
+) {
   switch (command.kind) {
     case 'open':
       return openOffseason(db, command.seasonId, command.now);
@@ -24,10 +31,12 @@ export function applyOffseasonWrite(db: DatabaseSync, command: OffseasonWrite) {
       return pauseOffseasonWorld(db, command.paused, command.now);
     case 'policy':
       return saveClubPolicy(db, command.teamId, command.revision, command.policy);
+    case 'front-office':
+      return saveFrontOfficePolicy(db, command.teamId, command.revision, command.quirks);
     case 'block':
       return blockWindows(db, command.seasonIds);
     case 'step':
-      return stepMarket(db, command.now);
+      return stepMarket(db, command.now, observer);
   }
 }
 
@@ -59,11 +68,17 @@ function blockWindows(
   }
 }
 
-function stepMarket(db: DatabaseSync, now: number) {
+function stepMarket(db: DatabaseSync, now: number, observer?: MarketDecisionObserver) {
   const clock = db.prepare('SELECT paused,active_tick FROM offseason_clock WHERE id=1').get()!;
   if (clock.paused) return;
   if (clock.active_tick === null) {
+    if (finishPendingExpiry(db, now)) return;
     beginTick(db, now);
+    if (
+      db.prepare('SELECT active_tick FROM offseason_clock WHERE id=1').get()!.active_tick !== null
+    )
+      return;
+    repairNextRoster(db, now);
     return;
   }
   const tick = Number(clock.active_tick);
@@ -84,7 +99,7 @@ function stepMarket(db: DatabaseSync, now: number) {
     );
   const state = saved.state;
   if (state === 'settling') {
-    settleNext(db, tick, now);
+    settleNext(db, tick, now, observer);
     return;
   }
   if (state === 'finishing') {
@@ -96,6 +111,6 @@ function stepMarket(db: DatabaseSync, now: number) {
       'SELECT * FROM offseason_tick_clubs WHERE tick_id=? AND collected=0 ORDER BY team_id LIMIT 1',
     )
     .get(tick) as unknown as TickClub | undefined;
-  if (club) collectClub(db, club);
+  if (club) collectClub(db, club, observer);
   else db.prepare("UPDATE offseason_ticks SET state='settling' WHERE id=?").run(tick);
 }

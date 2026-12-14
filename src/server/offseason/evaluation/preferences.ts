@@ -38,21 +38,42 @@ export function choosePlayerOffer<T extends PlayerOffer>(
   preferences: PlayerPreferences,
   tieSeed: number,
   policy: MarketPolicy = marketPolicy,
+  observe?: (decision: OfferChoiceObservation<T>) => void,
 ): T | null {
-  const scored = offers.flatMap((offer) => {
+  const decisions = offers.map((offer) => {
     const score = offerUtility(offer, preferences, policy);
-    return score === null
-      ? []
-      : [
-          {
-            offer,
-            score: Math.round(score * policy.tiePrecision),
-            tie: randomFor(tieSeed, `${policy.version}/${offer.id}/tie`)(),
-          },
-        ];
+    return {
+      offer,
+      utility: score,
+      ...(score !== null && {
+        score: Math.round(score * policy.tiePrecision),
+        tie: randomFor(tieSeed, `${policy.version}/${offer.id}/tie`)(),
+      }),
+    };
   });
+  const scored = decisions.filter(
+    (decision): decision is typeof decision & { score: number; tie: number } =>
+      decision.utility !== null,
+  );
   scored.sort((a, b) => b.score - a.score || b.tie - a.tie || a.offer.id.localeCompare(b.offer.id));
-  return scored[0]?.offer ?? null;
+  const selected = scored[0];
+  for (const decision of decisions)
+    observe?.({
+      offer: decision.offer,
+      utility: decision.utility,
+      roundedUtility: decision.utility === null ? null : (decision.score ?? null),
+      tieBreak: decision.utility === null ? null : (decision.tie ?? null),
+      selected: decision.offer.id === selected?.offer.id,
+    });
+  return selected?.offer ?? null;
+}
+
+export interface OfferChoiceObservation<T extends PlayerOffer> {
+  readonly offer: T;
+  readonly utility: number | null;
+  readonly roundedUtility: number | null;
+  readonly tieBreak: number | null;
+  readonly selected: boolean;
 }
 
 export function offerUtility(

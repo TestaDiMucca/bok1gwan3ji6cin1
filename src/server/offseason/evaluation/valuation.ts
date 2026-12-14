@@ -1,6 +1,8 @@
 import type { LineupPlayer } from '#models/exhibition';
 import type { PitcherProfile } from '#models/player-profile';
 import type { PlayerSnapshot } from '#server/offseason/snapshots/player';
+import type { PrivateFarmPerformance } from '#server/farms/evidence/summaries';
+import { projectedRoleRating } from '#server/farms/evidence/projection';
 import { battingValue, defenseValue } from '#simulation/decisions/managers/manager';
 import {
   canCover,
@@ -46,8 +48,19 @@ export function evaluatePlayer(
   snapshot: PlayerSnapshot,
   need: RoleNeed,
   policy: MarketPolicy = marketPolicy,
+  farmPerformance?: PrivateFarmPerformance | null,
 ): MarketValuation {
   const strength = roleStrength(snapshot, need, policy);
+  const marketRole = need.role === 'rotation' || need.role === 'bullpen' ? 'pitcher' : 'batter';
+  const raw =
+    farmPerformance?.role === marketRole
+      ? projectedRoleRating(
+          marketRole,
+          strength.raw,
+          farmPerformance.valueAboveAverage,
+          farmPerformance.sample,
+        )
+      : strength.raw;
   const opportunity = policy.opportunity[need.role];
   const club = need.clubPolicy ?? defaultClubPolicy;
   const priority =
@@ -56,14 +69,14 @@ export function evaluatePlayer(
       : bounded(club.rolePriorities[need.role]);
   const rolePriority = 1 + (2 * priority - 1) * policy.rolePriorityRange;
   const ability = strength.legal
-    ? ((policy.abilityUnits * (strength.raw + 1)) / 2) * opportunity * rolePriority
+    ? ((policy.abilityUnits * (raw + 1)) / 2) * opportunity * rolePriority
     : 0;
   const historyAdjustment = strength.legal
-    ? historicalAdjustment(snapshot, need, strength.raw, ability, policy)
+    ? historicalAdjustment(snapshot, need, raw, ability, policy)
     : 0;
   const upsideAdjustment = ability * policy.upsideCap * upside(snapshot, policy);
   const value = ability + historyAdjustment + upsideAdjustment;
-  const fit = strength.legal ? bounded((strength.raw + 1) / 2) : 0;
+  const fit = strength.legal ? bounded((raw + 1) / 2) : 0;
   return {
     playerId: snapshot.playerId,
     teamId: snapshot.teamId,

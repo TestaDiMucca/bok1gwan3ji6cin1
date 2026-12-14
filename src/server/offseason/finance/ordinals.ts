@@ -2,11 +2,14 @@ import type { DatabaseSync } from 'node:sqlite';
 
 /** Immutable local clocks follow participation order, independent of league numbers or mode. */
 export function syncClubSeasons(db: DatabaseSync, teamId?: string) {
+  // Earlier ledger migrations run before the farm competition column exists.
+  const farms = db.prepare("SELECT 1 FROM sqlite_schema WHERE name='farm_settings'").get();
   db.prepare(
     `INSERT OR IGNORE INTO club_season_ordinals(team_id,season_id,ordinal)
     SELECT team_id,season_id,row_number() OVER(PARTITION BY team_id ORDER BY publication)
     FROM (SELECT sc.team_id,sc.season_id,s.rowid AS publication
-      FROM season_clubs sc JOIN seasons s ON s.id=sc.season_id WHERE (? IS NULL OR sc.team_id=?))`,
+      FROM season_clubs sc JOIN seasons s ON s.id=sc.season_id JOIN leagues l ON l.id=s.league_id
+      WHERE ${farms ? "l.competition_kind='ordinary' AND" : ''} (? IS NULL OR sc.team_id=?))`,
   ).run(teamId ?? null, teamId ?? null);
 }
 

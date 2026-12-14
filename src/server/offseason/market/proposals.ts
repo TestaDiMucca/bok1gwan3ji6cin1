@@ -23,10 +23,23 @@ import type { RoleNeed } from '#server/offseason/evaluation/models';
 import { affordableSalary } from '#server/offseason/finance/ledger';
 import { reserveOffer } from '#server/offseason/finance/operations';
 import { signingOrdinal } from '#server/offseason/finance/ordinals';
-import type { Candidate, ClubData, TickClub, TickPlayer, TickWindow, Proposal } from './models.ts';
+import { contractBuckets } from '#server/offseason/finance/allocation';
+import { budgetForClubSeason } from '#server/offseason/finance/funding';
+import { isSecondChanceEligible } from '#server/offseason/front-office/experience';
+import { composeFrontOfficePolicy } from '#server/offseason/front-office/policy';
+import { firstOpenRosterSlot } from '#server/players/roster-slots';
+import type {
+  Candidate,
+  ClubData,
+  MarketDecisionObserver,
+  TickClub,
+  TickPlayer,
+  TickWindow,
+  Proposal,
+} from './models.ts';
 
 /** Evaluate a bounded batch against the captured pool, never the live readiness row. */
-export function collectClub(db: DatabaseSync, club: TickClub) {
+export function collectClub(db: DatabaseSync, club: TickClub, observer?: MarketDecisionObserver) {
   const data = JSON.parse(club.data) as ClubData;
   const ids = JSON.parse(club.candidates) as string[];
   const window = db
@@ -35,21 +48,50 @@ export function collectClub(db: DatabaseSync, club: TickClub) {
   const evaluated = JSON.parse(club.evaluated) as Candidate[];
   const next = ids.slice(club.cursor, club.cursor + marketPolicy.evaluationBatchSize);
   for (const id of next) {
-    const candidate = evaluateCandidate(db, club, data, window, id);
+    const candidate = evaluateCandidate(db, club, data, window, id, observer);
     if (candidate) evaluated.push(candidate);
   }
   const cursor = club.cursor + next.length;
-  const ranked = evaluated.sort(
-    (a, b) =>
-      b.valuation.value - a.valuation.value ||
-      a.snapshot.playerId.localeCompare(b.snapshot.playerId),
-  );
+  const ranked = evaluated
+    .map((candidate) => ({ candidate, rank: rankValue(candidate, data) }))
+    .sort(
+      (a, b) =>
+        b.rank - a.rank ||
+        a.candidate.snapshot.playerId.localeCompare(b.candidate.snapshot.playerId),
+    );
   const keep = window.phase === 'renewing' ? ranked : ranked.slice(0, marketPolicy.shortlistLimit);
+  const keptIds = new Set(keep.map(({ candidate }) => candidate.snapshot.playerId));
+  for (const entry of ranked) {
+    if (!keptIds.has(entry.candidate.snapshot.playerId))
+      trace(
+        observer,
+        club,
+        entry.candidate.snapshot.playerId,
+        'not-shortlisted',
+        'shortlist-limit',
+        {
+          rank: entry.rank,
+          valuation: entry.candidate.valuation,
+        },
+      );
+    else if (cursor >= ids.length)
+      trace(observer, club, entry.candidate.snapshot.playerId, 'shortlisted', undefined, {
+        rank: entry.rank,
+        valuation: entry.candidate.valuation,
+      });
+  }
   db.prepare(
     'UPDATE offseason_tick_clubs SET cursor=?,evaluated=? WHERE tick_id=? AND team_id=?',
-  ).run(cursor, JSON.stringify(keep), club.tick_id, club.team_id);
+  ).run(cursor, JSON.stringify(keep.map(({ candidate }) => candidate)), club.tick_id, club.team_id);
   if (cursor < ids.length) return;
-  if (validClub(db, club, window)) reserveCandidates(db, club, window, keep);
+  if (validClub(db, club, window))
+    reserveCandidates(
+      db,
+      club,
+      window,
+      keep.map(({ candidate }) => candidate),
+      observer,
+    );
   db.prepare(
     "UPDATE offseason_tick_clubs SET collected=1,evaluated='[]',budget_revision=(SELECT revision FROM club_budgets WHERE team_id=?) WHERE tick_id=? AND team_id=?",
   ).run(club.team_id, club.tick_id, club.team_id);
@@ -84,13 +126,27 @@ function evaluateCandidate(
   data: ClubData,
   window: TickWindow,
   id: string,
+  observer?: MarketDecisionObserver,
 ): Candidate | null {
+  const claimedBy = organizationClaim(db, club, data, id);
+  if (claimedBy) {
+    trace(observer, club, id, 'rejected', 'claimed-by-organization', {
+      claimedBy,
+    });
+    return null;
+  }
   const row = db
     .prepare('SELECT * FROM offseason_tick_players WHERE tick_id=? AND player_id=?')
     .get(club.tick_id, id) as unknown as TickPlayer;
   const base = JSON.parse(row.base),
     readiness = row.readiness ? JSON.parse(row.readiness) : null;
   const evidence = candidateEvidence(db, club, row, id);
+  const policy = effectiveFrontOffice(data);
+  const assignment =
+    window.phase === 'renewing' && row.source_team_id
+      ? data.assignmentContexts?.[row.source_team_id]
+      : undefined;
+  const city = assignment ? assignment.city : data.city;
   const snapshot: Candidate['snapshot'] = {
     version: 1,
     operationKey: `tick/${club.tick_id}`,
@@ -104,27 +160,75 @@ function evaluateCandidate(
     readiness,
     affinity: {
       player: { hometown: base.hometown, birthplace: base.birthplace, interests: base.interests },
-      city: data.city,
-      value: data.city ? cityAffinity(base, data.city) : { hometown: false, scene: 0 },
+      city,
+      value: city ? cityAffinity(base, city) : { hometown: false, scene: 0 },
     },
     evidence,
   };
-  const needs = roleNeeds(data, row, window.phase);
+  const lowerClassExperience = policy.requiresLowerClassExperience
+    ? hasLowerClassExperience(snapshot, data)
+    : false;
+  const secondChanceEligible =
+    !policy.requiresLowerClassExperience || isSecondChanceEligible(base, lowerClassExperience);
+  if (policy.requiresLowerClassExperience && !secondChanceEligible) {
+    trace(observer, club, id, 'rejected', 'second-chances-eligibility', {
+      required: true,
+      hasLowerClassExperience: lowerClassExperience,
+    });
+    return null;
+  }
+  const needs = roleNeeds(data, row, window.phase, club.team_id);
+  if (!needs.length) {
+    trace(observer, club, id, 'rejected', 'no-roster-need');
+    return null;
+  }
+  const farmPerformance = data.privateFarmPerformance?.[id];
   const valuations = needs
-    .map((need) => ({ need, valuation: evaluatePlayer(snapshot, need) }))
+    .map((need) => ({
+      need,
+      valuation: evaluatePlayer(snapshot, need, marketPolicy, farmPerformance),
+    }))
     .filter((v) => v.valuation.legal);
   valuations.sort((a, b) => b.valuation.value - a.valuation.value);
   const best = valuations[0];
-  if (!best || (window.phase === 'renewing' && !shouldRenew(best.valuation, data.policy)))
+  if (!best) {
+    trace(observer, club, id, 'rejected', 'no-legal-role', { needs });
     return null;
+  }
+  if (window.phase === 'renewing' && !shouldRenew(best.valuation, policy.market)) {
+    trace(observer, club, id, 'rejected', 'renewal-threshold', {
+      need: best.need,
+      valuation: best.valuation,
+    });
+    return null;
+  }
   const preferences = playerPreferences(db, id);
-  return {
+  const candidate = {
     snapshot,
     ...best,
     preferences,
     lastTeamId: row.last_team_id,
     reservationSalary: reservationSalary(snapshot),
   };
+  trace(observer, club, id, 'eligible', undefined, {
+    phase: window.phase,
+    need: best.need,
+    valuation: best.valuation,
+    preferences,
+    effectiveFrontOffice: policy,
+    farmPerformance: farmPerformance ?? null,
+    snapshot,
+  });
+  return candidate;
+}
+
+function organizationClaim(db: DatabaseSync, club: TickClub, data: ClubData, playerId: string) {
+  const claim = db
+    .prepare(
+      'SELECT team_id AS teamId FROM offseason_tick_org_claims WHERE tick_id=? AND root_team_id=? AND player_id=?',
+    )
+    .get(club.tick_id, data.organizationRootId ?? club.team_id, playerId);
+  return claim && claim.teamId !== club.team_id ? String(claim.teamId) : undefined;
 }
 
 function candidateEvidence(
@@ -147,39 +251,51 @@ function candidateEvidence(
   return evidence;
 }
 
-function roleNeeds(data: ClubData, player: TickPlayer, phase: string): RoleNeed[] {
-  const context = { classification: data.classification, clubPolicy: data.policy };
-  const current = data.roster.find((p) => p.id === player.player_id);
-  if (phase === 'renewing' && current)
-    return [
-      {
-        ...context,
-        role:
-          current.role === 'batter'
-            ? current.slot <= 9
-              ? 'lineup'
-              : 'bench'
-            : current.slot <= 5
-              ? 'rotation'
-              : 'bullpen',
-        need: data.policy.continuity,
-      },
-    ];
+function roleNeeds(
+  data: ClubData,
+  player: TickPlayer,
+  phase: string,
+  employerTeamId: string,
+): RoleNeed[] {
+  const market = effectiveFrontOffice(data).market;
+  const context = {
+    classification:
+      phase === 'renewing' && player.source_team_id
+        ? (data.assignmentContexts?.[player.source_team_id]?.classification ?? data.classification)
+        : data.classification,
+    clubPolicy: market,
+  };
+  if (phase === 'renewing') {
+    const current = data.roster.find((p) => p.id === player.player_id);
+    const slot =
+      current?.slot ??
+      (player.employer_team_id === employerTeamId && player.source_team_id
+        ? player.source_slot
+        : null);
+    if (slot !== null && slot !== undefined)
+      return [
+        {
+          ...context,
+          role: marketRole(current?.role ?? player.role, slot),
+          need: market.continuity,
+        },
+      ];
+  }
+  return acquisitionNeeds(data, player, context);
+}
+
+function marketRole(role: 'batter' | 'pitcher', slot: number): RoleNeed['role'] {
+  return role === 'batter' ? (slot <= 9 ? 'lineup' : 'bench') : slot <= 5 ? 'rotation' : 'bullpen';
+}
+
+function acquisitionNeeds(
+  data: ClubData,
+  player: TickPlayer,
+  context: Pick<RoleNeed, 'classification' | 'clubPolicy'>,
+): RoleNeed[] {
   const batters = data.roster.filter((p) => p.role === 'batter'),
     pitchers = data.roster.filter((p) => p.role === 'pitcher');
-  const positions: Position[] = ['C', 'SS', 'CF', '2B', '3B', '1B', 'LF', 'RF'];
-  const missing = positions.find(
-    (position) =>
-      !data.roster.some((p) => {
-        const profile =
-          p.role === 'batter'
-            ? p.profile
-            : p.profile.twoWay?.role === 'batter'
-              ? { ...p.profile, ...p.profile.twoWay }
-              : null;
-        return profile && canCover(withTrainedPositions(profile as LineupPlayer), position);
-      }),
-  );
+  const missing = missingMarketPosition(data.roster);
   const needs: RoleNeed[] = [];
   if (player.role === 'batter' && batters.length < initialFinancialPolicy.rosterTargets.batter)
     needs.push({
@@ -195,6 +311,22 @@ function roleNeeds(data: ClubData, player: TickPlayer, phase: string): RoleNeed[
       need: pitchers.length < 5 ? 1 : 0.7,
     });
   return needs;
+}
+
+function missingMarketPosition(roster: ClubData['roster']): Position | undefined {
+  const positions: Position[] = ['C', 'SS', 'CF', '2B', '3B', '1B', 'LF', 'RF'];
+  return positions.find(
+    (position) =>
+      !roster.some((player) => {
+        const profile =
+          player.role === 'batter'
+            ? player.profile
+            : player.profile.twoWay?.role === 'batter'
+              ? { ...player.profile, ...player.profile.twoWay }
+              : null;
+        return profile && canCover(withTrainedPositions(profile as LineupPlayer), position);
+      }),
+  );
 }
 
 function playerPreferences(db: DatabaseSync, id: string): Candidate['preferences'] {
@@ -216,21 +348,50 @@ function reserveCandidates(
   club: TickClub,
   window: TickWindow,
   candidates: Candidate[],
+  observer?: MarketDecisionObserver,
 ) {
+  const data = JSON.parse(club.data) as ClubData;
+  const policy = effectiveFrontOffice(data);
   for (const candidate of candidates) {
     const person = db
       .prepare('SELECT revision,retired FROM players WHERE id=?')
       .get(candidate.snapshot.playerId);
-    if (!person || person.retired || person.revision !== candidate.snapshot.playerRevision)
+    if (!person || person.retired || person.revision !== candidate.snapshot.playerRevision) {
+      trace(observer, club, candidate.snapshot.playerId, 'skipped', 'stale-player');
       continue;
+    }
+    const slot =
+      window.phase === 'renewing'
+        ? renewalAssignmentSlot(db, club.tick_id, candidate.snapshot.playerId)
+        : firstOpenRosterSlot(
+            db,
+            club.team_id,
+            candidate.snapshot.role,
+            initialFinancialPolicy.rosterTargets[candidate.snapshot.role],
+          );
+    if (slot === undefined) {
+      trace(observer, club, candidate.snapshot.playerId, 'skipped', 'no-open-roster-slot');
+      continue;
+    }
     const ordinal = signingOrdinal(db, club.team_id),
       id = `market/${window.season_id}/${window.phase}/${window.round}/${club.tick_id}/${club.team_id}/${candidate.snapshot.playerId}`;
-    const seasons = candidate.valuation.seasons;
-    const salary = Math.min(
-      candidate.valuation.salaryAnchor,
-      affordableSalary(db, club.team_id, ordinal, seasons, candidate.snapshot.playerId),
-    );
-    if (salary < marketPolicy.minimumSalary) continue;
+    const terms = affordableCandidateTerms(db, club.team_id, ordinal, candidate, policy);
+    if (!terms) {
+      trace(
+        observer,
+        club,
+        candidate.snapshot.playerId,
+        'declined',
+        'below-minimum-salary',
+        {
+          salaryAnchor: candidate.valuation.salaryAnchor,
+          seasons: candidate.valuation.seasons,
+        },
+        'reservation',
+      );
+      continue;
+    }
+    const { salary, seasons } = terms;
     const revision = Number(
       db.prepare('SELECT revision FROM club_budgets WHERE team_id=?').get(club.team_id)!.revision,
     );
@@ -245,13 +406,6 @@ function reserveCandidates(
       { operationKey: id, salary, seasons, source: 'automatic-market' },
       revision,
     );
-    const data = JSON.parse(club.data) as ClubData;
-    const slot =
-      1 +
-      Math.max(
-        candidate.snapshot.role === 'batter' ? 9 : 5,
-        ...data.roster.filter((p) => p.role === candidate.snapshot.role).map((p) => p.slot),
-      );
     const proposal: Proposal = {
       id,
       teamId: club.team_id,
@@ -264,11 +418,11 @@ function reserveCandidates(
       slot,
       salary,
       seasons,
-      classification: data.classification,
+      classification: candidate.need.classification,
       opportunity: candidate.valuation.opportunity,
       fit: candidate.valuation.fit,
       affinity: snapshot.affinity.value,
-      continuity: candidate.lastTeamId === club.team_id,
+      continuity: window.phase === 'renewing' || candidate.lastTeamId === club.team_id,
       reservationSalary: candidate.reservationSalary ?? reservationSalary(candidate.snapshot),
       preferences: candidate.preferences,
     };
@@ -283,6 +437,19 @@ function reserveCandidates(
       window.phase,
       JSON.stringify(proposal),
     );
+    trace(
+      observer,
+      club,
+      candidate.snapshot.playerId,
+      'reserved',
+      undefined,
+      {
+        proposal,
+        valuation: candidate.valuation,
+        effectiveFrontOffice: policy,
+      },
+      'reservation',
+    );
     db.prepare(
       `INSERT INTO offseason_valuations(player_id,team_id,policy_version,evidence) VALUES(?,?,?,?)
       ON CONFLICT(player_id,team_id,policy_version) DO UPDATE SET evidence=excluded.evidence`,
@@ -294,4 +461,96 @@ function reserveCandidates(
     );
     if (window.phase === 'market') break;
   }
+}
+
+function renewalAssignmentSlot(db: DatabaseSync, tickId: number, playerId: string) {
+  const slot = db
+    .prepare(
+      'SELECT source_slot AS slot FROM offseason_tick_players WHERE tick_id=? AND player_id=?',
+    )
+    .get(tickId, playerId)?.slot;
+  return slot === null || slot === undefined ? undefined : Number(slot);
+}
+
+function trace(
+  observer: MarketDecisionObserver | undefined,
+  club: TickClub,
+  playerId: string,
+  outcome: string,
+  reason?: string,
+  details?: unknown,
+  stage: 'evaluation' | 'reservation' | 'settlement' = 'evaluation',
+) {
+  observer?.({
+    tickId: club.tick_id,
+    teamId: club.team_id,
+    playerId,
+    stage,
+    outcome,
+    ...(reason && { reason }),
+    ...(details !== undefined && { details }),
+  });
+}
+
+function rankValue(candidate: Candidate, data: ClubData) {
+  const { valuation, snapshot } = candidate;
+  const policy = effectiveFrontOffice(data);
+  const contribution =
+    (valuation.ability + valuation.historyAdjustment) * policy.candidatePerformanceWeight +
+    valuation.upsideAdjustment * policy.upsideWeight;
+  const efficiency = Math.min(1, valuation.value / Math.max(1, valuation.salaryAnchor));
+  return (
+    contribution * (1 - policy.valueEfficiencyWeight + policy.valueEfficiencyWeight * efficiency) +
+    policy.organizationPreference *
+      Number(hasLowerClassExperience(snapshot, data) || snapshot.affinity.value.hometown)
+  );
+}
+
+function hasLowerClassExperience(snapshot: Candidate['snapshot'], data: ClubData) {
+  return Boolean(
+    data.lowerClassExperience?.[snapshot.playerId] ||
+    data.privateFarmExperience?.[snapshot.playerId] ||
+    (snapshot.evidence &&
+      classRank(snapshot.evidence.classification) > classRank(data.classification)),
+  );
+}
+
+function effectiveFrontOffice(data: ClubData) {
+  return (
+    data.effectiveFrontOffice ??
+    composeFrontOfficePolicy(data.policy, data.frontOffice?.quirks ?? [])
+  );
+}
+
+function classRank(classification: ClubData['classification']) {
+  return { sun: 0, earth: 1, moon: 2 }[classification];
+}
+
+/** Try shorter guarantees before abandoning a candidate; player acceptance still decides the offer. */
+function affordableCandidateTerms(
+  db: DatabaseSync,
+  teamId: string,
+  ordinal: number,
+  candidate: Candidate,
+  policy: ReturnType<typeof effectiveFrontOffice>,
+) {
+  for (let seasons = candidate.valuation.seasons; seasons >= 1; seasons--) {
+    const cap =
+      policy.annualSalaryCapRate === null
+        ? Infinity
+        : Math.floor(
+            Math.min(
+              ...contractBuckets(ordinal, seasons, marketPolicy.minimumSalary).map(
+                ({ clubSeasonOrdinal }) => budgetForClubSeason(db, teamId, clubSeasonOrdinal),
+              ),
+            ) * policy.annualSalaryCapRate,
+          );
+    const salary = Math.min(
+      Math.floor(candidate.valuation.salaryAnchor * policy.valueCeilingMultiplier),
+      affordableSalary(db, teamId, ordinal, seasons, candidate.snapshot.playerId),
+      cap,
+    );
+    if (salary >= marketPolicy.minimumSalary) return { salary, seasons };
+  }
+  return undefined;
 }

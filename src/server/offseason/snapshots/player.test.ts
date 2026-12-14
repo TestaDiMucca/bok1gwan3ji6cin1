@@ -204,6 +204,7 @@ it('freezes the report source and payload before collection when another league 
     )
     .get(champion)!;
   associatePlayer(db, String(reserve.player_id), null);
+  db.exec('DELETE FROM club_farm_links');
   db.prepare(
     "INSERT INTO season_playoffs(season_id,seeds,champion_team_id) VALUES('continental-1','[]',?)",
   ).run(champion);

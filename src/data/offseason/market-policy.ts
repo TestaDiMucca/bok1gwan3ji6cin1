@@ -1,15 +1,8 @@
 import type { LeagueClass } from '#models/league/classification';
+import type { ClubMarketPreferences } from '#models/front-office';
 import { initialFinancialPolicy } from './financial-policy.ts';
 
-export interface ClubPolicy {
-  readonly spendingAggressiveness: number;
-  readonly continuity: number;
-  readonly battingPriority: number;
-  readonly pitchingPriority: number;
-  readonly defensePriority: number;
-  readonly willingnessToChange: number;
-  readonly rolePriorities: Readonly<Record<'lineup' | 'bench' | 'rotation' | 'bullpen', number>>;
-}
+export interface ClubPolicy extends ClubMarketPreferences {}
 /** Sets team priorities used to evaluate and negotiate offseason contracts. */
 export const defaultClubPolicy: ClubPolicy = {
   spendingAggressiveness: 0.5,

@@ -1,7 +1,6 @@
+import { expireIncumbents } from './expiry.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { marketPolicy } from '#data/offseason/market-policy';
-import { expireContract } from '#server/offseason/finance/ledger';
-import { associatePlayer } from '#server/players/memberships';
 import type { TickWindow, WindowRow } from './models.ts';
 import { resolveProposal } from './settlement.ts';
 
@@ -32,7 +31,12 @@ function advanceWindow(db: DatabaseSync, saved: TickWindow, now: number) {
   const last =
     saved.round ===
     (saved.phase === 'renewing' ? marketPolicy.renewalRounds : marketPolicy.marketRounds);
-  if (last && saved.phase === 'renewing') expireIncumbents(db, saved.season_id, now);
+  if (last && saved.phase === 'renewing' && !expireIncumbents(db, saved.season_id, now)) {
+    db.prepare(
+      'UPDATE offseason_windows SET round=?,force_round=0,next_due=NULL,revision=revision+1 WHERE season_id=?',
+    ).run(marketPolicy.renewalRounds, saved.season_id);
+    return;
+  }
   if (last && saved.phase === 'market') {
     const live = db
       .prepare(
@@ -54,34 +58,16 @@ function advanceWindow(db: DatabaseSync, saved: TickWindow, now: number) {
   );
 }
 
-function expireIncumbents(db: DatabaseSync, seasonId: string, now: number) {
-  const rows = db
-    .prepare(
-      `SELECT c.player_id FROM player_contracts c JOIN season_clubs sc ON sc.team_id=c.team_id AND sc.season_id=?
-    WHERE c.status='active' AND (SELECT count(*) FROM contract_season_credits x WHERE x.contract_id=c.id)>=c.seasons ORDER BY c.player_id`,
-    )
-    .all(seasonId);
-  for (const row of rows) {
-    const id = String(row.player_id),
-      key = `expire/${seasonId}/${id}`;
-    if (expireContract(db, id, key, now))
-      associatePlayer(db, id, null, undefined, now, {
-        operationKey: key,
-        salary: marketPolicy.minimumSalary,
-        seasons: 1,
-        source: 'contract-expiry',
-      });
-  }
-}
-
 function finishTick(db: DatabaseSync, tick: number, now: number) {
   db.prepare("UPDATE offseason_ticks SET state='done' WHERE id=?").run(tick);
   const active = db
-    .prepare("SELECT 1 FROM offseason_windows WHERE phase IN ('renewing','market') LIMIT 1")
+    .prepare(
+      "SELECT 1 FROM offseason_windows WHERE (phase='renewing' AND round<3) OR phase='market' LIMIT 1",
+    )
     .get();
   const next = active ? now + marketPolicy.roundDelayMs : null;
   db.prepare('UPDATE offseason_clock SET active_tick=NULL,next_due=? WHERE id=1').run(next);
-  db.prepare("UPDATE offseason_windows SET next_due=? WHERE phase IN ('renewing','market')").run(
-    next,
-  );
+  db.prepare(
+    "UPDATE offseason_windows SET next_due=? WHERE (phase='renewing' AND round<3) OR phase='market'",
+  ).run(next);
 }

@@ -7,6 +7,7 @@ import { inTransaction } from '#server/storage/database';
 import { publishDraft, readDraft, saveDraft } from '#server/management/leagues/drafts';
 import { complete, fixture } from '#server/offseason/market/tests/market-fixture';
 import { monthlyRolloverCandidates, publishMonthlyRollover } from './monthly-rollover.ts';
+import { verifySeasonReadiness } from './monthly-readiness.ts';
 
 const now = Date.parse('2027-01-15T12:00:00Z');
 function ready(directory?: string) {
@@ -25,8 +26,21 @@ function ready(directory?: string) {
 }
 it('publishes the next monthly season once after the market is ready', () => {
   using db = ready();
+  const assigned = db
+    .prepare(
+      "SELECT id FROM club_roster WHERE team_id='north-1' AND role='pitcher' ORDER BY slot LIMIT 1",
+    )
+    .get()!;
+  db.prepare(
+    `INSERT INTO player_workload_carry(player_id,club_id,after_completed,history) VALUES(?,'north-1',0,?)
+    ON CONFLICT(player_id) DO UPDATE SET club_id=excluded.club_id,after_completed=0,history=excluded.history`,
+  ).run(assigned.id, JSON.stringify([{ id: 'old', at: null, pitches: 90, started: true }]));
   expect(monthlyRolloverCandidates(db)).toEqual(['continental']);
   inTransaction(db, () => publishMonthlyRollover(db, 'continental', now));
+  expect(
+    db.prepare('SELECT history FROM player_workload_carry WHERE player_id=?').get(assigned.id)
+      ?.history,
+  ).toBe('[]');
   const season = db
     .prepare(
       "SELECT id,opening_date,rules FROM seasons WHERE league_id='continental' ORDER BY number DESC LIMIT 1",
@@ -47,6 +61,83 @@ it('publishes the next monthly season once after the market is ready', () => {
     db.prepare("SELECT count(*) AS n FROM seasons WHERE league_id='continental'").get()?.n,
   ).toBe(2);
 });
+it('uses the same readiness and publication path for constant and real-time calendars without adding a request', () => {
+  using db = ready();
+  const constant = readDraft(db, 'continental');
+  saveDraft(db, 'continental', {
+    revision: constant.revision,
+    draft: { ...constant.draft, mode: 'constant', openingDate: '' },
+  });
+  expect(monthlyRolloverCandidates(db)).toContain('continental');
+  inTransaction(db, () => publishMonthlyRollover(db, 'continental', now));
+  expect(
+    db.prepare("SELECT opening_date FROM seasons WHERE id='continental-2'").get()?.opening_date,
+  ).toBeNull();
+  expect(db.prepare('SELECT count(*) AS n FROM season_publication_requests').get()?.n).toBe(0);
+
+  const second = fixture();
+  const draft = readDraft(second, 'continental');
+  saveDraft(second, 'continental', {
+    revision: draft.revision,
+    draft: { ...draft.draft, mode: 'real-time', openingDate: '' },
+  });
+  second.exec('UPDATE player_contracts SET seasons=5');
+  complete(second, 'continental', now);
+  second.exec(
+    "UPDATE offseason_windows SET phase='repair',next_due=NULL WHERE season_id='continental-1'",
+  );
+  expect(monthlyRolloverCandidates(second)).toContain('continental');
+  inTransaction(second, () => publishMonthlyRollover(second, 'continental', now));
+  expect(
+    second.prepare("SELECT opening_date FROM seasons WHERE id='continental-2'").get()?.opening_date,
+  ).toBe('2027-01-16');
+  expect(second.prepare('SELECT count(*) AS n FROM season_publication_requests').get()?.n).toBe(0);
+  second.close();
+});
+
+it('uses shared trained-position fitting for readiness without changing natural positions', () => {
+  using db = ready();
+  const player = db
+    .prepare(
+      "SELECT id FROM club_roster WHERE team_id='north-1' AND role='batter' AND slot<=9 AND json_extract(player,'$.position')='C'",
+    )
+    .get()!;
+  db.prepare(
+    "UPDATE players SET player=json_set(player,'$.position','SS','$.trainedPositions',json('[\"C\",\"SS\"]'),'$.secondaryPositions',json('[\"C\"]')) WHERE id=?",
+  ).run(player.id);
+  expect(() => verifySeasonReadiness(db, readDraft(db, 'continental').draft)).not.toThrow();
+  inTransaction(db, () => publishMonthlyRollover(db, 'continental', now));
+  expect(db.prepare("SELECT 1 FROM seasons WHERE id='continental-2'").get()).toBeDefined();
+  expect(
+    db
+      .prepare("SELECT json_extract(player,'$.position') AS position FROM players WHERE id=?")
+      .get(player.id)?.position,
+  ).toBe('SS');
+});
+
+it('preserves explicit future openings and blocks stale dates without silently changing the year', () => {
+  using db = ready();
+  let draft = readDraft(db, 'continental');
+  saveDraft(db, 'continental', {
+    revision: draft.revision,
+    draft: { ...draft.draft, mode: 'real-time', openingDate: '2026-01-01' },
+  });
+  inTransaction(db, () => publishMonthlyRollover(db, 'continental', now));
+  expect(
+    db.prepare("SELECT blocked_reason FROM offseason_windows WHERE season_id='continental-1'").get()
+      ?.blocked_reason,
+  ).toContain('future opening date');
+  expect(db.prepare("SELECT 1 FROM seasons WHERE id='continental-2'").get()).toBeUndefined();
+  draft = readDraft(db, 'continental');
+  saveDraft(db, 'continental', {
+    revision: draft.revision,
+    draft: { ...draft.draft, openingDate: '2027-04-09' },
+  });
+  inTransaction(db, () => publishMonthlyRollover(db, 'continental', now));
+  expect(
+    db.prepare("SELECT opening_date FROM seasons WHERE id='continental-2'").get()?.opening_date,
+  ).toBe('2027-04-09');
+});
 it('leaves a visible reason and retries after an invalid roster is fixed', () => {
   using db = ready();
   const player = db
@@ -57,7 +148,7 @@ it('leaves a visible reason and retries after an invalid roster is fixed', () =>
   expect(
     db.prepare("SELECT blocked_reason FROM offseason_windows WHERE season_id='continental-1'").get()
       ?.blocked_reason,
-  ).toContain('five starting pitchers');
+  ).toContain('roster repair');
   expect(db.prepare("SELECT id FROM seasons WHERE id='continental-2'").get()).toBeUndefined();
   db.prepare('UPDATE players SET retired=0 WHERE id=?').run(player.id);
   db.prepare('UPDATE player_memberships SET ended_at=NULL WHERE player_id=?').run(player.id);

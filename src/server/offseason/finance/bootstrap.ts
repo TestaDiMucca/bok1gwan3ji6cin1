@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { LeagueClass } from '#models/league/classification';
 import type { ParkQuirk } from '#models/park-quirks';
 import { initialFinancialPolicy as policy } from '#data/offseason/financial-policy';
+import { frontOfficePolicy } from '#data/offseason/front-office-policy';
 import { cityAffinity } from '#helpers/city-affinity';
 import { randomFor } from '#helpers/generation/selection';
 import { readCity } from '#server/cities/repository';
@@ -11,6 +12,7 @@ import { conflict } from '#server/management/errors';
 import { initialBudget, initialTerms } from './allocation.ts';
 import { signingOrdinal } from './ordinals.ts';
 import { recordInitialAllocation } from './funding.ts';
+import { generateFrontOfficeQuirks } from '#server/offseason/front-office/generation';
 
 export function initializeTeamFinance(db: DatabaseSync, teamId: string, migration = false) {
   // Old migrations also use the roster seeder before the ledger exists.
@@ -65,6 +67,10 @@ export function initializeTeamFinance(db: DatabaseSync, teamId: string, migratio
     city,
     capacity === null || capacity === undefined ? undefined : Number(capacity),
     parkQuirks,
+    {
+      frontOfficeQuirks: generateFrontOfficeQuirks(frontOfficePolicy.seed, teamId),
+      rosterSize: roster.length,
+    },
   );
   const allocation = initialTerms(
     teamId,
@@ -75,6 +81,10 @@ export function initializeTeamFinance(db: DatabaseSync, teamId: string, migratio
   );
   if (allocation.migrationException && !migration)
     conflict('The initial roster exceeds the club budget at minimum salaries.');
+  const transactionVisibility = db
+    .prepare('PRAGMA table_info(offseason_transactions)')
+    .all()
+    .some(({ name }) => name === 'public_visible');
   db.prepare(
     'INSERT INTO club_budgets(team_id,annual_budget,policy_version,migration_exception) VALUES(?,?,?,?)',
   ).run(teamId, budget, policy.version, allocation.migrationException);
@@ -103,10 +113,18 @@ export function initializeTeamFinance(db: DatabaseSync, teamId: string, migratio
       ordinal,
       policy.version,
     );
-    db.prepare(
-      `INSERT INTO offseason_transactions(id,operation_key,league_id,player_id,team_id,contract_id,kind,source,occurred_at)
-      SELECT ?,?,d.league_id,?,?,?,'signing','initial-roster',0 FROM teams t JOIN divisions d ON d.id=t.division_id WHERE t.id=?`,
-    ).run(id, id, contract.playerId, teamId, id, teamId);
+    if (transactionVisibility) {
+      db.prepare(
+        `INSERT INTO offseason_transactions(id,operation_key,league_id,player_id,team_id,contract_id,kind,source,occurred_at,public_visible)
+         SELECT ?,?,d.league_id,?,?,?,'signing','initial-roster',0,p.public_known
+         FROM teams t JOIN divisions d ON d.id=t.division_id JOIN players p ON p.id=? WHERE t.id=?`,
+      ).run(id, id, contract.playerId, teamId, id, contract.playerId, teamId);
+    } else {
+      db.prepare(
+        `INSERT INTO offseason_transactions(id,operation_key,league_id,player_id,team_id,contract_id,kind,source,occurred_at)
+         SELECT ?,?,d.league_id,?,?,?,'signing','initial-roster',0 FROM teams t JOIN divisions d ON d.id=t.division_id WHERE t.id=?`,
+      ).run(id, id, contract.playerId, teamId, id, teamId);
+    }
   }
 }
 

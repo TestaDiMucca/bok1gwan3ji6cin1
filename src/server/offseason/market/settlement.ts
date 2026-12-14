@@ -1,10 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { ManagementError } from '#errors/custom-errors';
 import { conflict } from '#server/management/errors';
-import { choosePlayerOffer } from '#server/offseason/evaluation/preferences';
+import {
+  choosePlayerOffer,
+  type OfferChoiceObservation,
+} from '#server/offseason/evaluation/preferences';
 import { assignContractPlayer, renewContract } from '#server/offseason/finance/operations';
 import { validClub } from './proposals.ts';
-import type { Proposal, TickClub, TickWindow } from './models.ts';
+import type { MarketDecisionObserver, Proposal, TickClub, TickWindow } from './models.ts';
 
 interface StoredProposal {
   id: string;
@@ -15,7 +18,12 @@ interface StoredProposal {
 }
 
 /** One queued operation settles one person, or one club's renewal batch. */
-export function settleNext(db: DatabaseSync, tick: number, now: number) {
+export function settleNext(
+  db: DatabaseSync,
+  tick: number,
+  now: number,
+  observer?: MarketDecisionObserver,
+) {
   const renewal = db
     .prepare(
       "SELECT team_id FROM offseason_proposals WHERE tick_id=? AND status='pending' AND phase='renewing' ORDER BY team_id LIMIT 1",
@@ -27,7 +35,7 @@ export function settleNext(db: DatabaseSync, tick: number, now: number) {
         "SELECT * FROM offseason_proposals WHERE tick_id=? AND team_id=? AND status='pending' ORDER BY id",
       )
       .all(tick, renewal.team_id) as unknown as StoredProposal[];
-    settleRenewals(db, tick, proposals, now);
+    settleRenewals(db, tick, proposals, now, observer);
     return;
   }
   const player = db
@@ -44,10 +52,16 @@ export function settleNext(db: DatabaseSync, tick: number, now: number) {
       "SELECT * FROM offseason_proposals WHERE tick_id=? AND player_id=? AND status='pending' ORDER BY id",
     )
     .all(tick, player.player_id) as unknown as StoredProposal[];
-  settlePlayer(db, tick, group, now);
+  settlePlayer(db, tick, group, now, observer);
 }
 
-function settleRenewals(db: DatabaseSync, tick: number, rows: StoredProposal[], now: number) {
+function settleRenewals(
+  db: DatabaseSync,
+  tick: number,
+  rows: StoredProposal[],
+  now: number,
+  observer?: MarketDecisionObserver,
+) {
   const first = rows[0];
   const club = db
     .prepare('SELECT * FROM offseason_tick_clubs WHERE tick_id=? AND team_id=?')
@@ -58,9 +72,16 @@ function settleRenewals(db: DatabaseSync, tick: number, rows: StoredProposal[], 
     if (!validClub(db, club, window)) conflict();
     for (const proposal of proposals) assertPerson(db, proposal, true);
     for (const proposal of proposals) {
-      const winner = choosePlayerOffer([proposal], proposal.preferences, tick);
+      const winner = choosePlayerOffer(
+        [proposal],
+        proposal.preferences,
+        tick,
+        undefined,
+        (decision) => recordChoice(observer, tick, decision),
+      );
       if (!winner) {
         resolveProposal(db, proposal.id, 'rejected');
+        recordSettlement(observer, tick, proposal, 'rejected');
         continue;
       }
       renewContract(
@@ -76,12 +97,23 @@ function settleRenewals(db: DatabaseSync, tick: number, rows: StoredProposal[], 
         now,
       );
       resolveProposal(db, proposal.id, 'accepted');
+      recordSettlement(observer, tick, proposal, 'accepted');
     }
   });
-  if (!ok) for (const row of rows) resolveProposal(db, row.id, 'stale');
+  if (!ok)
+    for (const row of rows) {
+      resolveProposal(db, row.id, 'stale');
+      recordSettlement(observer, tick, JSON.parse(row.data) as Proposal, 'stale');
+    }
 }
 
-function settlePlayer(db: DatabaseSync, tick: number, rows: StoredProposal[], now: number) {
+function settlePlayer(
+  db: DatabaseSync,
+  tick: number,
+  rows: StoredProposal[],
+  now: number,
+  observer?: MarketDecisionObserver,
+) {
   const valid: Proposal[] = [];
   for (const row of rows) {
     const proposal = JSON.parse(row.data) as Proposal;
@@ -93,10 +125,15 @@ function settlePlayer(db: DatabaseSync, tick: number, rows: StoredProposal[], no
       assertPerson(db, proposal, false);
     });
     if (legal) valid.push(proposal);
-    else resolveProposal(db, row.id, 'stale');
+    else {
+      resolveProposal(db, row.id, 'stale');
+      recordSettlement(observer, tick, proposal, 'stale');
+    }
   }
   if (!valid.length) return;
-  const winner = choosePlayerOffer(valid, valid[0].preferences, tick);
+  const winner = choosePlayerOffer(valid, valid[0].preferences, tick, undefined, (decision) =>
+    recordChoice(observer, tick, decision),
+  );
   let accepted: string | null = null;
   if (winner) {
     const ok = withSettlement(db, () =>
@@ -113,24 +150,64 @@ function settlePlayer(db: DatabaseSync, tick: number, rows: StoredProposal[], no
       ),
     );
     if (ok) accepted = winner.id;
-    else resolveProposal(db, winner.id, 'stale');
+    else {
+      resolveProposal(db, winner.id, 'stale');
+      recordSettlement(observer, tick, winner, 'stale');
+    }
   }
-  for (const proposal of valid)
-    if (proposal.id !== winner?.id || accepted)
-      resolveProposal(db, proposal.id, proposal.id === accepted ? 'accepted' : 'rejected');
+  for (const proposal of valid) {
+    if (proposal.id !== winner?.id || accepted) {
+      const outcome = proposal.id === accepted ? 'accepted' : 'rejected';
+      resolveProposal(db, proposal.id, outcome);
+      recordSettlement(observer, tick, proposal, outcome);
+    }
+  }
+}
+
+function recordChoice(
+  observer: MarketDecisionObserver | undefined,
+  tickId: number,
+  decision: OfferChoiceObservation<Proposal>,
+) {
+  observer?.({
+    tickId,
+    teamId: decision.offer.teamId,
+    playerId: decision.offer.playerId,
+    stage: 'settlement',
+    outcome: decision.selected ? 'selected-offer' : 'offer-scored',
+    details: decision,
+  });
+}
+
+function recordSettlement(
+  observer: MarketDecisionObserver | undefined,
+  tickId: number,
+  proposal: Proposal,
+  outcome: 'accepted' | 'rejected' | 'stale',
+) {
+  observer?.({
+    tickId,
+    teamId: proposal.teamId,
+    playerId: proposal.playerId,
+    stage: 'settlement',
+    outcome,
+    details: { offerId: proposal.id },
+  });
 }
 
 function assertPerson(db: DatabaseSync, proposal: Proposal, renewal: boolean) {
   const person = db
     .prepare(
-      `SELECT p.revision,p.retired,m.team_id,c.status FROM players p
+      `SELECT p.revision,p.retired,m.team_id,c.status,c.team_id AS employer_team_id FROM players p
     LEFT JOIN player_memberships m ON m.player_id=p.id AND m.ended_at IS NULL
     LEFT JOIN player_contracts c ON c.player_id=p.id AND c.status='active' WHERE p.id=?`,
     )
     .get(proposal.playerId);
   if (!person || person.retired || person.revision !== proposal.playerRevision) conflict();
   if (
-    renewal ? person.team_id !== proposal.teamId : person.team_id !== null || person.status !== null
+    renewal
+      ? person.employer_team_id !== proposal.teamId || person.status !== 'active'
+      : person.team_id !== null || person.status !== null
   )
     conflict();
 }

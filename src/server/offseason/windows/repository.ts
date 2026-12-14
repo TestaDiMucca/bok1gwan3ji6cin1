@@ -5,6 +5,13 @@ import { creditCompletedContracts } from '#server/offseason/finance/ordinals';
 import { freezeSeasonFunding } from '#server/offseason/finance/funding';
 import { conflict, invalid, object, missing } from '#server/management/errors';
 import type { WindowRow, OffseasonWrite } from '#server/offseason/market/models';
+import type { FrontOfficePolicyRecord } from '#models/front-office';
+import {
+  generateFrontOfficeQuirks,
+  validateFrontOfficeQuirks,
+} from '#server/offseason/front-office/generation';
+import { composeFrontOfficePolicy } from '#server/offseason/front-office/policy';
+import { frontOfficePolicy } from '#data/offseason/front-office-policy';
 
 export function readOffseason(db: DatabaseSync, seasonId: string): OffseasonSummary | null {
   const row = db
@@ -53,7 +60,7 @@ export function openOffseason(db: DatabaseSync, seasonId: string, now: number) {
   if (!season || db.prepare('SELECT 1 FROM offseason_windows WHERE season_id=?').get(seasonId))
     return;
   creditCompletedContracts(db, seasonId);
-  freezeSeasonFunding(db, seasonId);
+  freezeSeasonFunding(db, seasonId, (teamId) => frontOfficePolicyRecord(db, teamId).quirks);
   const clock = db.prepare('SELECT next_due FROM offseason_clock WHERE id=1').get()!;
   const hasActive = db
     .prepare("SELECT 1 FROM offseason_windows WHERE phase IN ('renewing','market') LIMIT 1")
@@ -88,9 +95,29 @@ export function controlOffseason(
   if (command.action === 'advance' && clock.paused)
     conflict('Resume the world before advancing the offseason.');
   const window = readOffseason(db, command.seasonId);
-  if (!window || !['renewing', 'market'].includes(window.phase))
-    conflict('There is no active market to control.');
+  if (
+    !window ||
+    (!['renewing', 'market'].includes(window.phase) &&
+      !(command.action === 'retry' && window.phase === 'repair'))
+  )
+    conflict('There is no active offseason work to control.');
   if (window.revision !== command.revision) conflict();
+  if (
+    command.action === 'advance' &&
+    window.phase === 'renewing' &&
+    window.round >= marketPolicy.renewalRounds
+  )
+    conflict('Finish pending contract expirations before advancing the market.');
+  if (command.action === 'retry') {
+    if (window.phase !== 'repair' || !window.blockedReason)
+      conflict('Roster repair is not blocked.');
+    if (clock.paused || window.paused) conflict('Resume the world before retrying roster repair.');
+    db.prepare(
+      "UPDATE offseason_windows SET blocked_reason=NULL,revision=revision+1 WHERE season_id=? AND phase='repair'",
+    ).run(command.seasonId);
+    return;
+  }
+  if (window.phase === 'repair') conflict('Use retry to resume blocked roster repair.');
   const paused =
     command.action === 'pause' ? 1 : command.action === 'resume' ? 0 : Number(window.paused);
   db.prepare(
@@ -110,9 +137,9 @@ export function pauseOffseasonWorld(db: DatabaseSync, paused: boolean, now: numb
   }
   const next = due === null ? null : now + Math.max(0, due - Number(clock.paused_at ?? now));
   db.prepare('UPDATE offseason_clock SET paused=0,paused_at=NULL,next_due=? WHERE id=1').run(next);
-  db.prepare("UPDATE offseason_windows SET next_due=? WHERE phase IN ('renewing','market')").run(
-    next,
-  );
+  db.prepare(
+    "UPDATE offseason_windows SET next_due=? WHERE phase='market' OR (phase='renewing' AND round<3)",
+  ).run(next);
 }
 
 export function clubPolicy(db: DatabaseSync, teamId: string) {
@@ -123,6 +150,59 @@ export function clubPolicy(db: DatabaseSync, teamId: string) {
     revision: Number(row?.revision ?? 0),
     policy: row ? (JSON.parse(String(row.policy)) as ClubPolicy) : defaultClubPolicy,
   };
+}
+
+export function frontOfficePolicyRecord(db: DatabaseSync, teamId: string): FrontOfficePolicyRecord {
+  const row = db
+    .prepare('SELECT revision,seed,quirks FROM club_front_office_policies WHERE team_id=?')
+    .get(teamId);
+  if (!row)
+    return {
+      revision: 0,
+      seed: frontOfficePolicy.seed,
+      quirks: generateFrontOfficeQuirks(frontOfficePolicy.seed, teamId),
+    };
+  return {
+    revision: Number(row.revision),
+    seed: Number(row.seed),
+    quirks: validateFrontOfficeQuirks(JSON.parse(String(row.quirks))),
+  };
+}
+
+export function ensureFrontOfficePolicyRecord(db: DatabaseSync, teamId: string) {
+  const generated = frontOfficePolicyRecord(db, teamId);
+  db.prepare(
+    `INSERT INTO club_front_office_policies(team_id,revision,seed,policy_version,quirks)
+     VALUES(?,0,?,?,?) ON CONFLICT(team_id) DO NOTHING`,
+  ).run(teamId, generated.seed, frontOfficePolicy.version, JSON.stringify(generated.quirks));
+  return frontOfficePolicyRecord(db, teamId);
+}
+
+export function readFrontOfficePolicy(db: DatabaseSync, teamId: string) {
+  const base = clubPolicy(db, teamId).policy;
+  const record = frontOfficePolicyRecord(db, teamId);
+  return { ...record, effective: composeFrontOfficePolicy(base, record.quirks) };
+}
+
+export function saveFrontOfficePolicy(
+  db: DatabaseSync,
+  teamId: string,
+  revision: number,
+  input: unknown,
+) {
+  if (!db.prepare('SELECT 1 FROM teams WHERE id=?').get(teamId)) missing('Club not found.');
+  const current = ensureFrontOfficePolicyRecord(db, teamId);
+  if (current.revision !== revision) conflict();
+  let quirks;
+  try {
+    quirks = validateFrontOfficeQuirks(input);
+  } catch (error) {
+    invalid(error instanceof Error ? error.message : 'Choose valid front-office quirks.');
+  }
+  db.prepare(
+    'UPDATE club_front_office_policies SET revision=?,quirks=? WHERE team_id=? AND revision=?',
+  ).run(revision + 1, JSON.stringify(quirks), teamId, revision);
+  return readFrontOfficePolicy(db, teamId);
 }
 
 export function saveClubPolicy(

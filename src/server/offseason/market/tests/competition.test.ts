@@ -3,13 +3,23 @@ import { initializeLeague } from '#server/league/repository';
 import { associatePlayer } from '#server/players/memberships';
 import { defaultClubPolicy } from '#data/offseason/market-policy';
 import { saveClubPolicy } from '#server/offseason/windows/repository';
+import { saveFrontOfficePolicy } from '#server/offseason/windows/repository';
 import { inTransaction } from '#server/storage/database';
 import { draftPlayer } from '#server/management/players/player-directory';
+import { replaceAutomaticFarmWithAffiliate } from '#server/farms/provisioning/default-farms';
 import { fixture, complete, unsignedBatter, step, round, preferences } from './market-fixture.ts';
 
 function setup() {
   const db = fixture();
   initializeLeague(db, { seed: 72, preset: 'short', league: 'coastal' });
+  // These cases exercise outside market competition; separate coverage exercises farm-first callups.
+  db.prepare(
+    `UPDATE players SET retired=1 WHERE id IN (
+       SELECT m.player_id FROM player_memberships m JOIN teams t ON t.id=m.team_id
+       JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id
+       WHERE m.ended_at IS NULL AND l.competition_kind='farm'
+     )`,
+  ).run();
   const other = String(
     db
       .prepare(
@@ -125,6 +135,100 @@ it('collects competing classes together, makes one public offer per club and com
         .prepare("SELECT count(*) AS n FROM offseason_windows WHERE phase='market' AND round=1")
         .get()!.n,
     ).toBe(2);
+  } finally {
+    db.close();
+  }
+});
+
+it('places a market offer in the first legal open slot when higher roster slots remain filled', () => {
+  const { db } = setup();
+  try {
+    db.exec("UPDATE club_farm_links SET active=0 WHERE kind='automatic'");
+    const released = db
+      .prepare(
+        "SELECT player_id FROM player_memberships WHERE team_id='north-1' AND role='batter' AND slot=10 AND ended_at IS NULL",
+      )
+      .get();
+    const shifted = db
+      .prepare(
+        "SELECT player_id FROM player_memberships WHERE team_id='north-1' AND role='batter' AND slot=12 AND ended_at IS NULL",
+      )
+      .get();
+    associatePlayer(db, String(released!.player_id), null);
+    db.prepare(
+      "UPDATE player_memberships SET slot=13 WHERE player_id=? AND team_id='north-1' AND ended_at IS NULL",
+    ).run(shifted!.player_id);
+
+    collect(db);
+
+    const proposal = db
+      .prepare("SELECT data FROM offseason_proposals WHERE team_id='north-1' ORDER BY id LIMIT 1")
+      .get();
+    expect(JSON.parse(String(proposal!.data)).slot).toBe(10);
+  } finally {
+    db.close();
+  }
+});
+
+it('claims one shared unsigned candidate for one organization need before club collection', () => {
+  const { db, player, other } = setup();
+  try {
+    db.exec(
+      "UPDATE club_farm_links SET active=0 WHERE kind='automatic' AND parent_team_id IN (SELECT t.id FROM teams t JOIN divisions d ON d.id=t.division_id WHERE d.league_id='coastal')",
+    );
+    db.prepare("UPDATE leagues SET classification='earth' WHERE id='coastal'").run();
+    replaceAutomaticFarmWithAffiliate(db, 'north-1', other);
+    db.prepare(
+      `UPDATE players SET retired=1 WHERE id<>? AND retired=0
+       AND NOT EXISTS(SELECT 1 FROM player_memberships m WHERE m.player_id=players.id AND m.ended_at IS NULL)
+       AND NOT EXISTS(SELECT 1 FROM player_contracts c WHERE c.player_id=players.id AND c.status='active')`,
+    ).run(player);
+
+    collect(db);
+
+    const claims = db
+      .prepare(
+        'SELECT root_team_id AS root,player_id AS player,team_id AS team,role,need FROM offseason_tick_org_claims WHERE tick_id=1',
+      )
+      .all();
+    expect(claims).toEqual([
+      { root: 'north-1', player, team: other, role: 'batter', need: 'batter-coverage' },
+    ]);
+    expect(
+      db.prepare('SELECT team_id FROM offseason_proposals WHERE player_id=?').all(player),
+    ).toEqual([{ team_id: other }]);
+  } finally {
+    db.close();
+  }
+});
+
+it('does not let an ineligible Second Chances club claim a candidate from its affiliate', () => {
+  const { db, player, other } = setup();
+  try {
+    db.exec(
+      "UPDATE club_farm_links SET active=0 WHERE kind='automatic' AND parent_team_id IN (SELECT t.id FROM teams t JOIN divisions d ON d.id=t.division_id WHERE d.league_id='coastal')",
+    );
+    db.prepare("UPDATE leagues SET classification='earth' WHERE id='coastal'").run();
+    replaceAutomaticFarmWithAffiliate(db, 'north-1', other);
+    const profile = JSON.parse(
+      String(db.prepare('SELECT player FROM players WHERE id=?').get(player)!.player),
+    );
+    profile.quirks =
+      profile.quirks?.filter(({ key }: { key: string }) => key !== 'journeyman') ?? [];
+    db.prepare('UPDATE players SET player=? WHERE id=?').run(JSON.stringify(profile), player);
+    db.prepare(
+      `UPDATE players SET retired=1 WHERE id<>? AND retired=0
+       AND NOT EXISTS(SELECT 1 FROM player_memberships m WHERE m.player_id=players.id AND m.ended_at IS NULL)
+       AND NOT EXISTS(SELECT 1 FROM player_contracts c WHERE c.player_id=players.id AND c.status='active')`,
+    ).run(player);
+    const policy = saveFrontOfficePolicy(db, 'north-1', 0, [{ key: 'secondChances', strength: 1 }]);
+    expect(policy.quirks).toEqual([{ key: 'secondChances', strength: 1 }]);
+
+    collect(db);
+
+    expect(
+      db.prepare('SELECT team_id AS teamId FROM offseason_proposals WHERE player_id=?').all(player),
+    ).toEqual([{ teamId: other }]);
   } finally {
     db.close();
   }

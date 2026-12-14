@@ -7,6 +7,7 @@ export interface FinancialPolicy {
   readonly minimumSalary: number;
   readonly baseBudgets: Readonly<Record<LeagueClass, number>>;
   readonly budgetVariation: number;
+  readonly budgetQuirkShift: number;
   readonly populationReference: Readonly<Record<LeagueClass, number>>;
   readonly populationElasticity: number;
   readonly populationBounds: readonly [number, number];
@@ -22,11 +23,15 @@ export interface FinancialPolicy {
 /** Sets starting club budgets, payroll, salaries, and roster targets. */
 export const initialFinancialPolicy: FinancialPolicy = {
   version: 'offseason-finance-v1',
-  fundingVersion: 'club-funding-v2',
-  budgetDrawVersion: 'club-funding-v1',
+  fundingVersion: 'club-funding-v3',
+  budgetDrawVersion: 'club-funding-v2',
   minimumSalary: 5,
   baseBudgets: { sun: 1000, earth: 600, moon: 350 },
-  budgetVariation: 0.1,
+  // Set the seeded base factor to a 5.02x ratio, matching final 2025 MLB payrolls.
+  // City, park and affordability adjustments change the final budget ratio.
+  budgetVariation: 0.668,
+  // Shift the average budget by up to 3% of its tier base for a full-strength spending quirk.
+  budgetQuirkShift: 0.03,
   populationReference: { sun: 100000, earth: 32000, moon: 4000 },
   populationElasticity: 0.1,
   populationBounds: [0.75, 1.25],

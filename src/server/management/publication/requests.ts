@@ -104,7 +104,9 @@ export function applyPublicationWrite(db: DatabaseSync, command: PublicationWrit
     case 'retract': {
       const result = retractSeason(db, command.leagueId, command.seasonId, command.now);
       for (const id of result.leagueIds) cancelForLeague(db, id);
-      db.exec('UPDATE stats_progress SET revision=revision+1 WHERE singleton=1');
+      db.exec(
+        'UPDATE stats_progress SET revision=revision+1,ordinary_revision=ordinary_revision+1 WHERE singleton=1',
+      );
       return;
     }
   }
@@ -181,7 +183,9 @@ function processPublication(db: DatabaseSync, id: string, now: number) {
       now,
       resolved.openingDate,
     );
-    db.exec('UPDATE stats_progress SET revision=revision+1 WHERE singleton=1');
+    db.exec(
+      'UPDATE stats_progress SET revision=revision+1,ordinary_revision=ordinary_revision+1 WHERE singleton=1',
+    );
     const cutoff = resolved.catchUp ? row.catch_up_cutoff : null;
     for (const target of targets) {
       db.prepare('DELETE FROM league_publication_holds WHERE league_id=?').run(target.league_id);

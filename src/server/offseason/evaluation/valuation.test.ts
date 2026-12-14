@@ -311,3 +311,28 @@ it('keeps one neutral reserve salary reference when destination affinity, role a
   const rich = offer('rich', { salary: reference * 2, reservationSalary: reference });
   expect(choosePlayerOffer([cheap, rich], preferences, 0)).toEqual(rich);
 });
+
+it('uses frozen farm performance in role value and keeps ordinary history under its existing cap', () => {
+  const source = snapshot();
+  const baseline = evaluatePlayer(source, need);
+  const improved = evaluatePlayer(source, need, marketPolicy, {
+    role: 'batter',
+    classification: 'earth',
+    year: 2026,
+    sample: 600,
+    valueAboveAverage: 0.2,
+  });
+  const declined = evaluatePlayer(source, need, marketPolicy, {
+    role: 'batter',
+    classification: 'earth',
+    year: 2026,
+    sample: 600,
+    valueAboveAverage: -0.2,
+  });
+
+  expect(declined.ability).toBeLessThan(baseline.ability);
+  expect(improved.ability).toBeGreaterThan(baseline.ability);
+  expect(Math.abs(improved.historyAdjustment)).toBeLessThanOrEqual(
+    improved.ability * marketPolicy.historicalCap,
+  );
+});

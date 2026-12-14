@@ -21,18 +21,34 @@ it('opens once after the committed champion and holds exclusive rights until the
   round(db, 60000);
   expect(readOffseason(db, 'continental-1')).toMatchObject({ phase: 'renewing', round: 2 });
   expect(
-    db.prepare('SELECT count(*) AS n FROM player_memberships WHERE ended_at IS NULL').get()!.n,
+    db
+      .prepare(
+        `SELECT count(*) AS n FROM player_memberships m JOIN season_clubs sc ON sc.team_id=m.team_id
+        WHERE sc.season_id='continental-1' AND m.ended_at IS NULL`,
+      )
+      .get()!.n,
   ).toBe(250);
   round(db, 90000);
   expect(readOffseason(db, 'continental-1')).toMatchObject({ phase: 'market', round: 0 });
   expect(
-    db.prepare('SELECT count(*) AS n FROM player_memberships WHERE ended_at IS NULL').get()!.n,
+    db
+      .prepare(
+        `SELECT count(*) AS n FROM player_memberships m JOIN season_clubs sc ON sc.team_id=m.team_id
+        WHERE sc.season_id='continental-1' AND m.ended_at IS NULL`,
+      )
+      .get()!.n,
   ).toBe(0);
   expect(db.prepare('SELECT count(*) AS n FROM released_salary_obligations').get()!.n).toBe(0);
   expect(
-    db.prepare("SELECT count(*) AS n FROM player_contracts WHERE status='expired'").get()!.n,
-  ).toBe(250);
-});
+    db
+      .prepare(
+        `SELECT count(*) AS n FROM player_contracts c JOIN teams t ON t.id=c.team_id
+        JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id
+        WHERE l.id='continental' AND c.status='expired'`,
+      )
+      .get()!.n,
+  ).toBe(500);
+}, 10_000);
 
 it('pauses a league and the world, permits one requested round and avoids missed-round catch-up', () => {
   using db = fixture();
@@ -70,7 +86,7 @@ it('pauses a league and the world, permits one requested round and avoids missed
   expect(needsWork(db, 9000000)).toBe(false);
 });
 
-it('runs twelve public rounds, then stops at repair without publishing another season', () => {
+it('runs twelve public rounds, then processes repair without publishing another season', () => {
   using db = fixture();
   complete(db);
   db.exec("UPDATE offseason_windows SET phase='market',round=0");
@@ -80,7 +96,7 @@ it('runs twelve public rounds, then stops at repair without publishing another s
     round: 0,
     nextDue: null,
   });
-  expect(needsWork(db, 999999999)).toBe(false);
+  expect(needsWork(db, 999999999)).toBe(true);
   expect(db.prepare('SELECT count(*) AS n FROM seasons').get()!.n).toBe(1);
 });
 

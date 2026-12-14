@@ -1,6 +1,7 @@
 import { cityHostPenalty, type LeagueClass } from '#models/league/classification';
 import type { ParkQuirk } from '#models/park-quirks';
 import type { CityTier } from '#models/world-enrichment';
+import type { FrontOfficeQuirk } from '#models/front-office';
 import { initialFinancialPolicy, type FinancialPolicy } from '#data/offseason/financial-policy';
 import { parkTierForCapacity } from '#data/generation/park-venues';
 import { randomFor } from '#helpers/generation/selection';
@@ -12,7 +13,16 @@ export function initialBudget(
   city?: { population: number; hostTier: CityTier },
   assignedCapacity?: number,
   parkQuirks: readonly ParkQuirk[] = [],
+  options: {
+    frontOfficeQuirks?: readonly FrontOfficeQuirk[];
+    rosterSize?: number;
+  } = {},
 ) {
+  const frontOfficeQuirks = options.frontOfficeQuirks ?? [];
+  const rosterSize =
+    options.rosterSize ?? policy.rosterTargets.batter + policy.rosterTargets.pitcher;
+  if (!Number.isSafeInteger(rosterSize) || rosterSize < 0)
+    throw new Error('Roster size must be a non-negative whole number.');
   const draw = randomFor(68441, `${policy.budgetDrawVersion}/${teamId}/budget`)();
   const capacityFactor = assignedCapacity
     ? parkCapacityBudgetFactor(classification, assignedCapacity, policy)
@@ -23,13 +33,25 @@ export function initialBudget(
       : 0;
   const eventVenueFactor =
     1 + Math.max(0, Math.min(1, eventVenueStrength)) * policy.eventVenueRevenueBonus;
-  return Math.round(
+  const spendingQuirk = frontOfficeQuirks.find(
+    ({ key }) => key === 'stingy' || key === 'bigSpender',
+  );
+  const quirkStrength = Math.max(0, Math.min(1, spendingQuirk?.strength ?? 0));
+  const quirkDirection = spendingQuirk?.key === 'stingy' ? -1 : 1;
+  const quirkShift = quirkDirection * quirkStrength * policy.budgetQuirkShift;
+  const budgetFactor = Math.max(
+    1 - policy.budgetVariation,
+    Math.min(1 + policy.budgetVariation, 1 + (draw * 2 - 1) * policy.budgetVariation + quirkShift),
+  );
+  const adjustedBudget = Math.round(
     policy.baseBudgets[classification] *
-      (1 + (draw * 2 - 1) * policy.budgetVariation) *
+      budgetFactor *
       (city ? cityBudgetFactor(classification, city, policy) : 1) *
       capacityFactor *
       eventVenueFactor,
   );
+  const minimumBudget = Math.ceil((policy.minimumSalary * rosterSize) / policy.initialPayrollShare);
+  return Math.max(adjustedBudget, minimumBudget);
 }
 
 export function cityBudgetFactor(

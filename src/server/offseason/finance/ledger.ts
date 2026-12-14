@@ -9,6 +9,7 @@ import {
   type OfferBudgetProjection,
   readOfferBudgetProjection,
 } from './funding.ts';
+import { readInjuredList } from '#server/league/workload/injured-list';
 
 export interface ContractTerms {
   readonly salary: number;
@@ -16,6 +17,9 @@ export interface ContractTerms {
   readonly operationKey: string;
   readonly source?: string;
   readonly offerId?: string;
+  readonly minimumRosterRepair?: boolean;
+  readonly contractTeamId?: string | null;
+  readonly publicVisible?: boolean;
 }
 
 export function activeContract(db: DatabaseSync, playerId: string): Contract | undefined {
@@ -28,20 +32,32 @@ export function activeContract(db: DatabaseSync, playerId: string): Contract | u
     .get(playerId) as unknown as Contract | undefined;
 }
 
-export function committedSalary(db: DatabaseSync, teamId: string, ordinal: number) {
+export function committedSalaryBreakdown(db: DatabaseSync, teamId: string, ordinal: number) {
   const row = db
     .prepare(
       `SELECT
     coalesce((SELECT sum(salary) FROM player_contracts c WHERE c.team_id=? AND c.status='active'
       AND ? BETWEEN c.start_club_season_ordinal AND c.start_club_season_ordinal+c.seasons-1
       AND NOT EXISTS(SELECT 1 FROM contract_season_credits x WHERE x.contract_id=c.id AND x.club_season_ordinal=?)),0)
-    +coalesce((SELECT sum(r.salary) FROM released_salary_obligations r JOIN player_contracts c ON c.id=r.contract_id
+    AS activeSalary,coalesce((SELECT sum(r.salary) FROM released_salary_obligations r JOIN player_contracts c ON c.id=r.contract_id
       WHERE c.team_id=? AND r.club_season_ordinal=? AND r.credited_season_id IS NULL),0)
-    +coalesce((SELECT sum(salary) FROM offseason_offers WHERE team_id=? AND status='live'
-      AND ? BETWEEN start_club_season_ordinal AND start_club_season_ordinal+seasons-1),0) AS salary`,
+    AS releasedSalary,coalesce((SELECT sum(salary) FROM offseason_offers WHERE team_id=? AND status='live'
+      AND ? BETWEEN start_club_season_ordinal AND start_club_season_ordinal+seasons-1),0) AS reservedSalary`,
     )
     .get(teamId, ordinal, ordinal, teamId, ordinal, teamId, ordinal)!;
-  return Number(row.salary);
+  const activeSalary = Number(row.activeSalary),
+    releasedSalary = Number(row.releasedSalary),
+    reservedSalary = Number(row.reservedSalary);
+  return {
+    activeSalary,
+    releasedSalary,
+    reservedSalary,
+    total: activeSalary + releasedSalary + reservedSalary,
+  };
+}
+
+export function committedSalary(db: DatabaseSync, teamId: string, ordinal: number) {
+  return committedSalaryBreakdown(db, teamId, ordinal).total;
 }
 
 export function assertAffordable(
@@ -52,6 +68,7 @@ export function assertAffordable(
   seasons: number,
   incomingPlayerId?: string,
   projection?: readonly OfferBudgetProjection[],
+  minimumRosterRepair = false,
 ) {
   const budget = db
     .prepare(
@@ -61,17 +78,57 @@ export function assertAffordable(
   if (!budget || budget.closed_reason) conflict('This club is not accepting contracts.');
   if (salary < policy.minimumSalary)
     conflict(`The minimum annual salary is ${policy.minimumSalary}.`);
-  for (const bucket of contractBuckets(start, seasons, salary)) {
-    const vacancyReserve = incomingPlayerId
-      ? minimumVacancies(db, teamId, incomingPlayerId, bucket.clubSeasonOrdinal) *
-        policy.minimumSalary
-      : 0;
-    if (
-      committedSalary(db, teamId, bucket.clubSeasonOrdinal) + salary + vacancyReserve >
-      budgetForClubSeason(db, teamId, bucket.clubSeasonOrdinal, projection)
-    )
-      conflict('The contract exceeds an available club-season budget.');
-  }
+  const overrun = requiredContractOverrun(
+    db,
+    teamId,
+    start,
+    salary,
+    seasons,
+    incomingPlayerId,
+    projection,
+  );
+  if (!overrun) return 0;
+  if (!minimumRosterRepair || salary !== policy.minimumSalary || seasons !== 1)
+    conflict('The contract exceeds an available club-season budget.');
+  return minimumRosterRepairOverrun(db, teamId, incomingPlayerId ?? '', salary);
+}
+
+export function minimumRosterRepairOverrun(
+  db: DatabaseSync,
+  teamId: string,
+  _playerId: string,
+  salary = policy.minimumSalary,
+) {
+  const ordinal = signingOrdinal(db, teamId);
+  const before = committedSalary(db, teamId, ordinal);
+  const budget = budgetForClubSeason(db, teamId, ordinal);
+  return Math.max(0, before + salary - budget) - Math.max(0, before - budget);
+}
+
+function requiredContractOverrun(
+  db: DatabaseSync,
+  teamId: string,
+  start: number,
+  salary: number,
+  seasons: number,
+  incomingPlayerId?: string,
+  projection?: readonly OfferBudgetProjection[],
+) {
+  return Math.max(
+    0,
+    ...contractBuckets(start, seasons, salary).map((bucket) => {
+      const vacancyReserve = incomingPlayerId
+        ? minimumVacancies(db, teamId, incomingPlayerId, bucket.clubSeasonOrdinal) *
+          policy.minimumSalary
+        : 0;
+      return (
+        committedSalary(db, teamId, bucket.clubSeasonOrdinal) +
+        salary +
+        vacancyReserve -
+        budgetForClubSeason(db, teamId, bucket.clubSeasonOrdinal, projection)
+      );
+    }),
+  );
 }
 
 export function affordableSalary(
@@ -119,10 +176,16 @@ function recordTransaction(
   key: string,
   source: string,
   now: number,
+  visibilityOverride?: boolean,
 ) {
+  const known = Boolean(
+    db.prepare('SELECT public_known FROM players WHERE id=?').get(contract.playerId)?.public_known,
+  );
+  const publicVisible =
+    visibilityOverride ?? (known || (kind === 'release' && source !== 'contract-expiry'));
   db.prepare(
-    `INSERT INTO offseason_transactions(id,operation_key,league_id,player_id,team_id,contract_id,kind,source,occurred_at)
-    SELECT ?,?,d.league_id,?,?,?,?,?,? FROM teams t JOIN divisions d ON d.id=t.division_id WHERE t.id=?`,
+    `INSERT INTO offseason_transactions(id,operation_key,league_id,player_id,team_id,contract_id,kind,source,occurred_at,public_visible)
+    SELECT ?,?,d.league_id,?,?,?,?,?,?,? FROM teams t JOIN divisions d ON d.id=t.division_id WHERE t.id=?`,
   ).run(
     key,
     key,
@@ -132,6 +195,7 @@ function recordTransaction(
     kind,
     source,
     now,
+    Number(publicVisible),
     contract.teamId,
   );
 }
@@ -195,7 +259,26 @@ export function signContract(
     );
   }
   const projection = terms.offerId ? readOfferBudgetProjection(db, terms.offerId) : undefined;
-  assertAffordable(db, teamId, start, terms.salary, terms.seasons, playerId, projection);
+  if (
+    terms.minimumRosterRepair &&
+    (terms.salary !== policy.minimumSalary ||
+      terms.seasons !== 1 ||
+      terms.source !== 'minimum-roster-repair' ||
+      !terms.operationKey.startsWith('repair/') ||
+      terms.offerId ||
+      !hasRepairReceipt(db, terms.operationKey, playerId, teamId))
+  )
+    conflict('The minimum-roster repair exception is invalid.');
+  assertAffordable(
+    db,
+    teamId,
+    start,
+    terms.salary,
+    terms.seasons,
+    playerId,
+    projection,
+    terms.minimumRosterRepair,
+  );
   db.prepare(
     `INSERT INTO player_contracts(id,player_id,team_id,salary,seasons,start_club_season_ordinal,status,policy_version,provenance)
     VALUES(?,?,?,?,?,?,'active',?,?)`,
@@ -216,8 +299,81 @@ export function signContract(
     terms.operationKey,
     terms.source ?? 'commissioner',
     now,
+    terms.publicVisible,
   );
   db.prepare('UPDATE club_budgets SET revision=revision+1 WHERE team_id=?').run(teamId);
+}
+
+function hasRepairReceipt(
+  db: DatabaseSync,
+  operationKey: string,
+  playerId: string,
+  teamId: string,
+) {
+  const receipt = db
+    .prepare(
+      `SELECT r.employer_team_id AS teamId,r.player_id AS playerId,r.role,r.outcome,r.payload,r.salary,r.budget_overrun AS overrun
+       FROM offseason_repair_receipts r JOIN offseason_windows w ON w.season_id=r.season_id
+       WHERE r.operation_key=? AND w.phase='repair'`,
+    )
+    .get(operationKey);
+  if (
+    !receipt ||
+    receipt.teamId !== teamId ||
+    receipt.playerId !== playerId ||
+    receipt.outcome !== 'generated' ||
+    receipt.salary !== policy.minimumSalary ||
+    receipt.overrun !== minimumRosterRepairOverrun(db, teamId, playerId)
+  )
+    return false;
+  const {
+    injuredPlayerId,
+    assignedClub,
+    obligationSeasons,
+    emergencyMinimumRepair,
+    policyExceptions,
+  } = JSON.parse(String(receipt.payload)) as {
+    injuredPlayerId?: unknown;
+    assignedClub?: unknown;
+    obligationSeasons?: unknown;
+    emergencyMinimumRepair?: unknown;
+    policyExceptions?: unknown;
+  };
+  if (obligationSeasons !== 1) return false;
+  if (emergencyMinimumRepair !== undefined || policyExceptions !== undefined) {
+    if (
+      emergencyMinimumRepair !== true ||
+      !Array.isArray(policyExceptions) ||
+      !policyExceptions.length ||
+      new Set(policyExceptions).size !== policyExceptions.length ||
+      policyExceptions.some(
+        (exception) => exception !== 'annual-salary-cap' && exception !== 'second-chances',
+      )
+    )
+      return false;
+  }
+  if (typeof assignedClub !== 'string') return false;
+  if (typeof injuredPlayerId !== 'string') {
+    const count = Number(
+      db
+        .prepare(
+          `SELECT count(*) AS n FROM player_memberships m JOIN players p ON p.id=m.player_id
+      WHERE m.team_id=? AND m.role=? AND m.ended_at IS NULL AND p.retired=0`,
+        )
+        .get(assignedClub, receipt.role)?.n,
+    );
+    return count < policy.rosterTargets[receipt.role as 'batter' | 'pitcher'];
+  }
+  const injured = db
+    .prepare(
+      `SELECT p.role FROM players p JOIN player_memberships m ON m.player_id=p.id AND m.ended_at IS NULL
+       WHERE p.id=? AND m.team_id=? AND p.retired=0`,
+    )
+    .get(injuredPlayerId, assignedClub);
+  return (
+    injured?.role === receipt.role &&
+    readInjuredList(db, assignedClub).some(({ id }) => id === injuredPlayerId)
+  );
 }
 
 function minimumVacancies(db: DatabaseSync, teamId: string, playerId: string, ordinal: number) {

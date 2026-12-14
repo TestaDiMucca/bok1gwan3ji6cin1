@@ -25,6 +25,7 @@ import { ManageCityPage } from '#pages/manage/manage-city';
 import { WorldPage } from '#pages/world';
 import { AccountsPage, ManageHome, InstallationAdminPage } from '#pages/manage/manage';
 import { ManageTeamPage, ManageTeamsPage } from '#pages/manage/manage-teams';
+import { ManageFarmsPage } from '#pages/manage/manage-farms';
 import { SiteHeader } from '#components/navigation/site-header';
 import { exhibitionCopy } from '#copy/en/exhibition';
 import { leagueCopy } from '#copy/en/league';
@@ -67,6 +68,11 @@ const ManagePlayersPage = lazy(() =>
 const ManagePlayerPage = lazy(() =>
   import('#pages/manage/manage-player').then(({ ManagePlayerPage }) => ({
     default: ManagePlayerPage,
+  })),
+);
+const OffseasonSimulatorPage = lazy(() =>
+  import('#pages/manage/offseason-simulator/page').then(({ OffseasonSimulatorPage }) => ({
+    default: OffseasonSimulatorPage,
   })),
 );
 
@@ -137,9 +143,16 @@ function App() {
           <Route element={<RequireEditor admin />}>
             <Route path="/manage/scrub" element={<ManageScrubPage />} />
             <Route path="/manage/world" element={<WorldPage editing />} />
+            <Route path="/manage/farms" element={<ManageFarmsPage />} />
             <Route path="/manage/world/cities/:id" element={<ManageCityPage />} />
             <Route path="/admin" element={<InstallationAdminPage />} />
             <Route path="/manage/world/settings" element={<Navigate to="/admin" replace />} />
+            {import.meta.env.DEV && (
+              <Route
+                path="/manage/offseason-simulator"
+                element={<OffseasonSimulatorPage />}
+              />
+            )}
             <Route path="/manage/managers" element={<ManageManagersPage />} />
             <Route path="/manage/managers/:id" element={<ManageManagerPage />} />
             <Route path="/admin/accounts" element={<AccountsPage />} />

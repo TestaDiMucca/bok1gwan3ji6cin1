@@ -31,8 +31,13 @@ export function OffseasonControls({
   const value = poll.result.status === 'ready' ? poll.result.value : null;
   if (!value || value.phase === 'published') return null;
   const active = value.phase === 'renewing' || value.phase === 'market';
-  async function act(action: 'pause' | 'resume' | 'advance') {
-    if (!value || form.pending || (action === 'advance' && (value.advancing || value.worldPaused)))
+  async function act(action: 'pause' | 'resume' | 'advance' | 'retry') {
+    if (
+      !value ||
+      form.pending ||
+      (action === 'advance' && (value.advancing || value.worldPaused)) ||
+      (action === 'retry' && value.worldPaused)
+    )
       return;
     const result = await form.write<OffseasonSummary>(path, 'PUT', {
       seasonId: value.seasonId,
@@ -67,6 +72,17 @@ export function OffseasonControls({
             onClick={() => void act('advance')}
           >
             {copy.advance}
+          </button>
+        </div>
+      )}
+      {value.phase === 'repair' && value.blockedReason && (
+        <div className="management-actions">
+          <button
+            type="button"
+            aria-disabled={form.pending || value.worldPaused}
+            onClick={() => void act('retry')}
+          >
+            {copy.retryRepair}
           </button>
         </div>
       )}

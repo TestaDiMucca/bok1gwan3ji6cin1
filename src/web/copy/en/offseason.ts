@@ -3,6 +3,7 @@ export const offseasonCopy = {
   pause: 'Pause market',
   resume: 'Resume market',
   advance: 'Advance one round',
+  retryRepair: 'Retry roster repair',
   paused: 'Paused',
   worldPaused: 'World paused',
   advancing: 'Advancing round',

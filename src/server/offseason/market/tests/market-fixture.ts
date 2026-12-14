@@ -1,31 +1,18 @@
+import { pendingExpirySeason } from '#server/offseason/market/expiry';
 import type { DatabaseSync } from 'node:sqlite';
-import { openLeagueDatabase, inTransaction } from '#server/storage/database';
-import { initializeLeague } from '#server/league/repository';
-import { openOffseason } from '#server/offseason/windows/repository';
+import { inTransaction } from '#server/storage/database';
 import { applyOffseasonWrite } from '../repository.ts';
 import { marketPolicy } from '#data/offseason/market-policy';
 import { createPreferences } from '#server/offseason/evaluation/preferences';
 import type { PlayerPreferences } from '#server/offseason/evaluation/models';
 import { draftPlayer } from '#server/management/players/player-directory';
+import { createMarketFixture, openCompletedMarketSeason } from '#server/offseason/fixtures/market';
 
 export function fixture(directory?: string) {
-  const db = openLeagueDatabase(directory);
-  initializeLeague(db, { seed: 71, preset: 'short' });
-  return db;
+  return createMarketFixture(directory);
 }
 export function complete(db: DatabaseSync, league = 'continental', now = 0) {
-  const season = db
-    .prepare('SELECT id FROM seasons WHERE league_id=? ORDER BY number DESC LIMIT 1')
-    .get(league)!;
-  const team = db
-    .prepare('SELECT team_id FROM season_clubs WHERE season_id=? ORDER BY team_id LIMIT 1')
-    .get(season.id)!;
-  db.prepare("INSERT INTO season_playoffs(season_id,seeds,champion_team_id) VALUES(?,'[]',?)").run(
-    season.id,
-    team.team_id,
-  );
-  inTransaction(db, () => openOffseason(db, String(season.id), now));
-  return String(season.id);
+  return openCompletedMarketSeason(db, league, now);
 }
 export function step(db: DatabaseSync, now: number) {
   inTransaction(db, () => applyOffseasonWrite(db, { kind: 'step', now }));
@@ -34,7 +21,9 @@ export function round(db: DatabaseSync, now: number) {
   step(db, now);
   for (let i = 0; i < 1000; i++) {
     if (
-      db.prepare('SELECT active_tick FROM offseason_clock WHERE id=1').get()!.active_tick === null
+      db.prepare('SELECT active_tick FROM offseason_clock WHERE id=1').get()!.active_tick ===
+        null &&
+      !pendingExpirySeason(db)
     )
       return;
     step(db, now);

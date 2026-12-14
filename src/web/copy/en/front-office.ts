@@ -1,0 +1,42 @@
+import type { FrontOfficeQuirkKey } from '#models/front-office';
+
+export const frontOfficeCopy: Record<FrontOfficeQuirkKey, string> = {
+  stingy: 'Stingy',
+  bigSpender: 'Big spender',
+  cashCow: 'Cash cow',
+  homegrown: 'Homegrown',
+  bargainHunter: 'Bargain hunter',
+  contender: 'Contender',
+  depthFirst: 'Depth first',
+  secondChances: 'Second chances',
+};
+
+export const frontOfficeManagementCopy = {
+  title: 'Front-office policy',
+  neutral: 'Neutral',
+  budgetTitle: 'Club budget',
+  annualBudget: 'Annual budget',
+  fundingMode: 'Funding mode',
+  automaticFunding: 'Automatic',
+  manualFunding: 'Manual',
+  committedSalary: 'Committed salary',
+  releasedGuarantees: 'Released guarantees',
+  reservedOffers: 'Live offer reservations',
+  repairOverruns: 'Authorized repair overruns',
+  seasonOrdinal: 'Club season',
+  reason: 'Reason for change',
+  budgetAction: 'Funding action',
+  saveBudget: 'Save budget',
+  updateBudget: 'Update funding',
+  contractActions: 'Contract actions',
+  unsignedPlayer: 'Unsigned player',
+  rosterSlot: 'Roster slot',
+  salary: 'Annual salary',
+  term: 'Seasons',
+  assignPlayer: 'Assign player',
+  releasePlayer: 'Release player',
+  releaseCandidate: 'Reserve player',
+  noUnsignedPlayers: 'No unsigned players are available.',
+  noRosterSlots: 'No roster slots are available.',
+  noReleaseCandidates: 'No reserve contracts can be released.',
+};

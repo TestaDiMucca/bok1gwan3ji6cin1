@@ -6,6 +6,8 @@ import { activeContract, signContract, assertAffordable, type ContractTerms } fr
 import { freezePlayerSnapshot } from '#server/offseason/snapshots/player';
 import { signingOrdinal, creditCompletedContracts } from './ordinals.ts';
 import { budgetProjectionForOffer } from './funding.ts';
+import { farmRosterPolicy } from '#data/farm-policy';
+import { readInjuredList } from '#server/league/workload/injured-list';
 
 function atomic<T>(db: DatabaseSync, work: () => T): T {
   return db.isTransaction ? work() : inTransaction(db, work);
@@ -16,6 +18,8 @@ export interface MembershipOperation extends ContractTerms {
   readonly teamId: string | null;
   readonly playerRevision: number;
   readonly teamRevision?: number;
+  readonly assignmentTeamId?: string | null;
+  readonly assignmentTeamRevision?: number;
   readonly slot?: number;
 }
 
@@ -46,6 +50,9 @@ export function assignContractPlayer(
       operation.playerRevision,
       operation.teamRevision,
       operation.offerId,
+      operation.minimumRosterRepair ?? false,
+      operation.assignmentTeamId ?? operation.teamId,
+      operation.assignmentTeamRevision,
     ]);
     if (replay(db, operation.operationKey, payload)) return;
     if (
@@ -59,12 +66,136 @@ export function assignContractPlayer(
         operation.teamRevision
     )
       conflict();
-    associatePlayer(db, operation.playerId, operation.teamId, operation.slot, now, operation);
+    const assignmentTeamId = validateAssignmentTeam(db, operation);
+    const publishAssignment = Boolean(
+      assignmentTeamId &&
+      db
+        .prepare(
+          `SELECT 1 FROM teams t JOIN divisions d ON d.id=t.division_id
+             JOIN leagues l ON l.id=d.league_id WHERE t.id=? AND l.competition_kind='ordinary'`,
+        )
+        .get(assignmentTeamId),
+    );
+    associatePlayer(db, operation.playerId, assignmentTeamId, operation.slot, now, {
+      ...operation,
+      contractTeamId: operation.teamId,
+      ...(publishAssignment && { publicVisible: true }),
+    });
     db.prepare('INSERT INTO contract_operations(operation_key,payload) VALUES(?,?)').run(
       operation.operationKey,
       payload,
     );
   });
+}
+
+function validateAssignmentTeam(db: DatabaseSync, operation: MembershipOperation) {
+  const assigned = operation.assignmentTeamId ?? operation.teamId;
+  if (!assigned) return assigned;
+  const expectedRevision = operation.assignmentTeamRevision ?? operation.teamRevision;
+  if (
+    db.prepare('SELECT revision FROM teams WHERE id=?').get(assigned)?.revision !== expectedRevision
+  )
+    conflict();
+  if (assigned === operation.teamId) {
+    if (operation.minimumRosterRepair) validateRepairOverflowSlot(db, operation, assigned);
+    return assigned;
+  }
+  if (!operation.teamId) conflict('A farm assignment needs an employer contract.');
+  if (
+    !db
+      .prepare(
+        `SELECT 1 FROM club_farm_links WHERE parent_team_id=? AND farm_team_id=?
+         AND kind='automatic' AND active=1`,
+      )
+      .get(operation.teamId, assigned)
+  )
+    conflict('The assigned farm is no longer active.');
+  validateFarmSlot(db, operation, assigned);
+  if (
+    db
+      .prepare(
+        `SELECT 1 FROM scheduled_games g JOIN league_game_runs r ON r.game_id=g.id
+         WHERE r.status='live' AND (g.home_team_id IN (?,?) OR g.away_team_id IN (?,?)) LIMIT 1`,
+      )
+      .get(operation.teamId, assigned, operation.teamId, assigned)
+  )
+    conflict('Finish the current games before assigning a contracted player to a farm.');
+  return assigned;
+}
+
+function validateFarmSlot(db: DatabaseSync, operation: MembershipOperation, teamId: string) {
+  const role = db.prepare('SELECT role FROM players WHERE id=?').get(operation.playerId)?.role;
+  if (role !== 'batter' && role !== 'pitcher') conflict('Choose a valid farm roster slot.');
+  const slot = operation.slot ?? 0;
+  if (!Number.isSafeInteger(slot) || slot < 1) conflict('Choose a valid farm roster slot.');
+  if (slot > farmRosterPolicy.targets[role])
+    validateRepairOverflowSlot(db, operation, teamId, role, slot);
+  if (
+    db
+      .prepare(
+        `SELECT 1 FROM player_memberships WHERE team_id=? AND role=? AND slot=?
+         AND ended_at IS NULL AND player_id<>?`,
+      )
+      .get(teamId, role, operation.slot ?? 0, operation.playerId)
+  )
+    conflict('The selected farm roster slot is already occupied.');
+}
+
+function validateRepairOverflowSlot(
+  db: DatabaseSync,
+  operation: MembershipOperation,
+  teamId: string,
+  role?: 'batter' | 'pitcher',
+  slot = operation.slot ?? 0,
+) {
+  const playerRole =
+    role ?? db.prepare('SELECT role FROM players WHERE id=?').get(operation.playerId)?.role;
+  if (
+    (playerRole !== 'batter' && playerRole !== 'pitcher') ||
+    slot <= farmRosterPolicy.targets[playerRole]
+  )
+    return;
+  if (!hasMatchingMedicalReserve(db, operation, teamId, playerRole, slot))
+    conflict('Choose a valid roster slot.');
+}
+
+function hasMatchingMedicalReserve(
+  db: DatabaseSync,
+  operation: MembershipOperation,
+  teamId: string,
+  role: 'batter' | 'pitcher',
+  slot: number,
+) {
+  if (!operation.minimumRosterRepair || operation.source !== 'minimum-roster-repair') return false;
+  const reserve = db
+    .prepare(
+      `SELECT r.injured_player_id AS injuredPlayerId,x.payload FROM medical_roster_reserves r
+       JOIN offseason_repair_receipts x ON x.operation_key=r.operation_key
+       WHERE r.player_id=? AND r.team_id=? AND r.role=? AND r.operation_key=?
+         AND x.player_id=? AND x.team_id=? AND x.outcome='generated'`,
+    )
+    .get(operation.playerId, teamId, role, operation.operationKey, operation.playerId, teamId);
+  if (!reserve) return false;
+  const payload = JSON.parse(String(reserve.payload)) as {
+    assignedClub?: unknown;
+    injuredPlayerId?: unknown;
+    slot?: unknown;
+  };
+  if (
+    payload.assignedClub !== teamId ||
+    payload.injuredPlayerId !== reserve.injuredPlayerId ||
+    payload.slot !== slot
+  )
+    return false;
+  const injured = db
+    .prepare(
+      `SELECT 1 FROM player_memberships m JOIN players p ON p.id=m.player_id
+       WHERE m.player_id=? AND m.team_id=? AND m.ended_at IS NULL AND p.role=? AND p.retired=0`,
+    )
+    .get(reserve.injuredPlayerId, teamId, role);
+  return Boolean(
+    injured && readInjuredList(db, teamId).some(({ id }) => id === reserve.injuredPlayerId),
+  );
 }
 
 export function renewContract(

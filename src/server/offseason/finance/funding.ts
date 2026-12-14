@@ -7,6 +7,8 @@ import { conflict, invalid } from '#server/management/errors';
 import { inTransaction } from '#server/storage/database';
 import { initialBudget } from './allocation.ts';
 import { signingOrdinal } from './ordinals.ts';
+import { farmRosterPolicy } from '#data/farm-policy';
+import type { FrontOfficeQuirk } from '#models/front-office';
 
 export interface ClubSeasonAllocation {
   readonly teamId: string;
@@ -18,6 +20,7 @@ export interface ClubSeasonAllocation {
   readonly sourceParkId: string | null;
   readonly sourceParkRevision: number | null;
   readonly policyVersion: string;
+  readonly farmAllowance: number;
 }
 
 export interface OfferBudgetProjection {
@@ -45,7 +48,8 @@ export function readClubSeasonAllocation(
       `SELECT team_id AS teamId,club_season_ordinal AS clubSeasonOrdinal,
         annual_budget AS annualBudget,source,source_city_id AS sourceCityId,
         source_city_revision AS sourceCityRevision,source_park_id AS sourceParkId,
-        source_park_revision AS sourceParkRevision,policy_version AS policyVersion
+        source_park_revision AS sourceParkRevision,policy_version AS policyVersion,
+        farm_allowance AS farmAllowance
        FROM club_season_allocations WHERE team_id=? AND club_season_ordinal=?`,
     )
     .get(teamId, ordinal) as ClubSeasonAllocation | undefined;
@@ -56,6 +60,7 @@ export function readClubSeasonAllocation(
       clubSeasonOrdinal: Number(row.clubSeasonOrdinal),
       sourceCityRevision: row.sourceCityRevision === null ? null : Number(row.sourceCityRevision),
       sourceParkRevision: row.sourceParkRevision === null ? null : Number(row.sourceParkRevision),
+      farmAllowance: Number(row.farmAllowance ?? 0),
     }
   );
 }
@@ -84,10 +89,60 @@ export function recordInitialAllocation(
   );
 }
 
+export function bootstrapAutomaticFarmFunding(db: DatabaseSync, teamId: string, now = Date.now()) {
+  if (!hasFundingSnapshots(db)) return false;
+  const apply = () => {
+    if (
+      !db
+        .prepare(
+          "SELECT 1 FROM club_farm_links WHERE parent_team_id=? AND kind='automatic' AND active=1",
+        )
+        .get(teamId)
+    )
+      return false;
+    const budget = db
+      .prepare('SELECT annual_budget,funding_mode FROM club_budgets WHERE team_id=?')
+      .get(teamId);
+    if (!budget || budget.funding_mode !== 'automatic') return false;
+    const ordinal = signingOrdinal(db, teamId);
+    const operationKey = `farm-allowance/${teamId}/${ordinal}`;
+    if (db.prepare('SELECT 1 FROM farm_bootstrap_receipts WHERE operation_key=?').get(operationKey))
+      return true;
+    let current = readClubSeasonAllocation(db, teamId, ordinal);
+    if (current?.farmAllowance) return true;
+    if (!current) {
+      recordInitialAllocation(db, teamId, ordinal, Number(budget.annual_budget));
+      current = readClubSeasonAllocation(db, teamId, ordinal);
+    }
+    const previousBudget = Number(current?.annualBudget ?? budget.annual_budget);
+    if (!Number.isSafeInteger(previousBudget) || previousBudget < 1) return false;
+    const allowance = farmRosterPolicy.fixedAllowance;
+    const nextBudget = previousBudget + allowance;
+    if (current) {
+      if (current.source !== 'automatic') return false;
+      db.prepare(
+        `UPDATE club_season_allocations SET annual_budget=?,farm_allowance=?,policy_version=?
+         WHERE team_id=? AND club_season_ordinal=? AND source='automatic'`,
+      ).run(nextBudget, allowance, `${current.policyVersion}+farm-v1`, teamId, ordinal);
+    }
+    db.prepare('UPDATE club_budgets SET annual_budget=?,revision=revision+1 WHERE team_id=?').run(
+      nextBudget,
+      teamId,
+    );
+    db.prepare(
+      `INSERT INTO farm_bootstrap_receipts(operation_key,team_id,club_season_ordinal,
+       previous_budget,allowance,completed_at) VALUES(?,?,?,?,?,?)`,
+    ).run(operationKey, teamId, ordinal, previousBudget, allowance, now);
+    return true;
+  };
+  return db.isTransaction ? apply() : inTransaction(db, apply);
+}
+
 export function freezeClubSeasonFunding(
   db: DatabaseSync,
   teamId: string,
   ordinal: number,
+  frontOfficeQuirks: readonly FrontOfficeQuirk[] = [],
 ): ClubSeasonAllocation | undefined {
   if (!hasFundingSnapshots(db)) return undefined;
   const frozen = readClubSeasonAllocation(db, teamId, ordinal);
@@ -98,7 +153,7 @@ export function freezeClubSeasonFunding(
   if (!budgetRow) return undefined;
   const context = sourceContext(db, teamId);
   const source = budgetRow.funding_mode as 'automatic' | 'manual';
-  const budget =
+  const baseBudget =
     source === 'manual'
       ? Number(budgetRow.annual_budget)
       : initialBudget(
@@ -108,11 +163,17 @@ export function freezeClubSeasonFunding(
           context.city ?? undefined,
           context.capacity ?? undefined,
           context.parkQuirks,
+          {
+            frontOfficeQuirks,
+            rosterSize: activeRosterCount(db, teamId),
+          },
         );
+  const farmAllowance = source === 'automatic' ? activeAutomaticFarmAllowance(db, teamId) : 0;
+  const budget = baseBudget + farmAllowance;
   db.prepare(
     `INSERT INTO club_season_allocations(team_id,club_season_ordinal,annual_budget,source,
-      source_city_id,source_city_revision,source_park_id,source_park_revision,policy_version)
-     VALUES(?,?,?,?,?,?,?,?,?)`,
+      source_city_id,source_city_revision,source_park_id,source_park_revision,policy_version,farm_allowance)
+     VALUES(?,?,?,?,?,?,?,?,?,?)`,
   ).run(
     teamId,
     ordinal,
@@ -125,6 +186,7 @@ export function freezeClubSeasonFunding(
     source === 'manual'
       ? `manual-${initialFinancialPolicy.fundingVersion}`
       : initialFinancialPolicy.fundingVersion,
+    farmAllowance,
   );
   db.prepare(
     'UPDATE club_budgets SET annual_budget=?,policy_version=?,revision=revision+1 WHERE team_id=?',
@@ -132,13 +194,41 @@ export function freezeClubSeasonFunding(
   return readClubSeasonAllocation(db, teamId, ordinal);
 }
 
-export function freezeSeasonFunding(db: DatabaseSync, seasonId: string) {
+function activeAutomaticFarmAllowance(db: DatabaseSync, teamId: string) {
+  return db
+    .prepare(
+      `SELECT 1 FROM club_farm_links WHERE parent_team_id=? AND kind='automatic' AND active=1`,
+    )
+    .get(teamId)
+    ? farmRosterPolicy.fixedAllowance
+    : 0;
+}
+
+export function freezeSeasonFunding(
+  db: DatabaseSync,
+  seasonId: string,
+  quirksForTeam: (teamId: string) => readonly FrontOfficeQuirk[] = () => [],
+) {
   if (!hasFundingSnapshots(db)) return;
   const teams = db
     .prepare('SELECT team_id FROM season_clubs WHERE season_id=? ORDER BY team_id')
     .all(seasonId);
-  for (const { team_id } of teams)
-    freezeClubSeasonFunding(db, String(team_id), signingOrdinal(db, String(team_id)));
+  for (const { team_id } of teams) {
+    const teamId = String(team_id);
+    freezeClubSeasonFunding(db, teamId, signingOrdinal(db, teamId), quirksForTeam(teamId));
+  }
+}
+
+function activeRosterCount(db: DatabaseSync, teamId: string) {
+  return Number(
+    db
+      .prepare(
+        `SELECT count(*) AS count FROM players p
+         JOIN player_memberships m ON m.player_id=p.id AND m.ended_at IS NULL
+         WHERE m.team_id=? AND p.retired=0`,
+      )
+      .get(teamId)?.count ?? 0,
+  );
 }
 
 export function budgetProjectionForOffer(
@@ -218,6 +308,7 @@ export function setManualClubBudget(
   annualBudget: number,
   operationKey: string,
   now: number,
+  expectedRevision?: number,
 ) {
   return atomic(db, () => {
     if (!Number.isSafeInteger(annualBudget) || annualBudget < 1)
@@ -225,9 +316,11 @@ export function setManualClubBudget(
     const payload = JSON.stringify(['manual-override', teamId, annualBudget]);
     if (replayedFundingOperation(db, operationKey, payload)) return;
     const row = db
-      .prepare('SELECT annual_budget,closed_reason FROM club_budgets WHERE team_id=?')
+      .prepare('SELECT annual_budget,closed_reason,revision FROM club_budgets WHERE team_id=?')
       .get(teamId);
     if (!row || row.closed_reason) conflict('This club is not accepting budget changes.');
+    if (expectedRevision !== undefined && Number(row.revision) !== expectedRevision)
+      conflict('This budget changed. Reload it and try again.');
     const ordinal = signingOrdinal(db, teamId);
     const context = sourceContext(db, teamId);
     const previous = Number(row.annual_budget);
@@ -238,7 +331,8 @@ export function setManualClubBudget(
        ON CONFLICT(team_id,club_season_ordinal) DO UPDATE SET annual_budget=excluded.annual_budget,
         source='manual',source_city_id=excluded.source_city_id,
         source_city_revision=excluded.source_city_revision,source_park_id=excluded.source_park_id,
-        source_park_revision=excluded.source_park_revision,policy_version=excluded.policy_version`,
+        source_park_revision=excluded.source_park_revision,policy_version=excluded.policy_version,
+        farm_allowance=0`,
     ).run(
       teamId,
       ordinal,
@@ -271,14 +365,17 @@ export function returnClubToAutomaticFunding(
   teamId: string,
   operationKey: string,
   now: number,
+  expectedRevision?: number,
 ) {
   return atomic(db, () => {
     const payload = JSON.stringify(['return-to-automatic', teamId]);
     if (replayedFundingOperation(db, operationKey, payload)) return;
     const row = db
-      .prepare('SELECT annual_budget,closed_reason FROM club_budgets WHERE team_id=?')
+      .prepare('SELECT annual_budget,closed_reason,revision FROM club_budgets WHERE team_id=?')
       .get(teamId);
     if (!row || row.closed_reason) conflict('This club is not accepting budget changes.');
+    if (expectedRevision !== undefined && Number(row.revision) !== expectedRevision)
+      conflict('This budget changed. Reload it and try again.');
     const ordinal = signingOrdinal(db, teamId);
     db.prepare(
       "UPDATE club_budgets SET funding_mode='automatic',revision=revision+1 WHERE team_id=?",

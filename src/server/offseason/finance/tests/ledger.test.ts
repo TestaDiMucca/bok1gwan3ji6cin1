@@ -5,7 +5,7 @@ import { applyMigrations, openLeagueDatabase, inTransaction } from '#server/stor
 import { migrations } from '#server/storage/migrations';
 import { seedLegacyLeague } from '#server/storage/legacy-league-fixture';
 import { associatePlayer } from '#server/players/memberships';
-import { activeContract, committedSalary, assertAffordable } from '../ledger.ts';
+import { activeContract, committedSalary, assertAffordable, signContract } from '../ledger.ts';
 import { initializeWorldFinance } from '../bootstrap.ts';
 import { creditCompletedContracts, signingOrdinal } from '../ordinals.ts';
 import { assignContractPlayer, renewContract, reserveOffer, withdrawOffer } from '../operations.ts';
@@ -14,8 +14,11 @@ import { closeClubFinance, resetContractCredits } from '../maintenance.ts';
 function seed(db: DatabaseSync) {
   initializeLeague(db, { seed: 71, preset: 'short' });
   return String(
-    db.prepare('SELECT player_id FROM player_contracts WHERE seasons>=2 ORDER BY id LIMIT 1').get()!
-      .player_id,
+    db
+      .prepare(
+        `SELECT c.player_id FROM player_contracts c JOIN player_memberships m ON m.player_id=c.player_id AND m.ended_at IS NULL JOIN teams t ON t.id=m.team_id JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id WHERE c.seasons>=2 AND l.competition_kind='ordinary' ORDER BY c.id LIMIT 1`,
+      )
+      .get()!.player_id,
   );
 }
 function nextSeason(db: DatabaseSync, team: string, id: string, number: number, mode = 'monthly') {
@@ -49,6 +52,26 @@ it('keeps minimum repair space for people whose guarantees end before a future o
   expect(() => assertAffordable(db, contract.teamId, 6, 5, 1, playerId)).toThrow('budget');
   db.prepare('UPDATE club_budgets SET annual_budget=125 WHERE team_id=?').run(contract.teamId);
   expect(() => assertAffordable(db, contract.teamId, 6, 5, 1, playerId)).not.toThrow();
+});
+
+it('rejects the medical repair budget exception without a current injury receipt', () => {
+  using db = openLeagueDatabase();
+  const playerId = seed(db);
+  expect(() =>
+    signContract(
+      db,
+      playerId,
+      activeContract(db, playerId)!.teamId,
+      {
+        operationKey: 'repair/unpaired-medical-exception',
+        salary: 5,
+        seasons: 1,
+        source: 'minimum-roster-repair',
+        minimumRosterRepair: true,
+      },
+      Date.now(),
+    ),
+  ).toThrow('exception is invalid');
 });
 
 it('migrates existing rosters once without changing profiles, memberships or historical clocks', () => {
@@ -121,7 +144,11 @@ it('keeps released guarantees on the original club clock after a new signing and
     previous = activeContract(db, playerId)!;
   champion(db, previous.teamId);
   const destination = String(
-    db.prepare('SELECT id FROM teams WHERE id<>? LIMIT 1').get(previous.teamId)!.id,
+    db
+      .prepare(
+        `SELECT t.id FROM teams t JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id WHERE t.id<>? AND l.competition_kind='ordinary' LIMIT 1`,
+      )
+      .get(previous.teamId)!.id,
   );
   const operation = {
     operationKey: 'move',
@@ -170,7 +197,11 @@ it('rolls back failed membership/financial changes and rejects retired people', 
   const playerId = seed(db),
     previous = activeContract(db, playerId)!;
   const destination = String(
-    db.prepare('SELECT id FROM teams WHERE id<>? LIMIT 1').get(previous.teamId)!.id,
+    db
+      .prepare(
+        `SELECT t.id FROM teams t JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id WHERE t.id<>? AND l.competition_kind='ordinary' LIMIT 1`,
+      )
+      .get(previous.teamId)!.id,
   );
   const operation = {
     operationKey: 'bad',
@@ -209,7 +240,10 @@ it('reserves all future offer buckets and frees withdrawn reservations', () => {
     playerId,
     contract.teamId,
     { operationKey: 'offer', salary: headroom, seasons: 5 },
-    0,
+    Number(
+      db.prepare('SELECT revision FROM club_budgets WHERE team_id=?').get(contract.teamId)!
+        .revision,
+    ),
   );
   expect(committedSalary(db, contract.teamId, 1)).toBe(budget);
   expect(committedSalary(db, contract.teamId, 5)).toBeGreaterThanOrEqual(headroom);

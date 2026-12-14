@@ -1,8 +1,9 @@
+import { farmRosterPolicy } from '#data/farm-policy';
 import { expect, it } from 'vitest';
 import { initialFinancialPolicy } from '#data/offseason/financial-policy';
 import { readCity } from '#server/cities/repository';
 import { initializeLeague } from '#server/league/repository';
-import { openOffseason } from '#server/offseason/windows/repository';
+import { frontOfficePolicyRecord, openOffseason } from '#server/offseason/windows/repository';
 import { openLeagueDatabase } from '#server/storage/database';
 import { initialBudget } from './allocation.ts';
 import { validClub } from '#server/offseason/market/proposals';
@@ -53,6 +54,16 @@ it('freezes automatic funding from the assigned park and city revisions once per
   openOffseason(db, 'continental-1', 100);
 
   const first = readClubSeasonAllocation(db, teamId, 2)!;
+  const frontOfficeQuirks = frontOfficePolicyRecord(db, teamId).quirks;
+  const rosterSize = Number(
+    db
+      .prepare(
+        `SELECT count(*) AS count FROM players p
+         JOIN player_memberships m ON m.player_id=p.id AND m.ended_at IS NULL
+         WHERE m.team_id=? AND p.retired=0`,
+      )
+      .get(teamId)!.count,
+  );
   expect(first).toMatchObject({
     source: 'automatic',
     sourceCityId: before.cityId,
@@ -69,7 +80,8 @@ it('freezes automatic funding from the assigned park and city revisions once per
       changedCity,
       nextCapacity,
       eventVenueQuirks,
-    ),
+      { frontOfficeQuirks, rosterSize },
+    ) + farmRosterPolicy.fixedAllowance,
   );
 
   db.prepare(
@@ -104,7 +116,7 @@ it('uses a shared park for each tenant without dividing its capacity', () => {
       readCity(db, String(firstCity.cityId)),
       Number(firstCity.capacity),
       JSON.parse(String(firstCity.parkQuirks)),
-    ),
+    ) + farmRosterPolicy.fixedAllowance,
   );
   expect(right.annualBudget).toBe(
     initialBudget(
@@ -114,7 +126,7 @@ it('uses a shared park for each tenant without dividing its capacity', () => {
       readCity(db, String(firstCity.cityId)),
       Number(firstCity.capacity),
       JSON.parse(String(firstCity.parkQuirks)),
-    ),
+    ) + farmRosterPolicy.fixedAllowance,
   );
 });
 
@@ -205,12 +217,15 @@ it('persists future contract-year projections and preserves accepted guarantees 
       .annual_budget,
   );
   const salary = Math.max(5, Math.floor((budget - committedSalary(db, 'north-1', 1)) / 2));
+  const budgetRevision = Number(
+    db.prepare("SELECT revision FROM club_budgets WHERE team_id='north-1'").get()!.revision,
+  );
   reserveOffer(
     db,
     String(player.id),
     'north-1',
     { operationKey: 'future-offer', salary, seasons: 5 },
-    0,
+    budgetRevision,
   );
   const projection = JSON.parse(
     String(
@@ -225,7 +240,7 @@ it('persists future contract-year projections and preserves accepted guarantees 
     String(player.id),
     'north-1',
     { operationKey: 'future-offer', salary, seasons: 5 },
-    0,
+    budgetRevision,
   );
   expect(
     db.prepare("SELECT count(*) AS n FROM offseason_offers WHERE id='future-offer'").get()!.n,

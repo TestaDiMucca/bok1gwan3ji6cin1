@@ -16,6 +16,10 @@ import { readDraft } from '#server/management/leagues/drafts';
 it('keeps a staged club removal from emptying the current playing roster', () => {
   using db = openLeagueDatabase();
   initializeLeague(db, { seed: 71, preset: 'short' });
+  db.prepare('DELETE FROM club_farm_links WHERE parent_team_id=? OR farm_team_id=?').run(
+    'north-1',
+    'north-1',
+  );
   const before = db
     .prepare(
       "SELECT player_id FROM player_memberships WHERE team_id='north-1' AND ended_at IS NULL ORDER BY player_id",
@@ -95,7 +99,16 @@ it('replaces an accepted reservation with a guarantee without charging both', ()
       .annual_budget,
   );
   const salary = budget - committedSalary(db, 'north-1', 1);
-  reserveOffer(db, player, 'north-1', { operationKey: 'offer', salary, seasons: 1 }, 0);
+  const budgetRevision = Number(
+    db.prepare("SELECT revision FROM club_budgets WHERE team_id='north-1'").get()!.revision,
+  );
+  reserveOffer(
+    db,
+    player,
+    'north-1',
+    { operationKey: 'offer', salary, seasons: 1 },
+    budgetRevision,
+  );
   assignContractPlayer(
     db,
     {
@@ -120,10 +133,22 @@ it('replaces an accepted reservation with a guarantee without charging both', ()
 it('keeps private financial and evaluation data out of existing public and management reads', () => {
   using db = openLeagueDatabase();
   initializeLeague(db, { seed: 71, preset: 'short' });
-  const id = String(db.prepare('SELECT id FROM players LIMIT 1').get()!.id);
+  const id = String(
+    db
+      .prepare(
+        `SELECT p.id FROM players p JOIN player_memberships m ON m.player_id=p.id AND m.ended_at IS NULL
+         JOIN teams t ON t.id=m.team_id JOIN divisions d ON d.id=t.division_id
+         JOIN leagues l ON l.id=d.league_id WHERE l.competition_kind='ordinary' LIMIT 1`,
+      )
+      .get()!.id,
+  );
   const team = String(
     db
-      .prepare('SELECT team_id FROM player_memberships WHERE player_id=? AND ended_at IS NULL')
+      .prepare(
+        `SELECT m.team_id FROM player_memberships m JOIN teams t ON t.id=m.team_id
+         JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id
+         WHERE m.player_id=? AND m.ended_at IS NULL AND l.competition_kind='ordinary'`,
+      )
       .get(id)!.team_id,
   );
   db.prepare(
