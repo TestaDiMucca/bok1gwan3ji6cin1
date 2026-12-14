@@ -118,6 +118,12 @@ export function PlayerForm({
     const result = await form.write(`${path}/reroll`, 'POST', { revision: player.revision });
     if (result.ok) refresh();
   }
+  async function rerollAbilities() {
+    const result = await form.write(`${path}/reroll-abilities`, 'POST', {
+      revision: player.revision,
+    });
+    if (result.ok) refresh();
+  }
   async function retire() {
     if (!team || !window.confirm(copy.confirmRemove)) return;
     const result = await form.write(`${path}/replace`, 'POST', {
@@ -133,6 +139,9 @@ export function PlayerForm({
         <p>{copy.retired}</p>
         <button type="button" disabled={form.pending} onClick={() => void reroll()}>
           {copy.reroll}
+        </button>
+        <button type="button" disabled={form.pending} onClick={() => void rerollAbilities()}>
+          {copy.rerollAbilities}
         </button>
         <SaveStatus {...form} />
       </>
@@ -210,6 +219,7 @@ export function PlayerForm({
             pending={form.pending}
             uploading={uploading}
             reroll={reroll}
+            rerollAbilities={rerollAbilities}
             retire={retire}
           />
         )}
@@ -225,6 +235,7 @@ function PlayerActions({
   pending,
   uploading,
   reroll,
+  rerollAbilities,
   retire,
 }: {
   player: ManagedPlayer;
@@ -233,6 +244,7 @@ function PlayerActions({
   pending: boolean;
   uploading: boolean;
   reroll: () => Promise<void>;
+  rerollAbilities: () => Promise<void>;
   retire: () => Promise<void>;
 }) {
   return (
@@ -243,6 +255,13 @@ function PlayerActions({
         onClick={() => void reroll()}
       >
         {copy.reroll}
+      </button>
+      <button
+        type="button"
+        disabled={blocked || pending || uploading}
+        onClick={() => void rerollAbilities()}
+      >
+        {copy.rerollAbilities}
       </button>
       {team && (
         <button

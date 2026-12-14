@@ -8,12 +8,12 @@ it('fills empty quirks using generation odds without replacing existing quirks o
   using db = openLeagueDatabase();
   const ids = Array.from({ length: 200 }, (_, index) => `legacy-${index}`);
   const generated = ids.find((id) =>
-    generateQuirks(0, id, 'batter', playerQuirkTuning.chance, ['fullTwp']).some(
+    generateQuirks(0, id, 'batter', playerQuirkTuning.countWeights, ['fullTwp']).some(
       ({ key }) => key !== 'fullTwp',
     ),
   )!;
   const empty = ids.find(
-    (id) => !generateQuirks(0, id, 'pitcher', playerQuirkTuning.chance, ['fullTwp']).length,
+    (id) => !generateQuirks(0, id, 'pitcher', playerQuirkTuning.countWeights, ['fullTwp']).length,
   )!;
   const insert = db.prepare('INSERT INTO players(id,role,player) VALUES(?,?,?)');
   insert.run(
@@ -29,7 +29,7 @@ it('fills empty quirks using generation odds without replacing existing quirks o
   );
   backfillPlayerDefaults(db);
   expect(unsignedPlayer(db, generated).profile.quirks).toEqual(
-    generateQuirks(0, generated, 'batter', playerQuirkTuning.chance, ['fullTwp']),
+    generateQuirks(0, generated, 'batter', playerQuirkTuning.countWeights, ['fullTwp']),
   );
   expect(unsignedPlayer(db, generated).profile.traits).toMatchObject({ strength: 0.6 });
   expect(unsignedPlayer(db, empty).profile.quirks).toEqual([]);
@@ -48,7 +48,7 @@ it('backfills active roster players but leaves retired players unchanged', async
         0,
         String(row.id),
         row.role as 'batter' | 'pitcher',
-        playerQuirkTuning.chance,
+        playerQuirkTuning.countWeights,
         ['fullTwp'],
       ).length,
   );
@@ -71,7 +71,7 @@ it('backfills active roster players but leaves retired players unchanged', async
       0,
       String(active.id),
       active.role as 'batter' | 'pitcher',
-      playerQuirkTuning.chance,
+      playerQuirkTuning.countWeights,
       ['fullTwp'],
     ),
   );
@@ -85,8 +85,10 @@ it('backfills active roster players but leaves retired players unchanged', async
 it('only assigns the two-way quirk to players with a valid secondary role', () => {
   using db = openLeagueDatabase();
   const ids = Array.from({ length: 10000 }, (_, index) => `two-way-${index}`);
-  const id = ids.find(
-    (value) => generateQuirks(0, value, 'pitcher', playerQuirkTuning.chance)[0]?.key === 'fullTwp',
+  const id = ids.find((value) =>
+    generateQuirks(0, value, 'pitcher', playerQuirkTuning.countWeights).some(
+      ({ key }) => key === 'fullTwp',
+    ),
   )!;
   expect(id).toBeDefined();
   const insert = db.prepare('INSERT INTO players(id,role,player) VALUES(?,?,?)');
@@ -100,7 +102,7 @@ it('only assigns the two-way quirk to players with a valid secondary role', () =
   insert.run(id, 'pitcher', JSON.stringify({ quirks: [], twoWay: valid }));
   backfillPlayerDefaults(db);
   expect(unsignedPlayer(db, id).profile.quirks).toEqual(
-    generateQuirks(0, id, 'pitcher', playerQuirkTuning.chance),
+    generateQuirks(0, id, 'pitcher', playerQuirkTuning.countWeights),
   );
   expect(unsignedPlayer(db, id).profile.twoWay).toEqual(valid);
   for (const invalid of [{ role: 'pitcher' }, { ...valid, battingProfile: undefined }]) {
@@ -109,7 +111,7 @@ it('only assigns the two-way quirk to players with a valid secondary role', () =
     ).run(JSON.stringify(invalid), id);
     backfillPlayerDefaults(db);
     expect(unsignedPlayer(db, id).profile.quirks).toEqual(
-      generateQuirks(0, id, 'pitcher', playerQuirkTuning.chance, ['fullTwp']),
+      generateQuirks(0, id, 'pitcher', playerQuirkTuning.countWeights, ['fullTwp']),
     );
   }
 });
@@ -137,7 +139,8 @@ it('reapplies changed tuning to generated quirks with their saved seed and keeps
   const insert = db.prepare('INSERT INTO players(id,role,player) VALUES(?,?,?)');
   const id = 'generated-repeat';
   const seed = 98765;
-  const original = generateQuirks(seed, id, 'batter', 1, ['fullTwp']);
+  const countWeights = [{ count: 1, weight: 1 }];
+  const original = generateQuirks(seed, id, 'batter', countWeights, ['fullTwp']);
   insert.run(
     id,
     'batter',
@@ -168,17 +171,17 @@ it('reapplies changed tuning to generated quirks with their saved seed and keeps
     JSON.stringify({ name: 'Legacy', quirks: [{ key: 'patient', strength: 0.8 }] }),
   );
   const weights = { ...playerQuirkTuning.weights, clutch: 0, patient: 1000 };
-  const tuning = { chance: 1, weights };
+  const tuning = { countWeights, weights };
   backfillPlayerDefaults(db, tuning);
   expect(unsignedPlayer(db, id).profile.quirks).toEqual(
-    generateQuirks(seed, id, 'batter', 1, ['fullTwp'], weights),
+    generateQuirks(seed, id, 'batter', countWeights, ['fullTwp'], weights),
   );
   expect(unsignedPlayer(db, id).profile.traits).toMatchObject({ strength: 0.7 });
   expect(unsignedPlayer(db, 'manual').profile.quirks).toEqual([{ key: 'clutch', strength: 0.5 }]);
   expect(unsignedPlayer(db, 'cleared').profile.quirks).toEqual([]);
   expect(unsignedPlayer(db, 'legacy').profile.quirks).toEqual([{ key: 'patient', strength: 0.8 }]);
   expect(backfillPlayerDefaults(db, tuning)).toBe(0);
-  backfillPlayerDefaults(db, { ...tuning, chance: 0 });
+  backfillPlayerDefaults(db, { ...tuning, countWeights: [{ count: 0, weight: 1 }] });
   expect(unsignedPlayer(db, id).profile.quirks).toEqual([]);
   expect(unsignedPlayer(db, 'manual').profile.quirks).toEqual([{ key: 'clutch', strength: 0.5 }]);
 });

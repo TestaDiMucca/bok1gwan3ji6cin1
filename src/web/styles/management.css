@@ -40,6 +40,42 @@
 .management-fields > :is(.management-wide, fieldset) {
   grid-column: 1 / -1;
 }
+.rest-hours-visualizer {
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+}
+.rest-hours-visualizer > p {
+  margin-block: 0 var(--space-xs);
+}
+.rest-hours-track {
+  position: relative;
+  block-size: 1.75rem;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+}
+.rest-hours-window {
+  position: absolute;
+  inset-block: 0;
+  background: var(--accent-border);
+}
+.rest-hours-tick {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  inline-size: 1px;
+  background: var(--border-strong);
+}
+.rest-hours-labels {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  color: var(--muted-foreground);
+  font-size: var(--font-size-xs);
+}
+.rest-hours-labels > :last-child {
+  text-align: end;
+}
 .management-fields fieldset {
   min-inline-size: 0;
   border: 1px solid var(--border);
@@ -280,6 +316,64 @@
 }
 .management-list > li a {
   font-weight: 600;
+}
+.farm-status-badge {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.1rem var(--space-sm);
+  color: var(--muted-foreground);
+  background: var(--card);
+  font-size: var(--font-size-xs);
+  font-weight: 650;
+  line-height: 1.4;
+}
+.farm-status-badge[data-state='ready'] {
+  border-color: var(--accent-border);
+  color: var(--accent-foreground);
+  background: var(--league-surface);
+}
+.farm-roster-slots {
+  display: block;
+  margin-block-start: var(--space-xs);
+}
+.management-list > li.farm-provisioning-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+}
+.farm-provisioning-row .portrait-sample-mark {
+  inline-size: 2rem;
+  block-size: 2rem;
+}
+.farm-provisioning-row .farm-roster-slots,
+.farm-provisioning-row > [role='status'] {
+  grid-column: 2 / -1;
+}
+.manage-league-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+.manage-league-heading h2 {
+  min-width: 0;
+}
+.farm-team-summary > p {
+  margin: 0;
+}
+.farm-team-summary .farm-roster-slots {
+  margin-inline-start: 2.5rem;
+}
+.farm-assignment-summary .player-bio {
+  margin: 0;
+}
+.farm-assignment-summary .player-bio dd .farm-status-badge + .management-subtext {
+  margin-inline-start: var(--space-sm);
+}
+.farm-roster-list > li {
+  align-items: start;
 }
 .management-roster-list > li {
   display: grid;

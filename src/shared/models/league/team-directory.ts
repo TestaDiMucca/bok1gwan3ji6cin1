@@ -1,4 +1,5 @@
 import type { LeagueTeamSummary } from './league.ts';
+import type { LeagueClass } from './classification.ts';
 
 export interface DirectoryTeam extends LeagueTeamSummary {
   readonly divisionPlace?: number;
@@ -9,6 +10,7 @@ export interface DirectoryTeam extends LeagueTeamSummary {
 export interface DirectoryLeague {
   readonly id: string;
   readonly name: string;
+  readonly classification?: LeagueClass;
   readonly color?: string;
   readonly logoId?: string | null;
   readonly divisions: readonly {

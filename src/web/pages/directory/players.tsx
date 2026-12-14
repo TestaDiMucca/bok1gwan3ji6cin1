@@ -16,9 +16,10 @@ export function PlayersPage() {
   const [query, setQuery] = useSearchParams();
   const letter = letters.includes(query.get('letter') ?? '') ? query.get('letter')! : 'A';
   const page = Math.max(1, Number(query.get('page')) || 1);
+  const unsignedOnly = query.get('unsigned') === '1';
   const read = useCallback(
-    (signal: AbortSignal) => readPlayers(letter, page, signal),
-    [letter, page],
+    (signal: AbortSignal) => readPlayers(letter, page, signal, unsignedOnly),
+    [letter, page, unsignedOnly],
   );
   const { result, retry } = usePollingRead(read, 30000, true);
   return (
@@ -31,13 +32,32 @@ export function PlayersPage() {
           label={copy.surnameLetter}
           aria-label={copy.surnameLetter}
           value={letter}
-          onChange={(event) => setQuery({ letter: event.target.value })}
+          onChange={(event) =>
+            setQuery({
+              letter: event.target.value,
+              ...(unsignedOnly && { unsigned: '1' }),
+            })
+          }
         >
           {letters.map((value) => (
             <option key={value} value={value}>
               {value === 'all' ? copy.all : value === '#' ? copy.other : value}
             </option>
           ))}
+        </SelectField>
+        <SelectField
+          label={copy.contractStatus}
+          aria-label={copy.contractStatus}
+          value={unsignedOnly ? 'unsigned' : 'all'}
+          onChange={(event) =>
+            setQuery({
+              letter,
+              ...(event.target.value === 'unsigned' && { unsigned: '1' }),
+            })
+          }
+        >
+          <option value="all">{copy.allPlayers}</option>
+          <option value="unsigned">{copy.unsigned}</option>
         </SelectField>
       </FilterBar>
       {result.status === 'loading' && <LoadingStatus>{copy.loading}</LoadingStatus>}
@@ -54,16 +74,20 @@ export function PlayersPage() {
           {!result.value?.entries.length && <p>{copy.empty}</p>}
           <nav className="player-pagination" aria-label={leagueCopy.players}>
             {page > 1 && (
-              <Link to={`?letter=${encodeURIComponent(letter)}&page=${page - 1}`}>
-                {copy.previous}
-              </Link>
+              <Link to={playersQuery(letter, page - 1, unsignedOnly)}>{copy.previous}</Link>
             )}
             {result.value?.hasNext && (
-              <Link to={`?letter=${encodeURIComponent(letter)}&page=${page + 1}`}>{copy.next}</Link>
+              <Link to={playersQuery(letter, page + 1, unsignedOnly)}>{copy.next}</Link>
             )}
           </nav>
         </>
       )}
     </PageLayout>
   );
+}
+
+function playersQuery(letter: string, page: number, unsignedOnly: boolean) {
+  const query = new URLSearchParams({ letter, page: String(page) });
+  if (unsignedOnly) query.set('unsigned', '1');
+  return `?${query}`;
 }

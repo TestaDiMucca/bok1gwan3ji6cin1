@@ -1,6 +1,7 @@
 import type { PlayerAppearance, ClubUniform } from './artwork.ts';
 import type { PlayerCareerStats, PlayerBiography } from './league/league-stats.ts';
 import type { Player } from './exhibition.ts';
+import type { FarmPeriodSummary } from './farms.ts';
 
 export interface PlayerClub extends ClubUniform {
   readonly id: string;
@@ -9,6 +10,7 @@ export interface PlayerClub extends ClubUniform {
   readonly primaryColor?: string;
   readonly secondaryColor?: string;
   readonly portraitCaps?: boolean;
+  readonly assignmentLabel?: string;
   readonly league?: {
     readonly id: string;
     readonly name: string;
@@ -29,6 +31,7 @@ export interface WorldPlayer extends PlayerCardData {
   readonly traits?: Player['traits'];
   readonly quirks?: Player['quirks'];
   readonly career?: PlayerCareerStats;
+  readonly farmPeriods?: readonly FarmPeriodSummary[];
   readonly debut?: {
     readonly team: { readonly id: string; readonly name: string; readonly leagueId: string };
     readonly season: {

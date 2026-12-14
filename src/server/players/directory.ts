@@ -2,7 +2,6 @@ import { interestNames } from './interests.ts';
 import { cityAffinity } from '#helpers/city-affinity';
 import type { WorldCity } from '#models/world-enrichment';
 import type { DatabaseSync } from 'node:sqlite';
-import anyAscii from 'any-ascii';
 import type { PlayerCardData, PlayerClub, WorldPlayer } from '#models/player-directory';
 import type { PlayerBiography } from '#models/league/league-stats';
 import type { Player, LineupPlayer } from '#models/exhibition';
@@ -10,40 +9,62 @@ import { readPlayerCareer } from '#server/league/stats/career/career-repository'
 import { readInjuredList } from '#server/league/workload/injured-list';
 import { seasonLabel } from '#server/league/season-label';
 import { displayPlayerName } from './display-name.ts';
+import { readFarmPlayerPeriods } from '#server/farms/evidence/summaries';
 
-const query = `SELECT p.id,p.role,p.player,p.retired,t.id AS clubId,t.name AS clubName,
-  t.primary_color AS primaryColor,t.secondary_color AS secondaryColor,t.cap_style AS capStyle,t.jersey_style AS jerseyStyle,
-  l.id AS leagueId,l.name AS leagueName,l.logo_id AS leagueLogoId,l.color AS leagueColor,l.portrait_caps AS portraitCaps
+const query = `SELECT p.id,p.role,p.player,p.retired,t.id AS assignmentTeamId,
+  CASE WHEN l.competition_kind='farm' THEN pt.id ELSE t.id END AS clubId,
+  CASE WHEN l.competition_kind='farm' THEN pt.name ELSE t.name END AS clubName,
+  CASE WHEN l.competition_kind='farm' THEN pt.primary_color ELSE t.primary_color END AS primaryColor,
+  CASE WHEN l.competition_kind='farm' THEN pt.secondary_color ELSE t.secondary_color END AS secondaryColor,
+  CASE WHEN l.competition_kind='farm' THEN pt.cap_style ELSE t.cap_style END AS capStyle,
+  CASE WHEN l.competition_kind='farm' THEN pt.jersey_style ELSE t.jersey_style END AS jerseyStyle,
+  CASE WHEN l.competition_kind='farm' THEN pl.id ELSE l.id END AS leagueId,
+  CASE WHEN l.competition_kind='farm' THEN pl.name ELSE l.name END AS leagueName,
+  CASE WHEN l.competition_kind='farm' THEN pl.logo_id ELSE l.logo_id END AS leagueLogoId,
+  CASE WHEN l.competition_kind='farm' THEN pl.color ELSE l.color END AS leagueColor,
+  CASE WHEN l.competition_kind='farm' THEN pl.portrait_caps ELSE l.portrait_caps END AS portraitCaps,
+  l.competition_kind AS competitionKind,fl.active AS farmActive
   FROM players p LEFT JOIN player_memberships m ON m.player_id=p.id AND m.ended_at IS NULL
-  LEFT JOIN teams t ON t.id=m.team_id LEFT JOIN divisions d ON d.id=t.division_id LEFT JOIN leagues l ON l.id=d.league_id`;
+  LEFT JOIN teams t ON t.id=m.team_id LEFT JOIN divisions d ON d.id=t.division_id LEFT JOIN leagues l ON l.id=d.league_id
+  LEFT JOIN club_farm_links fl ON fl.farm_team_id=t.id
+  LEFT JOIN teams pt ON pt.id=fl.parent_team_id LEFT JOIN divisions pd ON pd.id=pt.division_id
+  LEFT JOIN leagues pl ON pl.id=pd.league_id`;
 type Profile = Player &
   PlayerBiography &
   Partial<Pick<LineupPlayer, 'position' | 'secondaryPositions'>>;
 type Row = Record<string, unknown>;
 
-function surname(raw: string) {
-  const player = displayPlayerName(JSON.parse(raw) as Profile);
-  return anyAscii(
-    player.lastName?.trim() || player.name.trim().split(/\s+/).at(-1) || '',
-  ).toUpperCase();
-}
-
-export function readPlayerDirectory(db: DatabaseSync, letter: string, page: number) {
-  db.function('player_surname', { deterministic: true }, (raw) => surname(String(raw)));
-  const filter =
-    letter === 'all'
-      ? ''
-      : `WHERE CASE WHEN substr(player_surname(p.player),1,1) GLOB '[A-Z]' THEN substr(player_surname(p.player),1,1) ELSE '#' END=?`;
-  const parameters = letter === 'all' ? [(page - 1) * 48] : [letter, (page - 1) * 48];
+export function readPlayerDirectory(
+  db: DatabaseSync,
+  letter: string,
+  page: number,
+  unsignedOnly = false,
+) {
+  const filter = [
+    'p.public_known=1',
+    ...(letter === 'all' ? [] : ['p.surname_initial=?']),
+    ...(unsignedOnly
+      ? [
+          "NOT EXISTS(SELECT 1 FROM player_contracts c WHERE c.player_id=p.id AND c.status='active')",
+        ]
+      : []),
+  ].join(' AND ');
+  const parameters = [...(letter === 'all' ? [] : [letter.toUpperCase()]), (page - 1) * 48];
   const rows = db
-    .prepare(`${query} ${filter} ORDER BY player_surname(p.player),p.id LIMIT 49 OFFSET ?`)
+    .prepare(`${query} WHERE ${filter} ORDER BY p.surname_sort,p.id LIMIT 49 OFFSET ?`)
     .all(...parameters);
   return { letter, entries: cards(db, rows.slice(0, 48)), hasNext: rows.length > 48 };
 }
 
 function cards(db: DatabaseSync, rows: Row[]): PlayerCardData[] {
   const teams = new Set(
-    rows.flatMap((row) => (typeof row.clubId === 'string' ? [row.clubId] : [])),
+    rows.flatMap((row) =>
+      typeof row.assignmentTeamId === 'string'
+        ? [row.assignmentTeamId]
+        : typeof row.clubId === 'string'
+          ? [row.clubId]
+          : [],
+    ),
   );
   const injured = new Set(
     [...teams].flatMap((team) => readInjuredList(db, team).map((player) => player.id)),
@@ -62,6 +83,9 @@ function club(row: Row): PlayerClub | undefined {
     capStyle: row.capStyle as PlayerClub['capStyle'],
     jerseyStyle: row.jerseyStyle as PlayerClub['jerseyStyle'],
     portraitCaps: row.portraitCaps !== 0,
+    ...(row.competitionKind === 'farm' && {
+      assignmentLabel: row.farmActive ? 'Farm assignment' : 'Organization reserve',
+    }),
     league: {
       id: String(row.leagueId),
       name: String(row.leagueName),
@@ -92,12 +116,12 @@ function card(row: Row, injured = false): PlayerCardData {
 }
 
 export function readPlayerCard(db: DatabaseSync, id: string) {
-  const row = db.prepare(`${query} WHERE p.id=?`).get(id);
+  const row = db.prepare(`${query} WHERE p.id=? AND p.public_known=1`).get(id);
   return row && cards(db, [row])[0];
 }
 
 export function readWorldPlayer(db: DatabaseSync, id: string): WorldPlayer | undefined {
-  const row = db.prepare(`${query} WHERE p.id=?`).get(id);
+  const row = db.prepare(`${query} WHERE p.id=? AND p.public_known=1`).get(id);
   if (!row) return undefined;
   const player = JSON.parse(String(row.player)) as Profile;
   const { nickname, age, height, weight, interests, bats, throws, secondaryPositions } = player;
@@ -138,6 +162,7 @@ export function readWorldPlayer(db: DatabaseSync, id: string): WorldPlayer | und
       hometownId: typeof city === 'string' ? hometown : undefined,
     },
     career: league ? readPlayerCareer(db, id, String(league)) : undefined,
+    farmPeriods: readFarmPlayerPeriods(db, id),
   };
 }
 
@@ -169,7 +194,7 @@ export function readDebut(db: DatabaseSync, id: string): WorldPlayer['debut'] {
 export function readCityPlayers(db: DatabaseSync, city: WorldCity, page: number) {
   const rows = db
     .prepare(
-      `${query} WHERE coalesce(p.player ->> '$.hometown',p.player ->> '$.birthplace.cityId')=? ORDER BY p.player ->> '$.name',p.id LIMIT 49 OFFSET ?`,
+      `${query} WHERE p.public_known=1 AND p.hometown_id=? ORDER BY p.name_sort,p.id LIMIT 49 OFFSET ?`,
     )
     .all(city.id, (page - 1) * 48);
   return cards(db, rows).map((player, index) => ({

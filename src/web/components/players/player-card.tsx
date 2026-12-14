@@ -32,6 +32,11 @@ export function PlayerCard({ player }: { player: PlayerCardData }) {
       <div className="player-summary-details">
         <strong className="player-summary-name">{player.name}</strong>
         {player.team ? <TeamIdentity team={player.team} /> : <span>{copy.unsigned}</span>}
+        {player.team?.assignmentLabel && (
+          <span className="management-subtext">
+            {copy.assignmentLabel(player.team.assignmentLabel)}
+          </span>
+        )}
         {player.retired && <span>{copy.retired}</span>}
       </div>
     </div>

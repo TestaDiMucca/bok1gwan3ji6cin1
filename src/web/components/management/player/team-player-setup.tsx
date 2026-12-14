@@ -80,3 +80,31 @@ export function TeamPlayerSetup({
     </FormPanel>
   );
 }
+
+export function TeamAbilitiesSetup({ team, refresh }: { team: ManagedTeam; refresh: () => void }) {
+  const form = useManagementWrite();
+  const editor = useEditorNavigation();
+  async function reroll() {
+    const result = await form.write(
+      `/api/manage/teams/${team.id}/players/reroll-abilities`,
+      'POST',
+      { revision: team.revision },
+    );
+    if (result.ok) {
+      refresh();
+      editor?.finish();
+    }
+  }
+  return (
+    <FormPanel
+      title={copy.rerollTeamAbilities}
+      note={copy.rerollTeamAbilitiesNote}
+      action={copy.rerollAbilities}
+      submit={() => void reroll()}
+      pending={form.pending}
+      status={<SaveStatus {...form} />}
+    >
+      {null}
+    </FormPanel>
+  );
+}

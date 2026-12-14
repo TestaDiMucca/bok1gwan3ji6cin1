@@ -12,7 +12,9 @@ type TeamRow = LeagueTeamSummary & {
 
 export function readTeamDirectory(db: DatabaseSync): DirectoryLeague[] {
   const leagues = db
-    .prepare('SELECT id,name,color,logo_id AS logoId FROM leagues ORDER BY name COLLATE NOCASE,id')
+    .prepare(
+      "SELECT id,name,classification,color,logo_id AS logoId FROM leagues WHERE competition_kind='ordinary' AND archived=0 ORDER BY name COLLATE NOCASE,id",
+    )
     .all();
   const teams = db
     .prepare(
@@ -22,6 +24,7 @@ export function readTeamDirectory(db: DatabaseSync): DirectoryLeague[] {
       EXISTS(SELECT 1 FROM season_clubs sc JOIN seasons s ON s.id=sc.season_id WHERE sc.team_id=t.id AND s.schedule_published=1) AS everEnrolled
     FROM teams t JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id
     LEFT JOIN world_cities c ON c.id=t.city_id
+    WHERE l.competition_kind='ordinary' AND l.archived=0
     ORDER BY l.name COLLATE NOCASE,l.id,d.ordinal,t.ordinal,t.id`,
     )
     .all() as unknown as TeamRow[];
@@ -58,6 +61,7 @@ export function readTeamDirectory(db: DatabaseSync): DirectoryLeague[] {
       return {
         id: String(league.id),
         name: String(league.name),
+        classification: league.classification as LeagueTeamSummary['classification'],
         color: league.color as string | undefined,
         logoId: league.logoId as string | null,
         divisions: divisions.map((division) => ({

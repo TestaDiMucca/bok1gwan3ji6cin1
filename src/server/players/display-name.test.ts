@@ -16,5 +16,12 @@ it('presents romanized legacy names while preserving family-name order and the s
   expect(
     displayPlayerName({ name: '佐藤 さくら', lastName: '佐藤', firstName: 'さくら' }).name,
   ).toBe('Sato Sakura');
+  const russian = { name: 'Александр Волков', firstName: 'Александр', lastName: 'Волков' };
+  expect(displayPlayerName(russian)).toEqual({
+    name: 'Aleksandr Volkov',
+    firstName: 'Aleksandr',
+    lastName: 'Volkov',
+  });
+  expect(russian.name).toBe('Александр Волков');
   expect(displayPlayerName({ name: 'Andrés Marín' }).name).toBe('Andrés Marín');
 });

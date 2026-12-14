@@ -8,6 +8,7 @@ import {
   listPlayers,
   saveUnsignedPlayer,
   rerollUnsignedPlayer,
+  rerollUnsignedPlayerAbilities,
   unsignedPlayer,
 } from '#server/management/players/player-directory';
 import { readWorld } from '#server/management/world/world';
@@ -83,6 +84,12 @@ export function registerPlayerDirectory(app: FastifyInstance, db: DatabaseSync) 
     const { account } = requireSession(db, req);
     const player = rerollUnsignedPlayer(db, req.params.id, req.body);
     activity(db, account.username, 'Re-rolled player', player.id);
+    return player;
+  });
+  app.post<{ Params: PlayerParams }>(`${path}/:id/reroll-abilities`, (req) => {
+    const { account } = requireSession(db, req);
+    const player = rerollUnsignedPlayerAbilities(db, req.params.id, req.body);
+    activity(db, account.username, 'Re-rolled player abilities', player.id);
     return player;
   });
   app.put<{ Params: PlayerParams }>(`${path}/:id`, (req) => {

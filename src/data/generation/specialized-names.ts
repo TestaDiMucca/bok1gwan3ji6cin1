@@ -1,4 +1,5 @@
 import type { PersonalNamePools } from '#helpers/generation/names';
+import { romanizedNames } from './romanized-names.ts';
 const cantonese = {
   firstNames: [
     'Chi-wai',
@@ -56,6 +57,7 @@ const cantonese = {
   ],
 };
 export const specializedNames: Record<string, PersonalNamePools & { familyFirst?: boolean }> = {
+  ru: romanizedNames.russian,
   fi: {
     firstNames: [
       'Aapo',

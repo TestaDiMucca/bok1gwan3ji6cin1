@@ -1,4 +1,5 @@
 import { initializeReadiness } from '#server/players/readiness/repository';
+import { refreshPlayerDirectoryKeys } from '#server/players/directory-index';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   bulkPlayerDraftLimit,
@@ -69,6 +70,7 @@ function storeBatch(
   const store = db.prepare('INSERT INTO players(id,role,player) VALUES (?,?,?)');
   records.forEach(({ id, role, profile }) => {
     store.run(id, role, profile);
+    refreshPlayerDirectoryKeys(db, id, role, JSON.parse(profile));
     initializeReadiness(db, id);
   });
   return true;

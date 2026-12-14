@@ -6,7 +6,32 @@ export const playerCopy = {
   failed: 'Players could not be loaded.',
   empty: 'No players with this surname initial.',
   unsigned: 'Unsigned',
+  contractStatus: 'Contract status',
+  allPlayers: 'All players',
+  contracts: 'Contract history',
+  currentContract: 'Current contract',
+  noContractHistory: 'No completed contract activity.',
+  contractTerms: (salary: number, seasons: number, total: number) =>
+    `${salary} per season · ${seasons} seasons · ${total} total guarantee`,
+  employer: 'Employer',
+  assignment: 'Playing assignment',
+  contractAssignment: (name: string, status?: 'farm' | 'reserve') =>
+    status ? `${name} · ${status === 'farm' ? 'Farm assignment' : 'Organization reserve'}` : name,
+  contractStatuses: {
+    active: 'Active',
+    released: 'Released',
+    expired: 'Expired',
+    renewed: 'Renewed',
+  },
+  transactionKinds: { signing: 'Signed', renewal: 'Renewed', release: 'Released' },
   retired: 'Retired',
+  assignmentLabel: (label: string) => label,
+  farmPeriods: 'Farm-period totals',
+  farmPeriod: (year: number, classification: string) => `${year} ${classification} farm`,
+  farmBatting: (games: number, pa: number, hits: number, homeRuns: number) =>
+    `${games} G · ${pa} PA · ${hits} H · ${homeRuns} HR`,
+  farmPitching: (games: number, outs: number, earnedRuns: number) =>
+    `${games} G · ${outs} outs · ${earnedRuns} ER`,
   positions: 'Positions',
   missing: 'Player not found',
   noGames: 'No recorded career appearances yet.',

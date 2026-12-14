@@ -16,7 +16,10 @@ it('generates repeatable name parts in every configured locale', () => {
     expect(result.name).toMatch(/^[\p{Script=Latin}\p{Script=Cyrillic}\p{Mark} .’'-]+$/u);
     expect(playerSurname(result)).toBe(result.lastName);
     expect(generate()).toEqual(result);
-    if (locale === 'ru') expect(result.name).toMatch(/\p{Script=Cyrillic}/u);
+    if (locale === 'ru') {
+      expect(result.name).toMatch(/^[\p{Script=Latin}\p{Mark} .’'-]+$/u);
+      expect(result.name).toBe(`${result.firstName} ${result.lastName}`);
+    }
   }
   expect(playerSurname({ name: 'Lucía del Río', lastName: 'del Río' })).toBe('del Río');
   expect(playerSurname({ name: 'Eli Marín' })).toBe('Marín');
@@ -40,5 +43,6 @@ it('exposes explicit settlement specializations without adding draws to the lega
     expect(name.lastName).not.toBe('');
     expect(name.name).toMatch(/^[\p{Script=Latin}\p{Script=Cyrillic}\p{Mark} .’'-]+$/u);
     if (locale.startsWith('yue')) expect(name.name).toBe(`${name.lastName} ${name.firstName}`);
+    if (locale === 'ru') expect(name.name).toMatch(/^[\p{Script=Latin}\p{Mark} .’'-]+$/u);
   }
 });

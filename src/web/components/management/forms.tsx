@@ -9,6 +9,7 @@ import { managementCopy as copy } from '#copy/en/management';
 import '#styles/management.css';
 import { LoadingStatus } from '#components/ui/loading-status';
 import { Notify } from '#components/ui/notify';
+import { farmCopy } from '#copy/en/farms';
 
 export function ManagementPage({
   title,
@@ -60,6 +61,9 @@ export function ManagementPage({
           <NavLink to="/manage/players">{copy.players}</NavLink>
           {session?.account.role === 'admin' && (
             <NavLink to="/manage/managers">{copy.managers}</NavLink>
+          )}
+          {session?.account.role === 'admin' && (
+            <NavLink to="/manage/farms">{farmCopy.title}</NavLink>
           )}
         </nav>
       )}

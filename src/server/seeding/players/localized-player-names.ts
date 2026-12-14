@@ -1,4 +1,3 @@
-import { specializedNames } from '#data/generation/specialized-names';
 import {
   base,
   de,
@@ -11,10 +10,10 @@ import {
   fr,
   it,
   pt_BR,
-  ru,
   vi,
 } from '@faker-js/faker';
 import { romanizedNames } from '#data/generation/romanized-names';
+import { specializedNames } from '#data/generation/specialized-names';
 import { generatePlayerName, type PersonalNamePools } from '#helpers/generation/names';
 import { pick } from '#helpers/generation/selection';
 import { seededRandom, type Random } from '#helpers/random';
@@ -33,7 +32,7 @@ const locales = [
   { pools: romanizedNames.korean, familyFirst: true },
   { locale: vi, familyFirst: true },
   { pools: romanizedNames.chinese, familyFirst: true },
-  { locale: ru },
+  { pools: romanizedNames.russian, familyFirst: false },
 ];
 
 export function rosterPlayerName(
@@ -62,7 +61,9 @@ export function rosterPlayerName(
   }
   if (source.pools) {
     const { firstName, lastName } = generatePlayerName(source.pools, seededRandom(seed));
-    return { firstName, lastName, locale: chosenLocale, name: `${lastName} ${firstName}` };
+    const name =
+      source.familyFirst === false ? `${firstName} ${lastName}` : `${lastName} ${firstName}`;
+    return { firstName, lastName, locale: chosenLocale, name };
   }
   const { locale, familyFirst } = source;
   const faker = new Faker({ locale: locale === en_US ? [en_US, en, base] : [locale, base] });

@@ -1,8 +1,10 @@
 import anyAscii from 'any-ascii';
 import type { ExhibitionSnapshot, ExhibitionTeam, Player } from '#models/exhibition';
 
-const eastAsian = /[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]/u;
-const eastAsianRuns = /[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]+/gu;
+const romanizable =
+  /[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Cyrillic}]/u;
+const romanizableRuns =
+  /[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Cyrillic}]+/gu;
 const conventionalSurnames = new Map(
   Object.entries({
     김: 'Kim',
@@ -32,7 +34,7 @@ const conventionalSurnames = new Map(
 );
 
 function latinScript(name: string): string {
-  return name.replace(eastAsianRuns, (part) => {
+  return name.replace(romanizableRuns, (part) => {
     const spelling = anyAscii(part);
     return spelling.charAt(0).toUpperCase() + spelling.slice(1).toLowerCase();
   });
@@ -43,9 +45,9 @@ export function displayPlayerName<T extends Pick<Player, 'name' | 'firstName' | 
   player: T,
 ): T {
   if (
-    !eastAsian.test(player.name) &&
-    !eastAsian.test(player.firstName ?? '') &&
-    !eastAsian.test(player.lastName ?? '')
+    !romanizable.test(player.name) &&
+    !romanizable.test(player.firstName ?? '') &&
+    !romanizable.test(player.lastName ?? '')
   )
     return player;
   const firstName = player.firstName ? latinScript(player.firstName) : player.firstName;

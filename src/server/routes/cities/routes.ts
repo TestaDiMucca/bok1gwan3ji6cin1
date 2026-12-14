@@ -42,7 +42,7 @@ export function registerCities(app: FastifyInstance, db: DatabaseSync) {
       const playerCount = Number(
         db
           .prepare(
-            "SELECT count(*) AS total FROM players WHERE coalesce(player ->> '$.hometown',player ->> '$.birthplace.cityId')=?",
+            'SELECT count(*) AS total FROM players WHERE public_known=1 AND hometown_id=?',
           )
           .get(city.id)?.total ?? 0,
       );

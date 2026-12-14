@@ -326,6 +326,10 @@ export const managementCopy = {
     composure: 'A scouting trait reserved for future morale and resilience effects.',
   },
   reroll: 'Re-roll player',
+  rerollAbilities: 'Re-roll abilities',
+  rerollTeamAbilities: 'Re-roll team abilities',
+  rerollTeamAbilitiesNote:
+    'Re-roll abilities for all active roster players. Names, positions, and game history stay unchanged.',
   retire: 'Retire player',
   retired: 'Retired',
   none: 'None',

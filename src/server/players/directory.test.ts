@@ -1,18 +1,33 @@
 import { expect, it } from 'vitest';
-import { openLeagueDatabase } from '#server/storage/database';
+import { inTransaction, openLeagueDatabase } from '#server/storage/database';
 import { initializeLeague } from '#server/league/repository';
 import { readDebut, readPlayerCard, readPlayerDirectory, readWorldPlayer } from './directory.ts';
 import { playerDebutSchema } from '#server/storage/schema/player-debut-schema';
 import { placeOnInjuredList } from '#server/league/workload/injured-list';
+import {
+  ensureDefaultFarm,
+  provisionPendingDefaultFarms,
+} from '#server/farms/provisioning/default-farms';
+import { applyFarmDailyWrite } from '#server/farms/daily/repository';
+import { refreshPlayerDirectoryKeys } from '#server/players/directory-index';
 
 it('browses signed, unsigned and retired people by surname with stable paginated world links', () => {
   using db = openLeagueDatabase();
   initializeLeague(db, { seed: 71, preset: 'short' });
   const signed = String(db.prepare('SELECT id FROM players ORDER BY id LIMIT 1').get()!.id);
+  db.prepare('UPDATE players SET public_known=1 WHERE id=?').run(signed);
   db.prepare(
-    "UPDATE players SET player=json_set(player,'$.name','Zoe Álvarez','$.firstName','Zoe','$.lastName','Álvarez') WHERE id=?",
+    "UPDATE players SET player=json_set(player,'$.name','Zoe Zephyr','$.firstName','Zoe','$.lastName','Zephyr') WHERE id=?",
   ).run(signed);
-  const insert = db.prepare("INSERT INTO players(id,role,player,retired) VALUES(?,'batter',?,?)");
+  refreshPlayerDirectoryKeys(
+    db,
+    signed,
+    'batter',
+    JSON.parse(String(db.prepare('SELECT player FROM players WHERE id=?').get(signed)!.player)),
+  );
+  const insert = db.prepare(
+    "INSERT INTO players(id,role,player,retired,public_known) VALUES(?,'batter',?,?,1)",
+  );
   for (let i = 0; i < 51; i++)
     insert.run(
       `world-${i}`,
@@ -38,6 +53,12 @@ it('browses signed, unsigned and retired people by surname with stable paginated
     }),
     0,
   );
+  refreshPlayerDirectoryKeys(
+    db,
+    'korean',
+    'batter',
+    JSON.parse(String(db.prepare('SELECT player FROM players WHERE id=?').get('korean')!.player)),
+  );
   const first = readPlayerDirectory(db, 'A', 1);
   expect(first.entries).toHaveLength(48);
   expect(first.hasNext).toBe(true);
@@ -47,7 +68,14 @@ it('browses signed, unsigned and retired people by surname with stable paginated
   expect(second.entries.some(({ id }) => first.entries.some((player) => player.id === id))).toBe(
     false,
   );
-  expect([...first.entries, ...second.entries].some(({ id }) => id === signed)).toBe(true);
+  expect(
+    readPlayerDirectory(db, 'Z', 1)
+      .entries.flat()
+      .some(({ id }) => id === signed),
+  ).toBe(true);
+  const unsigned = readPlayerDirectory(db, 'A', 1, true).entries;
+  expect(unsigned.some(({ id }) => id === signed)).toBe(false);
+  expect(unsigned.some(({ id }) => id.startsWith('world-'))).toBe(true);
   const allFirst = readPlayerDirectory(db, 'all', 1);
   const allSecond = readPlayerDirectory(db, 'all', 2);
   expect(allFirst).toMatchObject({ letter: 'all', entries: expect.any(Array), hasNext: true });
@@ -86,6 +114,68 @@ it('includes current injured-list status in player directory and card data', () 
     (_, index) => readPlayerDirectory(db, 'all', index + 1).entries,
   ).flat();
   expect(entries.find((player) => player.id === id)?.onInjuredList).toBe(true);
+});
+
+it('keeps a known demotee on the public parent link and shows private farm totals separately', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 72, preset: 'short' });
+  const initializeAt = Date.parse('2026-06-01T00:00:00Z');
+  const now = Date.parse('2026-06-01T19:01:00Z');
+  inTransaction(db, () => {
+    ensureDefaultFarm(db, 'north-1', now);
+    ensureDefaultFarm(db, 'north-2', now);
+    let provisioning = 1;
+    while (provisioning > 0)
+      provisioning = provisionPendingDefaultFarms(db, { farmLimit: 1, playerBatchSize: 25, now });
+    applyFarmDailyWrite(db, { kind: 'initialize', now: initializeAt, timeZone: 'UTC' });
+    applyFarmDailyWrite(db, { kind: 'claim', now });
+    while (
+      db.prepare("SELECT status FROM farm_days WHERE local_date='2026-06-01'").get()?.status ===
+      'preparing'
+    )
+      applyFarmDailyWrite(db, { kind: 'prepare', now });
+  });
+  const farmId = 'farm:north-1';
+  const playerId = String(
+    db
+      .prepare(
+        'SELECT player_id FROM player_memberships WHERE team_id=? AND ended_at IS NULL LIMIT 1',
+      )
+      .get(farmId)!.player_id,
+  );
+  db.prepare('UPDATE players SET public_known=1 WHERE id=?').run(playerId);
+  const farmSeason = db
+    .prepare(
+      `SELECT s.id FROM seasons s JOIN leagues l ON l.id=s.league_id
+     WHERE l.competition_kind='farm' AND l.classification='earth' AND s.number=2026`,
+    )
+    .get()?.id;
+  if (typeof farmSeason !== 'string')
+    throw new Error(
+      `Expected a farm-period season. ${JSON.stringify({
+        farms: db.prepare('SELECT parent_team_id,status FROM farm_provisioning').all(),
+        days: db.prepare('SELECT local_date,status,blocked_reason FROM farm_days').all(),
+        seasons: db
+          .prepare("SELECT id,classification FROM seasons WHERE id LIKE 'farm-period:%'")
+          .all(),
+      })}`,
+    );
+  db.prepare(
+    `INSERT INTO stats_player_totals(
+       season_id,phase,team_id,player_id,batting,pitching,batting_missing,pitching_missing
+     ) VALUES(?,'regular',?,?,?,'{}','{}','{}')`,
+  ).run(farmSeason, farmId, playerId, JSON.stringify({ g: 2, pa: 8, ab: 7, h: 3, hr: 1 }));
+  const player = readWorldPlayer(db, playerId);
+  expect(player?.team).toMatchObject({
+    id: 'north-1',
+    name: expect.any(String),
+    assignmentLabel: 'Farm assignment',
+  });
+  expect(player?.farmPeriods).toMatchObject([
+    { classification: 'earth', year: 2026, games: 2, batting: { pa: 8, h: 3, hr: 1 } },
+  ]);
+  expect(JSON.stringify(player?.team)).not.toContain(farmId);
+  expect(JSON.stringify(player?.farmPeriods)).not.toContain(farmId);
 });
 
 it('records only evidenced Sun game appearances and keeps the earliest debut', () => {

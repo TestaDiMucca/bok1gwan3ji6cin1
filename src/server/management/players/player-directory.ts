@@ -8,9 +8,11 @@ import { defaultMeasurements, fillPortraitDefaults } from '#server/management/po
 import type { DatabaseSync } from 'node:sqlite';
 import {
   generatePlayerDraft,
+  writeRerolledAbilities,
   writeRerolledPlayer,
 } from '#server/management/players/generation/player-draft';
 import { inTransaction } from '#server/storage/database';
+import { refreshPlayerDirectoryKeys } from '#server/players/directory-index';
 import type {
   ManagedPlayer,
   PlayerDirectoryEntry,
@@ -95,6 +97,7 @@ export function draftPlayer(db: DatabaseSync, input: unknown, competition?: Leag
     role,
     JSON.stringify(profile),
   );
+  refreshPlayerDirectoryKeys(db, id, role, profile);
   initializeReadiness(db, id, competition);
   return unsignedPlayer(db, id);
 }
@@ -133,6 +136,7 @@ export function saveUnsignedPlayer(db: DatabaseSync, id: string, input: unknown)
       JSON.stringify(profile),
       id,
     );
+    refreshPlayerDirectoryKeys(db, id, current.role, profile);
     return unsignedPlayer(db, id);
   });
 }
@@ -143,6 +147,16 @@ export function rerollUnsignedPlayer(db: DatabaseSync, id: string, input: unknow
     const player = unsignedPlayer(db, id);
     if (player.revision !== row.revision) conflict();
     writeRerolledPlayer(db, player);
+    return unsignedPlayer(db, id);
+  });
+}
+
+export function rerollUnsignedPlayerAbilities(db: DatabaseSync, id: string, input: unknown) {
+  const row = object(input);
+  return inTransaction(db, () => {
+    const player = unsignedPlayer(db, id);
+    if (player.revision !== row.revision) conflict();
+    writeRerolledAbilities(db, player);
     return unsignedPlayer(db, id);
   });
 }

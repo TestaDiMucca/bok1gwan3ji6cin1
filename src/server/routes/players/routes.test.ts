@@ -14,6 +14,11 @@ it('serves the public directory and validates filters without editor access', as
       entries: [],
       hasNext: false,
     });
+    expect((await app.inject('/api/players?letter=all&unsigned=1')).json()).toMatchObject({
+      letter: 'all',
+      entries: [],
+      hasNext: false,
+    });
     for (const query of [
       'letter=AA',
       'letter=a',
@@ -21,6 +26,7 @@ it('serves the public directory and validates filters without editor access', as
       'page=-1',
       'page=1.5',
       'page=Infinity',
+      'unsigned=0',
     ])
       expect((await app.inject(`/api/players?${query}`)).statusCode).toBe(400);
     expect((await app.inject('/api/players/missing')).statusCode).toBe(404);
