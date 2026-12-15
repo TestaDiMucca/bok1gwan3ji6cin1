@@ -1,5 +1,6 @@
 import type { ClubStyle, LeagueRules } from '#models/league/league';
 import type { Position } from '#models/exhibition';
+import type { PitchKind } from '#models/pitch-types';
 import type { BatterProfile, PitcherProfile } from '#models/player-profile';
 import type { LeagueTuningId } from '#data/simulation/league-tuning';
 
@@ -42,6 +43,17 @@ export const rosterGeneration = {
   ] as const satisfies readonly Position[],
   leftThrowingPositions: ['1B', 'LF', 'CF', 'RF', 'DH'] as const satisfies readonly Position[],
   secondaryPitches: ['slider', 'curveball', 'changeup'] as const,
+  // Replace one secondary pitch in this share of generated arsenals. Gaps are below the fastball in mph.
+  pitchVariety: [
+    { kind: 'sinker', chance: 0.23, gap: [1, 3] },
+    { kind: 'cutter', chance: 0.08, gap: [4, 7] },
+    { kind: 'sweeper', chance: 0.045, gap: [9, 13] },
+    { kind: 'eephus', chance: 0.0015, gap: [28, 37] },
+  ] as const satisfies readonly {
+    readonly kind: PitchKind;
+    readonly chance: number;
+    readonly gap: readonly [number, number];
+  }[],
   fieldPositions: ['CF', 'SS', 'RF', '1B', 'LF', '3B', '2B', 'C'] as const,
   benchAssignments: {
     balanced: [

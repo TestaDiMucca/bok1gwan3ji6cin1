@@ -15,7 +15,5 @@ export function firstOpenRosterSlot(
       .all(teamId, role)
       .map(({ slot }) => Number(slot)),
   );
-  return Array.from({ length: limit }, (_, index) => index + 1).find(
-    (slot) => !occupied.has(slot),
-  );
+  return Array.from({ length: limit }, (_, index) => index + 1).find((slot) => !occupied.has(slot));
 }

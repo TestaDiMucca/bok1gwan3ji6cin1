@@ -1,9 +1,15 @@
 import { expect, it } from 'vitest';
 import { playerGeneration } from '#data/generation/player-tuning';
 import { randomFor } from '#helpers/generation/selection';
-import { generateDraftPlayer, generatePlayerTraits, generateRoster } from './roster.ts';
+import {
+  generateDraftPlayer,
+  generatePlayerTraits,
+  generateReserves,
+  generateRoster,
+} from './roster.ts';
 import { validatePlayerProfile } from '#server/management/players/rosters';
 import { openLeagueDatabase } from '#server/storage/database';
+import { generateQuirks } from '#simulation/differentiation/quirks';
 
 it('uses independent deterministic rare draws for elevated traits and both secondary roles', () => {
   const ids = Array.from({ length: 20_000 }, (_, index) => `rare-${index}`);
@@ -62,6 +68,84 @@ it('generates some seeded lineups without a dedicated DH while keeping eight fie
     expect(new Set(positions).size).toBe(8);
     expect(rosterFor(seed)).toEqual(roster);
   }
+});
+
+it('uses the Moon two-way generation chance without changing other classifications', () => {
+  const teamId = 'moon-two-way';
+  const seed = Array.from({ length: 10_000 }, (_, value) => value).find((candidate) => {
+    const draw = randomFor(candidate, `${teamId}-b1/two-way-pitching`)();
+    return draw >= playerGeneration.twoWayChance && draw < playerGeneration.moonTwoWayChance;
+  });
+  expect(seed).toBeDefined();
+  const baseline = generateRoster({ teamId, seed: seed!, style: 'balanced' });
+  expect(generateRoster({ teamId, seed: seed!, style: 'balanced', classification: 'sun' })).toEqual(
+    baseline,
+  );
+  expect(
+    generateRoster({ teamId, seed: seed!, style: 'balanced', classification: 'earth' }),
+  ).toEqual(baseline);
+  expect(baseline.lineup[0].twoWay).toBeUndefined();
+  expect(
+    generateRoster({ teamId, seed: seed!, style: 'balanced', classification: 'moon' }).lineup[0]
+      .twoWay?.role,
+  ).toBe('pitcher');
+});
+
+it('uses the Moon two-way chance for bullpen pitchers too', () => {
+  const teamId = 'moon-bullpen-two-way';
+  const id = `${teamId}-p6`;
+  const seed = Array.from({ length: 10_000 }, (_, value) => value).find((candidate) => {
+    const draw = randomFor(candidate, `${id}/two-way-batting`)();
+    return draw >= playerGeneration.twoWayChance && draw < playerGeneration.moonTwoWayChance;
+  });
+  expect(seed).toBeDefined();
+  const options = { teamId, seed: seed!, style: 'balanced' as const };
+  expect(generateReserves(options).bullpen[0].twoWay).toBeUndefined();
+  expect(generateReserves({ ...options, classification: 'moon' }).bullpen[0].twoWay?.role).toBe(
+    'batter',
+  );
+});
+
+it('keeps roster two-way profiles at the configured draw even when Full TWP is drawn', () => {
+  let replacedQuirks = 0;
+  for (let seed = 0; seed < 40; seed++) {
+    for (const classification of ['sun', 'moon'] as const) {
+      const roster = generateRoster({
+        teamId: 'two-way-rate',
+        seed,
+        style: 'balanced',
+        classification,
+      });
+      const chance =
+        classification === 'moon'
+          ? playerGeneration.moonTwoWayChance
+          : playerGeneration.twoWayChance;
+      for (const [role, players] of [
+        ['batter', [...roster.lineup, ...roster.bench]],
+        ['pitcher', [...roster.rotation, ...roster.bullpen]],
+      ] as const) {
+        for (const player of players) {
+          const suffix = role === 'batter' ? 'pitching' : 'batting';
+          const assigned = randomFor(seed, `${player.id}/two-way-${suffix}`)() < chance;
+          expect(Boolean(player.twoWay)).toBe(assigned);
+          if (!assigned) expect(player.quirks?.some(({ key }) => key === 'fullTwp')).toBe(false);
+        }
+      }
+      if (classification === 'sun') {
+        for (const [role, players] of [
+          ['batter', roster.lineup],
+          ['pitcher', roster.rotation],
+        ] as const) {
+          replacedQuirks += players.filter(
+            (player) =>
+              !player.twoWay &&
+              generateQuirks(seed, player.id, role).some(({ key }) => key === 'fullTwp'),
+          ).length;
+        }
+      }
+    }
+  }
+  expect(replacedQuirks).toBeGreaterThan(0);
 });
 
 it('varies bench position depth by club style and keeps batting-hand mixes seeded per club', () => {

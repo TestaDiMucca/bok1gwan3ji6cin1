@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { ClubStyle } from '#models/league/league';
+import type { LeagueClass } from '#models/league/classification';
 import { randomFor } from '#helpers/generation/selection';
 import { originGenerator } from '#server/players/origin/origin';
 import { defaultMeasurements, fillPortraitDefaults } from '#server/management/portraits';
@@ -13,8 +14,15 @@ export function generateWorldRoster(
   seed: number,
   style: ClubStyle,
   locale: string,
+  classification?: LeagueClass,
 ) {
-  const roster = generateRoster({ teamId: key, seed, style, originFor: originGenerator(db, seed) });
+  const roster = generateRoster({
+    teamId: key,
+    seed,
+    style,
+    originFor: originGenerator(db, seed),
+    classification,
+  });
   const project = worldPlayerProjector(db, seed, locale);
   return {
     lineup: roster.lineup.map(project),

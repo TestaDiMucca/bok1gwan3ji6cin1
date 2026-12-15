@@ -19,7 +19,7 @@ export const scrubDefaults = {
     id: 'scrub-home',
     name: 'Scrub League Home',
     abbreviation: 'SCH',
-    primaryColor: '#285d83',
+    primaryColor: '#833128',
     secondaryColor: '#d8e6ed',
   },
 } as const;

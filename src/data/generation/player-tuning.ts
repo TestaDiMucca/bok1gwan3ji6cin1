@@ -10,6 +10,8 @@ export const playerGeneration = {
   elevatedTraitsBonus: 0.35,
   // Sets the chance of generating a two-way player.
   twoWayChance: 0.001,
+  // Sets the two-way chance for newly generated Moon club rosters.
+  moonTwoWayChance: 0.02,
   // Sets the chance that a two-way player is in a DH league.
   twoWayDhChance: 0.9,
   // Scales the penalty applied to two-way players.

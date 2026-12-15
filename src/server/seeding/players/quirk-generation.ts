@@ -12,8 +12,9 @@ export function generatedQuirkEffects<T extends LeagueBatter | LeaguePitcher>(
   role: 'batter' | 'pitcher',
   ratingsEnabled = true,
   utilityMultiplier = 1,
+  assignedTwoWayOnly = false,
 ): T {
-  const quirks = generateQuirks(
+  let quirks = generateQuirks(
     seed,
     player.id,
     role,
@@ -22,6 +23,18 @@ export function generatedQuirkEffects<T extends LeagueBatter | LeaguePitcher>(
     playerQuirkTuning.weights,
     utilityMultiplier,
   );
+  // Keep roster profiles on the configured two-way draw when Full TWP is selected.
+  if (assignedTwoWayOnly && !player.twoWay && quirks.some(({ key }) => key === 'fullTwp')) {
+    quirks = generateQuirks(
+      seed,
+      player.id,
+      role,
+      playerQuirkTuning.countWeights,
+      ['fullTwp'],
+      playerQuirkTuning.weights,
+      utilityMultiplier,
+    );
+  }
   return {
     ...applyGeneratedQuirks(player, quirks, ratingsEnabled),
     quirkGeneration: {

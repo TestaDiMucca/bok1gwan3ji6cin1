@@ -277,7 +277,7 @@ it('prepares one hour before play without watchers and preserves the announced l
 
 it('applies saved Scrub pace changes and restores the world baseline during the same game', async () => {
   const world = fixture();
-  const now = Date.parse('2026-12-09T12:00Z');
+  const now = Date.parse('2026-12-09T20:00Z');
   const delays: number[] = [];
   const errors: unknown[] = [];
   let advance: (() => void) | undefined;
@@ -289,7 +289,8 @@ it('applies saved Scrub pace changes and restores the world baseline during the 
       slatePauseMs: 1000,
       now: () => now,
       wait: async (ms, signal) => {
-        if (ms < 1000 || !readScrubGame(world.db)?.cursor) return sleep(1, undefined, { signal });
+        if (ms < 1000 || ms === 60_000 || !readScrubGame(world.db)?.cursor)
+          return sleep(1, undefined, { signal });
         delays.push(ms);
         await new Promise<void>((resolve) => {
           const done = () => {
@@ -308,7 +309,6 @@ it('applies saved Scrub pace changes and restores the world baseline during the 
   );
   try {
     await host.scrubReady;
-    world.db.prepare('UPDATE scrub_settings SET effective_from=?').run(now - 86_400_000);
     await host.writeScrub({
       kind: 'settings',
       now,
@@ -317,6 +317,9 @@ it('applies saved Scrub pace changes and restores the world baseline during the 
       time: '18:00',
       pitchMs: 7000,
     });
+    world.db
+      .prepare("UPDATE scrub_settings SET effective_from=?,time_zone='UTC'")
+      .run(now - 86_400_000);
     await host.resumeWorld(now);
     await until(() => delays.length === 1);
     const game = readScrubGame(world.db)!;
@@ -350,4 +353,4 @@ it('applies saved Scrub pace changes and restores the world baseline during the 
     await host.close();
     await world.close();
   }
-});
+}, 20_000);

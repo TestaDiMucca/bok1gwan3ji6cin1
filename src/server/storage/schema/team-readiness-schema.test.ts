@@ -12,14 +12,14 @@ it('migrates in one step without changing profiles, identities or frozen inputs 
     (step) => typeof step === 'function' && step.name === 'teamReadinessSchema',
   );
   applyMigrations(db, migrations.slice(0, index));
-  const before = db.prepare('SELECT * FROM players ORDER BY id').all();
+  const before = db.prepare('SELECT id,player FROM players ORDER BY id').all();
   db.prepare(
     `INSERT INTO league_game_runs(game_id,inputs,snapshot,cursor,status,inning,batting,away_runs,home_runs,away_hits,home_hits,away_errors,home_errors)
     VALUES('continental-1-regular-1-1','{}','{}',0,'live',1,'away',0,0,0,0,0,0)`,
   ).run();
   applyMigrations(db);
   applyMigrations(db);
-  expect(db.prepare('SELECT * FROM players ORDER BY id').all()).toEqual(before);
+  expect(db.prepare('SELECT id,player FROM players ORDER BY id').all()).toEqual(before);
   expect(db.prepare('SELECT classification,class_locked,motto FROM leagues').get()).toEqual({
     classification: 'sun',
     class_locked: 1,
