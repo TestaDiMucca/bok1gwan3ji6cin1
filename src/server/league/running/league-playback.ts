@@ -4,9 +4,14 @@ import type { BattingSide } from '#models/game-result';
 import { createPlayback, type FrozenGame } from '#server/games/playback';
 import { opposite } from '#simulation/rules/substitutions/active-clubs';
 import { createPitchingDecisionScorer } from '#simulation/scoring/pitching/pitching-decisions';
+import type { GameEvent, GamePosition } from '#models/game-result';
+import type { GameOptions } from '#simulation/game-v3';
 
-export function createLeaguePlayback(frozen: FrozenGame) {
-  const playback = createPlayback(frozen);
+export function createLeaguePlayback(
+  frozen: FrozenGame,
+  observer?: { onPitchDecision?: GameOptions['onPitchDecision']; record: (event: GameEvent, before: GamePosition) => void },
+) {
+  const playback = createPlayback(frozen, { onPitchDecision: observer?.onPitchDecision });
   const scorer = createPitchingDecisionScorer(frozen.fixture);
   const situational = createSituationalTracker();
 
@@ -14,6 +19,7 @@ export function createLeaguePlayback(frozen: FrozenGame) {
     const before = playback.snapshot();
     const event = playback.advance();
     if (event) {
+      observer?.record(event, before.position);
       const after = playback.snapshot();
       const fielding = opposite(event.batting);
       // Rule 9.17(c) considers earned runs that scored during the outing, including those charged to a predecessor.

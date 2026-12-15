@@ -42,6 +42,9 @@ interface FastForwardOptions {
   readonly tuningOverride?: SlateRuntime['tuningOverride'];
   readonly differentiation?: SlateRuntime['differentiation'];
   readonly acceleratedBatchSize?: number;
+  readonly observeGame?: SlateRuntime['observeGame'];
+  readonly onGamesCompleted?: SlateRuntime['onGamesCompleted'];
+  readonly onWriteTime?: (milliseconds: number) => void;
 }
 
 export function startSlateRunner(
@@ -210,7 +213,20 @@ export async function fastForwardLeague(
   validateSimulationLimit(database, selected, limit);
   const finals = database.prepare('SELECT count(*) AS count FROM league_game_results');
   const start = Number(finals.get()?.count);
-  const writer = createWriteQueue(filename);
+  const queue = createWriteQueue(filename);
+  const writer = options.onWriteTime
+    ? {
+        ...queue,
+        write: async (operations: Parameters<typeof queue.write>[0]) => {
+          const start = performance.now();
+          try {
+            await queue.write(operations);
+          } finally {
+            options.onWriteTime?.(performance.now() - start);
+          }
+        },
+      }
+    : queue;
   const now = options.now ?? Date.now;
   const runtime: SlateRuntime = {
     database,
@@ -222,6 +238,8 @@ export async function fastForwardLeague(
     tuningOverride: options.tuningOverride,
     differentiation: options.differentiation,
     acceleratedBatchSize: options.acceleratedBatchSize,
+    observeGame: options.observeGame,
+    onGamesCompleted: options.onGamesCompleted,
     leaguePacing: options.leaguePacing,
     fastForward: { throughTime: limit.kind === 'through-now' ? limit.instant : undefined },
     wait: (ms) => sleep(ms, undefined, { signal }),

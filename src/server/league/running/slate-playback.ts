@@ -24,6 +24,15 @@ import { notableGameWrites } from '#server/league/history/notable-writes';
 import { createLeaguePlayback } from './league-playback.ts';
 import { type StoredSeason } from '#server/league/repository';
 import { restingUntil } from '#server/league/rest-hours';
+import type { GameEvent, GamePosition } from '#models/game-result';
+import type { GameOptions } from '#simulation/game-v3';
+import type { FrozenGame } from '#server/games/playback';
+
+export interface GameObserver {
+  readonly onPitchDecision?: GameOptions['onPitchDecision'];
+  record: (event: GameEvent, before: GamePosition) => void;
+  finish: () => WriteOperation[];
+}
 
 interface FixtureRow {
   id: string;
@@ -46,6 +55,7 @@ interface CurrentGame {
   stage?: string;
   wrapupMs: number;
   closed?: boolean;
+  observer?: GameObserver;
 }
 
 const minimumStartGapMs = 60_000;
@@ -62,6 +72,8 @@ export interface SlateRuntime {
   tuningOverride?: LeagueTuningId;
   differentiation?: DifferentiationSwitches;
   acceleratedBatchSize?: number;
+  observeGame?: (id: string, frozen: FrozenGame) => GameObserver;
+  onGamesCompleted?: (count: number) => void;
   bootTime: number;
   fastForward?: { readonly throughTime?: number };
   restStart?: string | null;
@@ -126,6 +138,8 @@ export async function playCalendarSlate(
     const remaining = active.filter((game) => !game.closed);
     if (remaining.length !== active.length) writes.push(...pruneHistoryWrites());
     await writer.write(writes);
+    const completed = active.length - remaining.length;
+    if (completed) runtime.onGamesCompleted?.(completed);
     active = remaining;
 
     if (pending.length || active.length) {
@@ -211,7 +225,8 @@ async function openGames(
         );
     if (!isSimulationEngine(frozen.engine))
       throw new Error(`Unsupported engine version for ${fixture.id}.`);
-    const playback = createLeaguePlayback(frozen);
+    const observer = runtime.observeGame?.(fixture.id, frozen);
+    const playback = createLeaguePlayback(frozen, observer);
     for (let cursor = 0; cursor < (stored?.cursor ?? 0); cursor++) playback.advance();
     verifyRestoredPlayback(playback, stored, fixture.id);
     const { accelerated, stage, deadline, wrapupMs } = phaseTiming(
@@ -230,6 +245,7 @@ async function openGames(
         cursor: stored?.cursor ?? 0,
         nextPitch: deadline,
         stage,
+        observer,
         wrapupMs,
         pitchMs:
           accelerated || runtime.fastForward ? 0 : (pitchBySeason.get(fixture.seasonId) ?? pitchMs),
@@ -255,6 +271,7 @@ async function openGames(
             },
             ...notableGameWrites(game.id, game.playback.notablePlays()!),
             ...game.playback.reviewWrites(game.id),
+            ...(game.observer?.finish() ?? []),
             { farmDecision: { sourceGameId: game.id, now } },
           ]
         : [...strategyPreparationWrites(frozen), insert];
@@ -315,6 +332,7 @@ function advanceDueGame(
         game.playback.situationalStats(),
       ),
       ...game.playback.reviewWrites(game.id),
+      ...(game.observer?.finish() ?? []),
       { farmDecision: { sourceGameId: game.id, now } },
       {
         sql: 'UPDATE league_game_runs SET stage=NULL,stage_until=NULL WHERE game_id=?',
@@ -378,6 +396,7 @@ function advanceDueGame(
       game.playback.situationalStats(),
     ),
     ...(game.closed ? game.playback.reviewWrites(game.id) : []),
+    ...(game.closed ? (game.observer?.finish() ?? []) : []),
     ...(game.closed ? [{ farmDecision: { sourceGameId: game.id, now } }] : []),
   ];
 }
