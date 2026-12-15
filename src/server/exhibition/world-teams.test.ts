@@ -16,6 +16,14 @@ it('uses distinct current world teams and freezes rules, manager, roster, and ex
   initializeLeague(db, { seed: 81, preset: 'short' });
   provisionStandaloneLeague(db, { league: 'coastal', seed: 82, preset: 'short' });
   const setup = readExhibitionSetup(db);
+  const farm = db
+    .prepare(
+      `SELECT t.id FROM teams t JOIN divisions d ON d.id=t.division_id
+    JOIN leagues l ON l.id=d.league_id WHERE l.competition_kind='farm' LIMIT 1`,
+    )
+    .get();
+  expect(farm).toBeDefined();
+  expect(setup.teams.some(({ id }) => id === farm!.id)).toBe(false);
   expect(setup.teams.length).toBeGreaterThan(2);
   expect(setup.away).toBeDefined();
   expect(setup.home).not.toBe(setup.away);
@@ -34,6 +42,7 @@ it('uses distinct current world teams and freezes rules, manager, roster, and ex
     designatedHitter: false,
     regulationInnings: 1,
   } as const;
+  expect(() => freezeWorldExhibition(db, { ...selection, away: String(farm!.id) })).toThrow();
   const unavailable = readTeamRoster(db, selection.away)!.lineup[0].id;
   placeOnInjuredList(db, unavailable, 3);
   const logo = db.prepare('SELECT logo_id FROM teams WHERE id=?').get(selection.away)!.logo_id;
@@ -84,7 +93,8 @@ it('offers fixture fallback when fewer than two teams can play under one rule se
   expect(readExhibitionSetup(db)).toEqual({ teams: [], designatedHitter: true });
   initializeLeague(db, { seed: 81, preset: 'short' });
   db.exec(`UPDATE players SET retired=1 WHERE id IN (
-    SELECT id FROM club_roster WHERE team_id<>(SELECT min(id) FROM teams)
+    SELECT id FROM club_roster WHERE team_id<>(SELECT min(t.id) FROM teams t
+      JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id WHERE l.competition_kind='ordinary')
   )`);
   const setup = readExhibitionSetup(db);
   expect(setup.teams).toHaveLength(1);
@@ -152,4 +162,31 @@ it('freezes current pitching experience and manager research from committed hist
     role: 'pitcher',
     opportunities: 24,
   });
+});
+
+it('keeps Moon world-exhibition pitcher batting familiarity experience-only', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 81, preset: 'short' });
+  db.prepare("UPDATE leagues SET classification='moon' WHERE competition_kind='ordinary'").run();
+  const teams = db
+    .prepare(
+      `SELECT t.id FROM teams t JOIN divisions d ON d.id=t.division_id
+    JOIN leagues l ON l.id=d.league_id WHERE l.competition_kind='ordinary' ORDER BY t.id LIMIT 2`,
+    )
+    .all();
+  const frozen = freezeWorldExhibition(db, {
+    away: String(teams[0].id),
+    home: String(teams[1].id),
+    modifier: 'none',
+    designatedHitter: false,
+    regulationInnings: 1,
+  }).fixture.away;
+
+  expect(readTeamRoster(db, String(teams[0].id))?.team.classification).toBe('moon');
+  expect(frozen.startingPitcher.pitcherBattingFamiliarity).toBe(0);
+  expect(
+    frozen.available?.relief.every(
+      ({ pitcherBattingFamiliarity }) => pitcherBattingFamiliarity === 0,
+    ),
+  ).toBe(true);
 });

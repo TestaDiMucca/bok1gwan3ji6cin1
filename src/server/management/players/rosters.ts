@@ -16,6 +16,7 @@ import { conflict, invalid, missing, object, validateText } from '#server/manage
 import { recordTemporaryEvent } from '#server/temporary-events/repository';
 import { rosterMoveMetadata } from '#server/players/roster-movement';
 import { refreshPlayerDirectoryKeys } from '#server/players/directory-index';
+import { pitchTypes } from '#models/pitch-types';
 
 const positions = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
 const fieldPositions = positions.filter((position) => position !== 'DH');
@@ -134,11 +135,7 @@ function repertoire(input: unknown) {
   const pitches = input.map((value) => {
     const pitch = object(value);
     return {
-      kind: option(
-        pitch.kind,
-        ['fastball', 'curveball', 'slider', 'changeup', 'knuckleball'],
-        'pitch',
-      ),
+      kind: option(pitch.kind, Object.keys(pitchTypes), 'pitch'),
       velocity: numeric(pitch.velocity, 'Pitch velocity', 45, 105),
       ...(pitch.usage == null ? {} : { usage: numeric(pitch.usage, 'Pitch usage', 0.01, 1) }),
     };

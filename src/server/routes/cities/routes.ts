@@ -41,9 +41,7 @@ export function registerCities(app: FastifyInstance, db: DatabaseSync) {
       const players = readCityPlayers(db, city, page);
       const playerCount = Number(
         db
-          .prepare(
-            'SELECT count(*) AS total FROM players WHERE public_known=1 AND hometown_id=?',
-          )
+          .prepare('SELECT count(*) AS total FROM players WHERE public_known=1 AND hometown_id=?')
           .get(city.id)?.total ?? 0,
       );
       return {

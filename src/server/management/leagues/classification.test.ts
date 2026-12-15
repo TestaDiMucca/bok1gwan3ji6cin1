@@ -21,6 +21,8 @@ it('edits pre-start season class without rerolling people, locks at first input,
   using db = openLeagueDatabase();
   initializeLeague(db, { seed: 24, preset: 'short' });
   db.exec("UPDATE world_cities SET host_override='topLevel'");
+  // Isolate classification editing from active farm links, which constrain class changes.
+  db.exec('UPDATE club_farm_links SET active=0');
   const original = db.prepare('SELECT id,player FROM players ORDER BY id').all();
   let league = managedLeague(db, 'continental');
   saveManagedLeague(db, league.id, {
@@ -30,7 +32,14 @@ it('edits pre-start season class without rerolling people, locks at first input,
   });
   expect(readSeason(db)?.classification).toBe('earth');
   expect(readLeague(db)?.motto).toBe('First motto');
-  const teamId = String(db.prepare('SELECT id FROM teams LIMIT 1').get()!.id);
+  const teamId = String(
+    db
+      .prepare(
+        `SELECT t.id FROM teams t JOIN divisions d ON d.id=t.division_id
+    JOIN leagues l ON l.id=d.league_id WHERE l.competition_kind='ordinary' LIMIT 1`,
+      )
+      .get()!.id,
+  );
   let team = managedTeam(db, teamId);
   saveManagedTeam(db, teamId, { ...team, motto: 'Team motto' });
   expect(readTeam(db, teamId)?.team.motto).toBe('Team motto');
@@ -59,7 +68,16 @@ it('edits pre-start season class without rerolling people, locks at first input,
 it('preserves current city assignments on cosmetic edits but validates new assignments and class changes', () => {
   using db = openLeagueDatabase();
   initializeLeague(db, { seed: 24, preset: 'short' });
-  const teamId = String(db.prepare('SELECT id FROM teams LIMIT 1').get()!.id);
+  // Test city validation without an active farm constraining the class change.
+  db.exec('UPDATE club_farm_links SET active=0');
+  const teamId = String(
+    db
+      .prepare(
+        `SELECT t.id FROM teams t JOIN divisions d ON d.id=t.division_id
+    JOIN leagues l ON l.id=d.league_id WHERE l.competition_kind='ordinary' LIMIT 1`,
+      )
+      .get()!.id,
+  );
   const team = managedTeam(db, teamId);
   db.prepare("UPDATE world_cities SET host_override='hometownOnly' WHERE id=?").run(team.cityId);
   expect(() => saveManagedTeam(db, teamId, { ...team, motto: 'Still here' })).not.toThrow();

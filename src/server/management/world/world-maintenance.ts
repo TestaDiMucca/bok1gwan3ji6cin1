@@ -191,6 +191,7 @@ export function reseedLeagues(db: DatabaseSync, seed: number, preset: SeasonPres
       DELETE FROM season_divisions;
       UPDATE seasons SET partner_season_id=NULL;
       DELETE FROM seasons;
+      UPDATE stats_progress SET revision=revision+1,ordinary_revision=ordinary_revision+1 WHERE singleton=1;
       DELETE FROM league_drafts;
       DELETE FROM player_identity_remaps WHERE player_id IN (SELECT player_id FROM player_memberships);
       CREATE TEMP TABLE reseeded_players AS SELECT DISTINCT player_id FROM player_memberships;

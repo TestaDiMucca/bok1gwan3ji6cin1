@@ -59,6 +59,7 @@ export function previewTeam(
     config.seed,
     team.style,
     resolveGroupedLocale(config.locale, config.seed, `${team.id}/locale`),
+    config.classification,
   );
   const players: CreationPlayer[] = [];
   for (const [role, list, offset] of [

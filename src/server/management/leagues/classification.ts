@@ -24,7 +24,9 @@ export function changeClassification(db: DatabaseSync, id: string, next: LeagueC
   if (league.classification === next) return;
   if (league.class_locked) conflict('Classification is locked after the first game starts.');
   const links = db
-    .prepare('SELECT parent_team_id AS parentTeamId,farm_team_id AS farmTeamId,kind,active FROM club_farm_links')
+    .prepare(
+      'SELECT parent_team_id AS parentTeamId,farm_team_id AS farmTeamId,kind,active FROM club_farm_links',
+    )
     .all()
     .map((row) => ({
       parentTeamId: String(row.parentTeamId),
@@ -48,14 +50,14 @@ export function changeClassification(db: DatabaseSync, id: string, next: LeagueC
       }));
     const leagueTeamIds = new Set(
       db
-        .prepare('SELECT t.id FROM teams t JOIN divisions d ON d.id=t.division_id WHERE d.league_id=?')
+        .prepare(
+          'SELECT t.id FROM teams t JOIN divisions d ON d.id=t.division_id WHERE d.league_id=?',
+        )
         .all(id)
         .map((row) => String(row.id)),
     );
     validateFarmLinks(
-      clubs.map((club) =>
-        leagueTeamIds.has(club.id) ? { ...club, classification: next } : club,
-      ),
+      clubs.map((club) => (leagueTeamIds.has(club.id) ? { ...club, classification: next } : club)),
       links,
     );
   }

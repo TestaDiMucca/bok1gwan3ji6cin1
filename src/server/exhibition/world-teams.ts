@@ -36,11 +36,15 @@ function rosterForTeam(db: DatabaseSync, id: string) {
     .prepare(
       `SELECT t.logo_id AS logoId,t.cap_style AS capStyle,t.jersey_style AS jerseyStyle,
         l.portrait_caps AS portraitCaps FROM teams t
-        JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id WHERE t.id=?`,
+        JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id
+        WHERE t.id=? AND l.competition_kind='ordinary'`,
     )
-    .get(id) as Pick<LeagueTeamSummary, 'logoId' | 'capStyle' | 'jerseyStyle'> & {
-    portraitCaps: number;
-  };
+    .get(id) as
+    | (Pick<LeagueTeamSummary, 'logoId' | 'capStyle' | 'jerseyStyle'> & {
+        portraitCaps: number;
+      })
+    | undefined;
+  if (!branding) return null;
   return {
     ...roster,
     team: { ...roster.team, ...branding, portraitCaps: Boolean(branding.portraitCaps) },
@@ -55,7 +59,10 @@ function supports(roster: NonNullable<ReturnType<typeof rosterForTeam>>, dh: boo
 
 export function readExhibitionSetup(db: DatabaseSync): ExhibitionSetup {
   const teams = db
-    .prepare('SELECT id FROM teams ORDER BY name COLLATE NOCASE,id')
+    .prepare(
+      `SELECT t.id FROM teams t JOIN divisions d ON d.id=t.division_id
+      JOIN leagues l ON l.id=d.league_id WHERE l.competition_kind='ordinary' ORDER BY t.name COLLATE NOCASE,t.id`,
+    )
     .all()
     .flatMap(({ id }) => {
       const roster = rosterForTeam(db, String(id));
@@ -115,6 +122,7 @@ function managedRoster(db: DatabaseSync, id: string, dh: boolean) {
       : managed,
     gameNumber: 1,
     pitcherBatting: pitcherBattingExperience(db, id),
+    pitcherBattingExperienceOnly: roster.team.classification === 'moon',
     nonDhHome: season
       ? (JSON.parse(season.rules) as LeagueRules).designatedHitter === false
       : false,

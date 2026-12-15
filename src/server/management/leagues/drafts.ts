@@ -32,6 +32,7 @@ import type { DraftDivision, ManagedLeague, SeasonDraft } from '#models/manageme
 import type { LeagueDivision, LeagueRules, SchedulingMode } from '#models/league/league';
 import { inTransaction } from '#server/storage/database';
 import { conflict, invalid, missing, object, validateText } from '#server/management/errors';
+import { parseLeagueRules } from './rules.ts';
 import { validateActiveRoster } from '#server/management/players/rosters';
 import { readCity, readWorld } from '#server/management/world/world';
 
@@ -285,33 +286,9 @@ export function saveDraft(db: DatabaseSync, id: string, value: unknown) {
       typeof config.openingDate === 'string' && options.mode === 'real-time'
         ? config.openingDate.trim()
         : '',
-    rules: parseRules(config.rules),
+    rules: parseLeagueRules(config.rules, managedLeague(db, id).classification ?? 'sun'),
   };
   return inTransaction(db, () => writeDraft(db, id, row.revision, draft));
-}
-
-function parseRules(value: unknown): LeagueRules {
-  const rules = object(value);
-  const emergencyPitchingMargin = rules.emergencyPitchingMargin ?? 8;
-  if (
-    typeof emergencyPitchingMargin !== 'number' ||
-    !Number.isSafeInteger(emergencyPitchingMargin) ||
-    emergencyPitchingMargin < 1 ||
-    emergencyPitchingMargin > 30
-  )
-    invalid('Choose an emergency pitching margin between 1 and 30 runs.');
-  return {
-    regulationInnings: 9,
-    designatedHitter: flag(rules.designatedHitter),
-    regularSeasonAutomaticRunner: flag(rules.regularSeasonAutomaticRunner),
-    postseasonAutomaticRunner: flag(rules.postseasonAutomaticRunner),
-    emergencyPitchingMargin,
-  };
-}
-
-function flag(value: unknown): boolean {
-  if (typeof value !== 'boolean') invalid('Choose a value for each playing rule.');
-  return value;
 }
 
 interface DraftSeason {
@@ -353,7 +330,11 @@ function prepare(
   openingOverride?: string,
 ): DraftSeason {
   const league = managedLeague(db, id);
-  const { draft } = readDraft(db, id);
+  const storedDraft = readDraft(db, id).draft;
+  const draft = {
+    ...storedDraft,
+    rules: parseLeagueRules(storedDraft.rules, league.classification ?? 'sun'),
+  };
   const number = (league.season ?? 0) + 1;
   const calendarTimeZone = readWorld(db).timeZone;
   const openingDate = seasonOpeningDate(db, league, draft, now, calendarTimeZone, openingOverride);

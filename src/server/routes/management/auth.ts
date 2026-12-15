@@ -44,9 +44,7 @@ export function requireSession(
 export function canViewAdminGameDetails(db: DatabaseSync, req: FastifyRequest): boolean {
   const session = currentSession(db, sessionToken(req.headers.cookie));
   return Boolean(
-    session?.canEditWorld &&
-      session.account.role === 'admin' &&
-      !session.account.mustChange,
+    session?.canEditWorld && session.account.role === 'admin' && !session.account.mustChange,
   );
 }
 

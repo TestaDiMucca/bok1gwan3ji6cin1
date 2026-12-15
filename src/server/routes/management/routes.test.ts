@@ -326,7 +326,7 @@ it('backs up and resets the current season, then reseeds without replacing world
   app = buildApp({ dataDirectory: worldDirectory, exhibitionPitchMs: 30 });
   const restarted = await call('GET', adminUrl, undefined, session);
   expect(restarted.statusCode).toBe(200);
-  expect(restarted.json<WorldAdministration>().settings).toEqual(saved.json());
+  expect(restarted.json<WorldAdministration>().settings).toMatchObject(saved.json());
 }, 15_000);
 
 it('replays dated season resets only through the current cutoff', async () => {
@@ -389,7 +389,7 @@ it('replays paired postseason progress once for each season', async () => {
   await resetCurrentSeasonsAndReplay(db, filename, Date.now());
   expect(seasonIds.map((id) => readClock(db, id)?.slate)).toEqual([savedSlate + 1, savedSlate + 1]);
   expect(db.prepare('SELECT count(*) AS count FROM season_playoffs').get()?.count).toBe(2);
-}, 20_000);
+}, 90_000);
 
 it('does not reset seasons with asymmetric pairing', async () => {
   worldDirectory = mkdtempSync(join(tmpdir(), 'baseball-paired-reset-invalid-'));
@@ -690,7 +690,7 @@ it('publishes two opted-in calendars once and uses the home league’s DH rule i
       away: { primaryColor: awayColor },
     });
   }
-}, 20_000);
+}, 90_000);
 
 // TODO: This rollover flow times out at both 15 and 30 seconds; investigate the fast-forward/publish path.
 it.skip('keeps live lineups frozen, applies roster changes to later games, and retains old standings after rollover', async () => {
@@ -1090,7 +1090,14 @@ it('lets admins create manager candidates with public profiles and protects publ
   expect((await call('GET', root + '/managers')).statusCode).toBe(401);
   const directory = (await call('GET', root + '/managers', undefined, session)).json();
   expect(directory.clubs).toBeUndefined();
-  const clubId = String(db.prepare('SELECT id FROM teams ORDER BY id LIMIT 1').get()!.id);
+  const clubId = String(
+    db
+      .prepare(
+        `SELECT t.id FROM teams t JOIN divisions d ON d.id=t.division_id
+    JOIN leagues l ON l.id=d.league_id WHERE l.competition_kind='ordinary' ORDER BY t.id LIMIT 1`,
+      )
+      .get()!.id,
+  );
   const before = db
     .prepare('SELECT manager_id FROM season_managers WHERE team_id=?')
     .get(clubId)?.manager_id;

@@ -7,6 +7,7 @@ import { parseClass, parseMotto } from '#server/management/leagues/classificatio
 import { parkQuirkCatalog } from '#models/park-quirks';
 import { parkTiers, type ParkProposal } from '#models/park';
 import { parkVenueTuning } from '#data/generation/park-venues';
+import { parseLeagueRules } from '#server/management/leagues/rules';
 
 export function text(value: unknown, limit = 120): string {
   if (typeof value !== 'string' || value.length > limit)
@@ -123,7 +124,10 @@ function team(input: unknown): CreationTeam {
     players,
   };
 }
-function season(input: unknown): LeagueCreation['season'] {
+function season(
+  input: unknown,
+  classification: LeagueCreation['classification'],
+): LeagueCreation['season'] {
   const row = object(input),
     rules = object(row.rules);
   if (
@@ -131,25 +135,13 @@ function season(input: unknown): LeagueCreation['season'] {
     (row.preset !== 'full' && row.preset !== 'short' && row.preset !== 'quarter')
   )
     invalid('Choose a supported season format.');
-  for (const key of [
-    'designatedHitter',
-    'regularSeasonAutomaticRunner',
-    'postseasonAutomaticRunner',
-  ])
-    if (typeof rules[key] !== 'boolean') invalid('Choose a value for each playing rule.');
   return {
     seed: integer(row.seed),
     mode: row.mode as SeasonDraft['mode'],
     preset: row.preset,
     openingDate: text(row.openingDate),
     partner: text(row.partner),
-    rules: {
-      regulationInnings: 9,
-      designatedHitter: rules.designatedHitter as boolean,
-      regularSeasonAutomaticRunner: rules.regularSeasonAutomaticRunner as boolean,
-      postseasonAutomaticRunner: rules.postseasonAutomaticRunner as boolean,
-      emergencyPitchingMargin: integer(rules.emergencyPitchingMargin ?? 8, 30) || 8,
-    },
+    rules: parseLeagueRules(rules, classification),
   };
 }
 /** Save incomplete, bounded setups. Cross-record eligibility is checked again at completion. */
@@ -166,6 +158,7 @@ export function validateCreation(input: unknown): LeagueCreation {
     return { id: text(row.id), name: text(row.name) };
   });
   const teams = list(row.teams, 24).map(team);
+  const classification = parseClass(row.classification);
   distinct(divisions.map(({ id }) => id));
   distinct(teams.map(({ id }) => id));
   if (
@@ -182,7 +175,7 @@ export function validateCreation(input: unknown): LeagueCreation {
     worldRevision: integer(row.worldRevision),
     name: text(row.name),
     motto: parseMotto(row.motto),
-    classification: parseClass(row.classification),
+    classification,
     accent: row.accent,
     color: displayColor(row.color),
     logoId: row.logoId === null ? null : text(row.logoId),
@@ -190,7 +183,7 @@ export function validateCreation(input: unknown): LeagueCreation {
     defaultLetterLogos: row.defaultLetterLogos === true,
     divisions,
     teams,
-    season: season(row.season),
+    season: season(row.season, classification),
     partnerRevision: optionalRevision(row.partnerRevision),
   };
 }

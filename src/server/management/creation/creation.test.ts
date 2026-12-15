@@ -111,6 +111,69 @@ it('previews deterministically, saves incomplete setups and resumes without allo
   deleteCreation(db, saved.id, saved.revision);
   expect(listCreations(db)).toEqual([]);
 });
+it.each([
+  { designatedHitter: true, generalDesignatedHitter: true },
+  { designatedHitter: false, continuousBattingOrder: true },
+])(
+  'carries Moon playing rules through creation, draft preview and publication (%o)',
+  (lineupRules) => {
+    using db = fixture();
+    const base = previewCreation(db, {
+      id: 'moon-rules',
+      seed: 91,
+      template: 'continental',
+      name: 'Moon Rules',
+      classification: 'moon',
+    });
+    const configuration = {
+      ...base,
+      season: {
+        ...base.season,
+        rules: {
+          ...base.season.rules,
+          ...lineupRules,
+          regulationInnings: 7,
+          mercyRule: { runsAhead: 10, afterInning: 5, postseason: true },
+        },
+      },
+    };
+    const saved = storeCreation(db, 'moon-rules', 0, configuration);
+    const league = completeCreation(db, saved.id, {
+      revision: saved.revision,
+      configuration: saved.configuration,
+    });
+    const initialDraft = readDraft(db, league.id);
+    expect(initialDraft.draft.rules).toMatchObject(configuration.season.rules);
+    const updated = saveDraft(db, league.id, {
+      revision: initialDraft.revision,
+      draft: { ...initialDraft.draft, rules: configuration.season.rules },
+    });
+    expect(previewDraft(db, league.id, 0).games).toBeGreaterThan(0);
+    publishDraft(db, league.id, updated.revision, null, 0);
+    const publishedRules = JSON.parse(readSeason(db, league.id)!.rules);
+    expect(publishedRules).toMatchObject(configuration.season.rules);
+  },
+);
+
+it('rejects Moon innings in initial Sun creation', () => {
+  using db = fixture();
+  const base = previewCreation(db, {
+    id: 'sun-rules',
+    seed: 91,
+    template: 'continental',
+    name: 'Sun Rules',
+    classification: 'sun',
+  });
+  expect(() =>
+    storeCreation(db, 'sun-rules', 0, {
+      ...base,
+      season: {
+        ...base.season,
+        rules: { ...base.season.rules, regulationInnings: 7 },
+      },
+    }),
+  ).toThrow();
+});
 it('completes atomically with new permanent IDs and stable generated potential, then uses normal calendar publication', () => {
   using db = fixture();
   const config = previewCreation(db, {
