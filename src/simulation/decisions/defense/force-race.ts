@@ -6,6 +6,7 @@ import type { BattedBall, PlayAction, PlayOutcome } from '#models/game-result';
 import type { ForceRaceTuning } from '#simulation/models/fielding-tuning';
 export type { ForceRaceTuning } from '#simulation/models/fielding-tuning';
 import { boundedRating } from '#simulation/decisions/pitch-contact/ratings';
+import { fielderAt } from '#simulation/rules/assignments';
 import {
   orderedPlay,
   resolveAdvancedPlay,
@@ -68,10 +69,7 @@ export function resolveForceRace(
   const { contact, context, offense, defense, batter } = input;
   if (!eligible(input, tuning) || !tuning || !contact) return undefined;
   const fielder = contact.fielder as FieldingPosition;
-  const player =
-    fielder === 'P'
-      ? defense.startingPitcher
-      : defense.lineup.find((item) => item.position === fielder);
+  const player = fielderAt(defense, fielder);
   const runner = offense.lineup.find((item) => item.id === context.bases[0]);
   const speed = (value: number | undefined) => 1 + tuning.speedEffect * boundedRating(value);
   const throwSpeed =

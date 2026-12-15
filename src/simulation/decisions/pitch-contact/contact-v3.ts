@@ -22,6 +22,7 @@ import { chooseAdvancement, extraBase } from '#simulation/decisions/advancement'
 import { resolveContact } from './contact-geometry.ts';
 import { selectFairBall, type FairBallBias } from './fair-ball.ts';
 import { retrieveHit } from '#simulation/decisions/defense/fielding';
+import { fielderAt } from '#simulation/rules/assignments';
 import { resolveRangeFielding } from '#simulation/decisions/defense/range-fielding';
 import { boundedRating, shiftProbability, shiftRareOdds } from './ratings.ts';
 import { infieldFly } from '#simulation/decisions/air-balls/infield-fly';
@@ -258,9 +259,7 @@ function chooseOutfieldAdvancement(
 ): AdvancementPlan {
   const { advanced, v3 } = tuning;
   const fielder = contact.fielding?.fielder ?? retrieveHit(contact);
-  const arm = boundedRating(
-    defense.lineup.find(({ position }) => position === fielder)?.fieldingProfile?.arm,
-  );
+  const arm = boundedRating(fielderAt(defense, fielder)?.fieldingProfile?.arm);
   const boost = context.outs === 2 ? advanced.extraBaseTwoOutBoost : 0;
   const recovery =
     contact.fielding?.possessionMs === undefined
@@ -315,7 +314,7 @@ function chooseTagUp(
   const speed = boundedRating(runner?.traits?.speed);
   const risk = boundedRating(runner?.traits?.riskAppetite);
   const arm = boundedRating(
-    defense.lineup.find(({ position }) => position === contact.fielder)?.fieldingProfile?.arm,
+    contact.fielder ? fielderAt(defense, contact.fielder)?.fieldingProfile?.arm : undefined,
   );
   const go = shiftProbability(
     Math.min(0.96, tuning.sacrificeAttempt + (depth - 0.7)),

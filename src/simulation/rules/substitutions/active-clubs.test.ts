@@ -3,9 +3,14 @@ import { standardV5 } from '#data/simulation/profiles/standard-v5';
 import { standardV7 } from '#data/simulation/profiles/standard-v7';
 import { standardV16 } from '#data/simulation/profiles/slice1/standard-v16';
 import { smallBallerTuning } from '#data/simulation/managers/personalities';
-import { exhibitionFixture } from '#fixtures/exhibition';
+import { emergencyExhibitionFixture, exhibitionFixture } from '#fixtures/exhibition';
 import { randomFor } from '#helpers/generation/selection';
-import type { ExhibitionFixture, ExhibitionTeam, LineupPlayer } from '#models/exhibition';
+import type {
+  AvailablePitcher,
+  ExhibitionFixture,
+  ExhibitionTeam,
+  LineupPlayer,
+} from '#models/exhibition';
 import type { GameInjury } from '#models/game-result';
 import { createScorecard } from '#simulation/scoring/score-game';
 import { activeFielders, createActiveClubs } from './active-clubs.ts';
@@ -28,6 +33,30 @@ const injury = (
 
 function reserve(id: string, original: LineupPlayer, contact: number, speed: number): LineupPlayer {
   return { ...original, id, traits: { speed }, battingProfile: { contact } };
+}
+
+function continuousTeam(
+  team: ExhibitionTeam,
+  bench: readonly LineupPlayer[] = [],
+  relief: readonly AvailablePitcher[] = [],
+): ExhibitionTeam {
+  return {
+    ...team,
+    available: { bench, relief },
+    assignments: {
+      battingOrder: [...team.lineup.map(({ id }) => id), ...bench.map(({ id }) => id)],
+      fielders: {
+        ...Object.fromEntries(
+          team.lineup
+            .filter(({ position }) => position !== 'P')
+            .map(({ id, position }) => [position, id]),
+        ),
+        P: team.startingPitcher.id,
+      },
+      pitcherSlot: team.lineup.findIndex(({ position }) => position === 'P'),
+      continuousOrder: true,
+    },
+  };
 }
 
 it('preserves worthwhile pinch hits and adds only positive-matchup Tinker chances on the same seeds', () => {
@@ -374,6 +403,446 @@ it('replaces an injured non-DH pitcher on base and lets the relief pitcher defen
     }),
   );
   expect(clubs.fixture().away.startingPitcher.id).toBe(relief.id);
+});
+
+it('keeps the ordinary DH available as an emergency pitcher when the bullpen is empty', () => {
+  const { away } = exhibitionFixture;
+  const dh = away.lineup.find(({ position }) => position === 'DH')!;
+  const team = {
+    ...away,
+    lineup: away.lineup.map((player) => ({
+      ...player,
+      trainedPitcher: player.id !== dh.id,
+    })),
+    available: { bench: [], relief: [] },
+  };
+  const fixture = { ...exhibitionFixture, away: team };
+  const clubs = createActiveClubs(fixture, standardV7.staff, createScorecard(fixture, 3), true);
+  clubs.injure(injury('away', away.startingPitcher.id, 'pitcher'));
+
+  const prepared = clubs.prepare({ ...openingState, batting: 'home' }, true);
+
+  expect(prepared.forfeit).toBeUndefined();
+  expect(clubs.pitcherId('away')).toBe(dh.id);
+});
+
+it('does not let a general DH emergency-pitch while covering a position player', () => {
+  const home = exhibitionFixture.home;
+  const dhSlot = home.lineup.findIndex(({ position }) => position === 'DH');
+  const coveredSlot = home.lineup.findIndex(({ position }) => position === 'CF');
+  const dh = {
+    ...home.lineup[dhSlot],
+    trainedPitcher: false,
+    twoWay: {
+      role: 'pitcher' as const,
+      repertoire: [{ kind: 'fastball' as const, velocity: 93 }] as const,
+      pitchingProfile: { command: 0.2, whiff: 0.2, delivery: 0.2, stamina: 0.2 },
+    },
+  };
+  const lineup = home.lineup.map((player, slot) => ({
+    ...player,
+    trainedPitcher: slot !== coveredSlot && slot !== dhSlot,
+    ...(slot === dhSlot ? { ...dh } : {}),
+  }));
+  const pitcherSlot = coveredSlot;
+  const battingOrder = lineup.map(({ id }) => id);
+  battingOrder[pitcherSlot] = home.startingPitcher.id;
+  const reserve = {
+    ...lineup[coveredSlot],
+    id: 'dh-emergency-slot-reserve',
+    trainedPitcher: false,
+  };
+  const team = {
+    ...home,
+    lineup,
+    available: { bench: [reserve], relief: [] },
+    assignments: {
+      battingOrder,
+      fielders: {
+        ...Object.fromEntries(
+          lineup
+            .filter(({ position }) => position !== 'DH')
+            .map(({ id, position }) => [position, id]),
+        ),
+        P: home.startingPitcher.id,
+      },
+      pitcherSlot,
+      dh: {
+        slot: dhSlot,
+        coveredPosition: 'CF' as const,
+        coveredPlayerId: lineup[coveredSlot].id,
+      },
+    },
+  };
+  const fixture = { ...exhibitionFixture, home: team };
+  const clubs = createActiveClubs(fixture, standardV7.staff, createScorecard(fixture, 5), true);
+  clubs.injure(injury('home', home.startingPitcher.id, 'pitcher'));
+
+  const prepared = clubs.prepare({ ...openingState, batting: 'away' }, true);
+  const active = clubs.fixture().home;
+
+  expect(prepared.forfeit).toBeUndefined();
+  expect(clubs.pitcherId('home')).toBe(reserve.id);
+  expect(clubs.pitcherId('home')).not.toBe(dh.id);
+  expect(active.assignments?.dh).toEqual(team.assignments.dh);
+  expect(active.assignments?.battingOrder.filter((id) => id === dh.id)).toHaveLength(1);
+});
+
+it.each([true, false])(
+  'keeps a general DH when an active fielder emergency-pitches (policy %s)',
+  (policy) => {
+    const home = exhibitionFixture.home;
+    const dhSlot = home.lineup.findIndex(({ position }) => position === 'DH');
+    const coveredSlot = home.lineup.findIndex(({ position }) => position === 'CF');
+    const pitcherSlot = coveredSlot;
+    const candidateSlot = home.lineup.findIndex(({ position }) => position === 'SS');
+    const candidate = {
+      ...home.lineup[candidateSlot],
+      trainedPitcher: false,
+      twoWay: {
+        role: 'pitcher' as const,
+        repertoire: [{ kind: 'fastball' as const, velocity: 93 }] as const,
+        pitchingProfile: { command: 0.2, whiff: 0.2, delivery: 0.2, stamina: 0.2 },
+      },
+    };
+    const lineup = home.lineup.map((player, slot) => ({
+      ...player,
+      trainedPitcher: slot !== candidateSlot && slot !== dhSlot,
+      ...(slot === candidateSlot ? candidate : {}),
+    }));
+    const battingOrder = lineup.map(({ id }) => id);
+    battingOrder[pitcherSlot] = home.startingPitcher.id;
+    const covered = lineup[coveredSlot];
+    const reserve = {
+      ...lineup[dhSlot],
+      id: 'dh-fielding-slot-reserve',
+      trainedPitcher: true,
+    };
+    const dh = {
+      slot: dhSlot,
+      coveredPosition: 'CF' as const,
+      coveredPlayerId: covered.id,
+    };
+    const team = {
+      ...home,
+      lineup,
+      available: { bench: [covered, reserve], relief: [] },
+      assignments: {
+        battingOrder,
+        fielders: {
+          ...Object.fromEntries(
+            lineup
+              .filter(({ position }) => position !== 'DH')
+              .map(({ id, position }) => [position, id]),
+          ),
+          P: home.startingPitcher.id,
+        },
+        pitcherSlot,
+        dh,
+      },
+    };
+    const fixture = { ...exhibitionFixture, home: team };
+    const clubs = createActiveClubs(
+      fixture,
+      policy ? standardV7.staff : standardV5.staff,
+      createScorecard(fixture, 5),
+      true,
+    );
+    clubs.injure(injury('home', home.startingPitcher.id, 'pitcher'));
+
+    const prepared = clubs.prepare({ ...openingState, batting: 'away' }, true);
+    const active = clubs.fixture().home;
+
+    expect(prepared.forfeit).toBeUndefined();
+    expect(clubs.pitcherId('home')).toBe(candidate.id);
+    expect(active.assignments?.dh).toEqual(dh);
+    expect(active.assignments?.battingOrder[pitcherSlot]).toBe(reserve.id);
+    expect(active.assignments?.battingOrder[candidateSlot]).toBe(candidate.id);
+    expect(active.lineup[pitcherSlot]).toMatchObject({
+      id: reserve.id,
+      position: 'SS',
+      unfamiliarPosition: true,
+    });
+    expect(active.assignments?.fielders).toMatchObject({
+      P: candidate.id,
+      SS: reserve.id,
+      CF: covered.id,
+    });
+    expect(new Set(Object.values(active.assignments!.fielders)).size).toBe(9);
+  },
+);
+
+it.each([
+  { recentPitches: 0, eligible: true },
+  { recentPitches: 1_000, eligible: false },
+])(
+  'lets an active replacement DH cover P only within workload (recent pitches: $recentPitches)',
+  ({ recentPitches, eligible }) => {
+    const { home } = exhibitionFixture;
+    const dh = home.lineup.find(({ position }) => position === 'DH')!;
+    const twoWay = {
+      ...reserve('replacement-pitcher-dh', dh, 1, 1),
+      position: 'DH' as const,
+      twoWay: {
+        role: 'pitcher' as const,
+        repertoire: [{ kind: 'fastball' as const, velocity: 93 }] as const,
+        pitchingProfile: { command: 0.2, whiff: 0.2, delivery: 0.2, stamina: 0.2 },
+      },
+    };
+    const arm: AvailablePitcher = {
+      ...twoWay,
+      throws: 'right',
+      workloadRole: 'long',
+      recentPitches,
+      repertoire: twoWay.twoWay.repertoire,
+      pitchingProfile: twoWay.twoWay.pitchingProfile,
+    };
+    const dhSlot = home.lineup.findIndex(({ id }) => id === dh.id);
+    const team = {
+      ...home,
+      available: { bench: [twoWay], relief: [arm] },
+      assignments: {
+        battingOrder: home.lineup.map(({ id }) => id),
+        fielders: {
+          ...Object.fromEntries(
+            home.lineup
+              .filter(({ position }) => position !== 'DH' && position !== 'P')
+              .map(({ id, position }) => [position, id]),
+          ),
+          P: home.startingPitcher.id,
+        },
+        dh: {
+          slot: dhSlot,
+          coveredPosition: 'P' as const,
+          coveredPlayerId: home.startingPitcher.id,
+        },
+      },
+    };
+    const fixture = { ...exhibitionFixture, home: team };
+    const clubs = createActiveClubs(fixture, standardV7.staff, createScorecard(fixture, 5));
+    clubs.injure(injury('home', dh.id, 'batter'));
+    clubs.injure(injury('home', home.startingPitcher.id, 'pitcher'));
+
+    const prepared = clubs.prepare({ ...openingState, batting: 'away' }, true);
+    const active = clubs.fixture().home;
+
+    expect(active.lineup[dhSlot].id).toBe(twoWay.id);
+    expect(clubs.pitcherId('home') === twoWay.id).toBe(eligible);
+    if (eligible)
+      expect(prepared.changes).toContainEqual(expect.objectContaining({ incomingId: twoWay.id }));
+  },
+);
+
+it('keeps the replacement fielder assigned after a relief-pitcher pinch-hit double switch', () => {
+  const { away } = exhibitionFixture;
+  const positionSlot = 5;
+  const positionPlayer = away.lineup.filter(({ position }) => position !== 'DH')[positionSlot];
+  const pitcher = {
+    ...away.startingPitcher,
+    battingProfile: { contact: -1, power: -1 },
+    position: 'P' as const,
+  };
+  const hitter = {
+    ...positionPlayer,
+    id: 'relief-pinch-hitter',
+    traits: { strength: 1, speed: 1, reads: 1 },
+    battingProfile: { contact: 1, power: 1 },
+  };
+  const relief: AvailablePitcher = {
+    ...away.startingPitcher,
+    id: 'relief-pinch-arm',
+    battingProfile: { contact: -1, power: -1 },
+    workloadRole: 'short',
+    recentPitches: 0,
+    repertoire: [{ kind: 'fastball', velocity: 93 }],
+  };
+  const backup: AvailablePitcher = {
+    ...relief,
+    id: 'relief-pinch-backup',
+    pitchingProfile: { command: -1, whiff: -1, delivery: -1, stamina: -1 },
+  };
+  const team = {
+    ...away,
+    managerAbsent: false,
+    lineup: [...away.lineup.filter(({ position }) => position !== 'DH'), pitcher],
+    available: { bench: [hitter], relief: [relief, backup] },
+  };
+  const fixture = {
+    ...exhibitionFixture,
+    away: team,
+    rules: { ...exhibitionFixture.rules, designatedHitter: false },
+  };
+  const staff = {
+    ...standardV16.staff,
+    substitutions: {
+      ...standardV16.staff.substitutions,
+      nonDh: {
+        ...standardV16.staff.substitutions?.nonDh,
+        reliefPinchHitPreference: true,
+        reliefPinchHitAdaptability: true,
+      },
+    },
+  };
+  const clubs = createActiveClubs(fixture, staff, createScorecard(fixture, 5));
+  clubs.injure(injury('away', pitcher.id, 'pitcher'));
+  const firstChange = clubs.prepare({ ...openingState, inning: 8, batting: 'home' }, true);
+  expect(firstChange.changes).toContainEqual(
+    expect.objectContaining({ incomingId: relief.id, reason: 'injuredPitcher' }),
+  );
+  expect(clubs.pitcherId('away')).toBe(relief.id);
+  expect(clubs.managerPresent('away')).toBe(true);
+  clubs.settle('away', 0, true, true);
+
+  const pinchHit = clubs.prepare(
+    {
+      ...openingState,
+      inning: 8,
+      batting: 'away',
+      nextBatter: { away: team.lineup.findIndex(({ position }) => position === 'P'), home: 0 },
+    },
+    true,
+  );
+  expect(pinchHit.changes).toContainEqual(
+    expect.objectContaining({ incomingId: hitter.id, reason: 'pinchHit' }),
+  );
+
+  const doubleSwitch = clubs.prepare({ ...openingState, inning: 8, batting: 'home' }, true);
+  const active = clubs.fixture().away;
+  const fielders = activeFielders(active);
+  const hitterPosition = active.lineup.find(({ id }) => id === hitter.id)?.position;
+
+  expect(doubleSwitch.changes).toContainEqual(
+    expect.objectContaining({ incomingId: hitter.id, reason: 'doubleSwitch' }),
+  );
+  expect(hitterPosition).toBe(positionPlayer.position);
+  expect(fielders[hitterPosition as keyof typeof fielders]).toBe(hitter.id);
+  expect(Object.keys(fielders)).toHaveLength(9);
+});
+
+it.each(['workload', 'injury'] as const)(
+  'keeps an in-order two-way reliever in their batting slot after a %s pitching change',
+  (cause) => {
+    const { home } = emergencyExhibitionFixture;
+    const batter = reserve('two-way-reliever', home.lineup[0], 0.8, 0);
+    const arm = {
+      ...home.startingPitcher,
+      id: batter.id,
+      workloadRole: 'long' as const,
+      repertoire: [{ kind: 'fastball' as const, velocity: 90 }] as const,
+    };
+    const fixture = {
+      ...emergencyExhibitionFixture,
+      home: continuousTeam(home, [batter], [arm]),
+    };
+    const staff = {
+      ...standardV7.staff,
+      manager: { ...standardV7.staff.manager, hookThreshold: 0, preservation: 0 },
+    };
+    const clubs = createActiveClubs(fixture, staff, createScorecard(fixture, 5), true);
+    const state = { ...openingState, batting: 'away' as const };
+
+    if (cause === 'injury') clubs.injure(injury('home', home.startingPitcher.id, 'pitcher'));
+    const first = clubs.prepare(state, true);
+    if (cause === 'workload') {
+      for (let count = 0; count < 3; count++) clubs.settle('home', 0, true, false);
+    }
+    const changed = cause === 'injury' ? first : clubs.prepare(state, true);
+    const active = clubs.fixture().home;
+    const order = active.assignments!.battingOrder;
+
+    expect(changed.changes).toContainEqual(
+      expect.objectContaining({
+        incomingId: batter.id,
+        position: 'P',
+        reason: cause === 'injury' ? 'injuredPitcher' : 'workload',
+      }),
+    );
+    expect(active.startingPitcher.id).toBe(batter.id);
+    expect(active.assignments?.pitcherSlot).toBe(order.indexOf(batter.id));
+    expect(order[home.lineup.findIndex(({ position }) => position === 'P')]).toBeNull();
+    expect(order.filter((id) => id === batter.id)).toHaveLength(1);
+  },
+);
+
+it('leaves an injured continuous-order batter slot vacant when an in-order defender replaces them', () => {
+  const { away } = emergencyExhibitionFixture;
+  const injured = away.lineup.find(({ position }) => position === 'CF')!;
+  const reserveFielder = reserve('in-order-cf', injured, 0.7, 0);
+  const fixture = {
+    ...emergencyExhibitionFixture,
+    away: continuousTeam(away, [reserveFielder]),
+  };
+  const score = createScorecard(fixture, 5);
+  const clubs = createActiveClubs(fixture, standardV7.staff, score, true);
+  const state: GameState = {
+    ...openingState,
+    bases: [injured.id, null, null],
+  };
+
+  clubs.injure(injury('away', injured.id, 'runner'));
+  const prepared = clubs.prepare(state, true);
+  const active = clubs.fixture().away;
+  const slot = away.lineup.findIndex(({ id }) => id === injured.id);
+
+  expect(prepared.state.bases).toEqual([null, null, null]);
+  expect(prepared.changes).toContainEqual(
+    expect.objectContaining({ incomingId: reserveFielder.id, position: 'CF' }),
+  );
+  expect(active.assignments?.battingOrder[slot]).toBeNull();
+  expect(active.assignments?.battingOrder.at(-1)).toBe(reserveFielder.id);
+  expect(active.assignments?.fielders.CF).toBe(reserveFielder.id);
+  expect(clubs.takeRunnerRemovals()).toEqual([{ team: 'away', runnerId: injured.id }]);
+});
+
+it('records an outside-order reserve as a continuous-order pinch runner', () => {
+  const { away } = emergencyExhibitionFixture;
+  const injured = reserve('injured-bench-slot', away.lineup[0], 0.6, 0.3);
+  const relief: AvailablePitcher = {
+    ...away.startingPitcher,
+    id: 'outside-order-relief',
+    workloadRole: 'long',
+    recentPitches: 0,
+    repertoire: [{ kind: 'fastball', velocity: 90 }],
+  };
+  const fixture = {
+    ...emergencyExhibitionFixture,
+    away: continuousTeam(away, [injured], [relief]),
+  };
+  const score = createScorecard(fixture, 5);
+  const clubs = createActiveClubs(fixture, standardV7.staff, score, true);
+  clubs.injure(injury('away', injured.id, 'runner'));
+  const prepared = clubs.prepare({ ...openingState, bases: [injured.id, null, null] }, true);
+
+  expect(prepared.state.bases).toEqual([relief.id, null, null]);
+  expect(clubs.fixture().away.assignments?.battingOrder.at(-1)).toBe(relief.id);
+  expect(
+    score.boxScore().away.battingOrder?.find(({ playerId }) => playerId === relief.id)?.roles,
+  ).toContain('PR');
+});
+
+it('does not move a fixed-slot bench batter into another player’s slot as a pinch runner', () => {
+  const { away } = emergencyExhibitionFixture;
+  const runner = away.lineup[0];
+  const reserveRunner = reserve('fixed-slot-runner', runner, 0.7, 1);
+  const fixture = {
+    ...emergencyExhibitionFixture,
+    away: continuousTeam(away, [reserveRunner]),
+  };
+  const clubs = createActiveClubs(fixture, standardV7.staff, createScorecard(fixture, 5), true);
+  const state: GameState = {
+    ...openingState,
+    inning: 8,
+    bases: [null, runner.id, null],
+    runs: { away: 0, home: 1 },
+  };
+
+  const prepared = clubs.prepare(state, true);
+
+  expect(prepared.changes).toEqual([]);
+  expect(prepared.state.bases).toEqual(state.bases);
+  expect(
+    clubs.fixture().away.assignments?.battingOrder.filter((id) => id === reserveRunner.id),
+  ).toHaveLength(1);
 });
 
 it('suppresses optional bench substitutions for a team without a manager', () => {

@@ -13,6 +13,7 @@ import {
   resolvePickoff,
   type IncidentState,
 } from '#simulation/rules/incidents/incident-rules';
+import { fielderAt } from '#simulation/rules/assignments';
 
 export interface PrePitchDecision {
   readonly detail?: IncidentDetail;
@@ -37,7 +38,7 @@ export function decidePrePitchIncident(
     inning: state.inning,
     batting: state.batting,
     pitcherId: defense.startingPitcher.id,
-    catcherId: defense.lineup.find(({ position }) => position === 'C')?.id,
+    catcherId: fielderAt(defense, 'C')?.id,
   };
   const context: IncidentState = { bases: state.bases, outs: state.outs as 0 | 1 | 2 };
   if (draw('balk') < tuning.balk) {

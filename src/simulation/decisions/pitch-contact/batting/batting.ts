@@ -3,6 +3,7 @@ import { contactProbability } from './contact-probability.ts';
 import type { Random } from '#helpers/random';
 import type { Count, Pitch, PitchOutcome } from '#models/game-result';
 import type { BatterTuning } from '#simulation/models/tuning';
+import { pitchTypes } from '#models/pitch-types';
 
 export function respondToPitch(
   pitch: Pitch,
@@ -20,7 +21,7 @@ export function respondToPitch(
 
   const contactRate =
     (inZone ? tuning.zoneContactRate : tuning.chaseContactRate) +
-    (tuning.contactByPitch[pitch.kind] ?? -0.055) +
+    (tuning.contactByPitch[pitch.kind] ?? pitchTypes[pitch.kind].contact ?? -0.055) +
     contactAdjustment;
   if (random() >= contactProbability(contactRate, effects)) return 'swingingStrike';
   return random() < tuning.foulRate ? 'foul' : 'inPlay';

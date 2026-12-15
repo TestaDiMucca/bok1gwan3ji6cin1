@@ -55,7 +55,7 @@ function event(
   };
 }
 
-function finalGame(outs = 27, pitcherCount = 1): GameResult {
+function finalGame(outs = 27, pitcherCount = 1, opposingOuts = 0): GameResult {
   const box = createScorecard(exhibitionFixture, 3).boxScore();
   const first = box.home.pitchingAppearances![0];
   const appearances =
@@ -67,7 +67,12 @@ function finalGame(outs = 27, pitcherCount = 1): GameResult {
         ];
   return {
     ...box,
-    away: { ...box.away, hits: 0, runs: 0 },
+    away: {
+      ...box.away,
+      hits: 0,
+      runs: 0,
+      pitching: { ...box.away.pitching, outs: opposingOuts },
+    },
     home: {
       ...box.home,
       runs: 1,
@@ -128,6 +133,25 @@ describe('notable play tracking', () => {
       { kind: 'noHitter', playerId: exhibitionFixture.home.startingPitcher.id },
       { kind: 'perfectGame', playerId: exhibitionFixture.home.startingPitcher.id },
     ]);
+  });
+
+  it('uses the frozen regulation length for no-hitter and perfect-game outs', () => {
+    const sevenInnings = {
+      ...exhibitionFixture,
+      rules: { ...exhibitionFixture.rules, regulationInnings: 7 },
+    };
+    const tracker = createNotablePlayTracker(sevenInnings);
+    tracker.record(event(1, 'strikeout'), position);
+    const plays = tracker.finish(finalGame(21, 1, 18), { ...position, inning: 7 }).plays;
+    expect(plays.map(({ kind }) => kind)).toContain('noHitter');
+    expect(plays.map(({ kind }) => kind)).toContain('perfectGame');
+    expect(plays.filter(({ kind }) => kind === 'noHitter')).toMatchObject([{ side: 'home' }]);
+
+    const shortTracker = createNotablePlayTracker(sevenInnings);
+    shortTracker.record(event(1, 'strikeout'), position);
+    expect(
+      shortTracker.finish(finalGame(18), { ...position, inning: 7 }).plays.map(({ kind }) => kind),
+    ).not.toContain('noHitter');
   });
 
   it('keeps a perfect-game bid intact after a caught foul', () => {

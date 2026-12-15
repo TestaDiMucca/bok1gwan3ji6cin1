@@ -195,6 +195,19 @@ export function createPitchingAppearances({ away, home, rules }: ExhibitionFixtu
     }
   }
 
+  function recordAutomaticOut(
+    batting: BattingSide,
+    inning: number,
+    bases: Bases,
+    pitcherId?: string,
+  ) {
+    const fielding = opposite(batting);
+    activeAppearance(fielding, pitcherId).outs++;
+    const half = halfAt(batting, inning, bases);
+    for (const shadow of half.shadows.values())
+      shadow.tracker.recordAutomaticOut({ batting, inning });
+  }
+
   function recordIncident(
     incident: IncidentDetail,
     basesBefore: Bases,
@@ -249,6 +262,17 @@ export function createPitchingAppearances({ away, home, rules }: ExhibitionFixtu
     }
   }
 
+  function removeRunner(batting: BattingSide, runnerId: string) {
+    const half = clubs[opposite(batting)].half;
+    if (!half) return;
+    half.responsibility = retireResponsibleRunner(half.responsibility, runnerId);
+    if (half.automaticRunner === runnerId) half.automaticRunner = undefined;
+    for (const shadow of half.shadows.values()) {
+      shadow.tracker.removeRunner(runnerId);
+      shadow.responsibility = retireResponsibleRunner(shadow.responsibility, runnerId);
+    }
+  }
+
   function snapshot(side: BattingSide): PitchingAppearance[] {
     return [...clubs[side].appearances.values()].map(({ details, ...appearance }) => ({
       ...appearance,
@@ -261,8 +285,10 @@ export function createPitchingAppearances({ away, home, rules }: ExhibitionFixtu
     recordPitch,
     record,
     recordRunner,
+    recordAutomaticOut,
     recordIncident,
     replaceRunner,
+    removeRunner,
     snapshot,
   };
 }

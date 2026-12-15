@@ -4,6 +4,8 @@ import { standardV1 } from '#data/simulation/profiles/standard-v1';
 import { standardV2 } from '#data/simulation/profiles/standard-v2';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import { matchesLiveCheckpoint } from '#server/league/history/game-checkpoints';
+import { generateLeague } from '#server/seeding/league';
+import { leagueGameInputs } from '#server/league/game/game-inputs';
 import { createPlayback } from './playback.ts';
 
 describe('legacy live checkpoint replay', () => {
@@ -37,6 +39,40 @@ describe('legacy live checkpoint replay', () => {
       expect(resumed.advance()).toEqual(playback.advance());
     },
   );
+});
+
+it('replays and resumes a fixed-order automatic out at its event boundary', () => {
+  const league = generateLeague({ seed: 2026, preset: 'short' });
+  const [away, home] = league.rosters;
+  const input = leagueGameInputs({
+    away: { roster: away, gameNumber: 1 },
+    home: { roster: home, gameNumber: 1 },
+    seed: 310,
+    rules: { ...league.season.rules, designatedHitter: false, continuousBattingOrder: true },
+    phase: 'regular',
+    tuningProfile: 'standard-v16',
+    engine: 9,
+  });
+  const fixture = {
+    ...input.fixture,
+    away: {
+      ...input.fixture.away,
+      assignments: {
+        ...input.fixture.away.assignments!,
+        battingOrder: [null, ...input.fixture.away.assignments!.battingOrder.slice(1)],
+      },
+    },
+  };
+  const frozen = { ...input, fixture, engine: 9 as const };
+  const live = createPlayback(frozen);
+  const automaticOut = live.advance();
+  const checkpoint = JSON.stringify(live.snapshot());
+  const resumed = createPlayback(JSON.parse(JSON.stringify(frozen)));
+
+  expect(automaticOut).toMatchObject({ type: 'automaticOut', batting: 'away', slot: 0 });
+  expect(resumed.advance()).toEqual(automaticOut);
+  expect(JSON.stringify(resumed.snapshot())).toBe(checkpoint);
+  expect(resumed.advance()).toEqual(live.advance());
 });
 
 it('recovers a frozen game across an enabled triple play and later tag-up', async () => {

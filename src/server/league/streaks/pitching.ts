@@ -151,28 +151,50 @@ function orderedOutsBeforeRuns(
   const initialOuts = [...prefix].filter((action) => action === '+').length;
   const initialRuns = [...prefix].filter((action) => action === '-').length;
   if (line.runs < initialRuns) return undefined;
+  const evidence = orderedPitchingOuts(line.playerId, events, witnessed);
+  if (!evidence?.active || initialOuts + evidence.outs !== line.outs) return undefined;
+  return prefix + '+'.repeat(evidence.outs) + '-'.repeat(line.runs - initialRuns);
+}
+
+function orderedPitchingOuts(pitcherId: string, events: readonly GameEvent[], witnessed: boolean) {
   let active = witnessed;
   let seenRun = false;
   let outs = 0;
   for (const event of events) {
-    if (event.pitcherId === line.playerId) active = true;
+    if (event.pitcherId === pitcherId) active = true;
     if (!active) continue;
-    const ours = event.pitcherId === line.playerId;
+    const ours = event.pitcherId === pitcherId;
     if (ours && hasRunnerOut(event)) return undefined;
-    const play = event.play;
-    if (!play) continue;
-    const actions = orderedTypes(play);
-    if (!actions) return undefined;
-    for (const action of actions) {
-      if (action === 'run') seenRun = true;
-      if (action === 'out' && ours) {
-        if (seenRun) return undefined;
-        outs++;
-      }
+    if (ours && event.type === 'automaticOut') {
+      if (seenRun) return undefined;
+      outs++;
+      continue;
+    }
+    if (!event.play) continue;
+    const actions = orderedTypes(event.play);
+    const progress: ReturnType<typeof countPitcherOuts> =
+      actions && countPitcherOuts(actions, ours, seenRun, outs);
+    if (!progress) return undefined;
+    seenRun = progress.seenRun;
+    outs = progress.outs;
+  }
+  return { active, outs };
+}
+
+function countPitcherOuts(
+  actions: readonly ('out' | 'run')[],
+  pitcherActive: boolean,
+  seenRun: boolean,
+  outs: number,
+): { seenRun: boolean; outs: number } | undefined {
+  for (const action of actions) {
+    if (action === 'run') seenRun = true;
+    if (action === 'out' && pitcherActive) {
+      if (seenRun) return undefined;
+      outs++;
     }
   }
-  if (!active || initialOuts + outs !== line.outs) return undefined;
-  return prefix + '+'.repeat(outs) + '-'.repeat(line.runs - initialRuns);
+  return { seenRun, outs };
 }
 
 function hasRunnerOut(event: GameEvent): boolean {
@@ -257,6 +279,10 @@ function scorelessFromBox(
   let outs = 0;
   for (const event of appearances) {
     if (hasRunnerOut(event)) return '?';
+    if (event.type === 'automaticOut') {
+      outs++;
+      continue;
+    }
     const play = event.play;
     if (!play) continue;
     if (

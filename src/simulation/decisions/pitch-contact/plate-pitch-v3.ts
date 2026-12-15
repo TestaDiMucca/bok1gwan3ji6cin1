@@ -24,6 +24,7 @@ export function executePitch(
   tuning: V3Tuning,
   random: Random,
   scatter = 1,
+  insideMissOddsScale = 1,
 ): Pitch {
   const command = boundedRating(pitcher?.command);
   const miss = tuning.commandMiss * (1 - command * 0.18) * scatter;
@@ -31,10 +32,22 @@ export function executePitch(
   const y = target.y + (2 * random() - 1) * miss;
   const side = hand === 'right' ? -1 : 1;
   const inside = x * side > 1.28 && Math.abs(y) < tuning.bodyHeight;
-  if (inside && random() < shiftRareOdds(tuning.insideMissRate, -command, tuning.maxRareOdds)) {
+  if (
+    inside &&
+    random() <
+      scaleOdds(
+        shiftRareOdds(tuning.insideMissRate, -command, tuning.maxRareOdds),
+        insideMissOddsScale,
+      )
+  ) {
     return { ...target, x: side * (tuning.bodyEdge + random() * 0.2), y };
   }
   return { ...target, x, y };
+}
+
+function scaleOdds(probability: number, scale: number): number {
+  if (scale === 1) return probability;
+  return (probability * scale) / (1 - probability + probability * scale);
 }
 
 export function respondV3(
@@ -47,8 +60,10 @@ export function respondV3(
   v3: V3Tuning,
   random: Random,
   effects?: GameModifierEffects,
+  hand?: ThrowingHand,
 ): PitchOutcome {
-  if (Math.abs(pitch.x) >= v3.bodyEdge && Math.abs(pitch.y) < v3.bodyHeight) return 'hitByPitch';
+  const bodySide = hand === undefined ? Math.abs(pitch.x) : pitch.x * (hand === 'right' ? -1 : 1);
+  if (bodySide >= v3.bodyEdge && Math.abs(pitch.y) < v3.bodyHeight) return 'hitByPitch';
   if (bunt) {
     if (Math.abs(pitch.x) >= 1.17 || Math.abs(pitch.y) >= 1.17) return 'ball';
     const chance = shiftProbability(

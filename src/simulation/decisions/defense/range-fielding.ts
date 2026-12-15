@@ -21,6 +21,7 @@ import {
   sampleContact,
 } from '#simulation/decisions/pitch-contact/contact-geometry';
 import { boundedRating, shiftProbability } from '#simulation/decisions/pitch-contact/ratings';
+import { fielderAt } from '#simulation/rules/assignments';
 
 interface RangeFieldingContext {
   readonly defense: ExhibitionTeam;
@@ -76,9 +77,7 @@ function nearestPosition(
 }
 
 function playerAt(team: ExhibitionTeam, position: FieldingPosition) {
-  return position === 'P'
-    ? team.startingPitcher
-    : team.lineup.find((player) => player.position === position);
+  return fielderAt(team, position);
 }
 
 function runningTime(length: number, speed: number | undefined, tuning: RangeFieldingTuning) {

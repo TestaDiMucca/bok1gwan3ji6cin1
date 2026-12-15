@@ -1,3 +1,7 @@
+export function formatRate(value: number | null): string {
+  return value === null ? '–' : value.toFixed(3).replace(/^0\./, '.');
+}
+
 export function battingAverage({ hits, atBats }: { hits: number; atBats: number }): number | null {
   return atBats > 0 ? hits / atBats : null;
 }

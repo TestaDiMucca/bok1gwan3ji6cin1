@@ -333,6 +333,55 @@ it('preserves ordered extra-inning outs before a charged run and rejects the rev
   ).toBe('?');
 });
 
+it('counts automatic outs in extra-inning pitcher evidence', () => {
+  const ninth = pitch(1, 'starter', {});
+  const automaticOut: GameEvent = {
+    type: 'automaticOut',
+    sequence: 2,
+    inning: 10,
+    batting: 'away',
+    slot: 4,
+    pitcherId: 'starter',
+    afterPlateAppearances: 1,
+  };
+  const result = pitchingObservations(
+    box([{ playerId: 'starter', outs: 2, runs: 0 }]),
+    [ninth, automaticOut],
+    { ...context, automaticRunner: true },
+    true,
+  );
+
+  expect(result.complete).toBe(true);
+  expect(result.pitchers.get('starter')).toBe('++');
+});
+
+it('removes an injured runner from ordered pitching evidence before the next play', () => {
+  const automaticOut: GameEvent = {
+    type: 'automaticOut',
+    sequence: 2,
+    inning: 1,
+    batting: 'away',
+    slot: 1,
+    pitcherId: 'starter',
+    afterPlateAppearances: 1,
+    runnerRemovals: [{ team: 'away', runnerId: 'runner' }],
+  };
+  const state: PitchingState = {
+    pitcher: 'starter',
+    inning: 1,
+    bases: [null, null, null],
+    responsibility: new Map(),
+    actions: new Map([['starter', '']]),
+  };
+  recordPitchingEvent(state, walk(1, 'starter', 'runner'), false);
+  recordPitchingEvent(state, automaticOut, true);
+  recordPitchingEvent(state, walk(3, 'starter', 'next-runner'), false);
+
+  expect(state.bases).toEqual(['next-runner', null, null]);
+  expect(state.responsibility).toEqual(new Map([['next-runner', 'starter']]));
+  expect(state.actions.get('starter')).toBe('+');
+});
+
 it('retains the run charge when an inherited runner is replaced before an incident', () => {
   const entry = pitch(2, 'reliever', {});
   const prePitch: GameEvent = {

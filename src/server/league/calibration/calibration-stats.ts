@@ -15,6 +15,7 @@ import type {
 } from '#models/game-result';
 import { createPlayback, type FrozenGame } from '#server/games/playback';
 import { isHit } from '#simulation/rules/play-resolution';
+import { createPitchDiagnostics } from './pitch-diagnostics.ts';
 
 const sides = ['away', 'home'] as const;
 const average = (value: number, count: number) =>
@@ -28,6 +29,8 @@ function totals() {
     triples: 0,
     atBats: 0,
     homeRuns: 0,
+    hitByPitch: 0,
+    wildPitches: 0,
     strikeouts: 0,
     walks: 0,
     pa: 0,
@@ -72,9 +75,10 @@ type ResultRow = {
   forfeiting_side: string | null;
 };
 
-export function summarizeCalibration(db: DatabaseSync) {
+export function summarizeCalibration(db: DatabaseSync, pitchDiagnostics = false) {
   const stats = totals();
   const eventCounts = calibrationEventCounts();
+  const diagnostics = pitchDiagnostics ? createPitchDiagnostics() : undefined;
   const populations = createCalibrationDistributions();
   const clubs = new Map<string, Club>();
   const rows = db
@@ -122,10 +126,29 @@ export function summarizeCalibration(db: DatabaseSync) {
             home: { openingChanges: 0, tacticalMoves: 0, substitutions: 0, mandatoryChanges: 0 },
           },
     );
-    recordMoves(stats, frozen, eventCounts);
+    recordMoves(stats, frozen, eventCounts, diagnostics);
   }
   const clubGames = 2 * countedGames;
   return {
+    ...(diagnostics && { pitchDiagnostics: diagnostics.report() }),
+    ...(diagnostics && {
+      sample: {
+        clubGames,
+        plateAppearances: stats.pa,
+        runs: stats.runs,
+        hits: stats.hits,
+        doubles: stats.doubles,
+        triples: stats.triples,
+        homeRuns: stats.homeRuns,
+        strikeouts: stats.strikeouts,
+        walks: stats.walks,
+        hitByPitch: stats.hitByPitch,
+        wildPitches: stats.wildPitches,
+        pitches: eventCounts.pitches,
+        fairContacts: eventCounts.fairContacts,
+        groundBalls: eventCounts.groundBalls,
+      },
+    }),
     games,
     groundBallRate: average(eventCounts.groundBalls, eventCounts.fairContacts),
     rispAverage: average(eventCounts.rispHits, eventCounts.rispAtBats),
@@ -204,6 +227,10 @@ function recordCard(stats: Totals, club: Club, team: ExhibitionTeam) {
 
 function recordBox(stats: Totals, club: Club, team: ExhibitionTeam, box: TeamBoxScore) {
   stats.runs += box.runs;
+  stats.hitByPitch += Object.values(box.details?.batting ?? {}).reduce(
+    (total, batter) => total + (batter.hitByPitch ?? 0), 0,
+  );
+  stats.wildPitches += box.details?.pitching.wildPitches ?? 0;
   const opening = new Set(team.lineup.map(({ id }) => id));
   const pitchers = new Set(
     box.battingOrder?.filter(({ roles }) => roles.includes('P')).map(({ playerId }) => playerId),
@@ -240,9 +267,9 @@ function recordHitMix(stats: Totals, box: TeamBoxScore, playerId: string) {
   stats.triples += details?.triples ?? 0;
 }
 
-function recordMoves(stats: Totals, frozen: FrozenGame, counts: CalibrationEventCounts) {
+function recordMoves(stats: Totals, frozen: FrozenGame, counts: CalibrationEventCounts, diagnostics?: ReturnType<typeof createPitchDiagnostics>) {
   // Replay the saved inputs because the host prunes detailed events during the season.
-  const replay = createPlayback(frozen);
+  const replay = createPlayback(frozen, diagnostics && { onPitchDecision: diagnostics.record });
   const starters = {
     away: frozen.fixture.away.startingPitcher.id,
     home: frozen.fixture.home.startingPitcher.id,

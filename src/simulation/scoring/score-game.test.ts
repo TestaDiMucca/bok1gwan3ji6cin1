@@ -276,6 +276,50 @@ it('keeps the automatic runner unearned after a steal and credits the other earn
   expect(home.details?.pitching.earnedRuns).toBe(2);
 });
 
+it('keeps automatic-out baserunners out of the errorless inning', () => {
+  const fixture = {
+    ...exhibitionFixture,
+    rules: { ...exhibitionFixture.rules, regulationInnings: 1, automaticRunner: true },
+  };
+  const score = createScorecard(fixture, 5);
+  const pitcher = fixture.home.startingPitcher.id;
+  score.recordAutomaticOut('away', 2, [null, a, null], pitcher);
+  record(score, b, 'homeRun', {
+    inning: 2,
+    before: [null, a, null],
+    after: empty,
+    outsBefore: 1,
+    scored: [a, b],
+    reconstruct: () => ({ bases: empty, outsRecorded: 0, scoredPlayerIds: [b] }),
+    pitcherId: pitcher,
+  });
+
+  expect(score.boxScore().home.pitching.runs).toBe(2);
+  expect(score.boxScore().home.details?.pitching.earnedRuns).toBe(1);
+});
+
+it('keeps an error-only runner out of the errorless inning after an automatic out', () => {
+  const score = createScorecard(exhibitionFixture, 5);
+  const pitcher = exhibitionFixture.home.startingPitcher.id;
+  record(score, a, 'reachedOnError', {
+    after: [a, null, null],
+    reconstruct: () => ({ bases: empty, outsRecorded: 1, scoredPlayerIds: [] }),
+    pitcherId: pitcher,
+  });
+  score.recordAutomaticOut('away', 1, [a, null, null], pitcher);
+  record(score, b, 'homeRun', {
+    before: [a, null, null],
+    after: empty,
+    outsBefore: 1,
+    scored: [a, b],
+    reconstruct: () => ({ bases: empty, outsRecorded: 0, scoredPlayerIds: [b] }),
+    pitcherId: pitcher,
+  });
+
+  expect(score.boxScore().home.pitching.runs).toBe(2);
+  expect(score.boxScore().home.details?.pitching.earnedRuns).toBe(1);
+});
+
 it('counts no hypothetical out on catching an error-only runner stealing or run after a clean third out', () => {
   const score = createScorecard(exhibitionFixture, 2);
   const cleanOut = (bases: Bases) => ({ bases, outsRecorded: 1, scoredPlayerIds: [] });

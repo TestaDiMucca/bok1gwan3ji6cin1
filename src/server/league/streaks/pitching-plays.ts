@@ -43,6 +43,7 @@ function append(state: PitchingState, pitcher: string | undefined, action: '+' |
 
 export function pitcherChangeCount(event: GameEvent, next?: GameEvent): Count | undefined {
   if (event.pitch) return event.pitch.countBefore;
+  if (event.type === 'automaticOut') return { balls: 0, strikes: 0 };
   if (
     event.type === 'prePitch' &&
     ['pickoff', 'pickoffError', 'balk'].includes(event.incident.kind) &&
@@ -63,27 +64,52 @@ export function recordPitchingEvent(
   changeCount = event.pitch?.countBefore,
 ) {
   if (!Number.isInteger(event.inning) || event.inning < 1) unknown();
-  if (state.inning !== event.inning) {
-    if (automatic) unknown();
-    state.inning = event.inning;
-    state.bases = [null, null, null];
-    state.responsibility = new Map();
-    state.inheritedWalk = undefined;
-  }
-  if (event.pitcherId && event.pitcherId !== state.pitcher) {
-    if (!changeCount) unknown();
-    state.inheritedWalk = inheritedWalkOwner(state.inheritedWalk, state.pitcher, changeCount);
-    state.pitcher = event.pitcherId;
-  }
+  startInning(state, event.inning, automatic);
+  applyPitcherChange(state, event.pitcherId, changeCount);
+  validatePitcherEvent(state, event);
+  recordEventActions(state, event);
+  if (event.type === 'automaticOut') append(state, event.pitcherId, '+');
+}
+
+function startInning(state: PitchingState, inning: number, automatic: boolean) {
+  if (state.inning === inning) return;
+  if (automatic) unknown();
+  state.inning = inning;
+  state.bases = [null, null, null];
+  state.responsibility = new Map();
+  state.inheritedWalk = undefined;
+}
+
+function applyPitcherChange(state: PitchingState, pitcherId: string | undefined, count?: Count) {
+  if (!pitcherId || pitcherId === state.pitcher) return;
+  if (!count) unknown();
+  state.inheritedWalk = inheritedWalkOwner(state.inheritedWalk, state.pitcher, count);
+  state.pitcher = pitcherId;
+}
+
+function validatePitcherEvent(state: PitchingState, event: GameEvent) {
   if (!state.actions.has(state.pitcher)) unknown();
   if (event.incident && event.incident.pitcherId !== state.pitcher) unknown();
+}
+
+function recordEventActions(state: PitchingState, event: GameEvent) {
   applySubstitutions(state, event.batting, event);
+  applyRunnerRemovals(state, event);
   validateCombinedEvent(event);
   if (event.play) recordAppearance(state, event.play, event.incident);
   if (event.incident && event.incident.kind !== 'uncaughtThirdStrike')
     recordIncident(state, event.incident);
   for (const runner of [event.runnerPlay, ...(event.runnerPlays ?? [])]) {
     if (runner && !representedByIncident(runner, event.incident)) recordRunner(state, runner);
+  }
+}
+
+function applyRunnerRemovals(state: PitchingState, event: GameEvent) {
+  for (const { team, runnerId } of event.runnerRemovals ?? []) {
+    const base = state.bases.indexOf(runnerId);
+    if (team !== event.batting || base < 0) unknown();
+    state.bases[base] = null;
+    state.responsibility = retireResponsibleRunner(state.responsibility, runnerId);
   }
 }
 

@@ -1,7 +1,8 @@
 import type { FieldingPosition, Position } from './exhibition.ts';
+import type { PitchKind } from './pitch-types.ts';
+export type { PitchKind } from './pitch-types.ts';
 
 export type BattingSide = 'away' | 'home';
-export type PitchKind = 'fastball' | 'slider' | 'curveball' | 'changeup' | 'knuckleball';
 export type PitchOutcome =
   'ball' | 'calledStrike' | 'swingingStrike' | 'foul' | 'inPlay' | 'hitByPitch';
 export type Hit = 'single' | 'double' | 'triple' | 'homeRun';
@@ -107,6 +108,11 @@ export interface RunnerPlayEvent {
   readonly defense: readonly DefensiveTouch[];
   readonly afterPlateAppearances: number;
   readonly sequence?: number;
+}
+
+export interface RunnerRemoval {
+  readonly team: BattingSide;
+  readonly runnerId: string;
 }
 
 /** Ordered, recorded incident details; pitch and plate-appearance events remain separate. */
@@ -241,14 +247,42 @@ export interface GamePrePitchEvent {
   readonly runnerPlays?: never;
   readonly contact?: never;
   readonly substitutions?: readonly GameSubstitution[];
+  readonly runnerRemovals?: readonly RunnerRemoval[];
   readonly injuries?: readonly GameInjury[];
   readonly ejection?: never;
   readonly managerEjection?: never;
 }
 
-export type GameEvent = GamePitchEvent | GamePrePitchEvent;
+export interface AutomaticOutEvent {
+  readonly sequence: number;
+  readonly inning: number;
+  readonly batting: BattingSide;
+  readonly slot: number;
+  readonly pitcherId: string;
+  readonly afterPlateAppearances: number;
+}
+
+export interface GameAutomaticOutEvent extends AutomaticOutEvent {
+  readonly type: 'automaticOut';
+  readonly fielders?: ActiveFielders;
+  readonly substitutions?: readonly GameSubstitution[];
+  readonly runnerRemovals?: readonly RunnerRemoval[];
+  readonly pitch?: never;
+  readonly play?: never;
+  readonly runnerPlay?: never;
+  readonly runnerPlays?: never;
+  readonly incident?: never;
+  readonly injuries?: never;
+  readonly batterId?: never;
+  readonly contact?: never;
+  readonly ejection?: never;
+  readonly managerEjection?: never;
+}
+
+export type GameEvent = GamePitchEvent | GamePrePitchEvent | GameAutomaticOutEvent;
 
 export interface GamePitchEvent {
+  readonly type?: 'pitch';
   readonly sequence: number;
   readonly inning: number;
   readonly batting: BattingSide;
@@ -258,6 +292,7 @@ export interface GamePitchEvent {
   readonly pitcherId?: string;
   readonly fielders?: ActiveFielders;
   readonly substitutions?: readonly GameSubstitution[];
+  readonly runnerRemovals?: readonly RunnerRemoval[];
   readonly injuries?: readonly GameInjury[];
   readonly ejection?: GameEjection;
   readonly managerEjection?: GameManagerEjection;
@@ -427,6 +462,7 @@ export interface NotableGameTracking {
 export interface GameResult extends GameBoxScore {
   readonly forfeit?: GameForfeit;
   readonly plays: readonly PlateAppearanceEvent[];
+  readonly automaticOuts?: readonly AutomaticOutEvent[];
   readonly runnerPlays?: readonly RunnerPlayEvent[];
   readonly incidents?: readonly IncidentDetail[];
   readonly substitutions?: readonly SubstitutionEvent[];

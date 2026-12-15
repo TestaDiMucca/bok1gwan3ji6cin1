@@ -2,6 +2,7 @@ import type { ExhibitionTeam } from '#models/exhibition';
 import type { PitchOutcome } from '#models/game-result';
 import type { IncidentTuning } from '#simulation/models/v3-tuning';
 import { incidentProbabilities } from './incident-probability.ts';
+import { fielderAt } from '#simulation/rules/assignments';
 
 /** Decide the physical failure separately from the official scoring charge. */
 export function loosePitchFailure(
@@ -18,7 +19,7 @@ export function loosePitchFailure(
     (outcome !== 'ball' && outcome !== 'calledStrike' && outcome !== 'swingingStrike')
   )
     return undefined;
-  const catcher = defense.lineup.find(({ position }) => position === 'C');
+  const catcher = fielderAt(defense, 'C');
   if (!catcher) throw new Error('A loose pitch requires an active catcher.');
   const probabilities = incidentProbabilities(defense.startingPitcher, catcher, tuning, quirks);
   if (draw < probabilities.wildPitch) return 'wildPitch';

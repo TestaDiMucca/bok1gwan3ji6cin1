@@ -7,6 +7,7 @@ import type {
 } from '#models/game-result';
 import { orderedPlay } from './advanced-plays.ts';
 import { isHit, resolvePlay, type Bases, type ResolvedPlay } from './play-resolution.ts';
+import { battingOrder, batterAt } from './assignments.ts';
 
 export interface GameState {
   readonly inning: number;
@@ -32,7 +33,7 @@ export function applyPlay(state: GameState, play: ResolvedPlay, fixture: Exhibit
   const { batting, inning } = state;
   const lateInning = inning >= fixture.rules.regulationInnings;
   const credited = lateInning && batting === 'home' ? creditWalkOff(state, play, fixture) : play;
-  const lineupSize = fixture[batting].lineup.length;
+  const lineupSize = battingOrder(fixture[batting]).length;
   const next: GameState = {
     ...state,
     bases: credited.bases,
@@ -41,12 +42,33 @@ export function applyPlay(state: GameState, play: ResolvedPlay, fixture: Exhibit
     nextBatter: { ...state.nextBatter, [batting]: (state.nextBatter[batting] + 1) % lineupSize },
   };
 
-  if (lateInning && gameIsOver(next)) {
+  return { ...afterOuts(next, fixture), credited };
+}
+
+/** Advance a vacant batting slot without creating a plate appearance. */
+export function applyAutomaticOut(state: GameState, fixture: ExhibitionFixture) {
+  const lineupSize = battingOrder(fixture[state.batting]).length;
+  if (lineupSize === 0) throw new Error('A batting order must contain at least one slot.');
+  const next: GameState = {
+    ...state,
+    outs: state.outs + 1,
+    nextBatter: {
+      ...state.nextBatter,
+      [state.batting]: (state.nextBatter[state.batting] + 1) % lineupSize,
+    },
+  };
+  return afterOuts(next, fixture);
+}
+
+function afterOuts(next: GameState, fixture: ExhibitionFixture) {
+  const { inning } = next;
+  const lateInning = inning >= fixture.rules.regulationInnings;
+  if ((lateInning && gameIsOver(next)) || completedHalfEndsGame(next, fixture)) {
     const bases = next.outs >= 3 ? openingState.bases : next.bases;
-    return { state: { ...next, bases, final: true }, credited };
+    return { state: { ...next, bases, final: true } };
   }
-  if (next.outs < 3) return { state: next, credited };
-  return { state: beginNextHalf(next, fixture), credited };
+  if (next.outs < 3) return { state: next };
+  return { state: beginNextHalf(next, fixture) };
 }
 
 export function applyRunnerPlay(
@@ -60,7 +82,10 @@ export function applyRunnerPlay(
   if (!caught) bases[play.to - 1] = play.runnerId;
   const next = { ...state, bases, outs: state.outs + Number(caught) };
   if (next.outs < 3) return { state: next, stranded: bases };
-  if (next.inning >= fixture.rules.regulationInnings && gameIsOver(next)) {
+  if (
+    (next.inning >= fixture.rules.regulationInnings && gameIsOver(next)) ||
+    completedHalfEndsGame(next, fixture)
+  ) {
     return { state: { ...next, bases: openingState.bases, final: true }, stranded: bases };
   }
   return { state: beginNextHalf(next, fixture), stranded: bases };
@@ -97,7 +122,10 @@ export function applyPrePitchIncident(
     incident.errorAfterActions !== undefined && actions.length <= incident.errorAfterActions
       ? { ...incident, actions, defense, throwingError: false }
       : { ...incident, actions, defense };
-  if (next.inning >= fixture.rules.regulationInnings && gameIsOver(next))
+  if (
+    (next.inning >= fixture.rules.regulationInnings && gameIsOver(next)) ||
+    completedHalfEndsGame(next, fixture)
+  )
     return {
       state: { ...next, bases: outs >= 3 ? openingState.bases : next.bases, final: true },
       credited,
@@ -137,8 +165,21 @@ function incidentWalkOff(state: GameState, fixture: ExhibitionFixture, scored: n
 
 function gameIsOver(state: GameState): boolean {
   const { away, home } = state.runs;
-  if (state.batting === 'away') return state.outs === 3 && home > away;
-  return home > away || (state.outs === 3 && away > home);
+  if (state.batting === 'away') return state.outs >= 3 && home > away;
+  return home > away || (state.outs >= 3 && away > home);
+}
+
+function completedHalfEndsGame(state: GameState, fixture: ExhibitionFixture) {
+  if (state.outs < 3) return false;
+  const rule = fixture.rules.mercyRule;
+  if (
+    !rule ||
+    state.inning < rule.afterInning ||
+    (fixture.competitionPhase === 'postseason' && !rule.postseason)
+  )
+    return false;
+  const lead = state.runs.home - state.runs.away;
+  return state.batting === 'away' ? lead >= rule.runsAhead : Math.abs(lead) >= rule.runsAhead;
 }
 
 function creditWalkOff(
@@ -155,7 +196,8 @@ function creditWalkOff(
   const winner = scoredPlayerIds[runsNeeded - 1];
   const winningRunnerBase = state.bases.indexOf(winner);
   const outcome = walkOffOutcome(play.outcome, winningRunnerBase);
-  const batterId = fixture.home.lineup[state.nextBatter.home].id;
+  const batterId = batterAt(fixture.home, state.nextBatter.home)?.id;
+  if (!batterId) return play;
   if (play.actions) return creditTimedWalkOff(play, outcome, winner, batterId, state.outs);
   const bases =
     outcome === play.outcome
@@ -193,12 +235,20 @@ function creditTimedWalkOff(
 function beginNextHalf(state: GameState, fixture: ExhibitionFixture): GameState {
   const inning = state.inning + (state.batting === 'home' ? 1 : 0);
   const batting = state.batting === 'away' ? 'home' : 'away';
-  const lineup = fixture[batting].lineup;
+  const lineup = battingOrder(fixture[batting]);
   const previousBatter = (state.nextBatter[batting] + lineup.length - 1) % lineup.length;
   const automaticRunner =
     fixture.rules.automaticRunner && inning > fixture.rules.regulationInnings
-      ? lineup[previousBatter].id
+      ? previousAvailableBatter(lineup, previousBatter)
       : null;
 
   return { ...state, batting, inning, outs: 0, bases: [null, automaticRunner, null] };
+}
+
+function previousAvailableBatter(lineup: ReturnType<typeof battingOrder>, slot: number) {
+  for (let offset = 0; offset < lineup.length; offset++) {
+    const player = lineup[(slot - offset + lineup.length) % lineup.length];
+    if (player) return player.id;
+  }
+  return null;
 }

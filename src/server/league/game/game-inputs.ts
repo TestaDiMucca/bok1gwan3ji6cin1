@@ -1,6 +1,12 @@
 import { chooseGameModifier } from '#simulation/differentiation/game-modifiers';
 import { leagueTuningProfiles, type LeagueTuningId } from '#data/simulation/league-tuning';
-import type { ExhibitionFixture, ExhibitionTeam, LineupPlayer } from '#models/exhibition';
+import type {
+  AvailablePitcher,
+  ExhibitionFixture,
+  ExhibitionTeam,
+  FieldingPosition,
+  LineupPlayer,
+} from '#models/exhibition';
 import type { LeaguePitcher, LeagueRules, LeagueTeamDetail } from '#models/league/league';
 import type { GameForfeit } from '#models/game-result';
 import type { PitchingMatchup } from '#simulation/decisions/pitch-contact/pitching';
@@ -16,6 +22,10 @@ import type { StaffTuning } from '#simulation/models/manager-policy';
 import type { RotationWorkload } from '#server/league/workload/rotation-workload';
 import type { FrozenParkContext } from '#models/park';
 import { StartingCardUnavailable } from '#errors/custom-errors';
+import { battingValue } from '#simulation/decisions/managers/manager';
+import { assertLineupRuleCompatibility } from '#models/league/playing-rules';
+import { twoWayReserves } from './two-way.ts';
+import { workloadBudget } from '#simulation/decisions/workload';
 
 interface ClubGame {
   readonly roster: Pick<LeagueTeamDetail, 'team' | 'lineup' | 'rotation' | 'park'> &
@@ -25,6 +35,7 @@ interface ClubGame {
   readonly recentPitches?: ReadonlyMap<string, number>;
   readonly pitcherBatting?: ReadonlyMap<string, number>;
   readonly nonDhHome?: boolean;
+  readonly pitcherBattingExperienceOnly?: boolean;
   readonly lineupWorkload?: LineupWorkload;
   readonly rotationWorkload?: RotationWorkload;
   readonly staffTuning?: StaffTuning;
@@ -55,6 +66,7 @@ export function leagueGameInputs({
   utilityEnabled = false,
 }: LeagueGame) {
   const { designatedHitter: dh } = rules;
+  assertLineupRuleCompatibility(rules);
   const { awayCard, homeCard } = gameCards(
     utilityClub(
       { ...away, staffTuning: leagueTuningProfiles[tuningProfile].staff },
@@ -67,8 +79,11 @@ export function leagueGameInputs({
     engine,
     dh,
     phase,
+    leagueTuningProfiles[tuningProfile].staff!,
     lineupPolicy,
     seed,
+    rules.generalDesignatedHitter ?? false,
+    rules.continuousBattingOrder ?? false,
   );
   if (!awayCard.legal && !homeCard.legal)
     throw new Error(
@@ -115,7 +130,10 @@ function gameRules(
 ) {
   return {
     regulationInnings: rules.regulationInnings,
+    ...(rules.mercyRule && { mercyRule: rules.mercyRule }),
     designatedHitter: rules.designatedHitter,
+    ...(rules.generalDesignatedHitter && { generalDesignatedHitter: true }),
+    ...(rules.continuousBattingOrder && { continuousBattingOrder: true }),
     automaticRunner:
       phase === 'regular' ? rules.regularSeasonAutomaticRunner : rules.postseasonAutomaticRunner,
     ...(engine >= 7 && { emergencyPitchingMargin: rules.emergencyPitchingMargin ?? 8 }),
@@ -143,9 +161,14 @@ function gameCards(
   engine: SimulationEngine,
   dh: boolean,
   phase: LeagueGame['phase'],
+  staff: StaffTuning,
   policy?: LineupPolicy,
   seed?: number,
+  generalDh = false,
+  continuousOrder = false,
 ) {
+  if (engine < 7 && (generalDh || continuousOrder))
+    throw new Error('Moon lineup options require the current game engine.');
   if (engine < 7) {
     const pitcherBats = engine === 4 && !dh;
     return {
@@ -155,17 +178,176 @@ function gameCards(
   }
   const awayCard = prepareStartingCard({ ...away, seed }, dh, Boolean(policy));
   const homeCard = prepareStartingCard({ ...home, seed }, dh, Boolean(policy));
-  if (!policy || !awayCard.legal || !homeCard.legal) return { awayCard, homeCard };
+  if (!policy || !awayCard.legal || !homeCard.legal)
+    return {
+      awayCard: assignMoonLineup(
+        awayCard,
+        generalDh,
+        continuousOrder,
+        away.roster,
+        away.recentPitches,
+        staff,
+      ),
+      homeCard: assignMoonLineup(
+        homeCard,
+        generalDh,
+        continuousOrder,
+        home.roster,
+        home.recentPitches,
+        staff,
+      ),
+    };
   return {
-    awayCard: {
-      ...awayCard,
-      club: applyOpeningPolicy(awayCard.club, away, homeCard.club, phase, policy),
-    },
-    homeCard: {
-      ...homeCard,
-      club: applyOpeningPolicy(homeCard.club, home, awayCard.club, phase, policy),
+    awayCard: assignMoonLineup(
+      {
+        ...awayCard,
+        club: applyOpeningPolicy(awayCard.club, away, homeCard.club, phase, policy),
+      },
+      generalDh,
+      continuousOrder,
+      away.roster,
+      away.recentPitches,
+      staff,
+    ),
+    homeCard: assignMoonLineup(
+      {
+        ...homeCard,
+        club: applyOpeningPolicy(homeCard.club, home, awayCard.club, phase, policy),
+      },
+      generalDh,
+      continuousOrder,
+      home.roster,
+      home.recentPitches,
+      staff,
+    ),
+  };
+}
+
+function assignMoonLineup<T extends { club: ExhibitionTeam; legal: boolean }>(
+  card: T,
+  generalDh: boolean,
+  continuousOrder: boolean,
+  roster: ClubGame['roster'],
+  recentPitches: ReadonlyMap<string, number> | undefined,
+  staff: StaffTuning,
+): T {
+  if (!card.legal || (!generalDh && !continuousOrder)) return card;
+  if (continuousOrder) return { ...card, club: continuousOrderCard(card.club) };
+  return {
+    ...card,
+    club: generalDhCard(card.club, roster, recentPitches ?? new Map(), staff),
+  };
+}
+
+function startingFielders(team: ExhibitionTeam) {
+  return {
+    ...Object.fromEntries(
+      team.lineup
+        .filter(({ position }) => position !== 'DH')
+        .map(({ id, position }) => [position, id]),
+    ),
+    P: team.startingPitcher.id,
+  };
+}
+
+function continuousOrderCard(team: ExhibitionTeam): ExhibitionTeam {
+  const order = [...team.lineup, ...(team.available?.bench ?? [])];
+  const unique = [...new Map(order.map((player) => [player.id, player])).values()];
+  return {
+    ...team,
+    assignments: {
+      battingOrder: unique.map(({ id }) => id),
+      fielders: startingFielders(team),
+      pitcherSlot: unique.findIndex(({ id }) => id === team.startingPitcher.id),
+      continuousOrder: true,
     },
   };
+}
+
+function generalDhCard(
+  team: ExhibitionTeam,
+  roster: ClubGame['roster'],
+  recentPitches: ReadonlyMap<string, number>,
+  staff: StaffTuning,
+): ExhibitionTeam {
+  const dhSlot = team.lineup.findIndex(({ position }) => position === 'DH');
+  const dh = team.lineup[dhSlot];
+  const dhArm = dh ? availableDhPitcher(team, roster, dh, recentPitches, staff) : undefined;
+  const relief = team.available?.relief ?? [];
+  const otherRelief = relief.filter(({ id }) => id !== dh?.id);
+  const covered = team.lineup
+    .map((player, slot) => ({ player, slot }))
+    .filter(({ player }) => player.position !== 'DH' && player.position !== 'P')
+    .concat(
+      dhArm ? [{ player: { ...team.startingPitcher, position: 'P' as const }, slot: -1 }] : [],
+    )
+    .sort(
+      (left, right) =>
+        battingValue(left.player) - battingValue(right.player) ||
+        left.player.position.localeCompare(right.player.position),
+    )[0];
+  if (dhSlot < 0 || !dh || !covered) return team;
+  const availableRelief = covered.slot < 0 && dhArm ? [...otherRelief, dhArm] : otherRelief;
+
+  if (covered.slot < 0) {
+    return {
+      ...team,
+      available: {
+        bench: team.available?.bench ?? [],
+        relief: availableRelief,
+      },
+      assignments: {
+        battingOrder: team.lineup.map(({ id }) => id),
+        fielders: startingFielders(team),
+        dh: { slot: dhSlot, coveredPosition: 'P', coveredPlayerId: team.startingPitcher.id },
+      },
+    };
+  }
+
+  const coveredPlayer = team.lineup[covered.slot];
+  const coveredPosition = coveredPlayer.position as FieldingPosition;
+  const battingOrder = team.lineup.map(({ id }) => id);
+  battingOrder[covered.slot] = team.startingPitcher.id;
+  return {
+    ...team,
+    available: {
+      bench: [
+        ...(team.available?.bench ?? []).filter(({ id }) => id !== coveredPlayer.id),
+        coveredPlayer,
+      ],
+      relief: availableRelief,
+    },
+    assignments: {
+      battingOrder,
+      fielders: startingFielders(team),
+      pitcherSlot: covered.slot,
+      dh: { slot: dhSlot, coveredPosition, coveredPlayerId: coveredPlayer.id },
+    },
+  };
+}
+
+function availableDhPitcher(
+  team: ExhibitionTeam,
+  roster: ClubGame['roster'],
+  dh: LineupPlayer,
+  recentPitches: ReadonlyMap<string, number>,
+  staff: StaffTuning,
+): AvailablePitcher | undefined {
+  const converted = twoWayReserves([dh], [], recentPitches).relief[0];
+  const native = team.available?.relief.find(({ id }) => id === dh.id);
+  const bullpenSlot = roster.bullpen?.findIndex(({ id }) => id === dh.id) ?? -1;
+  const nativeBullpen =
+    bullpenSlot >= 0 && dh.twoWay?.role === 'batter' && dh.trainedPitcher === true
+      ? {
+          ...roster.bullpen![bullpenSlot],
+          workloadRole: (bullpenSlot < 2 ? 'long' : 'short') as AvailablePitcher['workloadRole'],
+          recentPitches: recentPitches.get(dh.id) ?? 0,
+        }
+      : undefined;
+  const pitcher = converted ?? native ?? nativeBullpen;
+  return pitcher && workloadBudget(pitcher, staff) > (pitcher.recentPitches ?? 0)
+    ? pitcher
+    : undefined;
 }
 
 function repertoire(team: ExhibitionTeam): PitchingMatchup['away'] {
@@ -210,6 +392,7 @@ export function prepareStartingCard(
     recentPitches = new Map(),
     pitcherBatting = new Map(),
     nonDhHome,
+    pitcherBattingExperienceOnly = false,
     rotationWorkload,
     staffTuning,
   }: ClubGame,
@@ -220,15 +403,22 @@ export function prepareStartingCard(
     return {
       ...pitcher,
       trainedPitcher: true,
-      pitcherBattingFamiliarity: Math.min(1, prior + (pitcherBatting.get(pitcher.id) ?? 0) / 80),
+      pitcherBattingFamiliarity: Math.min(
+        1,
+        (pitcherBattingExperienceOnly ? 0 : prior) + (pitcherBatting.get(pitcher.id) ?? 0) / 80,
+      ),
     };
   }
   const team = {
     ...completeRoster(roster),
     lineup: normalizePositions(roster.lineup, prepareTraining),
     bench: normalizePositions(roster.bench ?? [], prepareTraining),
-    bullpen: (roster.bullpen ?? []).map((pitcher) => profile(pitcher, nonDhHome ? 0.15 : 0)),
-    rotation: roster.rotation.map((pitcher) => profile(pitcher, nonDhHome ? 0.35 : 0.06)),
+    bullpen: (roster.bullpen ?? []).map((pitcher) =>
+      profile(pitcher, pitcherBattingExperienceOnly ? 0 : nonDhHome ? 0.15 : 0),
+    ),
+    rotation: roster.rotation.map((pitcher) =>
+      profile(pitcher, pitcherBattingExperienceOnly ? 0 : nonDhHome ? 0.35 : 0.06),
+    ),
   };
   const slot = (gameNumber - 1) % Math.max(1, roster.rotation.length);
   try {

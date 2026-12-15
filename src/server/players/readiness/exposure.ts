@@ -70,7 +70,7 @@ function creditLegacyOuts(
       const id = event.pitcherId ?? fixture[side].startingPitcher.id;
       pitching.set(id, (pitching.get(id) ?? 0) + outs);
     }
-    if (result[side].fielding) continue;
+    if (result[side].fielding || event.type === 'automaticOut') continue;
     const ids = recordedFielders(event, fixture[side]);
     for (const id of new Set(ids)) defense.set(id, (defense.get(id) ?? 0) + outs);
   }
@@ -94,5 +94,9 @@ function creditStartingPitchers(result: GameResult, fixture: ExhibitionFixture, 
 }
 
 function recordedOuts(event: GameEvent): number {
-  return (event.play?.outsRecorded ?? 0) + Number(event.runnerPlay?.outcome === 'caughtStealing');
+  return (
+    (event.play?.outsRecorded ?? 0) +
+    Number(event.runnerPlay?.outcome === 'caughtStealing') +
+    Number(event.type === 'automaticOut')
+  );
 }

@@ -1,5 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { ExhibitionFixture } from '#models/exhibition';
+import { minimumNoHitterOuts } from '#models/league/playing-rules';
 import type {
   BattingSide,
   GameEvent,
@@ -91,6 +92,7 @@ export function rollupPitchingMilestones(
         ],
         result,
         tracking: savedTracking,
+        regulationInnings: frozen.fixture.rules.regulationInnings,
       });
     }
   }
@@ -105,6 +107,7 @@ interface MilestoneContext {
   tracking?: NotableGameTracking;
   side: BattingSide;
   forfeited: boolean;
+  regulationInnings: number;
 }
 
 function rollupSidePitchingMilestones(
@@ -117,6 +120,7 @@ function rollupSidePitchingMilestones(
     keys: readonly string[];
     result?: GameResult;
     tracking?: NotableGameTracking;
+    regulationInnings: number;
   },
 ) {
   const context: MilestoneContext = {
@@ -124,6 +128,7 @@ function rollupSidePitchingMilestones(
     tracking: input.tracking,
     side: input.side,
     forfeited: Boolean(input.result?.forfeit || input.tracking?.status === 'forfeit'),
+    regulationInnings: input.regulationInnings,
   };
   for (const playerId of input.playerIds)
     rollupPlayerMilestones(db, input.team, input.opponent, playerId, input.keys, context);
@@ -191,7 +196,7 @@ function isIndividualNoHitter(
       (play) =>
         play.kind === 'noHitter' && play.side === context.side && play.playerId === playerId,
     );
-  return complete && outs >= 27 && opponent.hits === 0;
+  return complete && outs >= minimumNoHitterOuts(context.regulationInnings) && opponent.hits === 0;
 }
 
 function individualPerfectGame(
@@ -209,7 +214,12 @@ function individualPerfectGame(
           play.kind === 'perfectGame' && play.side === context.side && play.playerId === playerId,
       ),
     );
-  return complete && outs >= 27 && opponent.hits === 0 && team.runs > opponent.runs ? null : 0;
+  return complete &&
+    outs >= minimumNoHitterOuts(context.regulationInnings) &&
+    opponent.hits === 0 &&
+    team.runs > opponent.runs
+    ? null
+    : 0;
 }
 
 function teamMilestoneMetrics(
@@ -220,13 +230,19 @@ function teamMilestoneMetrics(
   if (context.forfeited) return { cg: 0, sho: 0, nh: 0, pg: 0 };
   const noHitter =
     context.tracking === undefined
-      ? Number(opponent.hits === 0 && team.pitching.outs >= 27)
+      ? Number(
+          opponent.hits === 0 &&
+            team.pitching.outs >= minimumNoHitterOuts(context.regulationInnings),
+        )
       : Number(
           context.tracking.plays.some(
             (play) => play.kind === 'noHitter' && play.side === context.side,
           ),
         );
-  const canBePerfect = team.runs > opponent.runs && opponent.hits === 0 && team.pitching.outs >= 27;
+  const canBePerfect =
+    team.runs > opponent.runs &&
+    opponent.hits === 0 &&
+    team.pitching.outs >= minimumNoHitterOuts(context.regulationInnings);
   const perfect =
     context.tracking === undefined
       ? canBePerfect

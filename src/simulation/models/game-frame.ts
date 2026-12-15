@@ -9,6 +9,7 @@ import type {
   GameResult,
 } from '#models/game-result';
 import type { GameState } from '#simulation/rules/game-flow';
+import { batterAt } from '#simulation/rules/assignments';
 
 export const emptyCount: Count = { balls: 0, strikes: 0 };
 export const pitchLimit = 10_000;
@@ -40,6 +41,6 @@ export function positionAt(
     bases,
     runs,
     count,
-    batterId: fixture[batting].lineup[nextBatter[batting]].id,
+    batterId: batterAt(fixture[batting], nextBatter[batting])?.id ?? '',
   };
 }

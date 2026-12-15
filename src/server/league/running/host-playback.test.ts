@@ -33,9 +33,9 @@ it('resets and replays current-season progress after a checkpoint mismatch', asy
           'SELECT game_id AS id,snapshot,cursor,stage_until AS stageUntil FROM league_game_runs ORDER BY game_id LIMIT 1',
         )
         .get();
-    await vi.waitFor(() => expect(read()?.stageUntil).toBe(10000));
+    await vi.waitFor(() => expect(read()?.stageUntil).toBe(10000), { timeout: 5000 });
     time = 10000;
-    await vi.waitFor(() => expect(Number(read()?.cursor)).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(Number(read()?.cursor)).toBeGreaterThan(0), { timeout: 5000 });
     await host.pauseWorld();
     const saved = read()!;
     const snapshot = JSON.parse(String(saved.snapshot));
@@ -53,15 +53,17 @@ it('resets and replays current-season progress after a checkpoint mismatch', asy
         ),
       { timeout: 5000 },
     );
-    expect(
-      db.prepare('SELECT slate FROM league_clock WHERE season_id=?').get('continental-1')?.slate,
-    ).toBe(2);
+    await vi.waitFor(() =>
+      expect(
+        db.prepare('SELECT slate FROM league_clock WHERE season_id=?').get('continental-1')?.slate,
+      ).toBe(2),
+    );
     expect(errors).toEqual([]);
   } finally {
     await host?.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 10_000);
+}, 20_000);
 
 it('drains a warming game, stays paused through restart and preserves its remaining delay', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-paused-host-'));

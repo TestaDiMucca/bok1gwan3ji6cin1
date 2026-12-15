@@ -6,9 +6,13 @@ import { standardV15 } from '#data/simulation/profiles/slice1/standard-v15';
 import { standardV16 } from '#data/simulation/profiles/slice1/standard-v16';
 import { smallBallerTuning } from '#data/simulation/managers/personalities';
 import { randomFor } from '#helpers/generation/selection';
-import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
+import {
+  emergencyExhibitionFixture,
+  exhibitionFixture,
+  exhibitionPitching,
+} from '#fixtures/exhibition';
 import { playGame } from './game.ts';
-import { willBunt } from './game-v3.ts';
+import { playGameV3, willBunt } from './game-v3.ts';
 import { managerBuntAttemptMultiplier } from '#simulation/decisions/managers/personalities/policy';
 import { openingState } from '#simulation/rules/game-flow';
 
@@ -34,6 +38,128 @@ it('raises situational sacrifice-bunt attempts without bypassing eligibility', (
   for (const situation of ineligible)
     expect(willBunt(situation, { balls: 0, strikes: 0 }, 0, tuning, 0, multiplier)).toBe(false);
   expect(willBunt(state, { balls: 0, strikes: 2 }, 0, tuning, 0, multiplier)).toBe(false);
+});
+
+it('records a vacant continuous-order slot as an out before starting the next batter', () => {
+  const continuousClub = (team: typeof emergencyExhibitionFixture.away) => ({
+    ...team,
+    assignments: {
+      battingOrder: [null, ...team.lineup.slice(1).map(({ id }) => id)],
+      fielders: {
+        ...Object.fromEntries(
+          team.lineup
+            .filter(({ position }) => position !== 'P')
+            .map(({ id, position }) => [position, id]),
+        ),
+        P: team.startingPitcher.id,
+      },
+      pitcherSlot: team.lineup.findIndex(({ position }) => position === 'P'),
+      continuousOrder: true as const,
+    },
+  });
+  const fixture = {
+    ...emergencyExhibitionFixture,
+    rules: {
+      ...emergencyExhibitionFixture.rules,
+      designatedHitter: false,
+      continuousBattingOrder: true,
+    },
+    away: continuousClub(emergencyExhibitionFixture.away),
+    home: continuousClub(emergencyExhibitionFixture.home),
+  };
+  const game = playGameV3(fixture, exhibitionPitching, standardV16, 5);
+  const first = game.next();
+  if (first.done || !first.value || !('event' in first.value))
+    throw new Error('Expected an automatic-out game frame.');
+  const frame = first.value;
+
+  expect(frame.event).toMatchObject({
+    type: 'automaticOut',
+    batting: 'away',
+    slot: 0,
+    pitcherId: fixture.home.startingPitcher.id,
+  });
+  expect(frame.event).not.toHaveProperty('pitch');
+  expect(frame.event).not.toHaveProperty('play');
+  expect(frame.position).toMatchObject({
+    batterId: emergencyExhibitionFixture.away.lineup[1].id,
+    outs: 1,
+  });
+  expect(frame.boxScore.home.pitching.outs).toBe(1);
+});
+
+it('allows a pitching change after a third-out continuous-order vacancy', () => {
+  const continuousClub = (team: typeof emergencyExhibitionFixture.away) => {
+    const order: (string | null)[] = team.lineup.map(({ id }) => id);
+    order.splice(0, 3, null, null, null);
+    const relief = {
+      ...team.startingPitcher,
+      id: `${team.id}-relief`,
+      workloadRole: 'long' as const,
+      recentPitches: 0,
+      repertoire: [{ kind: 'fastball' as const, velocity: 91 }] as const,
+    };
+    return {
+      ...team,
+      managerAbsent: true,
+      available: { bench: [], relief: [relief] },
+      assignments: {
+        battingOrder: order,
+        fielders: {
+          ...Object.fromEntries(
+            team.lineup
+              .filter(({ position }) => position !== 'P')
+              .map(({ id, position }) => [position, id]),
+          ),
+          P: team.startingPitcher.id,
+        },
+        pitcherSlot: team.lineup.findIndex(({ position }) => position === 'P'),
+        continuousOrder: true as const,
+      },
+    };
+  };
+  const fixture = {
+    ...emergencyExhibitionFixture,
+    rules: {
+      ...emergencyExhibitionFixture.rules,
+      designatedHitter: false,
+      regulationInnings: 2,
+      continuousBattingOrder: true,
+    },
+    away: continuousClub(emergencyExhibitionFixture.away),
+    home: continuousClub(emergencyExhibitionFixture.home),
+  };
+  const staff = {
+    ...standardV16.staff,
+    manager: { ...standardV16.staff.manager, hookThreshold: 0, preservation: 0 },
+  };
+  const frames = [];
+  const game = playGameV3(fixture, exhibitionPitching, standardV16, 5, undefined, staff);
+  for (let next = game.next(); !next.done; next = game.next()) {
+    if (!next.value || !('event' in next.value)) continue;
+    frames.push(next.value);
+    if (
+      next.value.event.inning === 2 &&
+      next.value.event.batting === 'away' &&
+      next.value.event.substitutions?.some(({ reason }) => reason === 'workload')
+    )
+      break;
+  }
+
+  expect(
+    frames.filter(
+      ({ event }) =>
+        event.type === 'automaticOut' && event.inning === 1 && event.batting === 'away',
+    ),
+  ).toHaveLength(3);
+  expect(
+    frames.some(
+      ({ event }) =>
+        event.inning === 2 &&
+        event.batting === 'away' &&
+        event.substitutions?.some(({ reason }) => reason === 'workload'),
+    ),
+  ).toBe(true);
 });
 
 it('replays frozen groundouts and records forced advancement in new games', () => {
@@ -425,7 +551,7 @@ it('awards a taken body pitch without charging an at-bat, a walk, or a strike', 
     score[event.batting].batting.find(({ playerId }) => playerId === event.batterId);
   expect(lines(boxScore)?.atBats).toBe(lines(before)?.atBats);
   expect(lines(boxScore)?.walks).toBe(lines(before)?.walks);
-  expect(boxScore[event.batting].details?.batting[event.batterId].hitByPitch).toBe(1);
+  expect(boxScore[event.batting].details?.batting[event.batterId!].hitByPitch).toBe(1);
   const defending = event.batting === 'away' ? 'home' : 'away';
   expect(boxScore[defending].details?.pitching.strikes).toBe(
     before[defending].details?.pitching.strikes,

@@ -408,6 +408,7 @@ function frozenClubWorkload(
             readSeason(database, roster.team.leagueId)?.rules ?? '{}',
           ) as Partial<LeagueRules>
         ).designatedHitter === false,
+      pitcherBattingExperienceOnly: roster.team.classification === 'moon',
     }),
     ...(lineupPolicy && { lineupWorkload: workload }),
     ...(lineupPolicy?.rotation && {

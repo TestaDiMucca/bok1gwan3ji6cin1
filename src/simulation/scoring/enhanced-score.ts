@@ -7,12 +7,14 @@ import type {
   RunnerPlayEvent,
 } from '#models/game-result';
 import { createEarnedRunTracker } from '#simulation/scoring/pitching/earned-runs';
+import { battingOrder } from '#simulation/rules/assignments';
 import type {
   plateAppearanceCredits,
   PlateAppearanceScoringContext,
 } from './plate-appearance-credits.ts';
 
 type Half = Pick<PlateAppearanceEvent, 'batting' | 'inning'>;
+type Bases = GamePosition['bases'];
 type Credits = ReturnType<typeof plateAppearanceCredits>;
 
 export type HalfScoringContext = Half & { readonly bases?: GamePosition['bases'] };
@@ -32,7 +34,11 @@ function emptyBattingDetails(intentionalWalks: boolean) {
 
 function teamDetails(team: ExhibitionFixture['away'], intentionalWalks: boolean) {
   return {
-    batting: new Map(team.lineup.map(({ id }) => [id, emptyBattingDetails(intentionalWalks)])),
+    batting: new Map(
+      battingOrder(team)
+        .flatMap((player) => (player ? [player.id] : []))
+        .map((id) => [id, emptyBattingDetails(intentionalWalks)]),
+    ),
     pitching: { earnedRuns: 0, hitBatters: 0 } as {
       earnedRuns: number;
       hitBatters: number;
@@ -51,13 +57,13 @@ export function createEnhancedScoring(fixture: ExhibitionFixture, intentionalWal
     home: teamDetails(fixture.home, intentionalWalks),
   };
   const earned = createEarnedRunTracker();
-  let half: (Half & { leftOnBase: number }) | undefined;
+  let half: (Half & { leftOnBase: number; bases: Bases }) | undefined;
 
-  function halfAt({ batting, inning }: Half) {
+  function halfAt({ batting, inning }: Half, bases: Bases = [null, null, null]) {
     if (half?.batting !== batting || half.inning !== inning) {
       const automaticRunner =
         fixture.rules.automaticRunner && inning > fixture.rules.regulationInnings;
-      half = { batting, inning, leftOnBase: Number(automaticRunner) };
+      half = { batting, inning, leftOnBase: Number(automaticRunner), bases };
     }
     return half;
   }
@@ -89,7 +95,9 @@ export function createEnhancedScoring(fixture: ExhibitionFixture, intentionalWal
     }
     // A third-out force or tag can truncate the recorded destinations. Prove
     // the half's LOB from completed appearances, the automatic runner, runs and outs.
-    halfAt(play).leftOnBase += 1 - credits.runs - play.outsRecorded;
+    const half = halfAt(play);
+    half.leftOnBase += 1 - credits.runs - play.outsRecorded;
+    half.bases = context.basesAfter;
   }
 
   function recordRunner(play: RunnerPlayEvent) {
@@ -98,7 +106,12 @@ export function createEnhancedScoring(fixture: ExhibitionFixture, intentionalWal
     const caught = Number(play.outcome === 'caughtStealing');
     runner.stolenBases += 1 - caught;
     runner.caughtStealing += caught;
-    halfAt(play).leftOnBase -= caught;
+    const half = halfAt(play);
+    half.leftOnBase -= caught;
+    const bases: [string | null, string | null, string | null] = [...half.bases];
+    bases[play.from - 1] = null;
+    if (play.outcome === 'stolenBase') bases[play.to - 1] = play.runnerId;
+    half.bases = bases;
     earned.recordRunner(play);
   }
 
@@ -107,13 +120,45 @@ export function createEnhancedScoring(fixture: ExhibitionFixture, intentionalWal
     const outs = incident.actions.filter(
       (action) => action.type === 'out' && action.from !== 0,
     ).length;
-    halfAt(incident).leftOnBase -= outs + scoredPlayerIds.length;
+    const half = halfAt(incident);
+    half.leftOnBase -= outs + scoredPlayerIds.length;
+    const bases: [string | null, string | null, string | null] = [...half.bases];
+    for (const action of incident.actions) {
+      if (action.from > 0) bases[action.from - 1] = null;
+      if (action.type === 'advance' && action.to < 4) bases[action.to - 1] = action.runnerId;
+    }
+    half.bases = bases;
     defense.pitching.earnedRuns += earned.recordIncident(incident, scoredPlayerIds);
     if (incident.charge === 'wildPitch')
       defense.pitching.wildPitches = (defense.pitching.wildPitches ?? 0) + 1;
     if (incident.charge === 'balk') defense.pitching.balks = (defense.pitching.balks ?? 0) + 1;
     if (incident.kind === 'pickoff' && outs)
       defense.pitching.pickoffs = (defense.pitching.pickoffs ?? 0) + outs;
+  }
+
+  function recordAutomaticOut({ batting, inning }: Half, bases: Bases) {
+    earned.recordAutomaticOut({ batting, inning });
+    halfAt({ batting, inning }, bases).bases = bases;
+  }
+
+  function removeRunner(runnerId: string) {
+    if (half?.bases.includes(runnerId)) {
+      half.leftOnBase--;
+      const bases: [string | null, string | null, string | null] = [...half.bases];
+      for (const index of [0, 1, 2] as const) if (bases[index] === runnerId) bases[index] = null;
+      half.bases = bases;
+    }
+    earned.removeRunner(runnerId);
+  }
+
+  function replaceRunner(side: BattingSide, outgoing: string, incoming: string) {
+    if (half?.batting === side) {
+      const bases: [string | null, string | null, string | null] = [...half.bases];
+      for (const index of [0, 1, 2] as const)
+        if (bases[index] === outgoing) bases[index] = incoming;
+      half.bases = bases;
+    }
+    earned.replaceRunner(side, outgoing, incoming);
   }
 
   function finishHalf({ batting, inning }: HalfScoringContext) {
@@ -132,8 +177,10 @@ export function createEnhancedScoring(fixture: ExhibitionFixture, intentionalWal
     record,
     recordRunner,
     recordIncident,
+    recordAutomaticOut,
+    removeRunner,
     finishHalf,
     enterBatter,
-    replaceRunner: earned.replaceRunner,
+    replaceRunner,
   };
 }

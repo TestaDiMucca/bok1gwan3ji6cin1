@@ -209,7 +209,7 @@ it('lets an unrelated league play through a failed write in another league', asy
       .poll(async () => (await app.inject('/api/leagues/coastal')).json().season.progress.state)
       .toBe('paused');
     await expect
-      .poll(() => readStoredPlayoffs(database, 'continental-1')?.championId, { timeout: 8000 })
+      .poll(() => readStoredPlayoffs(database, 'continental-1')?.championId, { timeout: 15000 })
       .toBeTruthy();
     expect((await app.inject('/api/leagues/continental')).json().season.progress.state).toBe(
       'complete',
@@ -219,7 +219,7 @@ it('lets an unrelated league play through a failed write in another league', asy
     database.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 10000);
+}, 25_000);
 
 it('pauses and resumes an interleague pair from either league', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-pause-'));

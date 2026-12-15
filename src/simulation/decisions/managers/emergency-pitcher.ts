@@ -6,6 +6,7 @@ import type {
 } from '#models/exhibition';
 import type { PitcherBattingTuning, SimulationTuning } from '#simulation/models/tuning';
 import { boundedRating } from '#simulation/decisions/pitch-contact/ratings';
+import { fieldingLineup } from '#simulation/rules/assignments';
 
 const emergencyArm = {
   fastball: 77,
@@ -109,8 +110,36 @@ export function pitcherBattingProfile(
 }
 
 export function emergencyDefense(team: ExhibitionTeam): ExhibitionTeam {
-  if (!team.lineup.some(({ unfamiliarPosition }) => unfamiliarPosition)) return team;
-  return { ...team, lineup: team.lineup.map(adjustFielder) };
+  const adjusted = new Map(
+    fieldingLineup(team)
+      .filter(({ unfamiliarPosition }) => unfamiliarPosition)
+      .map((player) => [player.id, adjustFielder(player)]),
+  );
+  if (!adjusted.size) return team;
+  const update = <
+    T extends {
+      id: string;
+      traits?: LineupPlayer['traits'];
+      fieldingProfile?: LineupPlayer['fieldingProfile'];
+    },
+  >(
+    player: T,
+  ): T => {
+    const fielding = adjusted.get(player.id);
+    return fielding
+      ? { ...player, traits: fielding.traits, fieldingProfile: fielding.fieldingProfile }
+      : player;
+  };
+  return {
+    ...team,
+    lineup: team.lineup.map(update),
+    ...(team.available && {
+      available: {
+        bench: team.available.bench.map(update),
+        relief: team.available.relief.map(update),
+      },
+    }),
+  };
 }
 
 function adjustFielder(player: LineupPlayer): LineupPlayer {

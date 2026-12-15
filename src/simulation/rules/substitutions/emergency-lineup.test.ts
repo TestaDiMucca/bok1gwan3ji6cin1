@@ -8,6 +8,7 @@ import {
 } from '#simulation/decisions/managers/emergency-pitcher';
 import { playGame } from '#simulation/game';
 import { createScorecard } from '#simulation/scoring/score-game';
+import { fieldingLineup } from '#simulation/rules/assignments';
 import { activeFielders, createActiveClubs } from './active-clubs.ts';
 import { canUseEmergencyPitcher, regulationReached } from './emergency-lineup.ts';
 import { openingState } from '#simulation/rules/game-flow';
@@ -235,7 +236,7 @@ describe('emergency pitchers and alignments', () => {
 
   it('keeps the pitcher batting tier after a switch to the outfield and only applies modest familiarity', () => {
     const batter = {
-      ...exhibitionFixture.home.lineup[0],
+      ...exhibitionFixture.home.lineup.find(({ position }) => position === 'CF')!,
       position: 'CF' as const,
       trainedPitcher: true,
     };
@@ -280,7 +281,7 @@ describe('emergency pitchers and alignments', () => {
   it('moderates secondary-role penalties only for a frozen two-way pitcher', () => {
     const batter = {
       ...exhibitionFixture.home.lineup[0],
-      position: 'CF' as const,
+      position: '2B' as const,
       trainedPitcher: true,
       unfamiliarPosition: true,
     };
@@ -288,7 +289,7 @@ describe('emergency pitchers and alignments', () => {
       ...batter,
       twoWay: {
         role: 'batter' as const,
-        position: 'CF' as const,
+        position: batter.position,
         bats: 'right' as const,
         battingProfile: { contact: 0 },
         penaltyScale: 0.5,
@@ -298,13 +299,57 @@ describe('emergency pitchers and alignments', () => {
     const improved = pitcherBattingProfile(standardV5.pitcherBatting, twoWay, true, standardV5)!;
     expect(improved.batting.zoneContactRate).toBeGreaterThan(ordinary.batting.zoneContactRate);
     expect(improved.batting.zoneContactRate).toBeLessThan(standardV5.batter.zoneContactRate);
-    const withFielder = (player: typeof batter) => ({
-      ...exhibitionFixture.home,
-      lineup: [player, ...exhibitionFixture.home.lineup.slice(1)],
-    });
+    const withFielder = (player: typeof batter) => {
+      return {
+        ...exhibitionFixture.home,
+        assignments: undefined,
+        lineup: exhibitionFixture.home.lineup.map((fielder) =>
+          fielder.id === player.id ? player : fielder,
+        ),
+      };
+    };
     const full = emergencyDefense(withFielder(batter)).lineup[0];
     const partial = emergencyDefense(withFielder(twoWay)).lineup[0];
     expect(partial.fieldingProfile!.handling).toBeGreaterThan(full.fieldingProfile!.handling!);
     expect(partial.fieldingProfile!.handling).toBeLessThan(batter.fieldingProfile?.handling ?? 0);
+  });
+
+  it('applies unfamiliar-position penalties to assigned fielders outside the batting order', () => {
+    const team = exhibitionFixture.home;
+    const original = team.lineup[0];
+    const assigned = {
+      ...original,
+      id: 'assigned-unfamiliar-catcher',
+      position: 'DH' as const,
+      unfamiliarPosition: true,
+    };
+    const fielders = {
+      ...Object.fromEntries(
+        team.lineup
+          .filter(({ position }) => position !== 'DH')
+          .map(({ id, position }) => [position, id]),
+      ),
+      C: assigned.id,
+      P: team.startingPitcher.id,
+    };
+    const card = {
+      ...team,
+      available: { bench: [assigned], relief: [] },
+      assignments: {
+        battingOrder: team.lineup.map(({ id }) => id),
+        fielders,
+      },
+    };
+    const emergency = emergencyDefense(card);
+    const adjustedBench = emergency.available?.bench[0];
+    const adjustedCatcher = fieldingLineup(emergency).find(({ position }) => position === 'C');
+
+    expect(adjustedBench?.position).toBe('DH');
+    expect(adjustedBench?.fieldingProfile?.handling).toBeLessThan(
+      assigned.fieldingProfile?.handling ?? 0,
+    );
+    expect(adjustedCatcher?.fieldingProfile?.handling).toBe(
+      adjustedBench?.fieldingProfile?.handling,
+    );
   });
 });

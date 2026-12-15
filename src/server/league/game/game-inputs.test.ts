@@ -5,9 +5,12 @@ import { generateLeague } from '#server/seeding/league';
 import { simulateGame } from '#simulation/game';
 import { randomFor } from '#helpers/generation/selection';
 import { chooseGameModifier } from '#simulation/differentiation/game-modifiers';
-import { leagueGameInputs } from './game-inputs.ts';
+import { leagueGameInputs, prepareStartingCard } from './game-inputs.ts';
 import { startingCard } from './starting-card.ts';
 import type { StaffTuning } from '#simulation/models/manager-policy';
+import { createActiveClubs } from '#simulation/rules/substitutions/active-clubs';
+import { createScorecard } from '#simulation/scoring/score-game';
+import { openingState } from '#simulation/rules/game-flow';
 
 const league = generateLeague({ seed: 2019, preset: 'short' });
 const [away, home] = league.rosters;
@@ -42,6 +45,613 @@ it.each([true, false])(
     expect(replacement.position).toBe('SS');
   },
 );
+
+it('freezes Moon regulation and mercy settings into the shared game fixture', () => {
+  const rules = {
+    ...leagueGame.rules,
+    regulationInnings: 7,
+    mercyRule: { runsAhead: 10, afterInning: 5, postseason: true },
+  };
+  const result = leagueGameInputs({ ...leagueGame, rules });
+  expect(result.fixture.rules).toMatchObject({ regulationInnings: 7, mercyRule: rules.mercyRule });
+});
+
+it('freezes a general DH slot separately from the covered fielder', () => {
+  const roster = {
+    ...away,
+    lineup: away.lineup.map((player) =>
+      player.position === 'DH' ? { ...player, twoWay: undefined } : player,
+    ),
+  };
+  const input = leagueGameInputs({
+    ...leagueGame,
+    engine: 9,
+    tuningProfile: 'standard-v16',
+    away: { ...leagueGame.away, roster },
+    rules: {
+      ...leagueGame.rules,
+      designatedHitter: true,
+      generalDesignatedHitter: true,
+    },
+  });
+  const club = input.fixture.away;
+  const assignments = club.assignments!;
+  const originalDh = away.lineup.find(({ position }) => position === 'DH')!;
+  const covered = assignments.dh!;
+  const coveredSlot = club.lineup.findIndex(({ position }) => position === covered.coveredPosition);
+
+  expect(assignments.pitcherSlot).toBe(coveredSlot);
+  expect(covered.coveredPosition).not.toBe('P');
+  expect(assignments.battingOrder[coveredSlot]).toBe(club.startingPitcher.id);
+  expect(assignments.dh?.slot).toBe(club.lineup.findIndex(({ id }) => id === originalDh.id));
+  expect(club.lineup[assignments.dh!.slot]).toMatchObject({ id: originalDh.id, position: 'DH' });
+  expect(assignments.fielders[covered.coveredPosition]).toBe(covered.coveredPlayerId);
+  expect(club.available?.bench.some(({ id }) => id === covered.coveredPlayerId)).toBe(true);
+
+  const result = simulateGame(input.fixture, input.pitchers, input.tuning, 9);
+  const batters = result.away.batting.map(({ playerId }) => playerId);
+  expect(batters).toContain(club.startingPitcher.id);
+  expect(batters).toContain(originalDh.id);
+  expect(batters).not.toContain(covered.coveredPlayerId);
+
+  const frozen = { ...input, engine: 9 as const };
+  const live = createPlayback(frozen);
+  const resumed = createPlayback(JSON.parse(JSON.stringify(frozen)));
+  for (let cursor = 0; cursor < 40; cursor++) expect(resumed.advance()).toEqual(live.advance());
+  expect(JSON.stringify(resumed.snapshot())).toBe(JSON.stringify(live.snapshot()));
+});
+
+it('does not expose a two-way DH as relief when the DH covers a position player', () => {
+  const rotationPitcher = away.rotation[2];
+  const lineup = away.lineup.map((player) => {
+    if (player.position === 'DH')
+      return {
+        ...player,
+        twoWay: {
+          role: 'pitcher' as const,
+          repertoire: rotationPitcher.repertoire,
+          pitchingProfile: rotationPitcher.pitchingProfile!,
+        },
+      };
+    if (player.position === 'CF')
+      return {
+        ...player,
+        battingProfile: { ...player.battingProfile, contact: -1, power: -1 },
+        traits: { ...player.traits, reads: -1 },
+      };
+    return player;
+  });
+  const dh = lineup.find(({ position }) => position === 'DH')!;
+  const input = leagueGameInputs({
+    ...leagueGame,
+    engine: 9,
+    tuningProfile: 'standard-v16',
+    away: { ...leagueGame.away, roster: { ...away, lineup } },
+    rules: {
+      ...leagueGame.rules,
+      designatedHitter: true,
+      generalDesignatedHitter: true,
+    },
+  });
+  const club = input.fixture.away;
+
+  expect(club.assignments?.dh?.coveredPosition).not.toBe('P');
+  expect(club.available?.relief.some(({ id }) => id === dh.id)).toBe(false);
+});
+
+it('uses a pitcher-eligible DH to cover P and keeps the DH batting slot through a pitching change', () => {
+  const rotationPitcher = away.rotation[2];
+  const strongLineup = away.lineup.map((player) => ({
+    ...player,
+    traits: { ...player.traits, reads: 1 },
+    battingProfile: { ...player.battingProfile, contact: 1, power: 1 },
+  }));
+  const dh = strongLineup.find(({ position }) => position === 'DH')!;
+  const pitcherDh = {
+    ...dh,
+    twoWay: {
+      role: 'pitcher' as const,
+      repertoire: rotationPitcher.repertoire,
+      pitchingProfile: rotationPitcher.pitchingProfile!,
+    },
+  };
+  const roster = {
+    ...away,
+    lineup: strongLineup.map((player) => (player.id === dh.id ? pitcherDh : player)),
+  };
+  const input = leagueGameInputs({
+    ...leagueGame,
+    engine: 9,
+    tuningProfile: 'standard-v16',
+    away: { ...leagueGame.away, roster },
+    rules: {
+      ...leagueGame.rules,
+      designatedHitter: true,
+      generalDesignatedHitter: true,
+    },
+  });
+  const team = input.fixture.away;
+  const dhSlot = team.lineup.findIndex(({ id }) => id === dh.id);
+  const assignments = team.assignments!;
+  const nextArm = team.available?.relief.find(({ id }) => id !== dh.id);
+  if (!nextArm) throw new Error('The rotation must provide a replacement arm.');
+
+  expect(assignments.dh).toEqual({
+    slot: dhSlot,
+    coveredPosition: 'P',
+    coveredPlayerId: team.startingPitcher.id,
+  });
+  expect(assignments.pitcherSlot).toBeUndefined();
+  expect(assignments.battingOrder.filter((id) => id === dh.id)).toHaveLength(1);
+  const dhArm = team.available?.relief.find(({ id }) => id === dh.id);
+  expect(dhArm).toMatchObject({
+    repertoire: pitcherDh.twoWay.repertoire,
+    pitchingProfile: pitcherDh.twoWay.pitchingProfile,
+    trainedPitcher: false,
+  });
+
+  const pitcherOnly = {
+    ...input.fixture,
+    away: {
+      ...team,
+      available: { bench: team.available?.bench ?? [], relief: [dhArm!] },
+    },
+  };
+  const clubs = createActiveClubs(
+    pitcherOnly,
+    input.tuning.staff as StaffTuning,
+    createScorecard(pitcherOnly, 5),
+  );
+  clubs.injure({
+    sequence: 1,
+    inning: 1,
+    batting: 'home',
+    afterPlateAppearances: 0,
+    side: 'away',
+    playerId: team.startingPitcher.id,
+    role: 'pitcher',
+    gamesOut: 5,
+  });
+  const prepared = clubs.prepare({ ...openingState, batting: 'home' }, true);
+  const active = clubs.fixture().away;
+  expect(prepared.forfeit).toBeUndefined();
+  expect(prepared.changes).toContainEqual(
+    expect.objectContaining({ incomingId: dh.id, position: 'P', reason: 'dhLost' }),
+  );
+  expect(active.startingPitcher.id).toBe(dh.id);
+  expect(active.assignments?.dh).toBeUndefined();
+  expect(active.assignments?.fielders.P).toBe(dh.id);
+  expect(active.assignments?.pitcherSlot).toBe(dhSlot);
+  expect(active.assignments?.battingOrder[dhSlot]).toBe(dh.id);
+  expect(active.lineup[dhSlot]).toMatchObject({ id: dh.id, position: 'P' });
+  expect(clubs.fixture().away.assignments?.battingOrder.filter((id) => id === dh.id)).toHaveLength(
+    1,
+  );
+
+  const recoveredFixture = {
+    ...pitcherOnly,
+    away: {
+      ...active,
+      available: { bench: active.available?.bench ?? [], relief: [nextArm] },
+    },
+  };
+  const recovered = createActiveClubs(
+    recoveredFixture,
+    input.tuning.staff as StaffTuning,
+    createScorecard(recoveredFixture, 5),
+  );
+  recovered.injure({
+    sequence: 2,
+    inning: 1,
+    batting: 'home',
+    afterPlateAppearances: 0,
+    side: 'away',
+    playerId: dh.id,
+    role: 'pitcher',
+    gamesOut: 5,
+  });
+  const secondChange = recovered.prepare({ ...openingState, batting: 'home' }, true);
+  expect(secondChange.changes).toContainEqual(
+    expect.objectContaining({ outgoingId: dh.id, incomingId: nextArm.id, slot: dhSlot }),
+  );
+  expect(recovered.fixture().away.assignments?.pitcherSlot).toBe(dhSlot);
+  expect(recovered.fixture().away.assignments?.fielders.P).toBe(nextArm.id);
+
+  const workloadLimited = leagueGameInputs({
+    ...leagueGame,
+    engine: 9,
+    tuningProfile: 'standard-v16',
+    away: {
+      ...leagueGame.away,
+      roster,
+      recentPitches: new Map([[dh.id, 1_000]]),
+    },
+    rules: {
+      ...leagueGame.rules,
+      designatedHitter: true,
+      generalDesignatedHitter: true,
+    },
+  }).fixture.away;
+  expect(workloadLimited.assignments?.dh?.coveredPosition).not.toBe('P');
+  expect(workloadLimited.available?.relief.some(({ id }) => id === dh.id)).toBe(false);
+
+  const emergencyFixture = {
+    ...input.fixture,
+    away: {
+      ...workloadLimited,
+      available: { bench: workloadLimited.available?.bench ?? [], relief: [] },
+    },
+  };
+  const emergencyClubs = createActiveClubs(
+    emergencyFixture,
+    input.tuning.staff as StaffTuning,
+    createScorecard(emergencyFixture, 5),
+    true,
+  );
+  emergencyClubs.injure({
+    sequence: 1,
+    inning: 1,
+    batting: 'home',
+    afterPlateAppearances: 0,
+    side: 'away',
+    playerId: workloadLimited.startingPitcher.id,
+    role: 'pitcher',
+    gamesOut: 5,
+  });
+  const emergencyChange = emergencyClubs.prepare({ ...openingState, batting: 'home' }, true);
+  expect(emergencyChange.forfeit).toBeUndefined();
+  expect(emergencyClubs.fixture().away.startingPitcher.id).not.toBe(dh.id);
+});
+
+it('keeps a native pitcher selected as DH available for P only within workload', () => {
+  const dh = away.lineup.find(({ position }) => position === 'DH')!;
+  const battingProfile = { contact: 1, power: 1 };
+  const native = {
+    ...away.bullpen[0],
+    id: dh.id,
+    seasonStats: null,
+    trainedPitcher: true,
+    traits: { ...dh.traits, reads: 1 },
+    twoWay: {
+      role: 'batter' as const,
+      position: 'DH' as const,
+      bats: 'right' as const,
+      battingProfile,
+      penaltyScale: 0.5,
+    },
+  };
+  const lineup = away.lineup.map((player) =>
+    player.id === dh.id
+      ? { ...native, position: 'DH' as const, battingProfile, bats: 'right' as const }
+      : {
+          ...player,
+          traits: { ...player.traits, reads: 1 },
+          battingProfile: { ...player.battingProfile, contact: 1, power: 1 },
+        },
+  );
+  const roster = { ...away, lineup, bullpen: [native, ...away.bullpen.slice(1)] };
+  const makeInput = (recent: number) =>
+    leagueGameInputs({
+      ...leagueGame,
+      engine: 9,
+      tuningProfile: 'standard-v16',
+      away: { ...leagueGame.away, roster, recentPitches: new Map([[dh.id, recent]]) },
+      rules: {
+        ...leagueGame.rules,
+        designatedHitter: true,
+        generalDesignatedHitter: true,
+      },
+    }).fixture.away;
+  const rested = makeInput(0);
+  const tired = makeInput(1_000);
+
+  expect(rested.assignments?.dh?.coveredPosition).toBe('P');
+  expect(rested.available?.relief.some(({ id }) => id === dh.id)).toBe(true);
+  expect(tired.assignments?.dh?.coveredPosition).not.toBe('P');
+  expect(tired.available?.relief.some(({ id }) => id === dh.id)).toBe(false);
+});
+
+it('preserves general-DH field assignments for other fielder injuries', () => {
+  const roster = {
+    ...away,
+    lineup: away.lineup.map((player) =>
+      player.position === 'DH' ? { ...player, twoWay: undefined } : player,
+    ),
+  };
+  const input = leagueGameInputs({
+    ...leagueGame,
+    engine: 9,
+    tuningProfile: 'standard-v16',
+    away: { ...leagueGame.away, roster },
+    rules: {
+      ...leagueGame.rules,
+      designatedHitter: true,
+      generalDesignatedHitter: true,
+    },
+  });
+  const team = input.fixture.away;
+  const assignment = team.assignments!.dh!;
+  const target = Object.entries(team.assignments!.fielders).find(
+    ([position]) => position !== 'P' && position !== assignment.coveredPosition,
+  )!;
+  const reserve = {
+    ...team.lineup.find(({ position }) => position === target[0])!,
+    id: 'general-dh-position-reserve',
+  };
+  const fixture = {
+    ...input.fixture,
+    away: {
+      ...team,
+      available: {
+        bench: [
+          reserve,
+          ...team.available!.bench.filter(({ id }) => id === assignment.coveredPlayerId),
+        ],
+        relief: team.available?.relief ?? [],
+      },
+    },
+  };
+  const clubs = createActiveClubs(
+    fixture,
+    input.tuning.staff as StaffTuning,
+    createScorecard(fixture, 5),
+  );
+  clubs.injure({
+    sequence: 1,
+    inning: 1,
+    batting: 'home',
+    afterPlateAppearances: 0,
+    side: 'away',
+    playerId: target[1],
+    role: 'fielder',
+    gamesOut: 5,
+  });
+  const prepared = clubs.prepare({ ...openingState, batting: 'home' }, true);
+  const active = clubs.fixture().away;
+
+  expect(prepared.forfeit).toBeUndefined();
+  expect(active.assignments?.dh).toEqual(assignment);
+  expect(active.assignments?.fielders[assignment.coveredPosition]).toBe(assignment.coveredPlayerId);
+  expect(active.assignments?.fielders[target[0] as keyof typeof active.assignments.fielders]).toBe(
+    reserve.id,
+  );
+  expect(active.lineup[assignment.slot]).toMatchObject({ position: 'DH' });
+});
+
+it('replaces an ejected covered fielder and keeps the general DH assignment', () => {
+  const roster = {
+    ...away,
+    lineup: away.lineup.map((player) =>
+      player.position === 'DH' ? { ...player, twoWay: undefined } : player,
+    ),
+  };
+  const input = leagueGameInputs({
+    ...leagueGame,
+    engine: 9,
+    tuningProfile: 'standard-v16',
+    away: { ...leagueGame.away, roster },
+    rules: {
+      ...leagueGame.rules,
+      designatedHitter: true,
+      generalDesignatedHitter: true,
+    },
+  });
+  const team = input.fixture.away;
+  const assignment = team.assignments!.dh!;
+  const covered = team.lineup.find(({ id }) => id === assignment.coveredPlayerId)!;
+  const reserve = { ...covered, id: 'general-dh-ejection-reserve' };
+  const fixture = {
+    ...input.fixture,
+    away: {
+      ...team,
+      available: { bench: [covered, reserve], relief: team.available?.relief ?? [] },
+    },
+  };
+  const clubs = createActiveClubs(
+    fixture,
+    input.tuning.staff as StaffTuning,
+    createScorecard(fixture, 5),
+  );
+
+  clubs.eject({
+    side: 'away',
+    playerId: covered.id,
+    role: 'batter',
+    reason: 'arguingCall',
+  });
+  const prepared = clubs.prepare({ ...openingState, batting: 'home' }, true);
+  const active = clubs.fixture().away;
+
+  expect(prepared.forfeit).toBeUndefined();
+  expect(prepared.changes).toContainEqual(
+    expect.objectContaining({
+      outgoingId: covered.id,
+      incomingId: reserve.id,
+      reason: 'ejectedPositionPlayer',
+    }),
+  );
+  expect(active.assignments?.dh).toEqual(assignment);
+  expect(active.assignments?.fielders[assignment.coveredPosition]).toBe(reserve.id);
+});
+
+it('ends the general DH only when they enter their covered fielding position', () => {
+  const roster = {
+    ...away,
+    lineup: away.lineup.map((player) =>
+      player.position === 'DH' ? { ...player, twoWay: undefined } : player,
+    ),
+  };
+  const input = leagueGameInputs({
+    ...leagueGame,
+    engine: 9,
+    tuningProfile: 'standard-v16',
+    away: { ...leagueGame.away, roster },
+    rules: {
+      ...leagueGame.rules,
+      designatedHitter: true,
+      generalDesignatedHitter: true,
+    },
+  });
+  const team = input.fixture.away;
+  const assignment = team.assignments!.dh!;
+  const fixture = {
+    ...input.fixture,
+    away: {
+      ...team,
+      available: {
+        bench: team.available!.bench.filter(({ id }) => id === assignment.coveredPlayerId),
+        relief: team.available?.relief ?? [],
+      },
+    },
+  };
+  const clubs = createActiveClubs(
+    fixture,
+    input.tuning.staff as StaffTuning,
+    createScorecard(fixture, 5),
+  );
+  clubs.injure({
+    sequence: 1,
+    inning: 1,
+    batting: 'home',
+    afterPlateAppearances: 0,
+    side: 'away',
+    playerId: assignment.coveredPlayerId,
+    role: 'fielder',
+    gamesOut: 5,
+  });
+  const prepared = clubs.prepare({ ...openingState, batting: 'home' }, true);
+  const active = clubs.fixture().away;
+  const dhId = input.fixture.away.lineup[assignment.slot].id;
+
+  expect(prepared.forfeit).toBeUndefined();
+  expect(prepared.changes).toContainEqual(
+    expect.objectContaining({ incomingId: dhId, slot: assignment.slot, reason: 'dhLost' }),
+  );
+  expect(active.assignments?.dh).toBeUndefined();
+  expect(active.assignments?.battingOrder[assignment.slot]).toBe(dhId);
+  expect(active.assignments?.fielders[assignment.coveredPosition]).toBe(dhId);
+  expect(active.lineup[assignment.slot]).toMatchObject({
+    id: dhId,
+    position: assignment.coveredPosition,
+  });
+});
+
+it('replaces a general-DH hitter without changing the covered defender', () => {
+  const roster = {
+    ...away,
+    lineup: away.lineup.map((player) =>
+      player.position === 'DH' ? { ...player, twoWay: undefined } : player,
+    ),
+  };
+  const input = leagueGameInputs({
+    ...leagueGame,
+    engine: 9,
+    tuningProfile: 'standard-v16',
+    away: { ...leagueGame.away, roster },
+    rules: {
+      ...leagueGame.rules,
+      designatedHitter: true,
+      generalDesignatedHitter: true,
+    },
+  });
+  const team = input.fixture.away;
+  const assignment = team.assignments!.dh!;
+  const oldDh = team.lineup[assignment.slot];
+  const reserve = {
+    ...team.lineup.find(({ position }) => position !== 'DH' && position !== 'P')!,
+    id: 'general-dh-hitter-reserve',
+  };
+  const fixture = {
+    ...input.fixture,
+    away: {
+      ...team,
+      available: {
+        bench: [
+          reserve,
+          ...team.available!.bench.filter(({ id }) => id === assignment.coveredPlayerId),
+        ],
+        relief: team.available?.relief ?? [],
+      },
+    },
+  };
+  const clubs = createActiveClubs(
+    fixture,
+    input.tuning.staff as StaffTuning,
+    createScorecard(fixture, 5),
+  );
+  clubs.injure({
+    sequence: 1,
+    inning: 1,
+    batting: 'home',
+    afterPlateAppearances: 0,
+    side: 'away',
+    playerId: oldDh.id,
+    role: 'batter',
+    gamesOut: 5,
+  });
+  const prepared = clubs.prepare({ ...openingState, batting: 'home' }, true);
+  const active = clubs.fixture().away;
+
+  expect(prepared.forfeit).toBeUndefined();
+  expect(active.assignments?.dh).toEqual(assignment);
+  expect(active.assignments?.fielders[assignment.coveredPosition]).toBe(assignment.coveredPlayerId);
+  expect(active.lineup[assignment.slot]).toMatchObject({ id: reserve.id, position: 'DH' });
+});
+
+it('freezes every healthy continuous-order batter once, including the pitcher and bench', () => {
+  const input = leagueGameInputs({
+    ...leagueGame,
+    engine: 9,
+    tuningProfile: 'standard-v16',
+    rules: { ...leagueGame.rules, designatedHitter: false, continuousBattingOrder: true },
+  });
+  const { fixture } = input;
+
+  for (const side of ['away', 'home'] as const) {
+    const club = fixture[side];
+    const order = club.assignments!.battingOrder;
+    const expected = [
+      ...club.lineup.map(({ id }) => id),
+      ...(club.available?.bench ?? []).map(({ id }) => id),
+    ];
+    expect(club.assignments?.continuousOrder).toBe(true);
+    expect(order).toEqual([...new Set(expected)]);
+    expect(order.filter((id) => id === club.startingPitcher.id)).toHaveLength(1);
+    expect(club.assignments?.pitcherSlot).toBe(order.indexOf(club.startingPitcher.id));
+    expect(Object.values(club.assignments!.fielders)).toHaveLength(9);
+  }
+
+  const result = simulateGame(fixture, input.pitchers, input.tuning, 9);
+  for (const side of ['away', 'home'] as const) {
+    const benchIds = fixture[side].available?.bench.map(({ id }) => id) ?? [];
+    expect(
+      result.plays.some((play) => play.batting === side && benchIds.includes(play.batterId)),
+    ).toBe(true);
+  }
+});
+
+it('uses only game-earned pitcher batting familiarity for Moon cards', () => {
+  const pitcher = away.rotation[0];
+  const card = prepareStartingCard(
+    {
+      roster: away,
+      gameNumber: 1,
+      nonDhHome: true,
+      pitcherBattingExperienceOnly: true,
+      pitcherBatting: new Map([[pitcher.id, 16]]),
+    },
+    false,
+    false,
+  );
+  expect(card.club.startingPitcher.pitcherBattingFamiliarity).toBeCloseTo(0.2);
+
+  const established = prepareStartingCard(
+    { roster: away, gameNumber: 1, nonDhHome: true, pitcherBatting: new Map([[pitcher.id, 16]]) },
+    false,
+    false,
+  );
+  expect(established.club.startingPitcher.pitcherBattingFamiliarity).toBeCloseTo(0.55);
+});
 
 it('fits eight non-DH slots and rejects missing trained coverage', () => {
   const lineup = away.lineup.filter(({ position }) => position !== 'DH');

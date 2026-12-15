@@ -23,6 +23,37 @@ import { postgameReviewWrites } from './postgame.ts';
 import { freezeGame } from './freeze-game.ts';
 import { readPark } from '#server/cities/parks/repository';
 
+it('freezes v17 pitch selection for new games and preserves explicit v16 inputs', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 24, preset: 'short' });
+  db.exec("UPDATE seasons SET tuning_profile='standard-v16'");
+  const season = readSeason(db)!;
+  const game = db
+    .prepare(
+      'SELECT id,slate,away_team_id AS away,home_team_id AS home FROM scheduled_games ORDER BY slate,slot LIMIT 1',
+    )
+    .get()!;
+  const fixture = {
+    id: String(game.id),
+    seasonId: season.id,
+    awaySeasonId: null,
+    homeId: String(game.home),
+    awayId: String(game.away),
+    scheduledAt: null,
+    phase: 'regular' as const,
+  };
+  const seasons = new Map([[season.id, season]]);
+  const current = freezeGame(db, seasons, fixture, Number(game.slate));
+  const previous = freezeGame(db, seasons, fixture, Number(game.slate), 'standard-v16');
+  expect(current.tuningProfile).toBe('standard-v17');
+  expect(current.tuning.v3?.pitchSelection?.version).toBe(1);
+  expect(previous.tuningProfile).toBe('standard-v16');
+  expect(previous.tuning.v3?.pitchSelection).toBeUndefined();
+  expect(
+    createPlayback(JSON.parse(JSON.stringify(previous)) as FrozenGame).snapshot(),
+  ).toMatchObject({ status: 'playing' });
+});
+
 it('freezes starter-bid protection when manager quirks are disabled', () => {
   using db = openLeagueDatabase();
   initializeLeague(db, { seed: 24, preset: 'short' });
@@ -51,6 +82,65 @@ it('freezes starter-bid protection when manager quirks are disabled', () => {
   expect(frozen.fixture.home.managerAbsent).not.toBe(true);
   expect(frozen.fixture.home.managerQuirks).toBeUndefined();
   expect(frozen.fixture.home.managerQuirkTuning?.starterProtection).toBeDefined();
+});
+
+it('freezes home-season Moon rules for an interleague game and preserves them in playback', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 24, preset: 'short' });
+  initializeLeague(db, { seed: 25, preset: 'short', league: 'coastal' });
+  const homeSeason = readSeason(db, 'continental')!;
+  const awaySeason = readSeason(db, 'coastal')!;
+  const homeRules = {
+    ...JSON.parse(homeSeason.rules),
+    regulationInnings: 7,
+    mercyRule: { runsAhead: 10, afterInning: 5, postseason: false },
+  };
+  const awayRules = { ...JSON.parse(awaySeason.rules), regulationInnings: 9 };
+  db.prepare("UPDATE leagues SET classification='moon' WHERE id='continental'").run();
+  db.prepare("UPDATE seasons SET classification='moon',rules=? WHERE id=?").run(
+    JSON.stringify(homeRules),
+    homeSeason.id,
+  );
+  db.prepare('UPDATE seasons SET rules=? WHERE id=?').run(JSON.stringify(awayRules), awaySeason.id);
+  const awayId = String(
+    db
+      .prepare('SELECT team_id FROM season_clubs WHERE season_id=? ORDER BY team_id LIMIT 1')
+      .get(awaySeason.id)!.team_id,
+  );
+  const scheduled = db
+    .prepare(
+      `SELECT id,slate,phase,home_team_id AS home FROM scheduled_games
+       WHERE season_id=? ORDER BY slate,slot LIMIT 1`,
+    )
+    .get(homeSeason.id)!;
+  db.prepare('UPDATE scheduled_games SET away_team_id=?,away_season_id=? WHERE id=?').run(
+    awayId,
+    awaySeason.id,
+    scheduled.id,
+  );
+  const frozen = freezeGame(
+    db,
+    new Map([
+      [homeSeason.id, readSeason(db, 'continental')!],
+      [awaySeason.id, readSeason(db, 'coastal')!],
+    ]),
+    {
+      id: String(scheduled.id),
+      seasonId: homeSeason.id,
+      awaySeasonId: awaySeason.id,
+      homeId: String(scheduled.home),
+      awayId,
+      scheduledAt: null,
+      phase: String(scheduled.phase) as 'regular' | 'postseason',
+    },
+    Number(scheduled.slate),
+  );
+  expect(frozen.fixture.rules).toMatchObject({
+    regulationInnings: 7,
+    mercyRule: homeRules.mercyRule,
+  });
+  const replay = createPlayback(JSON.parse(JSON.stringify(frozen)) as FrozenGame).snapshot();
+  expect(replay.rules).toMatchObject(frozen.fixture.rules);
 });
 
 it('freezes the scheduled home park identity, dimensions, quirks, and policy', () => {

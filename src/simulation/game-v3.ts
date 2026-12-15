@@ -33,8 +33,10 @@ import { createShakenTracker, shakenTuning } from '#simulation/differentiation/c
 import { randomFor } from '#helpers/generation/selection';
 import type { ExhibitionFixture } from '#models/exhibition';
 import type {
+  AutomaticOutEvent,
   BattingSide,
   Count,
+  GameAutomaticOutEvent,
   GameForfeit,
   GameEjectionEvent,
   GameManagerEjectionEvent,
@@ -43,9 +45,11 @@ import type {
   IncidentDetail,
   GameResult,
   GameSubstitution,
+  Pitch,
   PitchEvent,
   PlateAppearanceEvent,
   RunnerPlayEvent,
+  RunnerRemoval,
   SubstitutionEvent,
 } from '#models/game-result';
 import {
@@ -63,7 +67,17 @@ import {
 import { resolveForceRace } from '#simulation/decisions/defense/force-race';
 import { advancedFielding } from '#simulation/decisions/defense/fielding';
 import { matchupEffects } from '#simulation/decisions/pitch-contact/matchup';
-import { selectPitch, type PitchingMatchup } from '#simulation/decisions/pitch-contact/pitching';
+import {
+  emergencyLob,
+  selectPitch,
+  type PitchingMatchup,
+} from '#simulation/decisions/pitch-contact/pitching';
+import { pitchTypes } from '#models/pitch-types';
+import {
+  selectPlannedPitch,
+  type PitchIntent,
+} from '#simulation/decisions/pitch-contact/pitch-plan';
+import { plannedResponse } from '#simulation/decisions/pitch-contact/pitch-response';
 import {
   battingHand,
   executePitch,
@@ -84,11 +98,13 @@ import type { V3Tuning } from '#simulation/models/v3-tuning';
 import { advanceCount } from '#simulation/rules/count';
 import { intentionalWalkDecision } from '#simulation/decisions/managers/intentional-walk/intentional-walk';
 import {
+  applyAutomaticOut,
   applyPlay,
   applyRunnerPlay,
   openingState,
   type GameState,
 } from '#simulation/rules/game-flow';
+import { batterAt, fielderAt } from '#simulation/rules/assignments';
 import { runnerMoves, type ResolvedPlay } from '#simulation/rules/play-resolution';
 import { fieldingBoxScore } from '#simulation/scoring/fielding-scorecard';
 import { createScorecard, type ScorerVersion } from '#simulation/scoring/score-game';
@@ -100,14 +116,48 @@ import {
 import { regulationReached } from '#simulation/rules/substitutions/emergency-lineup';
 import { createInjuryLog } from '#simulation/decisions/injuries';
 import type { InjuryTuning } from '#simulation/models/injury-tuning';
+import { assertLineupRuleCompatibility } from '#models/league/playing-rules';
 
 export interface GameOptions {
+  readonly onPitchDecision?: (observation: PitchDecisionObservation) => void;
   readonly injuredPitcher?: (input: {
     side: BattingSide;
     pitcherId: string;
     inning: number;
     sequence: number;
   }) => boolean;
+}
+
+export interface PitchDecisionObservation {
+  readonly target: Pitch;
+  readonly intent: PitchIntent;
+  readonly pitch: PitchEvent;
+  readonly batter: import('#models/exhibition').LineupPlayer;
+  readonly previous?: PitchEvent;
+  readonly policy?: V3Tuning['pitchSelection'];
+}
+
+interface PreviousPitch {
+  readonly batterId: string;
+  readonly pitch: PitchEvent;
+}
+
+function observePitch(
+  options: GameOptions,
+  pitch: Pick<ReturnType<typeof playPitch>, 'target' | 'intent' | 'batter'>,
+  recorded: PitchEvent,
+  previous?: PreviousPitch,
+  policy?: V3Tuning['pitchSelection'],
+): PreviousPitch | undefined {
+  options.onPitchDecision?.({
+    target: pitch.target,
+    intent: pitch.intent,
+    pitch: recorded,
+    batter: pitch.batter,
+    previous: previous?.batterId === pitch.batter.id ? previous.pitch : undefined,
+    policy,
+  });
+  return recorded.intentional ? undefined : { batterId: pitch.batter.id, pitch: recorded };
 }
 
 function utilityEnabled(fixture: ExhibitionFixture, tuning: V3Tuning): boolean {
@@ -149,6 +199,7 @@ export function* playGameV3(
     intentionalWalk?: boolean;
   } = {},
 ): Generator<GameFrame, GameTermination | void> {
+  assertLineupRuleCompatibility(fixture.rules);
   const { advanced, v3 } = requiredV3Tuning(tuning);
   fixture = activateUtilityFixture(fixture, utilityEnabled(fixture, v3));
   const scoreTuning = { ...tuning, advanced, v3 };
@@ -169,6 +220,7 @@ export function* playGameV3(
   requireEjectionSubstitutions(fixture, v3, clubs);
   const injuries = gameInjuries(fixture.seed, clubs, emergency, tuning.injuries);
   const plays: PlateAppearanceEvent[] = [];
+  const automaticOuts: AutomaticOutEvent[] = [];
   const runnerPlays: RunnerPlayEvent[] = [];
   const incidents: IncidentDetail[] = [];
   let disengagement = { count: 0 };
@@ -177,6 +229,7 @@ export function* playGameV3(
   const ejections: GameEjectionEvent[] = [];
   const managerEjections: GameManagerEjectionEvent[] = [];
   let pitches: PitchEvent[] = [];
+  let previousPitch: PreviousPitch | undefined;
   let count = emptyCount;
   let state = openingState;
   let intentionalWalk: boolean | undefined;
@@ -209,6 +262,7 @@ export function* playGameV3(
         scorecard,
         fixture,
         plays,
+        automaticOuts,
         runnerPlays,
         substitutionLog,
         injuries,
@@ -216,6 +270,36 @@ export function* playGameV3(
         managerEjections,
         losingSide,
       });
+    }
+    if (!batterAt(lineup[state.batting], state.nextBatter[state.batting])) {
+      const automatic = automaticOutFrame({
+        sequence,
+        state,
+        lineup,
+        setup,
+        appearances: plays.length,
+        automaticOuts,
+        substitutionLog,
+        scorecard,
+        fieldingBox,
+        clubs,
+        plays,
+        runnerPlays,
+        injuries,
+        features,
+        incidents,
+        ejections,
+        managerEjections,
+      });
+      state = automatic.state;
+      count = emptyCount;
+      pitches = [];
+      preparedAppearance = false;
+      intentionalWalk = undefined;
+      disengagement = { count: 0 };
+      yield automatic.frame;
+      if (automatic.finished) return;
+      continue;
     }
     intentionalWalk = resolveIntentionalWalk(
       intentionalWalk,
@@ -242,6 +326,7 @@ export function* playGameV3(
       emergency,
       intentional: intentionalWalk,
       shaken: shaken.magnitude(lineup[side].startingPitcher.id),
+      previousPitch,
     });
     const directIncident = unwaivedIncidentTuning(incidentTuning, preview);
     const direct = directIncidentFrame({
@@ -262,6 +347,7 @@ export function* playGameV3(
       incidents,
       substitutionLog,
       appearances: plays.length,
+      automaticOuts,
       shaken,
       clubs,
       plays,
@@ -277,6 +363,7 @@ export function* playGameV3(
       count = direct.count;
       intentionalWalk = direct.intentionalWalk;
       pitches = direct.pitches;
+      if (!pitches.length) previousPitch = undefined;
       yield direct.frame;
       if (direct.finished) return;
       continue;
@@ -295,10 +382,12 @@ export function* playGameV3(
         emergency,
         fixture,
         shaken.magnitude(lineup[side].startingPitcher.id),
+        previousPitch,
       ),
     );
     const pitch = prepareIntentionalPitch(chosen, count, intentionalWalk);
     const recorded = recordedPitchEvent(pitch, setup, plays.length, substitutionLog);
+    previousPitch = observePitch(features, pitch, recorded.pitch, previousPitch, v3.pitchSelection);
     const eventWithDefense = withStrikeoutCredit(recorded, state, clubs);
     const previous = state;
     pitches.push(eventWithDefense.pitch);
@@ -364,6 +453,7 @@ export function* playGameV3(
     );
     if (appearanceFinished(event, halfEnded)) {
       pitches = [];
+      previousPitch = undefined;
       preparedAppearance = false;
       intentionalWalk = undefined;
       disengagement = { count: 0 };
@@ -393,12 +483,109 @@ export function* playGameV3(
         optionalIncidents(features, incidents),
         ejections,
         managerEjections,
+        automaticOuts,
       );
       return;
     }
     yield frame;
   }
   throw new Error(`The game did not finish within ${pitchLimit} pitches.`);
+}
+
+function automaticOutFrame({
+  sequence,
+  state: before,
+  lineup,
+  setup,
+  appearances,
+  automaticOuts,
+  substitutionLog,
+  scorecard,
+  fieldingBox,
+  clubs,
+  plays,
+  runnerPlays,
+  injuries,
+  features,
+  incidents,
+  ejections,
+  managerEjections,
+}: {
+  sequence: number;
+  state: GameState;
+  lineup: ExhibitionFixture;
+  setup: ReturnType<typeof gameAlignment>['setup'];
+  appearances: number;
+  automaticOuts: AutomaticOutEvent[];
+  substitutionLog: SubstitutionEvent[];
+  scorecard: ReturnType<typeof createScorecard>;
+  fieldingBox: ReturnType<typeof fieldingBoxScore>;
+  clubs: ReturnType<typeof createActiveClubs> | undefined;
+  plays: PlateAppearanceEvent[];
+  runnerPlays: RunnerPlayEvent[];
+  injuries: ReturnType<typeof gameInjuries>;
+  features: GameOptions & {
+    emergency?: boolean;
+    fielding?: boolean;
+    incidents?: boolean;
+    intentionalWalk?: boolean;
+  };
+  incidents: IncidentDetail[];
+  ejections: GameEjectionEvent[];
+  managerEjections: GameManagerEjectionEvent[];
+}) {
+  const { batting, inning, bases } = before;
+  const pitcherId = lineup[opposite(batting)].startingPitcher.id;
+  const automaticOut: AutomaticOutEvent = {
+    sequence,
+    inning,
+    batting,
+    slot: before.nextBatter[batting],
+    pitcherId,
+    afterPlateAppearances: appearances,
+  };
+  const event: GameAutomaticOutEvent = {
+    type: 'automaticOut',
+    ...automaticOut,
+    fielders: activeFielders(lineup[opposite(batting)]),
+    ...(setup?.changes.length ? { substitutions: setup.changes } : {}),
+    ...(setup?.runnerRemovals.length ? { runnerRemovals: setup.runnerRemovals } : {}),
+  };
+  if (setup?.changes.length)
+    substitutionLog.push({
+      sequence,
+      inning,
+      batting,
+      changes: setup.changes,
+      afterPlateAppearances: appearances,
+    });
+  automaticOuts.push(automaticOut);
+  scorecard.recordAutomaticOut(batting, inning, bases, pitcherId);
+  const state = applyAutomaticOut(before, lineup).state;
+  if (endedHalf(before, state)) {
+    scorecard.finishHalf({ batting, inning, bases });
+    clubs?.completeHalf(opposite(batting));
+  }
+  const playFrame = {
+    event,
+    position: framePosition(state, emptyCount, lineup, Boolean(clubs)),
+    lineScore: scorecard.lineScore(),
+    boxScore: fieldingBox(scorecard.boxScore(), event),
+  };
+  const frame = state.final
+    ? finalFrame(
+        playFrame,
+        plays,
+        runnerPlays,
+        injuries.summary(),
+        optionalSubstitutions(clubs, substitutionLog),
+        optionalIncidents(features, incidents),
+        ejections,
+        managerEjections,
+        automaticOuts,
+      )
+    : playFrame;
+  return { state, frame, finished: state.final };
 }
 
 function directIncidentFrame({
@@ -419,6 +606,7 @@ function directIncidentFrame({
   incidents,
   substitutionLog,
   appearances,
+  automaticOuts,
   shaken,
   clubs,
   plays,
@@ -444,6 +632,7 @@ function directIncidentFrame({
   incidents: IncidentDetail[];
   substitutionLog: SubstitutionEvent[];
   appearances: number;
+  automaticOuts: AutomaticOutEvent[];
   shaken: ReturnType<typeof createShakenTracker>;
   clubs: ReturnType<typeof createActiveClubs> | undefined;
   plays: PlateAppearanceEvent[];
@@ -541,6 +730,7 @@ function directIncidentFrame({
           incidents,
           ejections,
           managerEjections,
+          automaticOuts,
         )
       : frame,
     finished,
@@ -706,6 +896,7 @@ function previewDelayedBalk(input: {
   emergency: boolean;
   intentional: boolean;
   shaken?: number;
+  previousPitch?: PreviousPitch;
 }) {
   const { incidentTuning: tuning, fixture, lineup, state, side, sequence } = input;
   if (!tuning?.delayedBalkChance || !state.bases.some(Boolean)) return undefined;
@@ -724,6 +915,7 @@ function previewDelayedBalk(input: {
     input.emergency,
     fixture,
     input.shaken,
+    input.previousPitch,
   );
   const pitch = prepareIntentionalPitch(generated, input.count, input.intentional);
   const played = previewBalkPlay(pitch, state, lineup, tuning);
@@ -981,6 +1173,7 @@ function createInGameForfeit({
   scorecard,
   fixture,
   plays,
+  automaticOuts,
   runnerPlays,
   substitutionLog,
   injuries,
@@ -996,6 +1189,7 @@ function createInGameForfeit({
   scorecard: ReturnType<typeof createScorecard>;
   fixture: ExhibitionFixture;
   plays: PlateAppearanceEvent[];
+  automaticOuts: AutomaticOutEvent[];
   runnerPlays: RunnerPlayEvent[];
   substitutionLog: SubstitutionEvent[];
   injuries: ReturnType<typeof gameInjuries>;
@@ -1022,6 +1216,7 @@ function createInGameForfeit({
       ...box,
       forfeit,
       plays,
+      ...(automaticOuts.length && { automaticOuts }),
       runnerPlays,
       substitutions: substitutionLog,
       ...injuries.summary(),
@@ -1039,7 +1234,12 @@ function prepareIncident(input: {
   tuning: NonNullable<V3Tuning['incidents']>;
   seed: number;
   sequence: number;
-  setup: { changes: readonly GameSubstitution[] } | undefined;
+  setup:
+    | {
+        changes: readonly GameSubstitution[];
+        runnerRemovals?: readonly RunnerRemoval[];
+      }
+    | undefined;
   scorecard: ReturnType<typeof createScorecard>;
   incidents: IncidentDetail[];
   substitutionLog: SubstitutionEvent[];
@@ -1076,11 +1276,12 @@ function prepareIncident(input: {
     sequence,
     inning: state.inning,
     batting: state.batting,
-    batterId: lineup[state.batting].lineup[state.nextBatter[state.batting]].id,
+    batterId: batterAt(lineup[state.batting], state.nextBatter[state.batting])!.id,
     pitcherId: detail.pitcherId,
     fielders: activeFielders(lineup[side]),
     incident: settled.credited,
     ...(setup?.changes.length ? { substitutions: setup.changes } : {}),
+    ...(setup?.runnerRemovals?.length ? { runnerRemovals: setup.runnerRemovals } : {}),
   };
   if (setup?.changes.length)
     substitutionLog.push({
@@ -1232,13 +1433,19 @@ function gameAlignment(
         sequence,
       }),
     );
-  const setup = clubs.prepare(state, betweenBatters, injured, count);
+  const prepared = clubs.prepare(state, betweenBatters, injured, count);
+  const setup = { ...prepared, runnerRemovals: clubs.takeRunnerRemovals() };
   return { setup, lineup: clubs.fixture() };
 }
 
 function recordedPitchEvent(
   { event, defense }: ReturnType<typeof playPitch>,
-  setup: { changes: readonly GameSubstitution[] } | undefined,
+  setup:
+    | {
+        changes: readonly GameSubstitution[];
+        runnerRemovals?: readonly RunnerRemoval[];
+      }
+    | undefined,
   afterPlateAppearances: number,
   log: SubstitutionEvent[],
 ): GamePitchEvent {
@@ -1248,6 +1455,7 @@ function recordedPitchEvent(
     ...event,
     pitcherId: defense.startingPitcher.id,
     fielders: activeFielders(defense),
+    ...(setup.runnerRemovals?.length ? { runnerRemovals: setup.runnerRemovals } : {}),
   };
   if (!changes.length) return defended;
   const { sequence, inning, batting } = event;
@@ -1276,12 +1484,14 @@ function finalFrame(
   incidents?: IncidentDetail[],
   ejections?: GameEjectionEvent[],
   managerEjections?: GameManagerEjectionEvent[],
+  automaticOuts?: AutomaticOutEvent[],
 ): GameFrame {
   return {
     ...frame,
     result: {
       ...frame.boxScore,
       plays,
+      ...(automaticOuts?.length && { automaticOuts }),
       runnerPlays,
       ...(incidents && { incidents }),
       ...(substitutions && { substitutions }),
@@ -1578,7 +1788,7 @@ function settleLooseDuringCount(
     inning: state.inning,
     batting: state.batting,
     pitcherId: defense.startingPitcher.id,
-    catcherId: defense.lineup.find(({ position }) => position === 'C')?.id,
+    catcherId: fielderAt(defense, 'C')?.id,
     actions: movement.actions,
     defense: movement.defense,
   };
@@ -1763,7 +1973,7 @@ function settleUncaughtThird(
     inning: state.inning,
     batting: state.batting,
     pitcherId: pitch.defense.startingPitcher.id,
-    catcherId: pitch.defense.lineup.find(({ position }) => position === 'C')?.id,
+    catcherId: fielderAt(pitch.defense, 'C')?.id,
     batterId: event.batterId,
     batterReached: safe,
     ...(charge && { charge }),
@@ -1810,7 +2020,7 @@ function applyLooseMovement(
     inning: state.inning,
     batting: state.batting,
     pitcherId: defense.startingPitcher.id,
-    catcherId: defense.lineup.find(({ position }) => position === 'C')?.id,
+    catcherId: fielderAt(defense, 'C')?.id,
     actions: movement.actions,
     defense: movement.defense,
   };
@@ -1936,6 +2146,86 @@ function tripleDecision<T>(decision: T, triple: boolean) {
   return triple ? { ...decision, advancement: { ground: 'triplePlay' as const } } : decision;
 }
 
+function executePlannedPitch(input: {
+  available: Parameters<typeof selectPitch>[0];
+  count: Count;
+  batter: PitchDecisionObservation['batter'];
+  hand: ReturnType<typeof battingHand>;
+  pitcher: ReturnType<typeof pitchContext>['pitcher'];
+  tuning: Parameters<typeof selectPitch>[2];
+  v3: V3Tuning;
+  quirks: ReturnType<typeof pitchQuirkEffects>;
+  velocity: number;
+  scatter: number;
+  draw: (stage: string) => ReturnType<typeof randomFor>;
+}) {
+  const { available, count, batter, hand, pitcher, tuning, v3, quirks, draw } = input;
+  const plan = v3.pitchSelection
+    ? selectPlannedPitch(
+        available,
+        { count, batter, battingHand: hand, throwingHand: pitcher.throws },
+        tuning,
+        v3.pitchSelection,
+        draw('pitch-target'),
+      )
+    : undefined;
+  const target = plan?.target ?? selectPitch(available, count, tuning, draw('pitch-target'));
+  const executed = executePitch(
+    emergencyLob(
+      { ...target, velocity: quirks.velocity(target.velocity + input.velocity) },
+      pitcher,
+      v3.pitchSelection?.emergencyLobMaxMph,
+    ),
+    hand,
+    pitcher.pitchingProfile,
+    v3,
+    draw('pitch-execution'),
+    input.scatter * (v3.pitchSelection?.commandScale ?? 1),
+    v3.pitchSelection?.insideMissOddsScale ?? 1,
+  );
+  const intent =
+    plan?.intent ?? (Math.max(Math.abs(target.x), Math.abs(target.y)) <= 1 ? 'zone' : 'chase');
+  return { target, executed, intent };
+}
+
+function resolvePitchResponse(input: {
+  executed: Pitch;
+  count: Count;
+  batter: PitchDecisionObservation['batter'];
+  matchup: ReturnType<typeof applyPitchMatchup>;
+  v3: V3Tuning;
+  hand: ReturnType<typeof battingHand>;
+  previous?: PreviousPitch;
+  bunt: boolean;
+  random: ReturnType<typeof randomFor>;
+  effects: ReturnType<typeof pitchQuirkEffects>['battingEffects'];
+}) {
+  const { executed, count, batter, matchup, v3, hand, previous, bunt, random, effects } = input;
+  const response = v3.pitchSelection
+    ? plannedResponse(
+        executed,
+        batter,
+        matchup.batting,
+        matchup.contactAdjustment,
+        v3.pitchSelection,
+        previous?.batterId === batter.id ? previous.pitch : undefined,
+      )
+    : undefined;
+  const outcome = respondV3(
+    executed,
+    count,
+    batter,
+    response?.contact ?? matchup.contactAdjustment,
+    bunt,
+    response?.batting ?? matchup.batting,
+    v3,
+    random,
+    effects,
+    v3.pitchSelection ? hand : undefined,
+  );
+  return { outcome, power: response?.power ?? 0 };
+}
+
 function playPitch(
   fixture: ExhibitionFixture,
   repertoire: PitchingMatchup[BattingSide],
@@ -1948,6 +2238,7 @@ function playPitch(
   emergency = false,
   opening?: ExhibitionFixture,
   shaken?: number,
+  previousPitch?: PreviousPitch,
 ) {
   const { batting, inning } = state;
   const draw = (stage: string) => randomFor(fixture.seed, `${sequence}/${stage}`);
@@ -1984,23 +2275,21 @@ function playPitch(
         zoneRate: Math.min(1, tuning.pitching.zoneRate + profile.zoneRateBoost),
       }
     : tuning.pitching;
-  const target = selectPitch(
-    context.repertoire(clubs?.repertoire(fieldingSide) ?? repertoire, pitching),
+  const available = context.repertoire(clubs?.repertoire(fieldingSide) ?? repertoire, pitching);
+  const pitchTuning = modifierPitching(context.pitching(pitching), gameEffects);
+  const { target, executed, intent } = executePlannedPitch({
+    available,
     count,
-    modifierPitching(context.pitching(pitching), gameEffects),
-    draw('pitch-target'),
-  );
-  const executed = executePitch(
-    {
-      ...target,
-      velocity: quirks.velocity(target.velocity + context.velocity),
-    },
+    batter,
     hand,
-    pitcher.pitchingProfile,
-    tuning.v3,
-    draw('pitch-execution'),
-    clubs?.scatter(fieldingSide),
-  );
+    pitcher,
+    tuning: pitchTuning,
+    v3: tuning.v3,
+    quirks,
+    velocity: context.velocity,
+    scatter: clubs?.scatter(fieldingSide) ?? 1,
+    draw,
+  });
   const bunt =
     !offense.managerAbsent &&
     willBunt(
@@ -2020,17 +2309,18 @@ function playPitch(
     effects.contactAdjustment,
     tuning.v3.pitchMatchup,
   );
-  const outcome = respondV3(
+  const { outcome, power } = resolvePitchResponse({
     executed,
     count,
     batter,
-    matchup.contactAdjustment,
+    matchup,
+    v3: tuning.v3,
+    hand,
+    previous: previousPitch,
     bunt,
-    matchup.batting,
-    tuning.v3,
-    draw('batting'),
-    quirks.battingEffects,
-  );
+    random: draw('batting'),
+    effects: quirks.battingEffects,
+  });
   const event: GamePitchEvent = {
     sequence,
     batting,
@@ -2048,13 +2338,21 @@ function playPitch(
       : 0;
   return {
     event,
+    target,
+    intent,
     next: advanceCount(count, outcome),
     parkContext: fixture.parkContext,
     offense,
     defense,
     batter,
     hand,
-    effects,
+    effects: {
+      ...effects,
+      power: effects.power + power,
+      groundBall:
+        effects.groundBall +
+        (tuning.v3.pitchSelection ? (pitchTypes[executed.kind].groundBall ?? 0) : 0),
+    },
     bunt,
     draw,
     contactTuning,

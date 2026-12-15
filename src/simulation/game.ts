@@ -34,6 +34,7 @@ import {
   type GameTermination,
 } from '#simulation/models/game-frame';
 import { playGameV3, type GameOptions } from './game-v3.ts';
+import { batterAt } from '#simulation/rules/assignments';
 
 const contactSeedOffset = 1;
 
@@ -155,7 +156,8 @@ function* playLegacyGame(
 
   for (let sequence = 1; sequence <= pitchLimit; sequence++) {
     const { batting, inning, bases, nextBatter } = state;
-    const batter = fixture[batting].lineup[nextBatter[batting]];
+    const batter = batterAt(fixture[batting], nextBatter[batting]);
+    if (!batter) throw new Error('Legacy games cannot use a vacant batting slot.');
     const batterId = batter.id;
     const pitcherSide = batting === 'away' ? 'home' : 'away';
     const effects = matchupEffects(

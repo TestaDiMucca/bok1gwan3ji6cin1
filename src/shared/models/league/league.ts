@@ -7,6 +7,7 @@ import type { BattingSide, TeamLineScore } from '#models/game-result';
 import type { LineupPlayer, Player, Position, ThrowingHand } from '#models/exhibition';
 import type { BatterProfile, PitcherProfile, PitchRepertoire } from '#models/player-profile';
 import type { RosterMoveMetadata, TemporaryEvent } from '#models/temporary-event';
+import type { MercyRule } from './playing-rules.ts';
 
 export type SeasonPreset = 'full' | 'short' | 'quarter';
 export const leaguePresets = ['continental', 'coastal'] as const;
@@ -50,6 +51,9 @@ export interface LeagueRules {
   readonly disengagementLimit?: 2;
   readonly emergencyPitchingMargin?: number;
   readonly regulationInnings: number;
+  readonly mercyRule?: MercyRule;
+  readonly generalDesignatedHitter?: boolean;
+  readonly continuousBattingOrder?: boolean;
   readonly designatedHitter: boolean;
   readonly regularSeasonAutomaticRunner: boolean;
   readonly postseasonAutomaticRunner: boolean;

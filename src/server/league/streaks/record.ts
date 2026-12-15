@@ -212,6 +212,7 @@ function pitchingEvidence(events: readonly GameEvent[], complete: boolean, input
         incident,
         runnerPlay,
         runnerPlays,
+        runnerRemovals,
       } = event;
       return [
         {
@@ -240,6 +241,7 @@ function pitchingEvidence(events: readonly GameEvent[], complete: boolean, input
           },
           runnerPlay: runnerPlay && runnerEvidence(runnerPlay),
           runnerPlays: runnerPlays?.map(runnerEvidence),
+          runnerRemovals,
         },
       ];
     }),
@@ -249,10 +251,12 @@ function pitchingEvidence(events: readonly GameEvent[], complete: boolean, input
 function hasPitchingAction(event: GameEvent): boolean {
   return Boolean(
     event.play ||
+    event.type === 'automaticOut' ||
     event.incident ||
     event.runnerPlay ||
     event.runnerPlays?.length ||
-    event.substitutions?.length,
+    event.substitutions?.length ||
+    event.runnerRemovals?.length,
   );
 }
 

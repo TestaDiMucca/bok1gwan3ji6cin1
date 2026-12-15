@@ -28,6 +28,7 @@ import {
   plateAppearanceCredits,
   type PlateAppearanceScoringContext,
 } from './plate-appearance-credits.ts';
+import { battingOrder } from '#simulation/rules/assignments';
 
 export type { PlateAppearanceScoringContext } from './plate-appearance-credits.ts';
 export type { PitcherEntryContext } from '#simulation/scoring/pitching/pitching-appearances';
@@ -41,21 +42,20 @@ function battingDetails() {
   return { doubles: 0, triples: 0, homeRuns: 0, totalBases: 0 };
 }
 
-function startingOrder({ lineup }: ExhibitionTeam) {
-  return lineup.map(({ id, position }, slot) => ({
-    playerId: id,
-    slot,
-    roles: [position] as BattingRole[],
-  }));
+function startingOrder(team: ExhibitionTeam) {
+  return battingOrder(team).flatMap((player, slot) =>
+    player ? [{ playerId: player.id, slot, roles: [player.position] as BattingRole[] }] : [],
+  );
 }
 
 function teamScore(team: ExhibitionTeam, innings: number) {
+  const batters = battingOrder(team).flatMap((player) => (player ? [player] : []));
   return {
     ...emptyLine(innings),
     fairContacts: 0,
     groundBalls: 0,
-    batting: new Map(team.lineup.map(({ id }) => [id, battingLine(id)])),
-    battingDetails: new Map(team.lineup.map(({ id }) => [id, battingDetails()])),
+    batting: new Map(batters.map(({ id }) => [id, battingLine(id)])),
+    battingDetails: new Map(batters.map(({ id }) => [id, battingDetails()])),
     pitching: emptyPitching(),
     pitchingDetails: emptyPitchingDetails(),
   };
@@ -122,6 +122,20 @@ export function createScorecard(fixture: ExhibitionFixture, version: ScorerVersi
     appearances?.recordRunner(play, pitcherId);
   }
 
+  function recordAutomaticOut(
+    batting: BattingSide,
+    inning: number,
+    bases: import('#models/game-result').GamePosition['bases'],
+    pitcherId?: string,
+  ) {
+    ensureInning(inning);
+    const fielding = batting === 'away' ? 'home' : 'away';
+    teams[batting].innings[inning - 1] ??= 0;
+    teams[fielding].pitching.outs++;
+    appearances?.recordAutomaticOut(batting, inning, bases, pitcherId);
+    enhanced?.recordAutomaticOut({ batting, inning }, bases);
+  }
+
   function recordIncident(
     incident: IncidentDetail,
     basesBefore: import('#models/game-result').GamePosition['bases'],
@@ -177,6 +191,11 @@ export function createScorecard(fixture: ExhibitionFixture, version: ScorerVersi
     appearances.replaceRunner(side, outgoing, incoming);
   }
 
+  function removeRunner(side: BattingSide, runnerId: string) {
+    enhanced?.removeRunner(runnerId);
+    appearances?.removeRunner(side, runnerId);
+  }
+
   function finishHalf(half: HalfScoringContext) {
     enhanced?.finishHalf(half);
   }
@@ -228,10 +247,12 @@ export function createScorecard(fixture: ExhibitionFixture, version: ScorerVersi
     recordPitch,
     record,
     recordRunnerPlay,
+    recordAutomaticOut,
     recordIncident,
     enterBatter,
     enterPitcher,
     replaceRunner,
+    removeRunner,
     finishHalf,
     lineScore,
     boxScore,

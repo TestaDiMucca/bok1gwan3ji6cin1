@@ -28,7 +28,14 @@ it('initializes class readiness through roster storage without altering raw prof
       "INSERT INTO divisions VALUES('d','l','D',1); INSERT INTO teams(id,division_id,ordinal,name,location,abbreviation,style) VALUES('stable','d',1,'T','C','TT','balanced')",
     );
     insertRosterPlayers(db, 'stable', roster.lineup, roster.rotation, roster.bench, roster.bullpen);
-    snapshots.push(db.prepare('SELECT id,player FROM players ORDER BY id').all());
+    snapshots.push(
+      db
+        .prepare(
+          `SELECT id,player FROM players WHERE id IN
+        (SELECT player_id FROM player_memberships WHERE team_id='stable') ORDER BY id`,
+        )
+        .all(),
+    );
     const state = readReadiness(db, roster.lineup[0].id)!;
     expect(state.readiness).toBe({ sun: 0, earth: -0.2, moon: -0.4 }[classification]);
     expect(state.peak).toBe(state.readiness);

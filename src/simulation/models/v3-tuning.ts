@@ -29,6 +29,7 @@ export interface IncidentTuning {
 }
 
 export interface V3Tuning {
+  readonly pitchSelection?: import('./pitch-selection-tuning.ts').PitchSelectionTuning;
   readonly hothead?: import('#simulation/differentiation/hothead').HotheadTuning;
   readonly composure?: import('#simulation/differentiation/composure').ComposureTuning;
   readonly intentionalWalk?: {

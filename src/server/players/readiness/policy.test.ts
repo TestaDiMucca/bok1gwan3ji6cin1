@@ -131,6 +131,31 @@ it('projects omitted pitcher batting skills and credits old scorer pitching and 
   expect(actualExposures(result, fixture).get('arm')).toBe(1 / 3);
 });
 
+it('credits automatic outs to the defending pitcher without defensive exposure', () => {
+  const pitcher = { id: 'arm', name: 'Arm', pitchingProfile: { command: 0 } };
+  const fixture = {
+    away: { startingPitcher: { id: 'away-arm' }, lineup: [] },
+    home: { startingPitcher: pitcher, lineup: [{ id: 'fielder', position: 'C' }] },
+  } as unknown as import('#models/exhibition').ExhibitionFixture;
+  const result = {
+    away: { batting: [], pitching: { outs: 0 } },
+    home: { batting: [], pitching: { outs: 1 } },
+    plays: [],
+  } as unknown as GameResult;
+  const event = {
+    type: 'automaticOut',
+    sequence: 1,
+    batting: 'away',
+    inning: 1,
+    slot: 0,
+    pitcherId: 'arm',
+    afterPlateAppearances: 0,
+    fielders: { C: 'fielder' },
+  } as const;
+
+  expect(Object.fromEntries(actualExposures(result, fixture, [event]))).toEqual({ arm: 1 / 9 });
+});
+
 it('credits incident-only runners without counting batter actions or duplicating existing exposure', () => {
   const result = {
     away: {

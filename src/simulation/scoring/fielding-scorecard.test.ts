@@ -95,6 +95,40 @@ describe('fielding scorecard', () => {
     );
   });
 
+  it('credits fielding outs for automatic outs without putouts or assists', () => {
+    const score = createScorecard(exhibitionFixture, 3);
+    const pitcherId = exhibitionFixture.home.startingPitcher.id;
+    score.recordAutomaticOut('away', 1, [null, null, null], pitcherId);
+    const render = fieldingBoxScore(true, { home, away });
+    const box = render(score.boxScore(), {
+      type: 'automaticOut',
+      sequence: 1,
+      inning: 1,
+      batting: 'away',
+      slot: 0,
+      pitcherId,
+      afterPlateAppearances: 0,
+      fielders: home,
+    });
+
+    const defenders = (box.home.fielding ?? []).filter(({ position }) => position !== 'DH');
+    expect(defenders).toHaveLength(9);
+    expect(defenders).toEqual(
+      expect.arrayContaining(
+        Object.entries(home).map(([position, playerId]) =>
+          expect.objectContaining({
+            playerId,
+            position,
+            starts: 1,
+            outs: 1,
+            putouts: 0,
+            assists: 0,
+          }),
+        ),
+      ),
+    );
+  });
+
   it('credits appearances only on defense and separates the same player’s actual positions and innings', () => {
     const score = createFieldingScorecard({ home, away });
     expect(score.lines('home')).toEqual([]);

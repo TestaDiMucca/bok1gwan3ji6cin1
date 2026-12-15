@@ -97,6 +97,12 @@ export function createEarnedRunTracker() {
     );
   }
 
+  function recordAutomaticOut(half: Half) {
+    const inning = inningAt(half);
+    // Keep the reconstructed errorless bases, excluding automatic runners and errors.
+    inning.outs++;
+  }
+
   function replaceRunner(side: BattingSide, outgoing: string, incoming: string) {
     if (current?.batting !== side) return;
     const [first, second, third] = current.bases;
@@ -107,7 +113,23 @@ export function createEarnedRunTracker() {
     current.trips.delete(outgoing);
   }
 
-  return { beginHalf, record, recordRunner, recordIncident, replaceRunner };
+  function removeRunner(runnerId: string) {
+    if (!current) return;
+    const [first, second, third] = current.bases;
+    const remove = (runner: string | null) => (runner === runnerId ? null : runner);
+    current.bases = [remove(first), remove(second), remove(third)];
+    current.trips.delete(runnerId);
+  }
+
+  return {
+    beginHalf,
+    record,
+    recordRunner,
+    recordIncident,
+    recordAutomaticOut,
+    replaceRunner,
+    removeRunner,
+  };
 }
 
 function errorlessPlay(

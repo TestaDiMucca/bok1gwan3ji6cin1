@@ -9,6 +9,7 @@ import {
 } from '#simulation/decisions/pitch-contact/ratings';
 import { orderedPlay, type AdvancedPlayContext } from '#simulation/rules/advanced-plays';
 import type { ResolvedPlay } from '#simulation/rules/play-resolution';
+import { fielderAt } from '#simulation/rules/assignments';
 
 export interface TagUpAttempt {
   readonly from: 1 | 2;
@@ -44,7 +45,7 @@ export function chooseOtherTagUp(
   const runner = offense.lineup.find(({ id }) => id === context.bases[from - 1]);
   const speed = boundedRating(runner?.traits?.speed);
   const risk = boundedRating(runner?.traits?.riskAppetite);
-  const fielder = defense.lineup.find(({ position }) => position === contact.fielder);
+  const fielder = contact.fielder ? fielderAt(defense, contact.fielder) : undefined;
   const arm = boundedRating(fielder?.fieldingProfile?.arm);
   if (
     random() >= shiftProbability(tuning.attempt, 0.014 * risk + 0.008 * speed, tuning.maxAdjustment)

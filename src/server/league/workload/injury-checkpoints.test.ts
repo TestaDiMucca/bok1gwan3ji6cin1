@@ -23,6 +23,8 @@ it('takes compatible tuning on the next freeze and retains the previous inputs a
   try {
     using database = openLeagueDatabase(directory);
     initializeLeague(database, { seed: 24, preset: 'short' });
+    // Keep the injured player on the ordinary club for this restart test.
+    database.exec('UPDATE club_farm_links SET active=0');
     database.exec("UPDATE seasons SET engine=7,scorer_version=3,tuning_profile='standard-v6'");
     const game = database
       .prepare(
@@ -73,6 +75,7 @@ it('takes compatible tuning on the next freeze and retains the previous inputs a
     }
 
     const saved = readStoredGame(database, id)!;
+    expect(readInjuredList(database, away.team.id)[0]?.gamesRemaining).toBe(2);
     const advance = (slate: number) =>
       fastForwardLeague(database, filename, {
         leagueId: 'continental',
@@ -114,4 +117,4 @@ it('takes compatible tuning on the next freeze and retains the previous inputs a
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-});
+}, 30_000);

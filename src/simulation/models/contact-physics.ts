@@ -7,7 +7,7 @@ export interface PitchMatchupTuning {
   readonly velocityContactPerMph: number;
   readonly velocitySwingPerMph: number;
   readonly velocityWindow: number;
-  readonly referenceVelocity: Readonly<Record<PitchKind, number>>;
+  readonly referenceVelocity: Readonly<Partial<Record<PitchKind, number>>>;
 }
 
 export interface ContactPhysicsTuning {

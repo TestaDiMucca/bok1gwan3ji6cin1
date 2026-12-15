@@ -21,6 +21,7 @@ const { values } = parseArgs({
     'no-quirks': { type: 'boolean' },
     'no-quirk-ratings': { type: 'boolean' },
     'traditional-extras': { type: 'boolean' },
+    'pitch-diagnostics': { type: 'boolean' },
   },
 });
 const seeds = (values.seed ?? ['2025', '4117']).map(Number);
@@ -36,6 +37,11 @@ const profiles = [
     'standard-v9',
     currentSeasonEngine.tuningProfile,
     'differentiation-v1',
+  'standard-v16',
+  'standard-v17',
+  'pitch-study-a',
+  'pitch-study-b',
+  'pitch-study-c',
   ]),
 ];
 const requested = values.profile ?? (values.matrix ? ['differentiation-v1'] : undefined);
@@ -82,6 +88,14 @@ async function calibrate(
       preset: values.short ? 'short' : 'full',
       quirkRatings,
     });
+    if (!differentiation.quirks && !quirkRatings) {
+      // Keep the calibration roster and its supporting staff and parks free of quirks.
+      db.exec(`
+        UPDATE players SET player=json_remove(player,'$.quirks','$.quirkGeneration','$.pepTalk');
+        UPDATE managers SET quirks=NULL;
+        UPDATE world_parks SET quirks='[]';
+      `);
+    }
     const season = readSeason(db)!;
     const rules = {
       ...JSON.parse(season.rules),
@@ -101,7 +115,7 @@ async function calibrate(
       now: () => tick++,
       acceleratedBatchSize: 96,
     });
-    const summary = summarizeCalibration(db);
+    const summary = summarizeCalibration(db, values['pitch-diagnostics']);
     if (summary.games !== games)
       throw new Error(`Expected ${games} completed fixtures, found ${summary.games}.`);
     return {

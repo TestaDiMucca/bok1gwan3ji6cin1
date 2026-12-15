@@ -22,6 +22,7 @@ import type {
   PitchRepertoire,
   PlayerTraits,
 } from './player-profile.ts';
+import type { MercyRule } from './league/playing-rules.ts';
 
 export type Position = 'C' | '1B' | '2B' | '3B' | 'SS' | 'LF' | 'CF' | 'RF' | 'DH';
 export type FieldingPosition = Exclude<Position, 'DH'> | 'P';
@@ -149,6 +150,17 @@ export interface ExhibitionTeam extends ClubUniform {
   readonly primaryColor?: string;
   readonly secondaryColor?: string;
   readonly lineup: readonly LineupPlayer[];
+  readonly assignments?: {
+    readonly battingOrder: readonly (string | null)[];
+    readonly fielders: Readonly<Partial<Record<FieldingPosition, string>>>;
+    readonly pitcherSlot?: number;
+    readonly dh?: {
+      readonly slot: number;
+      readonly coveredPosition: FieldingPosition;
+      readonly coveredPlayerId: string;
+    };
+    readonly continuousOrder?: true;
+  };
   readonly openingChanges?: readonly OpeningLineupChange[];
   readonly startingPitcher: GamePitcher;
   readonly available?: {
@@ -172,7 +184,10 @@ export interface ExhibitionFixture {
   readonly park: string;
   readonly rules: {
     readonly regulationInnings: number;
+    readonly mercyRule?: MercyRule;
     readonly designatedHitter: boolean;
+    readonly generalDesignatedHitter?: boolean;
+    readonly continuousBattingOrder?: boolean;
     readonly automaticRunner: boolean;
     readonly emergencyPitchingMargin?: number;
     readonly sharedReserves?: true;

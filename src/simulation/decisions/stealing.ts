@@ -13,6 +13,7 @@ import {
   managerStealAdjustment,
   managerStealAttemptMultiplier,
 } from '#simulation/decisions/managers/personalities/policy';
+import { fielderAt } from '#simulation/rules/assignments';
 
 interface StealIntent {
   readonly runnerId: string;
@@ -61,7 +62,7 @@ function eligibleRunner([first, second, third]: Bases):
 }
 
 function stealDelta(runner: LineupPlayer, defense: ExhibitionTeam) {
-  const catchSkill = catcherRating(defense.lineup.find(({ position }) => position === 'C'));
+  const catchSkill = catcherRating(fielderAt(defense, 'C'));
   const delivery = boundedRating(defense.startingPitcher.pitchingProfile?.delivery);
   const speed = boundedRating(runner.traits?.speed);
   const jump = boundedRating(runner.traits?.reads);

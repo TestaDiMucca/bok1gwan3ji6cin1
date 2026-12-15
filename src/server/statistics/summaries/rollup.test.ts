@@ -311,6 +311,54 @@ it('rolls up complete-game shutouts from an eight-inning box and ignores runs ch
   expect(JSON.parse(String(errorStats.pitching))).toMatchObject({ cg: 1, sho: 0, nh: 1 });
 });
 
+it('uses frozen regulation innings for no-hit rollups without saved play tracking', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 24, preset: 'short' });
+  for (const [index, outs, expected] of [
+    [0, 21, 1],
+    [1, 18, 0],
+  ] as const) {
+    const { id, box, game } = source(db, index);
+    const starter = box.home.pitchingAppearances![0];
+    const home = {
+      ...box.home,
+      pitching: { ...box.home.pitching, outs },
+      pitchingAppearances: [{ ...starter, outs }],
+    };
+    const away = {
+      ...box.away,
+      hits: 0,
+      batting: box.away.batting.map((line) => ({ ...line, hits: 0 })),
+      details: {
+        ...box.away.details!,
+        batting: {
+          [box.away.batting[0].playerId]: {
+            ...box.away.details!.batting[box.away.batting[0].playerId],
+            doubles: 0,
+            totalBases: 0,
+          },
+        },
+      },
+    };
+    replaceBox(db, id, { ...box, home, away });
+    const run = db.prepare('SELECT inputs FROM league_game_runs WHERE game_id=?').get(id)!;
+    const inputs = JSON.parse(String(run.inputs));
+    inputs.fixture.rules.regulationInnings = 7;
+    db.prepare('UPDATE league_game_runs SET inputs=? WHERE game_id=?').run(
+      JSON.stringify(inputs),
+      id,
+    );
+    inTransaction(db, () => {
+      rollupGame(db, id);
+      rollupPitchingMilestones(db, id);
+    });
+    const pitcher = db
+      .prepare('SELECT pitching FROM stats_player_totals WHERE player_id=? AND team_id=?')
+      .get(starter.playerId, game.home_team_id)!;
+    expect(JSON.parse(String(pitcher.pitching)).nh).toBe(expected);
+  }
+});
+
 it('credits an individual no-hitter in a loss and gives no combined-staff credit', () => {
   using db = openLeagueDatabase();
   initializeLeague(db, { seed: 24, preset: 'short' });

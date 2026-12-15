@@ -6,10 +6,14 @@ import type { StaffTuning } from './manager-policy.ts';
 import type { InjuryTuning } from './injury-tuning.ts';
 import type { LineupPolicy } from './lineup-policy.ts';
 
+// The standard repertoire has defaults. Additional pitch types can use the catalog fallback.
+type PitchWeights = Readonly<
+  Record<'fastball' | 'slider' | 'curveball' | 'changeup', number> &
+    Partial<Record<PitchKind, number>>
+>;
+
 export interface PitchingTuning {
-  readonly mix: Readonly<
-    Record<Exclude<PitchKind, 'knuckleball'>, number> & { knuckleball?: number }
-  >;
+  readonly mix: PitchWeights;
   readonly zoneRate: number;
   readonly zoneRateScale?: number;
   readonly threeBallZoneBoost: number;
@@ -23,9 +27,7 @@ export interface BatterTuning {
   readonly twoStrikeSwingBoost: number;
   readonly zoneContactRate: number;
   readonly chaseContactRate: number;
-  readonly contactByPitch: Readonly<
-    Record<Exclude<PitchKind, 'knuckleball'>, number> & { knuckleball?: number }
-  >;
+  readonly contactByPitch: PitchWeights;
   readonly foulRate: number;
 }
 

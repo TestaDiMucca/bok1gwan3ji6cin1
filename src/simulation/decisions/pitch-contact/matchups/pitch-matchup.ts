@@ -3,6 +3,7 @@ import type { Pitch } from '#models/game-result';
 import type { BatterTuning } from '#simulation/models/tuning';
 import type { PitchMatchupTuning } from '#simulation/models/contact-physics';
 import { boundedRating } from '#simulation/decisions/pitch-contact/ratings';
+import { pitchTypes } from '#models/pitch-types';
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
@@ -19,7 +20,7 @@ export function applyPitchMatchup(
     batter.bats === 'switch' && throws ? (throws === 'left' ? 'right' : 'left') : batter.bats;
   const platoon = hand && hand !== 'switch' && throws ? (hand === throws ? -1 : 1) : 0;
   const speed = clamp(
-    pitch.velocity - tuning.referenceVelocity[pitch.kind],
+    pitch.velocity - (tuning.referenceVelocity[pitch.kind] ?? pitchTypes[pitch.kind].referenceMph),
     -tuning.velocityWindow,
     tuning.velocityWindow,
   );

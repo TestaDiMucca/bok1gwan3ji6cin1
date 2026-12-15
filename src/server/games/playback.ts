@@ -23,16 +23,19 @@ export interface FrozenGame {
 
 type PlayedSnapshot = Extract<ExhibitionSnapshot, { status: 'playing' | 'final' }>;
 
-export function createPlayback({
-  fixture,
-  pitchers,
-  tuning,
-  engine,
-  scorerVersion = defaultScorer(engine),
-  pregameForfeit,
-}: FrozenGame) {
+export function createPlayback(
+  {
+    fixture,
+    pitchers,
+    tuning,
+    engine,
+    scorerVersion = defaultScorer(engine),
+    pregameForfeit,
+  }: FrozenGame,
+  options?: import('#simulation/game-v3').GameOptions,
+) {
   const visible = spectatorFixture(fixture);
-  const generator = playGame(fixture, pitchers, tuning, engine, scorerVersion);
+  const generator = playGame(fixture, pitchers, tuning, engine, scorerVersion, options);
   const scores = createScorecard(fixture, scorerVersion);
   const notable = createNotablePlayTracker(fixture);
   const batterId = fixture.away.lineup[0]?.id ?? '';
@@ -120,12 +123,14 @@ function nextAtBat(
 ) {
   if ((event.runnerPlay || event.incident) && event.batting !== position.batting)
     return { batterId: position.batterId, pitches: [] };
-  const pitches = previous.batterId === event.batterId ? previous.pitches : [];
-  return { batterId: event.batterId, pitches: event.pitch ? [...pitches, event.pitch] : pitches };
+  const batterId = event.batterId ?? position.batterId;
+  const pitches = previous.batterId === batterId ? previous.pitches : [];
+  return { batterId, pitches: event.pitch ? [...pitches, event.pitch] : pitches };
 }
 function isNoticeEvent(event: import('#models/game-result').GameEvent) {
   return Boolean(
     event.play ||
+    event.type === 'automaticOut' ||
     event.runnerPlay ||
     event.incident ||
     event.substitutions?.length ||

@@ -6,6 +6,7 @@ import type {
   DefensiveTouch,
   FieldingLine,
   GameBoxScore,
+  GameAutomaticOutEvent,
   GameEvent,
   GamePitchEvent,
   IncidentDetail,
@@ -42,6 +43,22 @@ export function createFieldingScorecard(
     home: new Map<string, ReturnType<typeof fieldingLine>>(),
   };
   const clubsOnDefense = new Set<BattingSide>();
+
+  function recordAutomaticOut({ batting, inning, fielders }: GameAutomaticOutEvent) {
+    if (!fielders) throw new Error('Fielding scoring requires the defenders on the automatic out.');
+    const side = batting === 'away' ? 'home' : 'away';
+    const club = clubs[side];
+    const starting = inning === 1 && !clubsOnDefense.has(side);
+    clubsOnDefense.add(side);
+    for (const [position, playerId] of Object.entries(fielders) as [FieldingPosition, string][]) {
+      const key = `${position}/${playerId}`;
+      const line =
+        club.get(key) ??
+        fieldingLine(playerId, position, starting && starters[side][position] === playerId);
+      line.outs++;
+      club.set(key, line);
+    }
+  }
 
   function recordDesignatedHitters(
     side: BattingSide,
@@ -117,7 +134,7 @@ export function createFieldingScorecard(
     if (outs === 2) for (const position of participants) fielderAt(current, position).doublePlays++;
   }
 
-  return { record, recordIncident, recordDesignatedHitters, lines };
+  return { record, recordAutomaticOut, recordIncident, recordDesignatedHitters, lines };
 }
 
 function recordPlay(
@@ -192,6 +209,7 @@ export function fieldingBoxScore(
   const fielding = createFieldingScorecard(starters, designatedHitters);
   return (box, event) => {
     if (event?.pitch) fielding.record(event);
+    if (event?.type === 'automaticOut') fielding.recordAutomaticOut(event);
     if (event?.incident) {
       if (!event.fielders) throw new Error('Incident fielding requires the recorded defenders.');
       fielding.recordIncident(uncreditedIncident(event.incident, event.play), event.fielders);

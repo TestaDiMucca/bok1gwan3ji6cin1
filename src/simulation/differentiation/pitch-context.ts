@@ -27,6 +27,7 @@ import {
 import { quirkStrength } from './quirks.ts';
 import { shakenPitcher } from './composure.ts';
 import { momentumBatter, momentumPitcher } from './momentum.ts';
+import { batterAt, battingOrder, fieldingLineup, gamePlayers } from '#simulation/rules/assignments';
 
 export function pitchContext(
   fixture: ExhibitionFixture,
@@ -40,7 +41,8 @@ export function pitchContext(
   const switches = fixture.differentiation;
   const policy = fixture.differentiationPolicy;
   const offense = fixture[state.batting];
-  const original = offense.lineup[state.nextBatter[state.batting]];
+  const original = batterAt(offense, state.nextBatter[state.batting]);
+  if (!original) throw new Error('A vacant batting slot cannot enter pitch context.');
   const enabled = Boolean(switches && policy);
   const clock = state.inning + Number(state.batting === 'home') / 2;
   const augment = <T extends Player>(player: T, club: ExhibitionTeam): T =>
@@ -102,8 +104,9 @@ export function pitchContext(
       : basePitcher;
   const momentum = momentumPolicy(fixture, extended);
   const pitcher = momentumPitcher(adjustedPitcher, momentum);
-  const lineup = enabled
-    ? offense.lineup.map((player) =>
+  const lineup = battingOrder(offense).filter((player) => player !== null);
+  const activeLineup = enabled
+    ? lineup.map((player) =>
         runtimeBatter(
           atHome(augment(player, offense), state.batting === 'home', offense),
           team(offense),
@@ -112,7 +115,7 @@ export function pitchContext(
           policy!,
         ),
       )
-    : offense.lineup;
+    : lineup;
   const activeBatter = momentumBatter(
     applyExtendedBatter(batter, defense, state, fixture, opening, extended),
     momentum,
@@ -120,7 +123,7 @@ export function pitchContext(
   return {
     offense: {
       ...offense,
-      lineup: heroLineup(lineup, fixture, extended).map((player) =>
+      lineup: heroLineup(activeLineup, fixture, extended).map((player) =>
         momentumBatter(player, momentum),
       ),
     },
@@ -183,7 +186,8 @@ function heroLineup<T extends Player>(
 }
 
 function fieldersForContext(defense: ExhibitionTeam, enabled: boolean, quirks?: boolean) {
-  return enabled && quirks ? defense.lineup.map(runtimeFielder) : defense.lineup;
+  const fielders = fieldingLineup(defense);
+  return enabled && quirks ? fielders.map(runtimeFielder) : fielders;
 }
 
 function coachedPlayer<T extends Player>(
@@ -194,9 +198,7 @@ function coachedPlayer<T extends Player>(
   extended?: ExtendedQuirkTuning,
 ): T {
   const openingClub = opening?.[club.id === fixture.away.id ? 'away' : 'home'];
-  const eligible =
-    openingClub &&
-    [...openingClub.lineup, openingClub.startingPitcher].some(({ id }) => id === player.id);
+  const eligible = openingClub && gamePlayers(openingClub).some(({ id }) => id === player.id);
   const coach =
     extended && fixture.differentiation?.quirks && fixture.differentiation.modifiers && eligible
       ? coachModifier(player, openingClub, fixture.seed, extended)
@@ -217,7 +219,7 @@ function applyExtendedBatter(
     opening &&
     defense.startingPitcher.id ===
       opening[state.batting === 'away' ? 'home' : 'away'].startingPitcher.id &&
-    opening[state.batting].lineup.some(({ id }) => id === batter.id),
+    gamePlayers(opening[state.batting]).some(({ id }) => id === batter.id),
   );
   return extendedBatter(
     batter,

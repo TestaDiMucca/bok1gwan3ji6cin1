@@ -1,7 +1,24 @@
 import { weightedChoice, type Random, type Weights } from '#helpers/random';
 import type { BattingSide, Count, Pitch } from '#models/game-result';
+import type { GamePitcher } from '#models/exhibition';
 import type { PitchOffering, PitchRepertoire } from '#models/player-profile';
 import type { PitchingTuning } from '#simulation/models/tuning';
+import { pitchUsage } from '#models/pitch-types';
+
+/** Record a very slow emergency changeup as a lob after its speed is known. */
+export function emergencyLob(
+  pitch: Pitch,
+  pitcher: Pick<GamePitcher, 'trainedPitcher' | 'twoWay'>,
+  maxMph?: number,
+): Pitch {
+  return maxMph !== undefined &&
+    pitcher.trainedPitcher === false &&
+    pitcher.twoWay?.role !== 'pitcher' &&
+    pitch.kind === 'changeup' &&
+    pitch.velocity <= maxMph
+    ? { ...pitch, kind: 'eephus' }
+    : pitch;
+}
 
 export type PitchingMatchup = Readonly<Record<BattingSide, PitchRepertoire>>;
 
@@ -13,9 +30,10 @@ export function selectPitch(
 ): Pitch {
   const [first, ...other] = repertoire;
   const choices: Weights<PitchOffering> = [
-    [first, first.usage ?? tuning.mix[first.kind] ?? 0.8],
+    [first, first.usage ?? pitchUsage(first.kind, tuning.mix[first.kind])],
     ...other.map(
-      (offering) => [offering, offering.usage ?? tuning.mix[offering.kind] ?? 0.8] as const,
+      (offering) =>
+        [offering, offering.usage ?? pitchUsage(offering.kind, tuning.mix[offering.kind])] as const,
     ),
   ];
   const offering = weightedChoice(choices, random());

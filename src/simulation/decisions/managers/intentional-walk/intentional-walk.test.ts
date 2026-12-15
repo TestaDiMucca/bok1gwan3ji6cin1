@@ -74,7 +74,7 @@ it('records four real intentional balls and resumes the same frozen game between
   const run = frames.slice(index - 3, index + 1);
   expect(run.map(({ event }) => event.pitch?.intentional)).toEqual([true, true, true, true]);
   expect(run.map(({ event }) => event.pitch?.countBefore.balls)).toEqual([0, 1, 2, 3]);
-  const batter = run[3].event.batterId;
+  const batter = run[3].event.batterId!;
   const side = run[3].event.batting;
   const last = run[3].boxScore[side];
   expect(last.details?.batting[batter].intentionalWalks).toBeGreaterThan(0);

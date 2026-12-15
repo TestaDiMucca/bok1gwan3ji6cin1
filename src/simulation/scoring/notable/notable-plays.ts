@@ -1,4 +1,5 @@
 import type { ExhibitionFixture } from '#models/exhibition';
+import { minimumNoHitterOuts } from '#models/league/playing-rules';
 import type {
   BattingSide,
   GameEvent,
@@ -151,7 +152,10 @@ function wholeGamePlays(
   });
   const plays: NotablePlay[] = [];
   if (opponent.runs === 0 && team.runs > 0) plays.push(record('shutout'));
-  if (opponent.hits === 0 && team.pitching.outs >= 27) {
+  if (
+    opponent.hits === 0 &&
+    team.pitching.outs >= minimumNoHitterOuts(fixture.rules.regulationInnings)
+  ) {
     plays.push(record('noHitter'));
     if (perfect && team.runs > opponent.runs) plays.push(record('perfectGame'));
   }

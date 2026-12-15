@@ -2,6 +2,8 @@ import type { ExhibitionTeam, FieldingPosition, LineupPlayer } from '#models/exh
 import type { PitchRepertoire, PitchOffering } from '#models/player-profile';
 import type { PitchingTuning } from '#simulation/models/tuning';
 import { boundedRating } from '#simulation/decisions/pitch-contact/ratings';
+import { fielderAt } from '#simulation/rules/assignments';
+import { pitchUsage } from '#models/pitch-types';
 
 export interface CatcherGuidanceTuning {
   readonly version: 1;
@@ -13,7 +15,7 @@ export interface CatcherGuidanceTuning {
 type PreparedDefense = ExhibitionTeam & { readonly catcherPreparationMs?: number };
 
 function catcherReads(defense: ExhibitionTeam) {
-  return boundedRating(defense.lineup.find((player) => player.position === 'C')?.traits?.reads);
+  return boundedRating(fielderAt(defense, 'C')?.traits?.reads);
 }
 
 function callingPreference(batter: LineupPlayer) {
@@ -40,7 +42,7 @@ export function catcherPitchMix(
   const adjust = (offering: PitchOffering): PitchOffering => ({
     ...offering,
     usage:
-      (offering.usage ?? pitching.mix[offering.kind] ?? 0.8) *
+      (offering.usage ?? pitchUsage(offering.kind, pitching.mix[offering.kind])) *
       (1 + adjustment * (offering.kind === 'fastball' ? -1 : 1)),
   });
   const [first, ...others] = repertoire;
