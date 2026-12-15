@@ -1,5 +1,6 @@
 import type { Position } from '#models/exhibition';
 import type { LeagueClass } from '#models/league/classification';
+import type { ClubStyle } from '#models/league/league';
 import type { PlayerSnapshot } from '#server/offseason/snapshots/player';
 import type { ClubPolicy } from '#data/offseason/market-policy';
 export type { ClubPolicy } from '#data/offseason/market-policy';
@@ -11,6 +12,7 @@ export interface RoleNeed {
   readonly classification: LeagueClass;
   readonly need?: number;
   readonly clubPolicy?: ClubPolicy;
+  readonly style?: ClubStyle;
 }
 export interface MarketValuation {
   readonly playerId: string;
@@ -20,6 +22,7 @@ export interface MarketValuation {
   readonly ability: number;
   readonly historyAdjustment: number;
   readonly upsideAdjustment: number;
+  readonly styleAdjustment: number;
   readonly value: number;
   readonly salaryAnchor: number;
   readonly opportunity: number;

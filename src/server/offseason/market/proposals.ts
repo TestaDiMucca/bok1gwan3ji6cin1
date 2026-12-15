@@ -264,6 +264,7 @@ function roleNeeds(
         ? (data.assignmentContexts?.[player.source_team_id]?.classification ?? data.classification)
         : data.classification,
     clubPolicy: market,
+    style: data.style,
   };
   if (phase === 'renewing') {
     const current = data.roster.find((p) => p.id === player.player_id);
@@ -291,7 +292,7 @@ function marketRole(role: 'batter' | 'pitcher', slot: number): RoleNeed['role'] 
 function acquisitionNeeds(
   data: ClubData,
   player: TickPlayer,
-  context: Pick<RoleNeed, 'classification' | 'clubPolicy'>,
+  context: Pick<RoleNeed, 'classification' | 'clubPolicy' | 'style'>,
 ): RoleNeed[] {
   const batters = data.roster.filter((p) => p.role === 'batter'),
     pitchers = data.roster.filter((p) => p.role === 'pitcher');
@@ -496,7 +497,8 @@ function rankValue(candidate: Candidate, data: ClubData) {
   const { valuation, snapshot } = candidate;
   const policy = effectiveFrontOffice(data);
   const contribution =
-    (valuation.ability + valuation.historyAdjustment) * policy.candidatePerformanceWeight +
+    (valuation.ability + valuation.historyAdjustment + valuation.styleAdjustment) *
+      policy.candidatePerformanceWeight +
     valuation.upsideAdjustment * policy.upsideWeight;
   const efficiency = Math.min(1, valuation.value / Math.max(1, valuation.salaryAnchor));
   return (

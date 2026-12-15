@@ -85,6 +85,48 @@ it('uses the frozen readiness projection once and never applies a destination-cl
   expect(JSON.stringify(source)).toBe(before);
 });
 
+it('adds a small matching-style value preference without changing salary or role fit', () => {
+  const source = snapshot();
+  const skilled = {
+    ...source,
+    projected: {
+      ...source.projected,
+      battingProfile: { contact: 0.8, power: -0.4 },
+    },
+  };
+  const balanced = evaluatePlayer(skilled, { ...need, style: 'balanced' });
+  const contact = evaluatePlayer(skilled, { ...need, style: 'contact' });
+  const power = evaluatePlayer(skilled, { ...need, style: 'power' });
+  expect(contact.styleAdjustment).toBeGreaterThan(0);
+  expect(power.styleAdjustment).toBeLessThan(0);
+  expect(contact.value).toBeGreaterThan(balanced.value);
+  expect(power.value).toBeLessThan(balanced.value);
+  expect(contact.salaryAnchor).toBe(balanced.salaryAnchor);
+  expect(power.salaryAnchor).toBe(balanced.salaryAnchor);
+  expect(contact.ability).toBe(balanced.ability);
+  expect(contact.fit).toBe(balanced.fit);
+});
+
+it('uses the evaluated role when valuing a two-way player for a club style', () => {
+  const source = snapshot();
+  const twoWay: PlayerSnapshot = {
+    ...source,
+    projected: {
+      ...source.projected,
+      twoWay: {
+        role: 'pitcher',
+        repertoire: [{ kind: 'fastball', velocity: 80 }],
+        pitchingProfile: { whiff: 0.8, groundBallTendency: -0.4, command: 0.2, stamina: 0.2 },
+      },
+    },
+  };
+  const need: RoleNeed = { role: 'rotation', classification: 'sun' };
+  const strikeout = evaluatePlayer(twoWay, { ...need, style: 'strikeout' });
+  const groundBall = evaluatePlayer(twoWay, { ...need, style: 'groundBall' });
+  expect(strikeout.styleAdjustment).toBeGreaterThan(0);
+  expect(groundBall.styleAdjustment).toBeLessThan(0);
+});
+
 it('removes replacement credit, shrinks signed rate evidence, and applies proposed playing time only once', () => {
   const source = { ...snapshot(), evidence: evidence() };
   const starter = evaluatePlayer(source, need);

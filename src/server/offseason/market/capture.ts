@@ -102,7 +102,7 @@ function captureClubs(
 ) {
   const teams = db
     .prepare(
-      `SELECT t.id,t.revision,t.city_id,b.revision AS budget_revision,s.classification
+      `SELECT t.id,t.revision,t.city_id,t.style,b.revision AS budget_revision,s.classification
     FROM season_clubs sc JOIN teams t ON t.id=sc.team_id JOIN club_budgets b ON b.team_id=t.id AND b.closed_reason IS NULL
     JOIN seasons s ON s.id=sc.season_id WHERE sc.season_id=? ORDER BY t.id`,
     )
@@ -120,6 +120,7 @@ function captureClubs(
     const market = clubPolicy(db, id).policy;
     const data: ClubData = {
       classification: team.classification as ClubData['classification'],
+      style: team.style as ClubData['style'],
       organizationRootId: roots.get(id) ?? id,
       policy: market,
       frontOffice,

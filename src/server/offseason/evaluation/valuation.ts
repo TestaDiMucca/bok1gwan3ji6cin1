@@ -50,7 +50,8 @@ export function evaluatePlayer(
   policy: MarketPolicy = marketPolicy,
   farmPerformance?: PrivateFarmPerformance | null,
 ): MarketValuation {
-  const strength = roleStrength(snapshot, need, policy);
+  const selected = roleProfile(snapshot, need);
+  const strength = roleStrength(selected, need, policy);
   const marketRole = need.role === 'rotation' || need.role === 'bullpen' ? 'pitcher' : 'batter';
   const raw =
     farmPerformance?.role === marketRole
@@ -75,7 +76,11 @@ export function evaluatePlayer(
     ? historicalAdjustment(snapshot, need, raw, ability, policy)
     : 0;
   const upsideAdjustment = ability * policy.upsideCap * upside(snapshot, policy);
-  const value = ability + historyAdjustment + upsideAdjustment;
+  const styleAdjustment = strength.legal
+    ? ability * policy.stylePreferenceRange * styleTrait(selected, need.style)
+    : 0;
+  const baseValue = ability + historyAdjustment + upsideAdjustment;
+  const value = baseValue + styleAdjustment;
   const fit = strength.legal ? bounded((raw + 1) / 2) : 0;
   return {
     playerId: snapshot.playerId,
@@ -85,11 +90,12 @@ export function evaluatePlayer(
     ability,
     historyAdjustment,
     upsideAdjustment,
+    styleAdjustment,
     value,
     salaryAnchor: Math.max(
       policy.minimumSalary,
       Math.round(
-        (policy.minimumSalary + value * policy.salaryPerUnit) *
+        (policy.minimumSalary + baseValue * policy.salaryPerUnit) *
           (1 + (2 * bounded(club.spendingAggressiveness) - 1) * policy.spendingRange),
       ),
     ),
@@ -100,24 +106,11 @@ export function evaluatePlayer(
   };
 }
 
-function roleStrength(snapshot: PlayerSnapshot, need: RoleNeed, policy: MarketPolicy) {
-  const player = snapshot.projected;
-  if (need.role === 'rotation' || need.role === 'bullpen') {
-    const profile =
-      snapshot.role === 'pitcher'
-        ? (player as { pitchingProfile?: PitcherProfile }).pitchingProfile
-        : player.twoWay?.role === 'pitcher'
-          ? player.twoWay.pitchingProfile
-          : undefined;
-    return { legal: Boolean(profile), raw: pitchingStrength(profile, policy) };
-  }
-  const batter =
-    snapshot.role === 'batter'
-      ? (player as LineupPlayer)
-      : player.twoWay?.role === 'batter'
-        ? ({ ...player, ...player.twoWay } as LineupPlayer)
-        : undefined;
-  if (!batter) return { legal: false, raw: 0 };
+function roleStrength(selected: RoleProfile | undefined, need: RoleNeed, policy: MarketPolicy) {
+  if (!selected) return { legal: false, raw: 0 };
+  if (selected.role === 'pitcher')
+    return { legal: true, raw: pitchingStrength(selected.profile, policy) };
+  const batter = selected.profile;
   const position = need.position ?? (batter.position === 'P' ? 'DH' : batter.position);
   const legal = canCover(withTrainedPositions(batter), position);
   const club = need.clubPolicy ?? defaultClubPolicy;
@@ -128,6 +121,43 @@ function roleStrength(snapshot: PlayerSnapshot, need: RoleNeed, policy: MarketPo
     legal,
     raw: bounded(share * battingValue(batter) + (1 - share) * defenseValue(batter), -1, 1),
   };
+}
+
+type RoleProfile =
+  | { readonly role: 'batter'; readonly profile: LineupPlayer }
+  | { readonly role: 'pitcher'; readonly profile: PitcherProfile };
+
+function roleProfile(snapshot: PlayerSnapshot, need: RoleNeed): RoleProfile | undefined {
+  const player = snapshot.projected;
+  if (need.role === 'rotation' || need.role === 'bullpen') {
+    const profile =
+      snapshot.role === 'pitcher'
+        ? (player as { pitchingProfile?: PitcherProfile }).pitchingProfile
+        : player.twoWay?.role === 'pitcher'
+          ? player.twoWay.pitchingProfile
+          : undefined;
+    return profile ? { role: 'pitcher', profile } : undefined;
+  }
+  const batter =
+    snapshot.role === 'batter'
+      ? (player as LineupPlayer)
+      : player.twoWay?.role === 'batter'
+        ? ({ ...player, ...player.twoWay } as LineupPlayer)
+        : undefined;
+  return batter ? { role: 'batter', profile: batter } : undefined;
+}
+
+function styleTrait(selected: RoleProfile | undefined, style: RoleNeed['style']) {
+  if (!style || style === 'balanced') return 0;
+  if (!selected) return 0;
+  if (selected.role === 'batter') {
+    if (style === 'contact') return bounded(selected.profile.battingProfile?.contact ?? 0, -1, 1);
+    if (style === 'power') return bounded(selected.profile.battingProfile?.power ?? 0, -1, 1);
+    return 0;
+  }
+  if (style === 'groundBall') return bounded(selected.profile.groundBallTendency ?? 0, -1, 1);
+  if (style === 'strikeout') return bounded(selected.profile.whiff ?? 0, -1, 1);
+  return 0;
 }
 
 function pitchingStrength(profile: PitcherProfile | undefined, policy: MarketPolicy) {

@@ -2,7 +2,7 @@ import type { LeagueClass } from '#models/league/classification';
 import type { ClubMarketPreferences } from '#models/front-office';
 import { initialFinancialPolicy } from './financial-policy.ts';
 
-export interface ClubPolicy extends ClubMarketPreferences {}
+export type ClubPolicy = ClubMarketPreferences;
 /** Sets team priorities used to evaluate and negotiate offseason contracts. */
 export const defaultClubPolicy: ClubPolicy = {
   spendingAggressiveness: 0.5,
@@ -53,6 +53,8 @@ export interface MarketPolicy {
   readonly tiePrecision: number;
   readonly spendingRange: number;
   readonly rolePriorityRange: number;
+  /** Maximum share of role ability that a matching club style may add to candidate value. */
+  readonly stylePreferenceRange: number;
   readonly pitchingAbilityWeights: {
     readonly command: number;
     readonly whiff: number;
@@ -87,7 +89,7 @@ export interface MarketPolicy {
 
 /** Controls offseason rounds, candidate ranking, offers, and preferences, not game probabilities. */
 export const marketPolicy: MarketPolicy = {
-  version: 'offseason-market-v1',
+  version: 'offseason-market-v2',
   renewalRounds: 3,
   marketRounds: 12,
   roundDelayMs: 30000,
@@ -125,6 +127,8 @@ export const marketPolicy: MarketPolicy = {
   tiePrecision: 1e9,
   spendingRange: 0.2,
   rolePriorityRange: 0.1,
+  // A fully aligned trait adds at most 6% of role ability; zero removes style preference.
+  stylePreferenceRange: 0.06,
   pitchingAbilityWeights: { command: 0.4, whiff: 0.4, stamina: 0.2 },
   termWeights: { fit: 0.35, need: 0.25, affinity: 0.25, opportunity: 0.15 },
   upsideWeights: { scouting: 1 / 3, headroom: 1 / 3, recovery: 1 / 3 },

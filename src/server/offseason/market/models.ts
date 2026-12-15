@@ -1,5 +1,6 @@
 import type { OffseasonPhase } from '#models/offseason';
 import type { LeagueClass } from '#models/league/classification';
+import type { ClubStyle } from '#models/league/league';
 import type { PlayerSnapshot } from '#server/offseason/snapshots/player';
 import type {
   RoleNeed,
@@ -81,6 +82,8 @@ export interface TickWindow {
 }
 export interface ClubData {
   classification: LeagueClass;
+  /** Optional for tick snapshots created before club style entered the market model. */
+  style?: ClubStyle;
   policy: ClubPolicy;
   frontOffice?: FrontOfficePolicyRecord;
   effectiveFrontOffice?: EffectiveFrontOfficePolicy;

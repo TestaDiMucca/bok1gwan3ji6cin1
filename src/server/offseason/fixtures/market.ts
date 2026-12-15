@@ -23,9 +23,7 @@ export function seedCompletedMarketSeason(db: DatabaseSync, leagueId = 'continen
     .prepare('SELECT id FROM seasons WHERE league_id=? ORDER BY number DESC LIMIT 1')
     .get(leagueId);
   if (!season) throw new Error(`The ${leagueId} fixture league has no season.`);
-  const existing = db
-    .prepare('SELECT 1 FROM season_playoffs WHERE season_id=?')
-    .get(season.id);
+  const existing = db.prepare('SELECT 1 FROM season_playoffs WHERE season_id=?').get(season.id);
   if (!existing) {
     const team = db
       .prepare('SELECT team_id FROM season_clubs WHERE season_id=? ORDER BY team_id LIMIT 1')
@@ -39,11 +37,7 @@ export function seedCompletedMarketSeason(db: DatabaseSync, leagueId = 'continen
 }
 
 /** Direct fixture entry point used by tests. Runtime runs open this boundary through the writer. */
-export function openCompletedMarketSeason(
-  db: DatabaseSync,
-  leagueId = 'continental',
-  now = 0,
-) {
+export function openCompletedMarketSeason(db: DatabaseSync, leagueId = 'continental', now = 0) {
   const seasonId = seedCompletedMarketSeason(db, leagueId);
   inTransaction(db, () => openOffseason(db, seasonId, now));
   return seasonId;
