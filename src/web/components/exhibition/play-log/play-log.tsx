@@ -12,6 +12,7 @@ import type {
   GameEjectionEvent,
   GameManagerEjectionEvent,
   IncidentDetail,
+  AutomaticOutEvent,
   GameResult,
   PlateAppearanceEvent,
   RunnerPlayEvent,
@@ -50,7 +51,12 @@ export function PlayLog({ exhibition: { away, home, result }, adminModifiers }: 
           <summary>{copy.inning(inning)}</summary>
           <ol className="play-list">
             {plays.map((play, index) =>
-              'changes' in play ? (
+              'slot' in play ? (
+                <li key={index}>
+                  <InningTag batting={play.batting} inning={play.inning} />{' '}
+                  {copy.automaticOut(play.slot + 1)}
+                </li>
+              ) : 'changes' in play ? (
                 <li key={index}>
                   <InningTag batting={play.batting} inning={play.inning} />{' '}
                   <SubstitutionLog changes={play.changes} names={names} />
@@ -124,6 +130,7 @@ type LogEntry =
   | GameInjury
   | GameEjectionEvent
   | GameManagerEjectionEvent
+  | AutomaticOutEvent
   | IncidentDetail;
 
 function orderedLog({
@@ -134,6 +141,7 @@ function orderedLog({
   injuries = [],
   ejections = [],
   managerEjections = [],
+  automaticOuts = [],
 }: GameResult) {
   const entries: LogEntry[] = [];
   const between = [
@@ -143,6 +151,7 @@ function orderedLog({
     ...incidents,
     ...ejections,
     ...managerEjections,
+    ...automaticOuts,
   ].sort(
     (a, b) =>
       (a.afterPlateAppearances ?? plays.length) - (b.afterPlateAppearances ?? plays.length) ||

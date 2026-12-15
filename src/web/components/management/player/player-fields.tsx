@@ -6,6 +6,7 @@ import { batterPositions, PlayerCoreFields } from './player-core-fields.tsx';
 import { traitRating, traitScale } from '#helpers/trait-scale';
 import { TraitRatingFields } from '#components/management/trait-rating-fields';
 import type { PlayerTraits } from '#models/player-profile';
+import { pitchTypes } from '#models/pitch-types';
 import { managementCopy as copy } from '#copy/en/management';
 import type { ManagedPlayer, WorldCity } from '#models/management';
 const traitBounds = [traitScale.minimum, traitScale.maximum] as const;
@@ -201,6 +202,9 @@ export function PitchEditor({
       pitches.map((pitch, current) => (current === index ? { ...pitch, ...update } : pitch)),
     );
   }
+  function velocityFor(kind: PitchKind) {
+    return Math.max(45, Math.min(pitchTypes[kind].referenceMph, pitches[0].velocity - 1));
+  }
   return (
     <fieldset className="management-fields">
       <legend>{copy.repertoire}</legend>
@@ -211,7 +215,10 @@ export function PitchEditor({
             aria-label={copy.repertoire}
             value={kind}
             disabled={index === 0}
-            onChange={(event) => patch(index, { kind: event.target.value as PitchKind })}
+            onChange={(event) => {
+              const next = event.target.value as PitchKind;
+              patch(index, { kind: next, velocity: velocityFor(next) });
+            }}
           >
             {kinds.map((value) => (
               <option
@@ -244,10 +251,12 @@ export function PitchEditor({
           )}
         </fieldset>
       ))}
-      {available && (
+      {available && pitches.length < (pitches[0].kind === 'knuckleball' ? 3 : 4) && (
         <button
           type="button"
-          onClick={() => setPitches([...pitches, { kind: available, velocity: 77 }])}
+          onClick={() =>
+            setPitches([...pitches, { kind: available, velocity: velocityFor(available) }])
+          }
         >
           {copy.addPitch}
         </button>

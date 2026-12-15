@@ -7,7 +7,7 @@ import {
   whip,
 } from '#helpers/statistics/stat-rates';
 import type { SeasonBatting, SeasonPitching } from '#models/league/league-stats';
-import { rate } from '#components/league/player/league-stats';
+import { formatRate as rate } from '#helpers/statistics/stat-rates';
 
 export function BatterRosterStats({ stats }: { stats?: SeasonBatting | null }) {
   return (

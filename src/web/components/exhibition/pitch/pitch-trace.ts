@@ -1,14 +1,6 @@
 import type { ThrowingHand } from '#models/exhibition';
-import type { FieldPoint, Pitch, PitchKind } from '#models/game-result';
-
-// Screen-space movement relative to the release-to-plate line, from behind home plate.
-const movement: Record<PitchKind, { armSide: number; drop: number }> = {
-  knuckleball: { armSide: -0.6, drop: 5.5 },
-  fastball: { armSide: 1, drop: 2 },
-  slider: { armSide: -17, drop: 7 },
-  curveball: { armSide: -7, drop: 25 },
-  changeup: { armSide: 13, drop: 15 },
-};
+import type { FieldPoint, Pitch } from '#models/game-result';
+import { pitchTypes } from '#models/pitch-types';
 
 function between(value: number, start: number, end: number): number {
   return Math.min(Math.max(value, Math.min(start, end)), Math.max(start, end));
@@ -18,11 +10,20 @@ export function pitchTrace(pitch: Pitch, throws: ThrowingHand) {
   const armSide = throws === 'right' ? -1 : 1;
   const start = { x: 120 + armSide * 16, y: 64 };
   const end = { x: 120 + pitch.x * 34, y: 126 - pitch.y * 46 };
-  const profile = movement[pitch.kind];
-  // Keeping the control point between the endpoints gives one bend and no screen-space turnback.
+  const profile = pitchTypes[pitch.kind];
+  // Slower pitches show more break. Limit the illustration for unusual velocities.
+  const speedScale = Math.max(
+    0.75,
+    Math.min(1.25, (profile.referenceMph / Math.max(1, pitch.velocity)) ** 2),
+  );
+  // Offset the control point opposite the break so the path bends toward it at the plate.
+  const lateral = (start.x + end.x) / 2 - armSide * profile.movement.armSide * 34 * speedScale;
+  // Breaking pitches may bow across the zone. Lobs rise above the release point.
   const control = {
-    x: between((start.x + end.x) / 2 - armSide * profile.armSide, start.x, end.x),
-    y: between((start.y + end.y) / 2 - profile.drop, start.y, end.y),
+    x: profile.movement.bow ? between(lateral, 8, 232) : between(lateral, start.x, end.x),
+    y: profile.movement.arc
+      ? Math.max(6, Math.min(start.y, end.y) - profile.movement.arc * speedScale)
+      : between((start.y + end.y) / 2 - profile.movement.drop * 46 * speedScale, start.y, end.y),
   };
   return { start, control, end };
 }

@@ -2,7 +2,7 @@ import { EditorSection } from '#components/management/editors/editor-section';
 import { Form, Link, useNavigate, useSearchParams } from 'react-router';
 import { useState } from 'react';
 import { MultiSelectDropdown } from '#components/ui/menu-controls';
-import { SelectField } from '#components/ui/controls';
+import { ControlRow, SelectField } from '#components/ui/controls';
 import { ManagementPage, ReadStatus } from '#components/management/forms';
 import { managementCopy as copy } from '#copy/en/management';
 import { useManagementRead } from '#hooks/use-management';
@@ -114,34 +114,36 @@ function PlayerDirectoryFilters({
   const [selected, select] = useState(positions);
   const [selectedTeam, selectTeam] = useState(team);
   return (
-    <Form method="get" className="management-filter management-fields">
-      <label>
-        {copy.searchPlayers}
-        <input name="search" defaultValue={search} maxLength={120} />
-      </label>
-      <MultiSelectDropdown
-        label={copy.filterPositions}
-        summary={selected.length ? copy.positionsSelected(selected.length) : copy.allPositions}
-        name="position"
-        options={directoryPositions}
-        selected={selected}
-        change={select}
-      />
-      <SelectField
-        label={copy.filterTeam}
-        name="team"
-        value={selectedTeam}
-        onChange={(event) => selectTeam(event.target.value)}
-      >
-        <option value="">{copy.allTeams}</option>
-        <option value="unsigned">{copy.unsigned}</option>
-        {teams.map((club) => (
-          <option key={club.id} value={`team:${club.id}`}>
-            {club.name} · {club.league}
-          </option>
-        ))}
-      </SelectField>
-      <button type="submit">{copy.applyFilters}</button>
+    <Form method="get" className="management-fields">
+      <ControlRow className="management-wide">
+        <label>
+          {copy.searchPlayers}
+          <input name="search" defaultValue={search} maxLength={120} />
+        </label>
+        <MultiSelectDropdown
+          label={copy.filterPositions}
+          summary={selected.length ? copy.positionsSelected(selected.length) : copy.allPositions}
+          name="position"
+          options={directoryPositions}
+          selected={selected}
+          change={select}
+        />
+        <SelectField
+          label={copy.filterTeam}
+          name="team"
+          value={selectedTeam}
+          onChange={(event) => selectTeam(event.target.value)}
+        >
+          <option value="">{copy.allTeams}</option>
+          <option value="unsigned">{copy.unsigned}</option>
+          {teams.map((club) => (
+            <option key={club.id} value={`team:${club.id}`}>
+              {club.name} · {club.league}
+            </option>
+          ))}
+        </SelectField>
+        <button type="submit">{copy.applyFilters}</button>
+      </ControlRow>
     </Form>
   );
 }
@@ -151,27 +153,29 @@ function BulkDraftLaunch({ onCreated }: { onCreated: (count: number) => void }) 
   return (
     <section className="league-panel management-panel">
       <h2>{copy.draftPlayers}</h2>
-      <div className="management-filter management-fields">
-        <label>
-          {copy.playerDraftCount}
-          <input
-            type="number"
-            name="count"
-            min="1"
-            max={bulkPlayerDraftLimit}
-            value={Number.isNaN(count) ? '' : count}
-            onChange={(event) => setCount(event.target.valueAsNumber)}
-            required
-          />
-        </label>
-        <EditorSection
-          inline
-          title={copy.reviewPlayerBatch}
-          action={copy.reviewPlayerBatch}
-          disabled={!Number.isInteger(count) || count < 1 || count > bulkPlayerDraftLimit}
-        >
-          <BatchDraftEditor count={count} saved={onCreated} />
-        </EditorSection>
+      <div className="management-fields">
+        <ControlRow className="management-wide">
+          <label>
+            {copy.playerDraftCount}
+            <input
+              type="number"
+              name="count"
+              min="1"
+              max={bulkPlayerDraftLimit}
+              value={Number.isNaN(count) ? '' : count}
+              onChange={(event) => setCount(event.target.valueAsNumber)}
+              required
+            />
+          </label>
+          <EditorSection
+            inline
+            title={copy.reviewPlayerBatch}
+            action={copy.reviewPlayerBatch}
+            disabled={!Number.isInteger(count) || count < 1 || count > bulkPlayerDraftLimit}
+          >
+            <BatchDraftEditor count={count} saved={onCreated} />
+          </EditorSection>
+        </ControlRow>
       </div>
     </section>
   );

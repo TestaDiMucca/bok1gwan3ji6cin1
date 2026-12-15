@@ -141,6 +141,22 @@ function ExhibitionSummary({
   return (
     <section className="game-summary" aria-label={copy.gameDetails}>
       {!hideWaitingLineups(game, exhibition, setup) && <h2>{exhibition.park}</h2>}
+      <p className="game-summary-rules">
+        {copy.regulationInnings(exhibition.rules.regulationInnings)}
+        {exhibition.rules.mercyRule && (
+          <>
+            {' '}
+            ·{' '}
+            {copy.mercyRuleSummary(
+              exhibition.rules.mercyRule.runsAhead,
+              exhibition.rules.mercyRule.afterInning,
+              exhibition.rules.mercyRule.postseason,
+            )}
+          </>
+        )}
+        {exhibition.rules.generalDesignatedHitter && <> · {copy.generalDesignatedHitter}</>}
+        {exhibition.rules.continuousBattingOrder && <> · {copy.continuousBattingOrder}</>}
+      </p>
       <div
         className={
           !game && exhibition.status === 'waiting'

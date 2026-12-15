@@ -2,8 +2,18 @@ import { FieldTooltip, TooltipScope } from './menu-controls.tsx';
 import type { ComponentProps, ReactNode } from 'react';
 import '#styles/controls/ui-controls.css';
 
+export function ControlRow({
+  children,
+  className = '',
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return <div className={`ui-control-row ${className}`}>{children}</div>;
+}
+
 export function FilterBar({ children }: { children: ReactNode }) {
-  return <div className="ui-filter-bar">{children}</div>;
+  return <ControlRow className="ui-filter-bar">{children}</ControlRow>;
 }
 
 export function SelectField({

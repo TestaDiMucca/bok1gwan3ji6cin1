@@ -121,7 +121,7 @@ function ClubLocationFields({
       cities={cities}
       classification={classification}
       currentCity={city ?? club?.cityId}
-      value={city ?? club?.cityId ?? ''}
+      value={selectedCity}
       change={(value) => {
         setSelectedCity(value);
         setSelectedParkId('');

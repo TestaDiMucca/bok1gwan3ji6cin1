@@ -10,6 +10,7 @@ import { Link } from 'react-router';
 import { managementCopy as copy } from '#copy/en/management';
 import { useManagementRead, useManagementWrite } from '#hooks/use-management';
 import type { ManagedLeague, ManagedTeam, SeasonDraft, WorldCity } from '#models/management';
+import { MoonPlayingRules } from '#components/management/moon-playing-rules';
 import { FormPanel, ReadStatus, SaveStatus } from './forms.tsx';
 import { CityOptions } from './club-fields.tsx';
 import {
@@ -25,15 +26,7 @@ type SeasonFormData = {
   cities: WorldCity[];
 };
 
-export function SeasonDraftForm({
-  data,
-  changed,
-  refresh,
-  onPublished,
-  locked,
-  publishingBlocked,
-  createClub,
-}: {
+type SeasonDraftProps = {
   data: SeasonFormData;
   changed: (dirty: boolean) => void;
   refresh: () => void;
@@ -41,15 +34,32 @@ export function SeasonDraftForm({
   locked: boolean;
   publishingBlocked: boolean;
   createClub?: ReactNode;
-}) {
+};
+
+export function SeasonDraftForm(props: SeasonDraftProps) {
+  return (
+    <SeasonDraftEditor key={`${props.data.league.id}-${props.data.draft.revision}`} {...props} />
+  );
+}
+
+function SeasonDraftEditor({
+  data,
+  changed,
+  refresh,
+  onPublished,
+  locked,
+  publishingBlocked,
+  createClub,
+}: SeasonDraftProps) {
   const { league, draft, clubs, cities } = data;
   const [dirty, setDirty] = useState(false);
+  const [rules, setRules] = useState(draft.draft.rules);
   const form = useManagementWrite();
   const leagues = useManagementRead<ManagedLeague[]>('/api/manage/leagues');
   const path = `/api/manage/leagues/${league.id}`;
   const busy = locked || form.pending;
   async function save(fields: FormData) {
-    const updated = draftFromForm(draft.draft, clubs, fields);
+    const updated = draftFromForm(draft.draft, clubs, fields, rules);
     const result = await form.write(`${path}/draft`, 'PUT', {
       draft: updated,
       revision: draft.revision,
@@ -103,17 +113,27 @@ export function SeasonDraftForm({
               <Rule
                 name="designatedHitter"
                 label={copy.dh}
-                value={draft.draft.rules.designatedHitter}
+                value={rules.designatedHitter}
+                onChange={(value) =>
+                  setRules({
+                    ...rules,
+                    designatedHitter: value,
+                    ...(value && { continuousBattingOrder: false }),
+                    ...(!value && { generalDesignatedHitter: false }),
+                  })
+                }
               />
               <Rule
                 name="regularSeasonAutomaticRunner"
                 label={copy.regularRunner}
-                value={draft.draft.rules.regularSeasonAutomaticRunner}
+                value={rules.regularSeasonAutomaticRunner}
+                onChange={(value) => setRules({ ...rules, regularSeasonAutomaticRunner: value })}
               />
               <Rule
                 name="postseasonAutomaticRunner"
                 label={copy.postseasonRunner}
-                value={draft.draft.rules.postseasonAutomaticRunner}
+                value={rules.postseasonAutomaticRunner}
+                onChange={(value) => setRules({ ...rules, postseasonAutomaticRunner: value })}
               />
               <label>
                 {copy.emergencyPitchingMargin}
@@ -126,6 +146,16 @@ export function SeasonDraftForm({
                   required
                 />
               </label>
+              {league.classification === 'moon' && (
+                <MoonPlayingRules
+                  rules={rules}
+                  onChange={(next) => {
+                    setRules(next);
+                    setDirty(true);
+                    changed(true);
+                  }}
+                />
+              )}
             </AccordionSection>
           </AccordionGroup>
           <DivisionFields
@@ -355,11 +385,25 @@ function DivisionFields({
   );
 }
 
-function Rule({ name, label, value }: { name: string; label: string; value: boolean }) {
+function Rule({
+  name,
+  label,
+  value,
+  onChange,
+}: {
+  name: string;
+  label: string;
+  value: boolean;
+  onChange?: (value: boolean) => void;
+}) {
   return (
     <label>
       {label}
-      <select name={name} defaultValue={String(value)}>
+      <select
+        name={name}
+        value={String(value)}
+        onChange={(event) => onChange?.(event.target.value === 'true')}
+      >
         <option value="true">{copy.yes}</option>
         <option value="false">{copy.no}</option>
       </select>
@@ -438,6 +482,7 @@ function draftFromForm(
   draft: SeasonDraft,
   clubs: readonly ManagedTeam[],
   fields: FormData,
+  moonRules: SeasonDraft['rules'],
 ): SeasonDraft {
   return {
     ...draft,
@@ -458,7 +503,7 @@ function draftFromForm(
         })),
     })),
     rules: {
-      regulationInnings: 9,
+      ...moonRules,
       designatedHitter: fields.get('designatedHitter') === 'true',
       regularSeasonAutomaticRunner: fields.get('regularSeasonAutomaticRunner') === 'true',
       postseasonAutomaticRunner: fields.get('postseasonAutomaticRunner') === 'true',

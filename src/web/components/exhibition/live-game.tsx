@@ -128,8 +128,8 @@ export function RecentPlays({
         <p>{copy.firstPlateAppearance}</p>
       ) : (
         <ol className="play-list">
-          {recentPlays.map(
-            ({
+          {recentPlays.map((event) => {
+            const {
               sequence,
               batting,
               inning,
@@ -144,10 +144,12 @@ export function RecentPlays({
               injuries,
               ejection,
               managerEjection,
-            }) => (
+            } = event;
+            return (
               <li key={sequence}>
                 <InningTag batting={batting} inning={inning} />{' '}
                 {substitutions && <SubstitutionLog changes={substitutions} names={players} />}
+                {event.type === 'automaticOut' && <>{copy.automaticOut(event.slot + 1)} </>}
                 {incident && <>{incidentLabel(incident)} </>}
                 {(runnerPlay || play) && (
                   <>
@@ -187,8 +189,8 @@ export function RecentPlays({
                 )}
                 {managerEjection && <div>{copy.gameManagerEjection}</div>}
               </li>
-            ),
-          )}
+            );
+          })}
         </ol>
       )}
     </section>

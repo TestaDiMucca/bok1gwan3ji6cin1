@@ -39,6 +39,8 @@ async function fixture(page: Page, preciseRatings = false) {
     url,
     unsigned,
     async close() {
+      await page.close();
+      app.server.closeAllConnections();
       await app.close();
       rmSync(directory, { recursive: true, force: true });
     },
@@ -194,8 +196,18 @@ test('manage players filters by team and unsigned players', async ({ page }) => 
     await page.goto(`${world.url}/manage/players`);
     const team = page.getByRole('combobox', { name: 'Team', exact: true });
     await expect(team.locator('option[value="team:north-1"]')).toHaveCount(1);
+    const search = page.getByLabel('Player name', { exact: true });
+    const apply = page.getByRole('button', { name: 'Apply filters' });
+    await apply.scrollIntoViewIfNeeded();
+    const searchBox = (await search.boundingBox())!;
+    const teamBox = (await team.boundingBox())!;
+    const applyBox = (await apply.boundingBox())!;
+    expect(searchBox.height).toBeCloseTo(applyBox.height, 0);
+    expect(teamBox.height).toBeCloseTo(applyBox.height, 0);
+    expect(searchBox.y + searchBox.height).toBeCloseTo(applyBox.y + applyBox.height, 0);
+    expect(teamBox.y + teamBox.height).toBeCloseTo(applyBox.y + applyBox.height, 0);
     await team.selectOption('unsigned');
-    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await apply.click();
     await expect(page.getByRole('link', { name: 'Unsigned Reserve' })).toBeVisible();
     await team.selectOption('team:north-1');
     await page.getByRole('button', { name: 'Apply filters' }).click();

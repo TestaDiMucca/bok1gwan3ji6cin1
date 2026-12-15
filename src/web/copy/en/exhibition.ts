@@ -13,6 +13,7 @@ export const exhibitionCopy = {
     `Forfeit in inning ${inning}. Score at the stoppage: ${away}–${home}.`,
   gameInjury: (name: string, games: number) =>
     `${name} injured · out ${games} ${games === 1 ? 'game' : 'games'}`,
+  automaticOut: (slot: number) => `Automatic out · vacant batting slot ${slot}`,
   gameEjection: (name: string) => `${name} ejected`,
   gameManagerEjection: 'Manager ejected',
   brand: siteTitle,
@@ -23,7 +24,11 @@ export const exhibitionCopy = {
   loading: 'Loading exhibition…',
   gameDetails: 'Game details',
   regulationInnings: (innings: number) => `${innings} ${innings === 1 ? 'inning' : 'innings'}`,
+  mercyRuleSummary: (runsAhead: number, inning: number, postseason: boolean) =>
+    `Mercy rule: ${runsAhead} runs ahead after inning ${inning}${postseason ? ', including postseason' : ' (regular season only)'}`,
   designatedHitter: 'Designated hitter',
+  generalDesignatedHitter: 'Designated hitter may cover a fielding position',
+  continuousBattingOrder: 'Continuous batting order',
   pitchersBat: 'Pitchers bat',
   automaticRunner: 'Automatic runner',
   standardExtras: 'Standard extra innings',

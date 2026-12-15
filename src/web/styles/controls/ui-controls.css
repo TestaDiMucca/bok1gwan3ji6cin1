@@ -1,9 +1,33 @@
-.ui-filter-bar {
+.ui-control-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: end;
   gap: var(--space-sm) var(--space-md);
+}
+.ui-control-row > :is(label, .ui-select-field) {
+  display: grid;
+  align-items: start;
+  gap: var(--space-xs);
+  min-inline-size: 0;
+  margin: 0;
+}
+.ui-control-row > button:not(.ui-switch-field),
+.ui-control-row > .ui-select-field > select,
+.ui-control-row > label > :is(input:not([type='checkbox'], [type='radio']), select) {
+  box-sizing: border-box;
+  min-block-size: var(--control-height);
+  line-height: 1.25;
+}
+.ui-control-row > .ui-switch-field {
+  align-self: end;
+}
+.ui-filter-bar {
   margin-block: var(--space-sm) var(--space-md);
+}
+.ui-filter-bar > label.ui-select-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
 }
 .ui-select-field {
   display: inline-flex;

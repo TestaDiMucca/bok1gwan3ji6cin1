@@ -60,6 +60,38 @@ it('shows the current round before past games while a game is live, including po
   ).toContain('Current game day');
 });
 
+it('shows published Moon mercy rules in the league overview', () => {
+  const configured = {
+    ...league,
+    season: {
+      ...league.season,
+      rules: {
+        regulationInnings: 7,
+        designatedHitter: true,
+        regularSeasonAutomaticRunner: false,
+        postseasonAutomaticRunner: false,
+        mercyRule: { runsAhead: 10, afterInning: 5, postseason: false },
+      },
+    },
+  } as unknown as LeagueOverview;
+  expect(render(configured)).toContain('Mercy rule: 10 runs ahead after inning 5');
+});
+
+it.each([
+  {
+    designatedHitter: true,
+    generalDesignatedHitter: true,
+    label: 'Designated hitter may cover a fielding position',
+  },
+  { designatedHitter: false, continuousBattingOrder: true, label: 'Continuous batting order' },
+])('shows the published Moon lineup rule $label', ({ label, ...rules }) => {
+  const configured = {
+    ...league,
+    season: { ...league.season, rules: { ...league.season.rules, ...rules } },
+  };
+  expect(render(configured)).toContain(label);
+});
+
 it('keeps a live current round first when progress metadata is stale', () => {
   const stale = {
     ...league,

@@ -1,4 +1,4 @@
-import { rate } from '#components/league/player/league-stats';
+import { formatRate as rate } from '#helpers/statistics/stat-rates';
 import { baseballCopy } from '#copy/en/baseball/baseball';
 import { leagueCopy as copy } from '#copy/en/league';
 import type { LeagueLiveScorebug } from '#models/league/league';

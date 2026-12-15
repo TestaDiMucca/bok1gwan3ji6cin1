@@ -58,7 +58,6 @@
 /* Keep scope pickers recognizable without repeating their visible labels. */
 .stats-filters .ui-filter-bar {
   gap: var(--space-sm);
-  align-items: center;
 }
 .stats-filters select[name='league'] {
   max-inline-size: 15rem;

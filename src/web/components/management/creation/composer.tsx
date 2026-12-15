@@ -14,9 +14,10 @@ import { generateClubColors } from '#data/generation/club-colors';
 import { useManagementWrite } from '#hooks/use-management';
 import { FormPanel, SaveStatus } from '#components/management/forms';
 import { EditorDrillIn, useEditorNavigation } from '#components/management/editors/editor-dialog';
-import { SelectField } from '#components/ui/controls';
+import { ControlRow, SelectField } from '#components/ui/controls';
 import { creationCopy as copy } from '#copy/en/creation';
 import { managementCopy } from '#copy/en/management';
+import { classificationCopy } from '#copy/en/classification';
 import { CreationIdentity, CreationFormat } from './setup-fields.tsx';
 import { CreationTeamEditor } from './team-editor.tsx';
 import { CreationRosterEditor } from './roster-editor.tsx';
@@ -89,6 +90,21 @@ export function CreationComposer({
   function patch(next: Partial<LeagueCreation>) {
     setValue((current) => {
       const updated = { ...current, ...next };
+      const clearedMoonRules =
+        current.classification === 'moon' &&
+        next.classification !== undefined &&
+        next.classification !== 'moon';
+      if (clearedMoonRules)
+        updated.season = {
+          ...updated.season,
+          rules: {
+            ...updated.season.rules,
+            regulationInnings: 9,
+            mercyRule: undefined,
+            generalDesignatedHitter: undefined,
+            continuousBattingOrder: undefined,
+          },
+        };
       const options = normalizeSeasonOptions(
         updated.divisions.map(
           ({ id }) => updated.teams.filter(({ divisionId }) => divisionId === id).length,
@@ -247,32 +263,35 @@ export function CreationComposer({
       }
       status={<SaveStatus pending={form.pending} error={form.error} />}
     >
-      <div className="management-wide management-inline">
-        <SelectField
-          label={copy.presentation}
-          value={mode}
-          onChange={(event) => setMode(event.target.value as typeof mode)}
-        >
-          <option value="direct">{copy.direct}</option>
-          <option value="wizard">{copy.wizard}</option>
-        </SelectField>
-        <button type="button" onClick={() => void refreshChoices()}>
-          {copy.choices}
-        </button>
-        <SelectField
-          label={managementCopy.template}
-          value={template}
-          onChange={(event) => setTemplate(event.target.value as typeof template)}
-        >
-          <option value="continental">{managementCopy.continental}</option>
-          <option value="coastal">{managementCopy.coastal}</option>
-          <option value="isles">{managementCopy.isles}</option>
-          <option value="empty">{managementCopy.empty}</option>
-        </SelectField>
-        <button type="button" disabled={childDirty} onClick={() => void generate()}>
-          {copy.generate}
-        </button>
-      </div>
+      <fieldset className="management-wide management-fields">
+        <legend>{copy.setup}</legend>
+        <ControlRow className="management-wide">
+          <SelectField
+            label={copy.presentation}
+            value={mode}
+            onChange={(event) => setMode(event.target.value as typeof mode)}
+          >
+            <option value="direct">{copy.direct}</option>
+            <option value="wizard">{copy.wizard}</option>
+          </SelectField>
+          <button type="button" onClick={() => void refreshChoices()}>
+            {copy.choices}
+          </button>
+          <SelectField
+            label={managementCopy.template}
+            value={template}
+            onChange={(event) => setTemplate(event.target.value as typeof template)}
+          >
+            <option value="continental">{managementCopy.continental}</option>
+            <option value="coastal">{managementCopy.coastal}</option>
+            <option value="isles">{managementCopy.isles}</option>
+            <option value="empty">{managementCopy.empty}</option>
+          </SelectField>
+          <button type="button" disabled={childDirty} onClick={() => void generate()}>
+            {copy.generate}
+          </button>
+        </ControlRow>
+      </fieldset>
       {childDirty && (
         <p className="management-wide" role="status">
           {copy.finishChild}
@@ -292,15 +311,27 @@ export function CreationComposer({
           ))}
         </nav>
       )}
-      <section className="management-wide" aria-label={copy.steps[0]} hidden={!visible(0)}>
+      <section
+        className="management-wide creation-section"
+        aria-label={copy.steps[0]}
+        hidden={!visible(0)}
+      >
         <h3>{copy.steps[0]}</h3>
         <CreationIdentity value={value} patch={patch} busy={setUploading} />
       </section>
-      <section className="management-wide" aria-label={copy.steps[1]} hidden={!visible(1)}>
+      <section
+        className="management-wide creation-section"
+        aria-label={copy.steps[1]}
+        hidden={!visible(1)}
+      >
         <h3>{copy.steps[1]}</h3>
         <CreationFormat value={value} patch={patch} options={options} />
       </section>
-      <section className="management-wide" aria-label={copy.steps[2]} hidden={!visible(2)}>
+      <section
+        className="management-wide creation-section"
+        aria-label={copy.steps[2]}
+        hidden={!visible(2)}
+      >
         <h3>{copy.steps[2]}</h3>
         <button
           type="button"
@@ -359,22 +390,53 @@ export function CreationComposer({
           ))}
         </ul>
       </section>
-      <section className="management-wide" aria-label={copy.steps[3]} hidden={!visible(3)}>
+      <section
+        className="management-wide creation-section"
+        aria-label={copy.steps[3]}
+        hidden={!visible(3)}
+      >
         <h3>{copy.steps[3]}</h3>
-        <p>
-          {value.name || copy.unnamed} · {copy.teams(value.teams.length)}
-        </p>
-        <ul>
-          {value.divisions.map((division) => (
-            <li key={division.id}>
-              {division.name}:{' '}
-              {value.teams
-                .filter((team) => team.divisionId === division.id)
-                .map((team) => team.name)
-                .join(', ')}
-            </li>
-          ))}
-        </ul>
+        <fieldset className="management-fields">
+          <legend>{copy.summary}</legend>
+          <dl className="creation-summary management-wide">
+            <div>
+              <dt>{managementCopy.name}</dt>
+              <dd>{value.name || copy.unnamed}</dd>
+            </div>
+            <div>
+              <dt>{classificationCopy.label}</dt>
+              <dd>{classificationCopy.classes[value.classification]}</dd>
+            </div>
+            <div>
+              <dt>{managementCopy.seasonLength}</dt>
+              <dd>{managementCopy[value.season.preset]}</dd>
+            </div>
+            <div>
+              <dt>{managementCopy.mode}</dt>
+              <dd>{managementCopy.modeLabels[value.season.mode]}</dd>
+            </div>
+            <div>
+              <dt>{copy.clubCount}</dt>
+              <dd>{value.teams.length}</dd>
+            </div>
+          </dl>
+        </fieldset>
+        <fieldset className="management-fields">
+          <legend>{managementCopy.divisions}</legend>
+          <ul className="management-list management-wide">
+            {value.divisions.map((division) => (
+              <li key={division.id}>
+                <strong>{division.name}</strong>
+                <span className="management-subtext">
+                  {value.teams
+                    .filter((team) => team.divisionId === division.id)
+                    .map((team) => team.name)
+                    .join(', ')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </fieldset>
       </section>
     </FormPanel>
   );

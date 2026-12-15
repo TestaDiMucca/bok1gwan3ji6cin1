@@ -23,6 +23,21 @@
 .management-fields > .management-align-end {
   align-self: end;
 }
+.management-field-with-help {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+:is(.management-page, .management-editor) button.management-field-help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 0;
+  padding: var(--space-xs);
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+}
 .management-fields > :is(label, .management-dropdown-field) {
   display: grid;
   gap: var(--space-xs);
@@ -84,6 +99,10 @@
 .management-fields fieldset:not(.management-fields) label {
   display: block;
   margin-block: var(--space-xs);
+}
+.management-fields fieldset .ui-control-row > label {
+  display: grid;
+  margin: 0;
 }
 .management-fields .management-club-assignment {
   display: grid;
@@ -390,8 +409,7 @@
   display: grid;
   gap: var(--space-xs);
 }
-.management-inline,
-.management-filter {
+.management-inline {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
@@ -505,6 +523,36 @@
   margin-inline-start: auto;
 }
 
+.creation-section {
+  min-inline-size: 0;
+  padding: var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+.creation-section > h3 {
+  margin: 0 0 var(--space-md);
+  padding-block-end: var(--space-sm);
+  border-block-end: 1px solid var(--border-subtle);
+}
+.creation-section > fieldset + fieldset {
+  margin-block-start: var(--space-md);
+}
+.creation-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--space-sm) var(--space-md);
+  margin: 0;
+}
+.creation-summary dt {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+.creation-summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .creation-team-identity {
   min-width: 0;
 }

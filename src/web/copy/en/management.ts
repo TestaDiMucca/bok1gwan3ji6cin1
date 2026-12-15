@@ -1,3 +1,5 @@
+import type { PitchKind } from '#models/pitch-types';
+
 export const managementCopy = {
   worldAccessRequired: 'You do not have editor access to this world.',
   managers: 'Managers',
@@ -175,6 +177,21 @@ export const managementCopy = {
   regularRunner: 'Automatic runner in regular season',
   postseasonRunner: 'Automatic runner in postseason',
   emergencyPitchingMargin: 'Blowout margin',
+  moonPlayingRules: 'Moon playing rules',
+  regulationInnings: 'Regulation innings',
+  sevenInnings: '7 innings',
+  nineInnings: '9 innings',
+  mercyRuleEnabled: 'Enable mercy rule',
+  mercyRunMargin: 'Run margin',
+  mercyAfterInning: 'Apply after completed inning',
+  postseasonMercy: 'Apply in postseason',
+  generalDesignatedHitter: 'Allow the DH to cover a fielding position',
+  settingHelp: (label: string) => `Help for ${label}`,
+  generalDesignatedHitterHelp:
+    'The manager assigns the DH to the best eligible position on each starting card.',
+  continuousBattingOrder: 'Use continuous batting order',
+  continuousBattingOrderHelp:
+    'All healthy starting and bench batters keep fixed batting slots. Turn off the designated hitter first.',
   yes: 'Yes',
   no: 'No',
   latestSeason: 'Latest season',
@@ -275,7 +292,11 @@ export const managementCopy = {
     curveball: 'Curveball',
     slider: 'Slider',
     changeup: 'Changeup',
-  },
+    sinker: 'Sinker',
+    cutter: 'Cutter',
+    sweeper: 'Sweeper',
+    eephus: 'Eephus',
+  } satisfies Record<PitchKind, string>,
   general: 'General',
   traitScaleHelp:
     'Traits use a 1–10 scale. A 5 is average and has no effect. Scores below and above 5 weaken or strengthen the listed tendency. For risk appetite, lower means more cautious and higher means more aggressive. Generated traits tend to cluster near 5.',

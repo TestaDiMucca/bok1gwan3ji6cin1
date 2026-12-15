@@ -43,6 +43,34 @@ describe('strike-zone pitch traces', () => {
     expect(slider.control.y).toBeLessThan(fastball.control.y);
   });
 
+  it('shows more break for a slower pitch and keeps the recorded endpoint', () => {
+    const fast = pitchTrace({ kind: 'curveball', x: 0, y: 0, velocity: 90 }, 'right');
+    const slow = pitchTrace({ kind: 'curveball', x: 0, y: 0, velocity: 70 }, 'right');
+    expect(slow.control.y).toBeLessThan(fast.control.y);
+    expect(slow.end).toEqual(fast.end);
+  });
+
+  it('shows arm-side sink, a short cut, a wide sweep, and a high lob', () => {
+    const trace = (kind: PitchKind, hand: 'left' | 'right' = 'right') =>
+      pitchTrace({ kind, x: 0, y: 0, velocity: kind === 'eephus' ? 60 : 90 }, hand);
+    const sinker = trace('sinker');
+    const cutter = trace('cutter');
+    const sweeper = trace('sweeper');
+    const lob = trace('eephus');
+    expect(sinker.control.x).toBeGreaterThan((sinker.start.x + sinker.end.x) / 2);
+    expect(cutter.control.x).toBeLessThan((cutter.start.x + cutter.end.x) / 2);
+    expect(sweeper.control.x).toBeLessThan(cutter.control.x);
+    expect(lob.control.y).toBeLessThan(lob.start.y);
+    for (const kind of ['sinker', 'cutter', 'sweeper', 'eephus'] as const) {
+      const right = trace(kind);
+      const left = trace(kind, 'left');
+      expect(right.control.x + left.control.x).toBeCloseTo(240);
+      expect(right.control.y).toBeCloseTo(left.control.y);
+      expect(right.end).toEqual({ x: 120, y: 126 });
+      expect(taperedPitchPath(right, true)).not.toMatch(/NaN|Infinity/);
+    }
+  });
+
   it('widens the ribbon toward the plate marker', () => {
     const trace = pitchTrace({ kind: 'curveball', x: 0, y: 0, velocity: 79 }, 'right');
     const coordinates =

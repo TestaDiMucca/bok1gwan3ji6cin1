@@ -177,7 +177,23 @@ function LeagueRulesPanel({
       <h2 id="league-rules-title">{copy.rules}</h2>
       <ul>
         <li>{rulesCopy.regulationInnings(rules.regulationInnings)}</li>
-        <li>{rules.designatedHitter ? rulesCopy.designatedHitter : rulesCopy.pitchersBat}</li>
+        {rules.mercyRule && (
+          <li>
+            {rulesCopy.mercyRuleSummary(
+              rules.mercyRule.runsAhead,
+              rules.mercyRule.afterInning,
+              rules.mercyRule.postseason,
+            )}
+          </li>
+        )}
+        <li>
+          {rules.generalDesignatedHitter
+            ? rulesCopy.generalDesignatedHitter
+            : rules.designatedHitter
+              ? rulesCopy.designatedHitter
+              : rulesCopy.pitchersBat}
+        </li>
+        {rules.continuousBattingOrder && <li>{rulesCopy.continuousBattingOrder}</li>}
         <li>
           {copy.extraInningsRules(
             rules.regularSeasonAutomaticRunner

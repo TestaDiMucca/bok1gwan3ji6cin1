@@ -6,6 +6,9 @@ import { playoffCopy } from '#copy/en/playoffs';
 import type { ClubStanding, DivisionStandings, TeamSeasonForm } from '#models/league/league-stats';
 import type { ReactNode } from 'react';
 import { useLeagueId } from '#hooks/use-league-scope';
+import { formatRate as rate } from '#helpers/statistics/stat-rates';
+
+export { formatRate as rate } from '#helpers/statistics/stat-rates';
 
 type Column = keyof typeof copy.statsColumns;
 
@@ -40,10 +43,6 @@ export function StatTable({
       </table>
     </div>
   );
-}
-
-export function rate(value: number | null): string {
-  return value === null ? '–' : value.toFixed(3).replace(/^0\./, '.');
 }
 
 export function RunDifferentialCell({ value }: { value?: number }) {

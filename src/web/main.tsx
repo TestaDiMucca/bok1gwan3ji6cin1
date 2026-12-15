@@ -148,10 +148,7 @@ function App() {
             <Route path="/admin" element={<InstallationAdminPage />} />
             <Route path="/manage/world/settings" element={<Navigate to="/admin" replace />} />
             {import.meta.env.DEV && (
-              <Route
-                path="/manage/offseason-simulator"
-                element={<OffseasonSimulatorPage />}
-              />
+              <Route path="/manage/offseason-simulator" element={<OffseasonSimulatorPage />} />
             )}
             <Route path="/manage/managers" element={<ManageManagersPage />} />
             <Route path="/manage/managers/:id" element={<ManageManagerPage />} />

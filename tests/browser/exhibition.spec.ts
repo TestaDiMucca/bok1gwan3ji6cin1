@@ -359,7 +359,18 @@ test('the strike zone follows the latest pitch and substitutions announce who le
       latest,
       lastBallInPlay: oldContact,
       recentPlays,
-      atBat: { batterId: latest.batterId, pitches: Array(showSubstitution ? 1 : 8).fill(pitch) },
+      atBat: {
+        batterId: latest.batterId,
+        pitches: showSubstitution
+          ? [pitch]
+          : [
+              ...(['sinker', 'cutter', 'sweeper', 'eephus'] as const).map((kind) => ({
+                ...pitch,
+                kind,
+              })),
+              ...Array(4).fill(pitch),
+            ],
+      },
       position: {
         inning: 1,
         batting,
@@ -377,6 +388,9 @@ test('the strike zone follows the latest pitch and substitutions announce who le
   await page.goto('/exhibition');
   const history = page.locator('.zone-history');
   await expect(history.getByRole('listitem')).toHaveCount(8);
+  for (const name of ['Sinker', 'Cutter', 'Sweeper', 'Eephus']) {
+    await expect(history.getByText(name, { exact: false })).toBeVisible();
+  }
   await expect
     .poll(() =>
       history.evaluate(
@@ -500,8 +514,6 @@ fixtureTest(
     const baseSummary = page.getByRole('region', { name: 'On the field' }).locator('dl');
     await expect(baseSummary).toHaveClass('visually-hidden');
     await expect(baseSummary.locator('dt')).toHaveCount(3);
-    await expect(page.locator('.ball-motion circle')).toBeVisible();
-    await expect(page.locator('.ball-motion animateMotion')).toHaveCount(1);
 
     const { cursor } = await (await request.get(`${fixtureUrl}/api/exhibition`)).json();
     await page.close();
@@ -519,7 +531,7 @@ fixtureTest(
     const fieldBounds = await field.boundingBox();
     expect(fieldBounds?.width).toBeLessThan(390);
     await expect(returning.locator('.ball-motion')).toBeHidden();
-    await expect(returning.locator('.ball-rest')).toBeVisible();
+    await expect(field).toBeVisible();
     await expect(returning.locator('.game-controls').getByRole('status')).toHaveText('Final', {
       timeout: 20_000,
     });

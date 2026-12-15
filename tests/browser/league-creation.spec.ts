@@ -4,16 +4,23 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '#server/app';
-import { initializeLeague } from '#server/league/repository';
+import { initializeLeague, readSeason } from '#server/league/repository';
+import { fastForwardLeague } from '#server/league/running/slate-runner';
 import { openLeagueDatabase } from '#server/storage/database';
 import { hashPassword } from '#server/management/passwords';
 import { draftPlayer } from '#server/management/players/player-directory';
 import { associatePlayer } from '#server/players/memberships';
 
-async function fixture(page: Page) {
+async function fixture(page: Page, constant = false) {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-creation-'));
   const db = openLeagueDatabase(directory);
-  initializeLeague(db, { seed: 81, preset: 'short', mode: 'real-time', openingDate: '2099-01-01' });
+  initializeLeague(db, {
+    seed: 81,
+    preset: 'short',
+    ...(constant
+      ? { mode: 'constant' as const }
+      : { mode: 'real-time' as const, openingDate: '2099-01-01' }),
+  });
   db.exec("UPDATE world_cities SET host_override='topLevel'");
   const password = 'creation browser test password';
   db.prepare(
@@ -32,10 +39,12 @@ async function fixture(page: Page) {
   await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0);
   return {
     db,
+    directory,
     url,
     unsigned,
     async close() {
       await page.close();
+      app.server.closeAllConnections();
       await app.close();
       db.close();
       rmSync(directory, { recursive: true, force: true });
@@ -49,6 +58,122 @@ const counts = (db: ReturnType<typeof openLeagueDatabase>) =>
       db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n,
     ]),
   );
+
+test('groups setup settings and exposes rule explanations in tooltips', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.getByRole('button', { name: 'Create league', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    const setup = dialog.getByRole('group', { name: 'Setup options' });
+    for (const width of [1280, 960]) {
+      await page.setViewportSize({ width, height: 800 });
+      const controls = [
+        setup.getByRole('combobox', { name: 'Setup view' }),
+        setup.getByRole('button', { name: 'Refresh choices' }),
+        setup.getByRole('combobox', { name: 'Template' }),
+        setup.getByRole('button', { name: 'Generate setup preview' }),
+      ];
+      const boxes = await Promise.all(controls.map((control) => control.boundingBox()));
+      const first = boxes[0]!;
+      for (const box of boxes) {
+        expect(box).not.toBeNull();
+        expect(box!.height).toBeCloseTo(first.height, 0);
+        expect(box!.y + box!.height).toBeCloseTo(first.y + first.height, 0);
+      }
+    }
+    for (const name of [
+      'Setup options',
+      'League details',
+      'Branding',
+      'Generation settings',
+      'Season format',
+      'Playing rules',
+      'Setup summary',
+    ]) {
+      await expect(dialog.getByRole('group', { name, exact: true })).toBeVisible();
+    }
+    await expect(
+      dialog.getByRole('region', { name: 'Format and divisions' }).getByRole('group', {
+        name: 'Divisions',
+        exact: true,
+      }),
+    ).toBeVisible();
+    await dialog.getByRole('combobox', { name: 'Classification' }).selectOption('moon');
+    const help = dialog.getByRole('button', {
+      name: 'Help for Allow the DH to cover a fielding position',
+    });
+    await help.scrollIntoViewIfNeeded();
+    await help.focus();
+    await expect(help).toBeFocused();
+    await help.hover();
+    await expect(help).toHaveAttribute('data-state', /open/);
+    await expect(page.getByRole('tooltip')).toContainText('best eligible position');
+    await dialog.getByRole('combobox', { name: 'Setup view' }).selectOption('wizard');
+    await expect(dialog.getByRole('group', { name: 'Season format' })).toBeHidden();
+    await dialog.getByRole('button', { name: '2. Format and divisions' }).click();
+    await expect(dialog.getByRole('group', { name: 'Season format' })).toBeVisible();
+    await dialog.getByRole('button', { name: '4. Review' }).click();
+    await expect(dialog.getByRole('group', { name: 'Setup summary' })).toBeVisible();
+  } finally {
+    await world.close();
+  }
+});
+
+test('shows published Moon lineup rules in the league and its games at public widths', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const world = await fixture(page, true);
+  try {
+    const season = readSeason(world.db, 'continental')!;
+    world.db.prepare("UPDATE leagues SET classification='moon' WHERE id=?").run(season.leagueId);
+    const original = JSON.parse(season.rules);
+    const configurations = [
+      {
+        designatedHitter: true,
+        generalDesignatedHitter: true,
+        continuousBattingOrder: false,
+        label: 'Designated hitter may cover a fielding position',
+      },
+      {
+        designatedHitter: false,
+        generalDesignatedHitter: false,
+        continuousBattingOrder: true,
+        label: 'Continuous batting order',
+      },
+    ];
+    for (const [index, { label, ...options }] of configurations.entries()) {
+      world.db
+        .prepare("UPDATE seasons SET classification='moon',rules=? WHERE id=?")
+        .run(JSON.stringify({ ...original, ...options }), season.id);
+      await fastForwardLeague(world.db, join(world.directory, 'world.sqlite'), {
+        leagueId: season.leagueId,
+        limit: { kind: 'through-slate', slate: index + 1 },
+        signal: new AbortController().signal,
+        slatePauseMs: 0,
+      });
+      const game = world.db
+        .prepare('SELECT id FROM scheduled_games WHERE season_id=? AND slate=? ORDER BY id LIMIT 1')
+        .get(season.id, index + 1)!;
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.goto(`${world.url}/leagues/${season.leagueId}`);
+        const rules = page.getByRole('heading', { name: 'League rules' }).locator('..');
+        await expect(rules.getByText(label, { exact: true })).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+          width,
+        );
+        await page.goto(`${world.url}/leagues/${season.leagueId}/games/${String(game.id)}`);
+        await expect(page.getByRole('region', { name: 'Game details' })).toContainText(label);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+          width,
+        );
+      }
+    }
+  } finally {
+    await world.close();
+  }
+});
 
 test('groups league locales and preserves specific locales in saved drafts', async ({ page }) => {
   const world = await fixture(page);
@@ -82,6 +207,69 @@ test('groups league locales and preserves specific locales in saved drafts', asy
     page.once('dialog', (confirmation) => void confirmation.accept());
     await dialog.getByRole('button', { name: 'Generate setup preview', exact: true }).click();
     await expect(locale).toHaveValue('yue');
+  } finally {
+    await world.close();
+  }
+});
+
+test('edits Moon playing rules in the creation draft and clears them when changing class', async ({
+  page,
+}) => {
+  const world = await fixture(page);
+  try {
+    await page.getByRole('button', { name: 'Create league', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog
+      .getByRole('combobox', { name: 'Classification', exact: true })
+      .selectOption('moon');
+    const regulation = dialog.getByRole('combobox', { name: 'Regulation innings', exact: true });
+    await expect(regulation).toHaveValue('9');
+    await regulation.selectOption('7');
+    await dialog.getByRole('checkbox', { name: 'Enable mercy rule', exact: true }).check();
+    await dialog.getByRole('spinbutton', { name: 'Run margin', exact: true }).fill('12');
+    await dialog
+      .getByRole('combobox', { name: 'Apply after completed inning', exact: true })
+      .selectOption('4');
+    await dialog.getByRole('checkbox', { name: 'Apply in postseason', exact: true }).check();
+    const dh = dialog.getByRole('checkbox', { name: 'Designated hitter', exact: true });
+    const generalDh = dialog.getByRole('checkbox', {
+      name: /Allow the DH to cover a fielding position/,
+    });
+    const continuous = dialog.getByRole('checkbox', { name: /Use continuous batting order/ });
+    await dh.check();
+    await generalDh.check();
+    await expect(continuous).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Save draft', exact: true }).click();
+
+    const saved = JSON.parse(
+      String(
+        world.db.prepare('SELECT configuration FROM league_creation_drafts').get()!.configuration,
+      ),
+    );
+    expect(saved.classification).toBe('moon');
+    expect(saved.season.rules).toMatchObject({
+      regulationInnings: 7,
+      mercyRule: { runsAhead: 12, afterInning: 4, postseason: true },
+      designatedHitter: true,
+      generalDesignatedHitter: true,
+    });
+
+    await page.getByRole('button', { name: 'Resume', exact: true }).click();
+    await expect(regulation).toHaveValue('7');
+    await expect(generalDh).toBeChecked();
+    await dh.uncheck();
+    await expect(generalDh).not.toBeChecked();
+    await continuous.check();
+    await expect(generalDh).toBeDisabled();
+    const classification = dialog.getByRole('combobox', { name: 'Classification', exact: true });
+    await classification.selectOption('earth');
+    await expect(regulation).toHaveCount(0);
+    await classification.selectOption('moon');
+    await expect(regulation).toHaveValue('9');
+    await expect(
+      dialog.getByRole('checkbox', { name: 'Enable mercy rule', exact: true }),
+    ).not.toBeChecked();
+    await expect(continuous).not.toBeChecked();
   } finally {
     await world.close();
   }
@@ -172,8 +360,11 @@ test('saves and resumes one setup across wizard/direct presentation, preserves n
     expect(
       world.db.prepare('SELECT count(*) AS n FROM seasons WHERE league_id=?').get(leagueId)?.n,
     ).toBe(0);
-    await page.getByRole('button', { name: 'Preview calendar', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Publish season', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Schedule season', exact: true }).click();
+    const scheduling = page.getByRole('dialog');
+    await expect(scheduling.getByRole('heading', { name: 'Preview calendar' })).toBeVisible();
+    await expect(scheduling.getByRole('button', { name: 'Confirm scheduling' })).toBeEnabled();
+    await scheduling.getByRole('button', { name: 'Cancel' }).click();
     await page.goto(`${world.url}/manage/leagues`);
     const draftLeague = page
       .locator('.management-list > li')
@@ -346,8 +537,10 @@ test('monthly setup does not ask for a season month', async ({ page }) => {
     ).toHaveCount(10);
     await dialog.getByRole('button', { name: 'Complete setup' }).click();
     await expect(dialog).not.toBeVisible();
-    await page.getByRole('button', { name: 'Preview calendar' }).click();
-    await expect(page.getByRole('button', { name: 'Publish season' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Schedule season' }).click();
+    const scheduling = page.getByRole('dialog');
+    await scheduling.getByRole('button', { name: /This month/ }).click();
+    await expect(scheduling.getByRole('button', { name: 'Confirm scheduling' })).toBeEnabled();
   } finally {
     await world.close();
   }

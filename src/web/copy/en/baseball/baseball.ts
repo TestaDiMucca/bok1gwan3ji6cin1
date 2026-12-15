@@ -111,6 +111,10 @@ export const pitchLabels: Record<PitchKind, string> = {
   slider: 'Slider',
   curveball: 'Curveball',
   changeup: 'Changeup',
+  sinker: 'Sinker',
+  cutter: 'Cutter',
+  sweeper: 'Sweeper',
+  eephus: 'Eephus',
 };
 
 export const pitchOutcomeLabels: Record<PitchOutcome, string> = {
