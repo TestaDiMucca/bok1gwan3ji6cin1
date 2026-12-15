@@ -10,6 +10,8 @@
 - Use [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for scope and `.slice-plans/` for local work packs and acceptance evidence. Mark a pack ✅ only when its acceptance behavior works through the normal entry point and focused checks support it. Record partial work and remaining gaps explicitly.
 - If a routine task is slow or repeated, suggest a suitable script or automation.
 
+Project uses node 24; make sure this is selected in nvm before attempting to run and fail.
+
 ## Guidance and workflow selection
 
 Read only the skills and references needed for the task. A small edit does not require every workflow. Existing user authorization and scope still apply.

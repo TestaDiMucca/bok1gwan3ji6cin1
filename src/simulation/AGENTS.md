@@ -8,6 +8,7 @@
 - When a change needs a new policy version, extend the latest version if it was created within the past six hours; treat that recent development as unreleased with committed data.
 - Use the same simulation modules, active profile and rules for equivalent live, accelerated and calibration games. Cover scoring, scheduling and restart behavior as the system grows.
 - Tune factors and weights to the 2025 MLB regular season. Check runs per game, strikeout and walk rates, home runs and hit mix. Use 2019 as a separate reference for play before the universal designated hitter, especially when pitchers bat.
+- For all calibration and comparisons with real statistics, generate players and teams without quirks. Exclude quirk-derived rating changes and disable quirk effects during play. Quirks differentiate subjects; they do not define the baseline. Verify and record the generation and runtime settings. If the tooling cannot produce this baseline, update it before running the comparison. Run quirk behavior checks separately from calibration and real-statistics comparisons.
 - Keep player timing multipliers in playback pacing. Multiply the configured base delay without consuming simulation randomness. Omitted fields use 1× for older rosters and frozen games. Cap ordinary pitch delays at 2×, including occupied-base adjustments.
 
 For calibration work, use [simulation-calibration](../../.agents/skills/simulation-calibration/SKILL.md). The root instructions define when expert review and broader checks are required.

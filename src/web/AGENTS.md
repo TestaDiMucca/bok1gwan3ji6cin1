@@ -8,10 +8,12 @@
 - Keep API calls in clients and effects, subscriptions and timers in hooks. Render recorded server state as the source of truth.
 - Use semantic HTML. Design public pages for keyboards and narrow screens, with local horizontal scrolling for wide tables. Management pages primarily support desktop; mobile/tablet layouts are not required.
 - Place inline filters immediately below the title. Keep focused controls mounted during refresh. Avoid layout shift. Keep selection behavior consistent across tables and tiles, and use the existing kebab-menu patterns.
+- Use `ControlRow` for labeled fields and adjacent actions. It aligns the controls at their bottom edges and wraps rows as space permits. Use `FilterBar` for compact filters.
 
 ## Copy, styles and feedback
 
-- Keep complete English messages, accessible labels and interpolation in `copy/en/`. Keep names and domain codes in models. Add descriptive interface text only when requested.
+- Keep complete English messages, accessible labels and interpolation in `copy/en/`. Keep names and domain codes in models.
+- Do not place explanatory text inline with controls or sections. Put necessary explanations for confusing or nuanced settings in a keyboard accessible tooltip. Keep labels, values, errors and status messages visible.
 - Use semantic CSS properties from `styles/tokens.css` for colors, typography, spacing and radii. Reuse shared focus styles. Keep component geometry local. Use existing spacing tokens and the approved 2, 3, 4, 6, 8 scale; avoid arbitrary colors and spacing.
 - Show brief status such as Saved or Deleted in deduplicated nonblocking toasts with polite announcements. Keep actionable errors and persistent status beside the affected content; important errors remain until resolved or dismissed.
 - Use a modal for decisions that require a response. Manage focus, Escape handling where appropriate, and focus restoration. Portaled menus, popovers and tooltips must remain visible outside scrolling containers.

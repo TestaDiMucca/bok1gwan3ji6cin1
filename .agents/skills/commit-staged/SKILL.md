@@ -14,6 +14,7 @@ Turn staged changes into a clean commit message (and commit), even when staging 
 1. Inspect staged diff
    - Use `git diff --staged` and staged file list.
    - If nothing is currently staged when skill is invoked, assume we want to commit all changes and inspect the full diff.
+   - No need for a review pass when committing: focus on summarizing the staged changes and creating the commit.
 2. Categorize changes
    - Group by area or slice: UI components, pages, constants, backend, tests, tooling, docs.
 3. Detect “mixed bag”
