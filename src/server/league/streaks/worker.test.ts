@@ -25,6 +25,29 @@ it('records finals in the writer transaction and rolls back and retries without 
       .all();
     expect(tracked).toHaveLength(finished);
     expect(tracked.every((game) => game.batting_complete === 1)).toBe(true);
+    for (const { game_id } of tracked) {
+      const box = JSON.parse(
+        String(
+          db
+            .prepare('SELECT box_score FROM league_game_results WHERE game_id=?')
+            .get(String(game_id))?.box_score,
+        ),
+      );
+      const quality = db
+        .prepare(
+          "SELECT player_id,result FROM league_game_streak_metrics WHERE game_id=? AND metric='quality'",
+        )
+        .all(String(game_id));
+      const starters = [...box.away.pitchingAppearances, ...box.home.pitchingAppearances].filter(
+        (appearance: { started: boolean }) => appearance.started,
+      );
+      expect(quality).toHaveLength(starters.length);
+      for (const starter of starters)
+        expect(quality).toContainEqual({
+          player_id: starter.playerId,
+          result: starter.outs >= 18 && starter.details.earnedRuns <= 3 ? '+' : '-',
+        });
+    }
     const pitching = db
       .prepare('SELECT pitcher_id,actions FROM league_pitching_streak_observations')
       .all();

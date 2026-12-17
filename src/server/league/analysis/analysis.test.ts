@@ -17,8 +17,78 @@ import { clubAppearances, playedInnings, postgameReviewWrites } from './postgame
 import { neutralManagerTraits } from '#models/league/manager';
 import { strategyPolicy } from '#simulation/decisions/managers/strategy/policy';
 import { standardLineupPolicy } from '#data/simulation/lineup-policy';
+import { standardV18 } from '#data/simulation/profiles/slice1/standard-v18';
 
 const box = createScorecard(exhibitionFixture, 3).boxScore();
+
+it('applies manager team form after the fifth win and advances it by innings', () => {
+  const team = exhibitionFixture.away;
+  const traits = { ...neutralManagerTraits, tactics: 1, leadership: 1 };
+  const managerStrategy = {
+    managerId: 'manager',
+    traits,
+    policy: strategyPolicy(standardLineupPolicy, standardV18.managerStrategy, traits),
+  };
+  const input = {
+    seasonId: 'test',
+    clubId: team.id,
+    subjects: {
+      team: {
+        modifiers: [{ kind: 'cold' as const, magnitude: 0.1, remainingInnings: 27 }],
+        cooldown: 0,
+        appearances: 0,
+      },
+    },
+    starts: {},
+    samples: {},
+    recommendations: [],
+    pepTalkCooldown: 0,
+    teamStreak: { winning: true, games: 4 },
+  };
+  const result: GameResult = {
+    ...box,
+    plays: [],
+    away: {
+      ...box.away,
+      runs: 4,
+      innings: [4],
+      pitching: { ...box.away.pitching, pitches: 10, outs: 3 },
+    },
+    home: {
+      ...box.home,
+      runs: 1,
+      innings: [1],
+      pitching: { ...box.home.pitching, pitches: 10, outs: 3 },
+    },
+  };
+  const frozen = {
+    fixture: {
+      ...exhibitionFixture,
+      away: { ...team, managerStrategy },
+      differentiation: { modifiers: true, quirks: false },
+    },
+    pitchers: exhibitionPitching,
+    tuning: standardV18,
+    engine: 9 as const,
+    analysis: { away: input, home: { ...input, subjects: {} } },
+  } as unknown as FrozenGame;
+  const read = (seed: number) =>
+    JSON.parse(
+      String(
+        postgameReviewWrites('game', { ...frozen, fixture: { ...frozen.fixture, seed } }, result)[0]
+          .values[3],
+      ),
+    );
+  const review = Array.from({ length: 100 }, (_, seed) => read(seed)).find(
+    (value) => value.subjects.team.modifiers[0]?.kind === 'hot',
+  );
+  expect(review.teamStreak).toEqual({ winning: true, games: 5 });
+  expect(review.subjects.team.modifiers).toEqual([
+    expect.objectContaining({ kind: 'hot', magnitude: 0.15 }),
+  ]);
+  const progressed = read(1);
+  expect(progressed.subjects.team.modifiers[0].remainingInnings).toBeLessThan(46);
+});
 
 it('applies composure recovery to the frozen postgame player form only', () => {
   const target = { ...exhibitionFixture.away.lineup[0], traits: { composure: 1 } };

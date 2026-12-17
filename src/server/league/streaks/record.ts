@@ -3,6 +3,7 @@ import type { BattingSide, GameEvent, GameResult, TeamBoxScore } from '#models/g
 import { playerObservations } from './observations.ts';
 import { pitchingObservations } from './pitching.ts';
 import { pitcherChangeCount } from './pitching-plays.ts';
+import { recordGameMetrics } from './game-metrics.ts';
 
 type Side = {
   season: string;
@@ -79,6 +80,16 @@ export function recordLeagueStreakGame(db: DatabaseSync, gameId: string): boolea
     );
     for (const [player, observation] of observations[index])
       insert.run(gameId, season, String(row.phase), 'player', player, JSON.stringify(observation));
+    if (row.counts_stats)
+      recordGameMetrics(
+        db,
+        gameId,
+        season,
+        String(row.phase),
+        observations[index],
+        sides[side].box,
+        startingPitchers(String(row.inputs))?.[side]?.startingPitcher?.id,
+      );
   }
   recordPitching(
     db,
@@ -91,6 +102,53 @@ export function recordLeagueStreakGame(db: DatabaseSync, gameId: string): boolea
     Boolean(row.counts_stats),
   );
   return true;
+}
+
+/** Restore pitching observations for finals saved before pitching streak tracking. */
+export function backfillLeaguePitchingStreakGame(db: DatabaseSync, gameId: string) {
+  if (!db.isTransaction) throw new Error('League streak observations require a transaction.');
+  if (db.prepare('SELECT 1 FROM league_pitching_streak_games WHERE game_id=?').get(gameId)) return;
+  const row = db
+    .prepare(
+      `SELECT g.season_id,g.away_season_id,g.phase,g.away_team_id,g.home_team_id,
+    r.counts_stats,r.box_score,run.cursor,run.snapshot,run.inputs FROM league_game_results r
+    JOIN scheduled_games g ON g.id=r.game_id JOIN league_game_runs run ON run.game_id=r.game_id
+    WHERE r.game_id=?`,
+    )
+    .get(gameId);
+  if (!row) return;
+  const boxes = JSON.parse(String(row.box_score)) as Partial<Record<BattingSide, TeamBoxScore>>;
+  const saved = db
+    .prepare('SELECT sequence,event FROM league_game_events WHERE game_id=? ORDER BY sequence')
+    .all(gameId);
+  const events = saved.map(({ event }) => JSON.parse(String(event)) as unknown).filter(isGameEvent);
+  const result = (JSON.parse(String(row.snapshot)) as { result?: GameResult } | null)?.result;
+  const sides: Record<BattingSide, Side> = {
+    away: {
+      season: String(row.away_season_id ?? row.season_id),
+      team: String(row.away_team_id),
+      box: boxes.away,
+    },
+    home: { season: String(row.season_id), team: String(row.home_team_id), box: boxes.home },
+  };
+  recordPitching(
+    db,
+    gameId,
+    String(row.phase),
+    sides,
+    events,
+    String(row.inputs),
+    eventsComplete(saved, events, Number(row.cursor), result),
+    Boolean(row.counts_stats),
+  );
+}
+
+function startingPitchers(inputs: string) {
+  return (
+    JSON.parse(inputs) as {
+      fixture?: Partial<Record<BattingSide, { startingPitcher?: { id?: string } }>>;
+    } | null
+  )?.fixture;
 }
 
 function recordPitching(

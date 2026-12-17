@@ -39,6 +39,7 @@ export interface PublicationPreview {
   readonly openingDate: string | null;
   readonly games: number;
   readonly slates: number;
+  readonly byeCalendar?: { readonly gamesPerClub: number; readonly extraSlates: number };
   readonly ready: boolean;
   readonly partner?: string;
   readonly preview: readonly {

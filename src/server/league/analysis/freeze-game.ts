@@ -1,4 +1,5 @@
 import { pendingExpiryPlayers } from '#server/offseason/market/expiry';
+import { freezeAwardClocks } from '#server/awards/modifiers';
 import { prepareManagerStrategy } from '#server/league/managers/strategy/repository';
 import { projectRoster, type FrozenReadiness } from '#server/players/readiness/repository';
 import type { ExhibitionTeam, Player } from '#models/exhibition';
@@ -46,10 +47,10 @@ interface AnalysisFixture {
 /** A short deferred read transaction gives both clubs one committed history boundary. */
 export function freezeGame(...args: Parameters<typeof freezeInputs>): FrozenGame {
   const [database] = args;
-  if (database.isTransaction) return freezeInputs(...args);
+  if (database.isTransaction) return { ...freezeInputs(...args), trackGrandSlams: true };
   database.exec('BEGIN DEFERRED');
   try {
-    const frozen = freezeInputs(...args);
+    const frozen = { ...freezeInputs(...args), trackGrandSlams: true as const };
     database.exec('COMMIT');
     return frozen;
   } catch (error) {
@@ -110,9 +111,11 @@ function freezeInputs(
     lineupPolicy,
     utilityEnabled: utilityAvailable(tuning, switches),
   });
+  const awardClocks = freezeAwardClocks(database, [fixture.homeId, fixture.awayId]);
   if (season.engine < 7)
     return {
       ...base,
+      ...(awardClocks.length && { awardClocks }),
       readiness: { policyVersion: 1, players: readiness },
       tuningProfile,
       engine: season.engine,
@@ -120,6 +123,7 @@ function freezeInputs(
     };
   return {
     ...base,
+    ...(awardClocks.length && { awardClocks }),
     readiness: { policyVersion: 1, players: readiness },
     fixture: { ...base.fixture, differentiation: switches, differentiationPolicy },
     analysis: { away: awayInput.analysis, home: homeInput.analysis },

@@ -4,11 +4,7 @@ import { initialFinancialPolicy } from '#data/offseason/financial-policy';
 import { displayPlayerName } from '#server/players/display-name';
 import { associatePlayer } from '#server/players/memberships';
 import { assignContractPlayer } from '#server/offseason/finance/operations';
-import { readTeamRoster } from '#server/league/repository';
-import { readInjuredList } from '#server/league/workload/injured-list';
-import { assignmentGameContext } from '#server/farms/assignments/game-context';
-import { startingCard } from '#server/league/game/starting-card';
-import { StartingCardUnavailable } from '#errors/custom-errors';
+import { planRoster } from '#server/offseason/trades/roster-pressure';
 import { activity } from '#server/management/accounts';
 import { conflict, invalid, missing, object } from '#server/management/errors';
 import { inTransaction } from '#server/storage/database';
@@ -298,29 +294,6 @@ function inOffseason(db: DatabaseSync, teamId: string) {
 }
 
 function assertPlayable(db: DatabaseSync, teamId: string) {
-  const roster = readTeamRoster(db, teamId);
-  if (!roster) missing('Club not found.');
-  const injuredList = readInjuredList(db, teamId);
-  const injured = new Set(injuredList.map(({ id }) => id));
-  const context = assignmentGameContext(db, teamId, Date.now());
-  try {
-    const card = startingCard(
-      { ...roster, injuredList },
-      0,
-      context.dh,
-      context.recent,
-      context.workload,
-    );
-    if (
-      card.lineup.length !== 9 ||
-      ![...roster.rotation, ...roster.bullpen].some(
-        ({ id }) => !injured.has(id) && context.rested(id),
-      )
-    )
-      conflict('The change would leave the club without a legal lineup or rested pitcher.');
-  } catch (error) {
-    if (error instanceof StartingCardUnavailable)
-      conflict('The change would leave the club without legal healthy coverage.');
-    throw error;
-  }
+  if (!planRoster(db, teamId, [], [], Date.now()))
+    conflict('The change would leave the club without legal healthy coverage.');
 }

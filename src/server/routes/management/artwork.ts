@@ -11,6 +11,8 @@ import {
 } from '#server/management/artwork/artwork';
 import { parseArtwork } from '#server/management/artwork/svg-artwork';
 import { requireSession } from './auth.ts';
+import { retryBackgroundJob } from '#server/background/retry';
+import { isSqliteBusy } from '#server/storage/sqlite-errors';
 
 export function registerArtworkManagement(app: FastifyInstance, db: DatabaseSync) {
   app.get<{ Querystring: { kind?: string } }>('/api/manage/uploads', (req) => {
@@ -53,20 +55,25 @@ export function registerArtwork(app: FastifyInstance, db: DatabaseSync, busy: ()
       .send(svg);
   });
 
-  function cleanup() {
+  let cleaning = false;
+  async function cleanup() {
+    if (busy() || cleaning) return;
+    cleaning = true;
     try {
-      if (!busy()) {
-        const result = cleanupArtwork(db);
-        if (result && (result.flagged || result.removed || result.restored))
-          app.log.info({ job: 'artwork-cleanup', ...result }, 'Artwork cleanup completed.');
-      }
+      const result = await retryBackgroundJob(() => cleanupArtwork(db), {
+        shouldRetry: isSqliteBusy,
+      });
+      if (result && (result.flagged || result.removed || result.restored))
+        app.log.info({ job: 'artwork-cleanup', ...result }, 'Artwork cleanup completed.');
     } catch (error) {
       app.log.error(error, 'Upload cleanup failed');
+    } finally {
+      cleaning = false;
     }
   }
-  const timer = setInterval(cleanup, 60_000);
+  const timer = setInterval(() => void cleanup(), 60_000);
   timer.unref();
-  app.addHook('onReady', async () => cleanup());
+  app.addHook('onReady', cleanup);
   app.addHook('onClose', async () => {
     clearInterval(timer);
   });

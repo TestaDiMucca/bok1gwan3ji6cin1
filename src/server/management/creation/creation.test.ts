@@ -2,6 +2,8 @@ import { expect, it } from 'vitest';
 import { openLeagueDatabase } from '#server/storage/database';
 import { initializeLeague, readSeason } from '#server/league/repository';
 import { draftPlayer } from '#server/management/players/player-directory';
+import { unsignedBatter } from '#server/offseason/market/tests/market-fixture';
+import { createManagedLeague } from '#server/management/leagues/clubs';
 import { associatePlayer } from '#server/players/memberships';
 import { readReadiness } from '#server/players/readiness/repository';
 import { randomFor } from '#helpers/generation/selection';
@@ -27,6 +29,55 @@ function fixture() {
   db.exec("UPDATE world_cities SET host_override='topLevel'");
   return db;
 }
+
+it('previews a mixed roster without claims and rejects a competing draft after publication', () => {
+  using db = fixture();
+  const catcher = unsignedBatter(db, 'Setup');
+  db.prepare(
+    "UPDATE players SET player=json_remove(json_set(player,'$.position','C'),'$.trainedPositions') WHERE id=?",
+  ).run(catcher);
+  const pitcher = draftPlayer(db, { role: 'pitcher', firstName: 'Pool', lastName: 'Pitcher' }).id;
+  const request = { seed: 91, template: 'continental', classification: 'moon' };
+  const first = previewCreation(db, { ...request, id: 'pool-first' });
+  const second = previewCreation(db, { ...request, id: 'pool-second' });
+  const selected = first.teams.flatMap((team) => team.players).filter((p) => p.kind === 'existing');
+  expect(selected.map((p) => p.playerId).sort()).toEqual([catcher, pitcher].sort());
+  expect(new Set(selected.map((p) => p.playerId)).size).toBe(2);
+  expect(
+    db
+      .prepare('SELECT 1 FROM player_memberships WHERE player_id=? AND ended_at IS NULL')
+      .get(catcher),
+  ).toBeUndefined();
+  completeCreation(db, 'pool-first', { revision: 0, configuration: first });
+  expect(() => completeCreation(db, 'pool-second', { revision: 0, configuration: second })).toThrow(
+    'no longer available',
+  );
+});
+
+it('uses the same unsigned pool for immediate template creation', () => {
+  using db = fixture();
+  const pitcher = draftPlayer(db, { role: 'pitcher', firstName: 'Template', lastName: 'Pool' }).id;
+  const league = createManagedLeague(db, {
+    template: 'continental',
+    seed: 92,
+    name: 'Pool League',
+  });
+  expect(
+    db
+      .prepare(
+        `SELECT c.team_id FROM player_contracts c JOIN teams t ON t.id=c.team_id
+    JOIN divisions d ON d.id=t.division_id WHERE c.player_id=? AND c.status='active' AND d.league_id=?`,
+      )
+      .get(pitcher, league.id),
+  ).toBeTruthy();
+  expect(
+    db
+      .prepare(
+        'SELECT count(*) AS n FROM player_memberships WHERE player_id=? AND ended_at IS NULL',
+      )
+      .get(pitcher)?.n,
+  ).toBe(1);
+});
 const counts = (db: ReturnType<typeof fixture>) =>
   Object.fromEntries(
     ['leagues', 'teams', 'players', 'player_memberships', 'seasons', 'world_cities'].map(

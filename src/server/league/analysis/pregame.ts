@@ -1,4 +1,6 @@
 import { readSeasonAppearanceForms } from './season-appearances.ts';
+import { evaluateTeamCold } from '#simulation/differentiation/manager-form';
+import { neutralManagerTraits } from '#models/league/manager';
 import type { DatabaseSync } from 'node:sqlite';
 import type {
   DifferentiationSwitches,
@@ -22,6 +24,10 @@ import type { StrategyPolicy } from '#models/league/manager-strategy';
 import { recentPerformanceSamples, teamPerformanceSample } from './recent-performance.ts';
 
 export interface ClubAnalysis {
+  readonly teamStreak?: { readonly winning: boolean; readonly games: number };
+  readonly callupForms?: Readonly<
+    Record<string, { readonly key: string; readonly modifier: TemporaryModifier }>
+  >;
   readonly seasonId: string;
   readonly clubId: string;
   readonly subjects: Readonly<Record<string, SubjectForm>>;
@@ -44,6 +50,25 @@ export function readClubAnalysis(
     )
     .get(clubId, seasonId)?.review;
   const previous = saved ? (JSON.parse(String(saved)) as ClubAnalysis) : undefined;
+  const streak = previous?.teamStreak
+    ? undefined
+    : db
+        .prepare('SELECT winning,streak FROM stats_team_form WHERE season_id=? AND team_id=?')
+        .get(seasonId, clubId);
+  const callupForms = Object.fromEntries(
+    db
+      .prepare(
+        'SELECT player_id,operation_key,modifier FROM manager_callup_forms WHERE team_id=? AND season_id=?',
+      )
+      .all(clubId, seasonId)
+      .map((row) => [
+        String(row.player_id),
+        {
+          key: String(row.operation_key),
+          modifier: JSON.parse(String(row.modifier)) as TemporaryModifier,
+        },
+      ]),
+  );
   return {
     seasonId,
     clubId,
@@ -54,6 +79,12 @@ export function readClubAnalysis(
     ),
     recommendations: previous?.recommendations ?? [],
     pepTalkCooldown: previous?.pepTalkCooldown ?? 0,
+    teamStreak:
+      previous?.teamStreak ??
+      (streak && Number(streak.streak) > 0
+        ? { winning: Boolean(streak.winning), games: Number(streak.streak) }
+        : undefined),
+    callupForms,
   };
 }
 
@@ -101,6 +132,9 @@ export function freezeClubAnalysis(
       ]),
     ),
   };
+  const callupForms =
+    switches.modifiers && managerPolicy?.tuning.form ? input.callupForms : undefined;
+  applyCallupForms(subjects, callupForms);
   subjects.team = switches.modifiers
     ? pregameForm(
         seed,
@@ -111,6 +145,14 @@ export function freezeClubAnalysis(
         differentiationPolicy,
       )
     : { modifiers: [], cooldown: 0, appearances: 0 };
+  subjects.team = evaluateManagerForm(
+    subjects.team,
+    manager,
+    managerPolicy,
+    switches,
+    seed,
+    team.id,
+  );
   const apply = <T extends Player>(player: T): T =>
     freezePlayer(
       player,
@@ -135,8 +177,47 @@ export function freezeClubAnalysis(
   };
   return {
     club,
-    analysis: { ...input, subjects, pepTalkCooldown: talk.length ? 45 : input.pepTalkCooldown },
+    analysis: {
+      ...input,
+      subjects,
+      callupForms,
+      pepTalkCooldown: talk.length ? 45 : input.pepTalkCooldown,
+    },
   };
+}
+
+function evaluateManagerForm(
+  state: SubjectForm,
+  manager: ReturnType<typeof readSeasonManager>,
+  policy: StrategyPolicy | undefined,
+  switches: DifferentiationSwitches,
+  seed: number,
+  teamId: string,
+): SubjectForm {
+  if (!switches.modifiers || !manager || !policy?.tuning.form) return state;
+  return evaluateTeamCold(
+    state,
+    manager.traits ?? neutralManagerTraits,
+    seed,
+    teamId,
+    policy.tuning.form,
+  );
+}
+
+function applyCallupForms(
+  subjects: Record<string, SubjectForm>,
+  forms: ClubAnalysis['callupForms'],
+) {
+  for (const [id, { modifier }] of Object.entries(forms ?? {})) {
+    const state = subjects[id] ?? { modifiers: [], cooldown: 0, appearances: 0 };
+    subjects[id] = {
+      ...state,
+      modifiers: [
+        ...state.modifiers.filter(({ kind }) => kind !== 'hot' && kind !== 'cold'),
+        modifier,
+      ],
+    };
+  }
 }
 
 export function clubPlayers(team: ExhibitionTeam): Player[] {

@@ -6,6 +6,7 @@ import type { GamePhase, LeagueTeamSummary, SchedulingMode, SeasonLabel } from '
 import type { PlayoffSeed } from './playoffs.ts';
 import type { Position, ThrowingHand } from '#models/exhibition';
 import type { PlayerTraits } from '#models/player-profile';
+import type { LeagueClass } from './classification.ts';
 
 export interface PitcherRecord {
   readonly wins: number;
@@ -71,11 +72,17 @@ export interface PlayerSeasonStats {
   readonly name: string;
   readonly firstName?: string;
   readonly lastName?: string;
+  readonly nickname?: string;
   readonly position?: Position | 'P';
   readonly traits?: PlayerTraits;
   readonly team: LeagueTeamSummary;
   readonly batting: SeasonBatting | null;
   readonly pitching: SeasonPitching | null;
+}
+
+export interface LeagueLeadersResponse {
+  readonly ready: boolean;
+  readonly players: readonly PlayerSeasonStats[];
 }
 
 export type SeasonFielding = Omit<FieldingLine, 'playerId' | 'passedBalls'> & {
@@ -122,6 +129,12 @@ export interface CareerSeasonStats extends CareerTotals {
   readonly season: SeasonLabel;
   readonly team: LeagueTeamSummary;
   readonly phase: GamePhase;
+  readonly farmTier?: LeagueClass;
+}
+
+export interface FarmCareerStats {
+  readonly seasons: readonly CareerSeasonStats[];
+  readonly totals: CareerTotals;
 }
 
 interface PlayerGameLogBase {
@@ -161,6 +174,7 @@ export interface PlayerCareerStats extends Omit<PlayerSeasonStats, 'batting' | '
   readonly biography: PlayerBiography;
   readonly seasons: readonly CareerSeasonStats[];
   readonly totals: Readonly<Record<GamePhase, CareerTotals>>;
+  readonly farm?: FarmCareerStats;
 }
 
 export interface PlayerBiography {

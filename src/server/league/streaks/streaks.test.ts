@@ -5,6 +5,8 @@ import { inTransaction } from '#server/storage/database';
 import { streakSchema } from './schema.ts';
 import { pitchingStreakSchema } from './pitching-schema.ts';
 import { streakActivationSchema } from './activation-schema.ts';
+import { gameMetricSchema, gameMetricTables } from './game-metric-schema.ts';
+import { qualityStartResult } from './game-metrics.ts';
 import { recordLeagueStreakGame } from './record.ts';
 import { readPitcherStreaks, readPlayerStreaks, readTeamStreaks } from './reader.ts';
 
@@ -27,6 +29,7 @@ function database(activate = true) {
     ${pitchingStreakSchema}
   `);
   if (activate) db.exec(streakActivationSchema);
+  db.exec(gameMetricTables);
   return db;
 }
 
@@ -96,7 +99,13 @@ type Game = {
   counts?: boolean;
   missingEvents?: boolean;
   extraBatters?: { playerId: string; atBats: number; hits: number }[];
-  homePitchers?: { playerId: string; outs: number; runs: number }[];
+  homePitchers?: {
+    playerId: string;
+    outs: number;
+    runs: number;
+    started?: boolean;
+    details?: { earnedRuns: number };
+  }[];
 };
 
 function save(db: DatabaseSync, game: Game) {
@@ -169,7 +178,111 @@ function save(db: DatabaseSync, game: Game) {
 }
 
 describe('league streak observations', () => {
-  it('folds game and official AB observations in schedule order, not final order', () => {
+  it('migrates existing saves without reusing at-bat streaks or losing scoreless outs', () => {
+    using db = database();
+    save(db, { id: 'old', slate: 1, atBats: 1, hits: 1, plays: [event(1, 'single')] });
+    db.exec(`
+      DROP TABLE league_game_streak_metrics;
+      DROP TABLE league_game_metric_boundaries;
+      CREATE TABLE players(id TEXT PRIMARY KEY);
+      INSERT INTO players VALUES('player'),('pitcher');
+      CREATE TABLE stats_current_extra_streaks (
+        league_id TEXT NOT NULL REFERENCES leagues(id), phase TEXT NOT NULL,
+        player_id TEXT NOT NULL REFERENCES players(id), metric TEXT NOT NULL, value INTEGER,
+        PRIMARY KEY(league_id,phase,player_id,metric)
+      );
+      INSERT INTO stats_current_extra_streaks VALUES
+        ('league','regular','player','reaching',12),('league','regular','pitcher','scoreless',9);
+    `);
+    db.exec(gameMetricSchema);
+    expect(db.prepare('SELECT metric,value FROM stats_current_extra_streaks').all()).toMatchObject([
+      { metric: 'scoreless', value: 9 },
+    ]);
+    expect(db.prepare('SELECT game_id FROM league_game_metric_boundaries').get()?.game_id).toBe(
+      'old',
+    );
+    expect(readPlayerStreaks(db, 'league', 'regular', 'player').reaching.current).toBeNull();
+    save(db, { id: 'new', slate: 2, atBats: 1, hits: 1, plays: [event(1, 'single')] });
+    expect(readPlayerStreaks(db, 'league', 'regular', 'player').reaching.current).toBe(1);
+  });
+
+  it('counts quality starts using outs and earned runs charged to the starter', () => {
+    expect(
+      [17, 18, 20, 18, 18].map((outs, i) => qualityStartResult(outs, [0, 3, 4, undefined, 0][i])),
+    ).toEqual(['-', '+', '-', '?', '+']);
+    using db = database();
+    const starter = (outs: number, earnedRuns: number) => ({
+      playerId: 'pitcher',
+      outs,
+      runs: earnedRuns + 1,
+      started: true,
+      details: { earnedRuns },
+    });
+    save(db, { id: 'later', slate: 3, homePitchers: [starter(20, 3)] });
+    save(db, { id: 'first', slate: 1, homePitchers: [starter(18, 3)] });
+    save(db, {
+      id: 'relief',
+      slate: 2,
+      homePitchers: [
+        { playerId: 'other-starter', outs: 15, runs: 0, started: true, details: { earnedRuns: 0 } },
+        { ...starter(3, 0), started: false },
+      ],
+    });
+    expect(readPitcherStreaks(db, 'league', 'regular', 'pitcher').qualityStarts).toMatchObject({
+      current: 2,
+      allTime: 2,
+    });
+    save(db, { id: 'short', slate: 4, homePitchers: [starter(17, 0)] });
+    save(db, { id: 'earned', slate: 5, homePitchers: [starter(18, 4)] });
+    expect(readPitcherStreaks(db, 'league', 'regular', 'pitcher').qualityStarts).toMatchObject({
+      current: 0,
+      allTime: 2,
+    });
+    save(db, {
+      id: 'unknown',
+      slate: 6,
+      homePitchers: [{ playerId: 'pitcher', outs: 18, runs: 0, started: true }],
+    });
+    expect(readPitcherStreaks(db, 'league', 'regular', 'pitcher').qualityStarts).toMatchObject({
+      current: null,
+      allTime: null,
+    });
+    save(db, { id: 'after', slate: 7, homePitchers: [starter(18, 1)] });
+    expect(readPitcherStreaks(db, 'league', 'regular', 'pitcher').qualityStarts.current).toBeNull();
+    save(db, { id: 'break', slate: 8, homePitchers: [starter(18, 4)] });
+    save(db, { id: 'restart', slate: 9, homePitchers: [starter(18, 0)] });
+    expect(readPitcherStreaks(db, 'league', 'regular', 'pitcher').qualityStarts.current).toBe(1);
+  });
+
+  it('starts new game metrics after the migration boundary without counting earlier finals', () => {
+    using db = database();
+    save(db, {
+      id: 'old',
+      slate: 1,
+      atBats: 1,
+      hits: 1,
+      plays: [event(1, 'single')],
+      homePitchers: [
+        { playerId: 'pitcher', outs: 18, runs: 0, started: true, details: { earnedRuns: 0 } },
+      ],
+    });
+    db.exec("INSERT INTO league_game_metric_boundaries VALUES('league','regular',1,1,1,'old')");
+    expect(readPlayerStreaks(db, 'league', 'regular', 'player').reaching.current).toBeNull();
+    expect(readPitcherStreaks(db, 'league', 'regular', 'pitcher').qualityStarts.current).toBeNull();
+    save(db, {
+      id: 'new',
+      slate: 2,
+      atBats: 1,
+      hits: 1,
+      plays: [event(1, 'single')],
+      homePitchers: [
+        { playerId: 'pitcher', outs: 18, runs: 0, started: true, details: { earnedRuns: 0 } },
+      ],
+    });
+    expect(readPlayerStreaks(db, 'league', 'regular', 'player').reaching.current).toBe(1);
+    expect(readPitcherStreaks(db, 'league', 'regular', 'pitcher').qualityStarts.current).toBe(1);
+  });
+  it('counts reaching games in schedule order, not final order', () => {
     using db = database();
     save(db, {
       id: 'later',
@@ -191,7 +304,7 @@ describe('league streak observations', () => {
     });
     expect(readPlayerStreaks(db, 'league', 'regular', 'player')).toMatchObject({
       hitting: { current: 2, allTime: 2 },
-      reaching: { current: 1, allTime: 2 },
+      reaching: { current: 2, allTime: 2 },
     });
     expect(readTeamStreaks(db, 'league', 'regular', 'away').wins).toMatchObject({
       current: 2,
@@ -219,12 +332,12 @@ describe('league streak observations', () => {
     save(db, { id: 'neutral', slate: 2, atBats: 0, plays: [event(1, 'walk')] });
     expect(readPlayerStreaks(db, 'league', 'regular', 'player')).toMatchObject({
       hitting: { current: 1, allTime: 1 },
-      reaching: { current: 4, allTime: 4 },
+      reaching: { current: 2, allTime: 2 },
     });
     save(db, { id: 'sf', slate: 3, atBats: 0, plays: [event(1, 'sacrificeFly')] });
     expect(readPlayerStreaks(db, 'league', 'regular', 'player')).toMatchObject({
       hitting: { current: 0, allTime: 1 },
-      reaching: { current: 4, allTime: 4 },
+      reaching: { current: 2, allTime: 2 },
     });
     save(db, {
       id: 'failure',
@@ -234,7 +347,7 @@ describe('league streak observations', () => {
     });
     expect(readPlayerStreaks(db, 'league', 'regular', 'player').reaching).toMatchObject({
       current: 0,
-      allTime: 4,
+      allTime: 2,
     });
   });
 
@@ -519,6 +632,33 @@ describe('league streak observations', () => {
     });
   });
 
+  it('keeps a known reach despite ambiguous plate appearances in the same game', () => {
+    using db = database();
+    const choice = event(1, 'fieldersChoice');
+    const ambiguous = { ...choice, play: { ...choice.play!, runners: [] } } as GameEvent;
+    save(db, { id: 'uncertain', slate: 1, atBats: 2, plays: [ambiguous, event(2, 'groundout')] });
+    expect(readPlayerStreaks(db, 'league', 'regular', 'player').reaching.current).toBeNull();
+    const strike = event(2, 'strikeout', { player: 'replacement', safe: true });
+    const split = {
+      ...strike,
+      play: { ...strike.play!, strikeoutBatterId: 'player' },
+    } as GameEvent;
+    save(db, {
+      id: 'known',
+      slate: 2,
+      atBats: 1,
+      hits: 1,
+      extraBatters: [{ playerId: 'replacement', atBats: 0, hits: 0 }],
+      plays: [event(1, 'single'), split],
+    });
+    expect(readPlayerStreaks(db, 'league', 'regular', 'player').reaching).toMatchObject({
+      current: null,
+      observedMax: 1,
+    });
+    db.exec("UPDATE league_streak_games SET batting_complete=0 WHERE game_id='known'");
+    expect(readPlayerStreaks(db, 'league', 'regular', 'player').reaching.observedMax).toBe(1);
+  });
+
   it('folds pitching outs across scheduled games and isolates league and phase', () => {
     using db = database();
     const out = (sequence: number) => {
@@ -764,6 +904,7 @@ describe('league streak observations', () => {
     save(db, { id: 'old', slate: 2, atBats: 1, hits: 1, plays: [event(1, 'single')] });
     db.exec('DELETE FROM league_streak_games;');
     db.exec(streakActivationSchema);
+    db.exec("INSERT INTO league_game_metric_boundaries VALUES('league','regular',1,2,1,'old')");
     save(db, { id: 'new', slate: 3, atBats: 1, hits: 1, plays: [event(1, 'single')] });
     expect(readPlayerStreaks(db, 'league', 'regular', 'player')).toMatchObject({
       status: 'complete',

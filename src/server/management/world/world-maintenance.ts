@@ -1,6 +1,7 @@
 import { captureReseededBranding } from '#server/league/history/season-branding';
 import { resetContractCredits } from '#server/offseason/finance/maintenance';
 import { resetOffseason } from '#server/offseason/windows/maintenance';
+import { resetAwards } from '#server/awards/modifiers';
 import { captureBranding, restoreBranding } from '#server/management/artwork/preserve-artwork';
 import type { DatabaseSync } from 'node:sqlite';
 import { currentSeasonEngine } from '#data/simulation/season-engine';
@@ -9,6 +10,7 @@ import { provisionStandaloneLeague, readCurrentSeasons } from '#server/league/re
 import { inTransaction } from '#server/storage/database';
 import { conflict, invalid } from '#server/management/errors';
 import { readClock } from '#server/league/clock-repository';
+import { resetRecords } from '#server/records/store';
 import {
   fastForwardLeague,
   type LeaguePacing,
@@ -51,6 +53,7 @@ export function resetCurrentSeasons(db: DatabaseSync, now: number) {
   const games = `SELECT id FROM scheduled_games WHERE season_id IN (${placeholders}) OR away_season_id IN (${placeholders})`;
   const { engine, scorerVersion, tuningProfile } = currentSeasonEngine;
   return inTransaction(db, () => {
+    resetRecords(db);
     db.exec(
       "UPDATE season_publication_requests SET state='cancelled',revision=revision+1 WHERE state IN ('queued','failed','catching-up'); UPDATE season_publication_targets SET active=0 WHERE request_id IN (SELECT id FROM season_publication_requests WHERE state='cancelled'); DELETE FROM league_catch_up;",
     );
@@ -59,6 +62,7 @@ export function resetCurrentSeasons(db: DatabaseSync, now: number) {
       ...ids,
     );
     resetContractCredits(db, ids);
+    resetAwards(db, ids);
     resetOffseason(db, ids, now);
     db.prepare(
       `DELETE FROM scouting_evaluations WHERE league_id IN (SELECT league_id FROM seasons WHERE id IN (${placeholders}))`,
@@ -136,6 +140,7 @@ function constantReplayLimit(
 
 export function reseedLeagues(db: DatabaseSync, seed: number, preset: SeasonPreset) {
   return inTransaction(db, () => {
+    resetRecords(db);
     const branding = captureBranding(db);
     db.exec(`
       DELETE FROM farm_day_player_claims;

@@ -420,6 +420,7 @@ export function createActiveClubs(
               due: state.nextBatter[side],
               lead,
               arm,
+              blowoutMargin: original.rules.emergencyPitchingMargin,
             },
             policy,
           )
@@ -2101,6 +2102,8 @@ function continuousDefensiveUpgrade(
   club.fielders = { ...club.fielders, [best.position]: best.player.id };
   club.used.add(best.player.id);
   const battingSlot = club.order.indexOf(best.player.id);
+  const outgoingSlot = club.order.indexOf(best.outgoingId);
+  if (outgoingSlot >= 0) score.enterBatter(side, best.outgoingId, outgoingSlot, 'DH');
   if (battingSlot >= 0) {
     club.lineup[battingSlot] = { ...club.lineup[battingSlot], position: best.position };
     score.enterBatter(side, best.player.id, battingSlot, best.position);

@@ -30,12 +30,24 @@ export function regularSeasonGameCount(preset: SeasonPreset): number {
   return seasonFormat(preset).gamesPerClub;
 }
 
+/** A complete odd-club cycle gives each club one bye and plays every opponent once. */
+export function standaloneGameCount(preset: SeasonPreset, clubs: number): number {
+  const target = regularSeasonGameCount(preset);
+  return clubs % 2 ? Math.ceil(target / (clubs - 1)) * (clubs - 1) : target;
+}
+
 export function generateRegularSchedule(
   divisions: readonly LeagueDivision[],
   seed: number,
   preset: SeasonPreset,
 ): RegularSeasonGame[] {
   const clubIds = validateDivisions(divisions, preset);
+  if (clubIds.length % 2) {
+    const count = standaloneGameCount(preset, clubIds.length);
+    const games = isleSchedule(clubIds, seed, count);
+    verifySchedule(games, clubIds, count);
+    return games;
+  }
   const isles = isEligibleIsles(divisions.map(({ teams }) => teams.length));
   if (
     isles &&
@@ -70,13 +82,12 @@ function validateDivisions(
     divisions.some(({ teams }) => teams.length === 0) ||
     clubIds.length < 4 ||
     clubIds.length > 24 ||
-    (clubIds.length % 2 !== 0 && !(singleDivisionIsle && clubIds.length === 5)) ||
     (preset === 'quarter' && !singleDivisionIsle) ||
     new Set(clubIds).size !== clubIds.length ||
     new Set(divisions.map(({ id }) => id)).size !== divisions.length
   ) {
     throw new Error(
-      'The regular season requires one to four nonempty divisions and four to twenty-four distinct clubs, except for five-club Isles.',
+      'The regular season requires one to four nonempty divisions and four to twenty-four distinct clubs.',
     );
   }
   return clubIds;

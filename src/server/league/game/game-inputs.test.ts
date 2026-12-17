@@ -11,6 +11,7 @@ import type { StaffTuning } from '#simulation/models/manager-policy';
 import { createActiveClubs } from '#simulation/rules/substitutions/active-clubs';
 import { createScorecard } from '#simulation/scoring/score-game';
 import { openingState } from '#simulation/rules/game-flow';
+import { battingValue } from '#simulation/decisions/managers/manager';
 
 const league = generateLeague({ seed: 2019, preset: 'short' });
 const [away, home] = league.rosters;
@@ -615,7 +616,7 @@ it('freezes every healthy continuous-order batter once, including the pitcher an
       ...(club.available?.bench ?? []).map(({ id }) => id),
     ];
     expect(club.assignments?.continuousOrder).toBe(true);
-    expect(order).toEqual([...new Set(expected)]);
+    expect([...order].sort()).toEqual([...new Set(expected)].sort());
     expect(order.filter((id) => id === club.startingPitcher.id)).toHaveLength(1);
     expect(club.assignments?.pitcherSlot).toBe(order.indexOf(club.startingPitcher.id));
     expect(Object.values(club.assignments!.fielders)).toHaveLength(9);
@@ -623,11 +624,69 @@ it('freezes every healthy continuous-order batter once, including the pitcher an
 
   const result = simulateGame(fixture, input.pitchers, input.tuning, 9);
   for (const side of ['away', 'home'] as const) {
+    const club = fixture[side];
+    const fielders = new Set(Object.values(club.assignments!.fielders));
     const benchIds = fixture[side].available?.bench.map(({ id }) => id) ?? [];
+    const extraHitters = benchIds.filter((id) => !fielders.has(id));
+    expect(extraHitters.length).toBeGreaterThan(0);
+    for (const id of extraHitters) {
+      expect(result[side].battingOrder?.find(({ playerId }) => playerId === id)?.roles[0]).toBe(
+        'DH',
+      );
+      expect(result[side].fielding).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            playerId: id,
+            position: 'DH',
+            games: 1,
+            starts: 1,
+            outs: 0,
+            putouts: 0,
+            assists: 0,
+            errors: 0,
+            doublePlays: 0,
+          }),
+        ]),
+      );
+    }
     expect(
       result.plays.some((play) => play.batting === side && benchIds.includes(play.batterId)),
     ).toBe(true);
   }
+});
+
+it('ranks extra hitters with the fielders without changing defensive assignments', () => {
+  const extra = {
+    ...away.bench[0],
+    battingProfile: { ...away.bench[0].battingProfile, contact: 1, power: 1 },
+  };
+  const roster = {
+    ...away,
+    lineup: away.lineup.map((player) => ({
+      ...player,
+      battingProfile: { ...player.battingProfile, contact: -1, power: -1 },
+    })),
+    bench: [extra, ...away.bench.slice(1)],
+  };
+  const input = leagueGameInputs({
+    ...leagueGame,
+    engine: 9,
+    tuningProfile: 'standard-v16',
+    away: { ...leagueGame.away, roster },
+    rules: { ...leagueGame.rules, designatedHitter: false, continuousBattingOrder: true },
+  });
+  const club = input.fixture.away;
+  const order = club.assignments!.battingOrder;
+  const players = new Map([...club.lineup, ...(club.available?.bench ?? [])].map((p) => [p.id, p]));
+  expect(order[0]).toBe(extra.id);
+  expect(Object.values(club.assignments!.fielders)).not.toContain(extra.id);
+  for (const player of club.lineup) {
+    expect(Object.entries(club.assignments!.fielders)).toContainEqual([player.position, player.id]);
+  }
+  expect(order.map((id) => battingValue(players.get(id!)!))).toEqual(
+    [...order].map((id) => battingValue(players.get(id!)!)).sort((a, b) => b - a),
+  );
+  expect(club.assignments!.pitcherSlot).toBe(order.indexOf(club.startingPitcher.id));
 });
 
 it('uses only game-earned pitcher batting familiarity for Moon cards', () => {

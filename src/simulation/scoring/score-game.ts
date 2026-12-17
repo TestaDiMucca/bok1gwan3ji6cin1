@@ -29,6 +29,7 @@ import {
   type PlateAppearanceScoringContext,
 } from './plate-appearance-credits.ts';
 import { battingOrder } from '#simulation/rules/assignments';
+import { continuousBattingOrder } from '#helpers/game-players';
 
 export type { PlateAppearanceScoringContext } from './plate-appearance-credits.ts';
 export type { PitcherEntryContext } from '#simulation/scoring/pitching/pitching-appearances';
@@ -43,6 +44,13 @@ function battingDetails() {
 }
 
 function startingOrder(team: ExhibitionTeam) {
+  const continuous = continuousBattingOrder(team);
+  if (continuous)
+    return continuous.map(({ player, slot, position }) => ({
+      playerId: player.id,
+      slot,
+      roles: [position] as BattingRole[],
+    }));
   return battingOrder(team).flatMap((player, slot) =>
     player ? [{ playerId: player.id, slot, roles: [player.position] as BattingRole[] }] : [],
   );

@@ -7,6 +7,7 @@ export interface PreferredPlayer {
 }
 
 export interface ManagerStrategyTuning {
+  readonly form?: ManagerFormTuning;
   readonly version: 1;
   readonly normalPA: number;
   readonly passivePA: number;
@@ -33,6 +34,18 @@ export interface ManagerStrategyTuning {
   readonly game?: ManagerGameDecisionTuning;
   readonly rotation?: RotationStrategyTuning;
   readonly orderRoles: readonly (readonly [number, number])[];
+}
+
+export interface ManagerFormTuning {
+  readonly version: 1;
+  readonly streak: number;
+  readonly streakChance: number;
+  readonly lowerTierMultiplier: number;
+  readonly magnitude: number;
+  readonly evaluationChance: number;
+  readonly callupChance: number;
+  readonly callupMagnitude: number;
+  readonly innings: readonly [number, number];
 }
 
 export interface ManagerGameDecisionTuning {

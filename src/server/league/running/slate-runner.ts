@@ -43,6 +43,7 @@ interface FastForwardOptions {
   readonly differentiation?: SlateRuntime['differentiation'];
   readonly acceleratedBatchSize?: number;
   readonly observeGame?: SlateRuntime['observeGame'];
+  readonly transformFrozenGame?: SlateRuntime['transformFrozenGame'];
   readonly onGamesCompleted?: SlateRuntime['onGamesCompleted'];
   readonly onWriteTime?: (milliseconds: number) => void;
 }
@@ -239,6 +240,7 @@ export async function fastForwardLeague(
     differentiation: options.differentiation,
     acceleratedBatchSize: options.acceleratedBatchSize,
     observeGame: options.observeGame,
+    transformFrozenGame: options.transformFrozenGame,
     onGamesCompleted: options.onGamesCompleted,
     leaguePacing: options.leaguePacing,
     fastForward: { throughTime: limit.kind === 'through-now' ? limit.instant : undefined },

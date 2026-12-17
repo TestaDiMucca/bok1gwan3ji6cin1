@@ -44,14 +44,40 @@ it('freezes v17 pitch selection for new games and preserves explicit v16 inputs'
   };
   const seasons = new Map([[season.id, season]]);
   const current = freezeGame(db, seasons, fixture, Number(game.slate));
+  expect(current.trackGrandSlams).toBe(true);
   const previous = freezeGame(db, seasons, fixture, Number(game.slate), 'standard-v16');
-  expect(current.tuningProfile).toBe('standard-v17');
+  expect(current.tuningProfile).toBe('standard-v18');
   expect(current.tuning.v3?.pitchSelection?.version).toBe(1);
   expect(previous.tuningProfile).toBe('standard-v16');
   expect(previous.tuning.v3?.pitchSelection).toBeUndefined();
   expect(
     createPlayback(JSON.parse(JSON.stringify(previous)) as FrozenGame).snapshot(),
   ).toMatchObject({ status: 'playing' });
+});
+
+it('freezes manager form for new games and preserves older profile inputs', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 24, preset: 'short' });
+  const season = readSeason(db)!;
+  const game = db
+    .prepare(
+      'SELECT id,slate,away_team_id AS away,home_team_id AS home FROM scheduled_games ORDER BY slate,slot LIMIT 1',
+    )
+    .get()!;
+  const fixture = {
+    id: String(game.id),
+    seasonId: season.id,
+    awaySeasonId: null,
+    homeId: String(game.home),
+    awayId: String(game.away),
+    scheduledAt: null,
+    phase: 'regular' as const,
+  };
+  const seasons = new Map([[season.id, season]]);
+  const current = freezeGame(db, seasons, fixture, Number(game.slate));
+  expect(current.fixture.away.managerStrategy?.policy.tuning.form?.innings).toEqual([27, 45]);
+  const old = freezeGame(db, seasons, fixture, Number(game.slate), 'standard-v17');
+  expect(old.fixture.away.managerStrategy?.policy.tuning.form).toBeUndefined();
 });
 
 it('freezes starter-bid protection when manager quirks are disabled', () => {

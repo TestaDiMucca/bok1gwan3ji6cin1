@@ -166,7 +166,7 @@ interface PlayerRow {
   traits: string | null;
 }
 
-const emptyBatting: SeasonBatting = {
+export const emptyBatting: SeasonBatting = {
   games: 0,
   atBats: 0,
   hits: 0,
@@ -184,7 +184,7 @@ const emptyBatting: SeasonBatting = {
   stolenBases: null,
   caughtStealing: null,
 };
-const emptyPitching: SeasonPitching = {
+export const emptyPitching: SeasonPitching = {
   starts: 0,
   outs: 0,
   hits: 0,

@@ -35,6 +35,18 @@ export function nextPostseasonWrites(
     readPlayoffGames(database, season.id),
   );
 
+  const series = bracket.series.flatMap((s) =>
+    s.winner && s.round !== 'final' && s.higher && s.lower
+      ? [
+          {
+            id: s.id,
+            winner: s.winner.team.id,
+            opponent:
+              s.winner.team.id === s.higher.team.id ? s.lower.team.name : s.higher.team.name,
+          },
+        ]
+      : [],
+  );
   if (bracket.champion)
     return [
       {
@@ -42,6 +54,7 @@ export function nextPostseasonWrites(
         values: [bracket.champion.id, season.id],
         expectChanges: 1,
       },
+      { postseasonNews: { seasonId: season.id, now, series } },
       { contractSeasonId: season.id, now },
     ];
   if (nextGames.length === 0) throw new Error(`No eligible postseason games for slate ${slate}.`);
@@ -49,7 +62,7 @@ export function nextPostseasonWrites(
   const games = nextGames.map((game, slot) =>
     schedulePlayoffGame(season, regularSlates, slate, slot + 1, game),
   );
-  if (stored) return games;
+  if (stored) return [...games, { postseasonNews: { seasonId: season.id, now, series } }];
   return [
     {
       sql: 'INSERT INTO season_playoffs (season_id, seeds) VALUES (?, ?)',
@@ -57,6 +70,7 @@ export function nextPostseasonWrites(
       expectChanges: 1,
     },
     ...games,
+    { postseasonNews: { seasonId: season.id, now, series } },
   ];
 }
 

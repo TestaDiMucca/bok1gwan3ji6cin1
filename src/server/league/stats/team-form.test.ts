@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { openLeagueDatabase } from '#server/storage/database';
 import { initializeInterleague } from '#server/league/repository';
-import { readTeamForm } from './team-form.ts';
+import { calculateTeamForm, readTeamForm, refreshTeamForm } from './team-form.ts';
 
 it('uses both regular calendars, caps L10 and keeps a longer streak intact', () => {
   using db = openLeagueDatabase();
@@ -31,6 +31,8 @@ it('uses both regular calendars, caps L10 and keeps a longer streak intact', () 
     run.run(game.id, index === 12 ? 'live' : 'final', homeWon ? 1 : 3, homeWon ? 3 : 1);
     if (index !== 12) result.run(game.id);
   }
+  refreshTeamForm(db, 'continental-1');
+  refreshTeamForm(db, String(shared.homeSeason));
   expect(
     readTeamForm(db, 'continental-1').find(({ teamId }) => teamId === shared.away),
   ).toMatchObject({
@@ -52,7 +54,11 @@ it('uses both regular calendars, caps L10 and keeps a longer streak intact', () 
     },
   ]);
   db.prepare("UPDATE scheduled_games SET phase='postseason' WHERE id=?").run(own[0].id);
+  refreshTeamForm(db, 'continental-1');
   expect(
     readTeamForm(db, 'continental-1').find(({ teamId }) => teamId === shared.away)?.streak.games,
   ).toBe(11);
+  expect(readTeamForm(db, 'continental-1')).toEqual(
+    expect.arrayContaining(calculateTeamForm(db, 'continental-1')),
+  );
 });

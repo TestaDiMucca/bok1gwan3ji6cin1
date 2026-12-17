@@ -253,12 +253,15 @@ function startingFielders(team: ExhibitionTeam) {
 function continuousOrderCard(team: ExhibitionTeam): ExhibitionTeam {
   const order = [...team.lineup, ...(team.available?.bench ?? [])];
   const unique = [...new Map(order.map((player) => [player.id, player])).values()];
+  const battingOrder = team.managerAbsent
+    ? unique
+    : [...unique].sort((left, right) => battingValue(right) - battingValue(left));
   return {
     ...team,
     assignments: {
-      battingOrder: unique.map(({ id }) => id),
+      battingOrder: battingOrder.map(({ id }) => id),
       fielders: startingFielders(team),
-      pitcherSlot: unique.findIndex(({ id }) => id === team.startingPitcher.id),
+      pitcherSlot: battingOrder.findIndex(({ id }) => id === team.startingPitcher.id),
       continuousOrder: true,
     },
   };
@@ -483,9 +486,9 @@ function pitcherLineup(
   ) {
     throw new Error('A game without a designated hitter requires eight position players.');
   }
-  const { id, name, firstName, lastName, bats, traits, battingProfile } = starter;
+  const { id, name, firstName, lastName, nickname, bats, traits, battingProfile } = starter;
   return [
     ...positionPlayers,
-    { id, name, firstName, lastName, bats, traits, battingProfile, position: 'P' },
+    { id, name, firstName, lastName, nickname, bats, traits, battingProfile, position: 'P' },
   ];
 }

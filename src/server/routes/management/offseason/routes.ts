@@ -19,10 +19,37 @@ import { committedSalaryBreakdown } from '#server/offseason/finance/ledger';
 import { signingOrdinal } from '#server/offseason/finance/ordinals';
 import { inTransaction } from '#server/storage/database';
 import { registerCommissionerContracts } from '#server/routes/management/offseason/contracts';
+import { readMarketReports } from '#server/offseason/pool/report';
 
 export function registerOffseason(app: FastifyInstance, db: DatabaseSync, host: HostPlayback) {
   registerCommissionerContracts(app, db);
   const path = '/api/manage/leagues/:id/offseason';
+  app.get<{ Params: { id: string } }>('/api/manage/leagues/:id/market-reports', (req) => {
+    requireSession(db, req, true);
+    return readMarketReports(db, req.params.id);
+  });
+  const awards = '/api/manage/leagues/:id/award-status';
+  app.get<{ Params: { id: string } }>(awards, (req) => {
+    requireSession(db, req);
+    return (
+      db
+        .prepare(
+          `SELECT a.season_id AS seasonId,a.reason FROM award_runs a
+      JOIN seasons s ON s.id=a.season_id WHERE s.league_id=? AND a.status='blocked'
+      ORDER BY s.number DESC LIMIT 1`,
+        )
+        .get(req.params.id) ?? null
+    );
+  });
+  app.put<{ Params: { id: string } }>(awards, async (req) => {
+    const { account } = requireSession(db, req);
+    const row = object(req.body);
+    const season = readSeason(db, req.params.id);
+    if (!season || row.seasonId !== season.id) missing('Award operation not found.');
+    await host.writeOffseason({ kind: 'award-retry', seasonId: season.id, now: Date.now() });
+    activity(db, account.username, 'Retried season awards', req.params.id);
+    return { ok: true };
+  });
   app.get<{ Params: { id: string } }>(path, (req) => {
     requireSession(db, req);
     const season = readSeason(db, req.params.id);

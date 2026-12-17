@@ -13,7 +13,11 @@ import type { DatabaseSync } from 'node:sqlite';
 import { defaultLeagueRules } from '#data/generation/league-defaults';
 import { currentSeasonEngine } from '#data/simulation/season-engine';
 import { generateSeasonName } from '#server/league/season-label';
-import { generateRegularSchedule } from '#simulation/league/regular-schedule';
+import {
+  generateRegularSchedule,
+  standaloneGameCount,
+  regularSeasonGameCount,
+} from '#simulation/league/regular-schedule';
 import { generateInterleagueSchedule } from '#simulation/league/interleague-schedule';
 import {
   readCurrentSeasons,
@@ -35,6 +39,7 @@ import { conflict, invalid, missing, object, validateText } from '#server/manage
 import { parseLeagueRules } from './rules.ts';
 import { validateActiveRoster } from '#server/management/players/rosters';
 import { readCity, readWorld } from '#server/management/world/world';
+import { hasPendingClosure, readClosure } from '#server/management/closures';
 
 type DraftRecord = { revision: number; draft: SeasonDraft };
 
@@ -59,15 +64,18 @@ export function managedLeague(db: DatabaseSync, id: string): ManagedLeague {
     season && playbackSeasons
       ? {
           seasonId: season.id,
+          mode: season.mode,
           paused: playbackSeasons.some(({ playbackPaused }) => Boolean(playbackPaused)),
         }
       : undefined;
   return {
     ...identity,
+    closure: readClosure(db, 'league', id),
     playback,
     portraitCaps: Boolean(caps),
     classLocked: Boolean(league.classLocked),
     season: season?.number ?? null,
+    seasonMode: season?.mode,
     archived: Boolean(league.archived),
     offseason,
     canPublish: publicationAllowed(
@@ -288,7 +296,16 @@ export function saveDraft(db: DatabaseSync, id: string, value: unknown) {
         : '',
     rules: parseLeagueRules(config.rules, managedLeague(db, id).classification ?? 'sun'),
   };
-  return inTransaction(db, () => writeDraft(db, id, row.revision, draft));
+  return inTransaction(db, () => {
+    const previous = readDraft(db, id).draft.partner;
+    const saved = writeDraft(db, id, row.revision, draft);
+    if (previous && previous !== partner) {
+      const other = readDraft(db, previous);
+      if (other.draft.partner === id)
+        writeDraft(db, previous, other.revision, { ...other.draft, partner: '' });
+    }
+    return saved;
+  });
 }
 
 interface DraftSeason {
@@ -330,6 +347,8 @@ function prepare(
   openingOverride?: string,
 ): DraftSeason {
   const league = managedLeague(db, id);
+  if (hasPendingClosure(db, id))
+    conflict('Wait for scheduled closures to finish before publishing.');
   const storedDraft = readDraft(db, id).draft;
   const draft = {
     ...storedDraft,
@@ -396,6 +415,13 @@ function prepareDivisions(
       const club = team.get(id);
       const city = readCity(db, cityId);
       if (!club || !city) invalid('Each club needs a city and a complete roster.');
+      if (
+        readClosure(db, 'team', id)?.state === 'committed' ||
+        db
+          .prepare('SELECT 1 FROM club_budgets WHERE team_id=? AND closed_reason IS NOT NULL')
+          .get(id)
+      )
+        invalid('A closed club cannot be included in a new season.');
       const current = currentPlacement.get(id);
       if (current?.city_id === cityId) {
         const venue = current.park_id ? parkCity.get(current.park_id) : undefined;
@@ -426,8 +452,8 @@ function validateSeasonDraft(divisions: readonly LeagueDivision[], draft: Season
     invalid('Use a supported season format for one to four nonempty divisions and 4 to 24 clubs.');
   if (clubCount < 4 || clubCount > 24)
     invalid('Use a supported season format for one to four nonempty divisions and 4 to 24 clubs.');
-  if (clubCount % 2 !== 0 && !(isEligibleIsles(sizes) && clubCount === 5))
-    invalid('Use a supported season format for one to four nonempty divisions and 4 to 24 clubs.');
+  if (clubCount % 2 !== 0 && draft.partner)
+    invalid('Odd-club leagues require standalone scheduling.');
   if (options.preset !== draft.preset || options.mode !== draft.mode)
     invalid('Use a supported season format for one to four nonempty divisions and 4 to 24 clubs.');
 }
@@ -447,22 +473,39 @@ function monthlyCalendarFor(draft: SeasonDraft) {
   return 'recurring-v1';
 }
 
-function interleagueDivisions(divisions: readonly LeagueDivision[]) {
+function interleagueDivisions(sizes: readonly number[]) {
   return (
-    (divisions.length === 1 &&
-      divisions[0].teams.length >= 4 &&
-      divisions[0].teams.length <= 12 &&
-      divisions[0].teams.length % 2 === 0) ||
-    (divisions.length === 2 &&
-      [5, 6].includes(divisions[0].teams.length) &&
-      divisions[0].teams.length === divisions[1].teams.length)
+    (sizes.length === 1 && sizes[0] >= 4 && sizes[0] <= 12 && sizes[0] % 2 === 0) ||
+    (sizes.length === 2 && [5, 6].includes(sizes[0]) && sizes[0] === sizes[1])
   );
 }
 
-function pairedDivisionSizes(first: readonly LeagueDivision[], second: readonly LeagueDivision[]) {
-  if (first.length === 1)
-    return second.length === 1 && first[0].teams.length === second[0].teams.length;
-  return second.length === 2 && first[0].teams.length !== second[0].teams.length;
+function pairedDivisionSizes(first: readonly number[], second: readonly number[]) {
+  if (first.length === 1) return second.length === 1 && first[0] === second[0];
+  return second.length === 2 && first[0] !== second[0];
+}
+
+export function pairingIssue(db: DatabaseSync, id: string): string | null {
+  const { draft } = readDraft(db, id);
+  if (!draft.partner) return null;
+  const partner = db.prepare('SELECT archived FROM leagues WHERE id=?').get(draft.partner);
+  if (!partner || partner.archived || readClosure(db, 'league', draft.partner)?.state === 'pending')
+    return 'The partner is closing or unavailable.';
+  const other = readDraft(db, draft.partner).draft;
+  const sizes = draft.divisions.map(({ teams }) => teams.length);
+  const otherSizes = other.divisions.map(({ teams }) => teams.length);
+  if (
+    other.partner !== id ||
+    !interleagueDivisions(sizes) ||
+    !interleagueDivisions(otherSizes) ||
+    !pairedDivisionSizes(sizes, otherSizes) ||
+    draft.preset !== 'full' ||
+    other.preset !== 'full' ||
+    draft.mode !== other.mode ||
+    (draft.mode === 'real-time' && draft.openingDate !== other.openingDate)
+  )
+    return 'The next-season drafts are incompatible.';
+  return null;
 }
 
 function preparePartner(
@@ -472,6 +515,11 @@ function preparePartner(
   openingOverride?: string,
 ) {
   if (!first.draft.partner) return undefined;
+  const issue = pairingIssue(db, first.league.id);
+  if (issue)
+    invalid(
+      `Pair mutually opted-in compatible full leagues on matching calendars. ${issue} Choose standalone scheduling or update both drafts.`,
+    );
   const second = prepare(db, first.draft.partner, now, openingOverride);
   if (first.season.mode === 'monthly' && second.season.mode === 'monthly') {
     const month = [first.season.openingDate!, second.season.openingDate!].sort().at(-1)!;
@@ -481,15 +529,18 @@ function preparePartner(
   const { season: a } = first;
   const { season: b } = second;
   if (
-    !interleagueDivisions(first.divisions) ||
-    !interleagueDivisions(second.divisions) ||
+    !interleagueDivisions(first.divisions.map(({ teams }) => teams.length)) ||
+    !interleagueDivisions(second.divisions.map(({ teams }) => teams.length)) ||
     second.draft.partner !== first.league.id ||
     a.mode !== b.mode ||
     a.openingDate !== b.openingDate ||
     a.calendarTimeZone !== b.calendarTimeZone ||
     a.preset !== 'full' ||
     b.preset !== 'full' ||
-    !pairedDivisionSizes(first.divisions, second.divisions)
+    !pairedDivisionSizes(
+      first.divisions.map(({ teams }) => teams.length),
+      second.divisions.map(({ teams }) => teams.length),
+    )
   )
     invalid('Pair mutually opted-in compatible full leagues on matching calendars.');
   return second;
@@ -514,6 +565,11 @@ export function previewDraft(
       )
     : generateRegularSchedule(first.divisions, first.draft.seed, first.draft.preset);
   const total = games.at(-1)?.slate ?? 0;
+  const clubCount = first.divisions.flatMap(({ teams }) => teams).length;
+  const byeCalendar = !second && clubCount % 2 !== 0;
+  const gamesPerClub = standaloneGameCount(first.draft.preset, clubCount);
+  // Validate the final date too, including the dates added for byes.
+  calendarGameStart(first.season, total, first.season.calendarTimeZone, total);
   const clubs = new Map(
     calendars.flatMap(({ divisions, season }) =>
       divisions.flatMap(({ teams }) =>
@@ -529,6 +585,12 @@ export function previewDraft(
   return {
     games: games.length,
     slates: total,
+    ...(byeCalendar && {
+      byeCalendar: {
+        gamesPerClub,
+        extraSlates: total - regularSeasonGameCount(first.draft.preset),
+      },
+    }),
     ready: calendars.every(({ league }) => league.canPublish),
     partner: second?.league.name,
     preview: previewGames.slice(0, 10).map(({ awayId, homeId, slate, calendarSlot }) => {

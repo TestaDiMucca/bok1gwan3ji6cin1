@@ -1,5 +1,17 @@
+import { finishPendingPlayerRetirements } from '#server/management/players/retirement';
+import { announceOpeningSlate } from '#server/news/announcements';
+import { postseasonHeadlines } from '#server/news/game-headlines';
+import { gameHeadlines } from '#server/news/game-headlines';
 import { rollupSituational } from '#server/statistics/summaries/situational-rollup';
 import { recordLeagueStreakGame } from '#server/league/streaks/record';
+import {
+  backfillCurrentHitting,
+  refreshGameHittingStreaks,
+} from '#server/league/streaks/current-hitting';
+import {
+  backfillExtraStreaks,
+  refreshGameExtraStreaks,
+} from '#server/league/streaks/current-extra';
 import { commitManagerStrategy } from '#server/league/managers/strategy/commits';
 import type { FrozenGame } from '#server/games/playback';
 import type { GameResult } from '#models/game-result';
@@ -7,6 +19,7 @@ import { rollupManagerGame, backfillManagerStats } from '#server/league/managers
 import { startSeasonManagers } from '#server/league/managers/assignments';
 import { publishMonthlyRollover } from '#server/offseason/windows/monthly-rollover';
 import { applyPublicationWrite } from '#server/management/publication/requests';
+import { applyClosureWrite } from '#server/management/closures';
 import {
   rollupGame,
   rollupPitchingMilestones,
@@ -27,26 +40,54 @@ import type { WriteOperation, WriteWorkerData } from './write-queue.ts';
 import { runDefaultFarmProvisioningBatch } from '#server/farms/provisioning/default-farms';
 import { applyFarmDailyWrite, finalizeFarmGame } from '#server/farms/daily/repository';
 import { applyFarmDecision } from '#server/farms/decisions/repository';
+import { advanceInSeasonTrades } from '#server/offseason/trades/in-season';
+import { advanceAwardClocks } from '#server/awards/modifiers';
+import { closeAwardRosterBoundary } from '#server/awards/boundary';
+import { cleanupTemporaryData } from './temporary-cleanup.ts';
+import { isSqliteBusy } from './sqlite-errors.ts';
+import { retryBackgroundJob } from '#server/background/retry';
+import { recordGame } from '#server/records/game';
+import { backfillRecords } from '#server/records/season';
 
 const { filename, port } = workerData as WriteWorkerData;
 const database = new DatabaseSync(filename, { timeout: 5000 });
 const prepared = new Map<string, ReturnType<DatabaseSync['prepare']>>();
 
 port.on('message', (batch: readonly (readonly WriteOperation[])[]) => {
+  void processBatch(batch);
+});
+
+async function processBatch(batch: readonly (readonly WriteOperation[])[]) {
   let replies: WriteReply[];
   try {
-    replies = inTransaction(database, () => batch.map(writeRequest));
+    // Retry the full rollback-safe batch before processing later queued writes.
+    replies = await retryBackgroundJob(
+      () =>
+        inTransaction(database, () => {
+          const finalDecisions: FinalDecision[] = [];
+          const results = batch.map((statements) => writeRequest(statements, finalDecisions));
+          finishFarmDecisions(finalDecisions);
+          return results;
+        }),
+      { maxAttempts: 4, initialDelayMs: 100, maxDelayMs: 500, shouldRetry: isSqliteBusy },
+    );
   } catch (error) {
     replies = batch.map(() => ({ ok: false, error: serializeWriteError(error) }));
   }
   port.postMessage(replies);
-});
+}
 
-function writeRequest(statements: readonly WriteOperation[]): WriteReply {
+type FinalDecision = { sourceGameId: string; now: number };
+
+function writeRequest(
+  statements: readonly WriteOperation[],
+  batchDecisions: FinalDecision[],
+): WriteReply {
   database.exec('SAVEPOINT request');
   try {
+    const finalDecisions: FinalDecision[] = [];
     for (const statement of statements) {
-      if (writeSeasonStart(statement)) continue;
+      if (writeMaintenance(statement) || writeSeasonStart(statement)) continue;
       if ('offseason' in statement) {
         const diagnostics =
           statement.offseason.kind === 'step' && statement.offseason.diagnostics
@@ -65,29 +106,13 @@ function writeRequest(statements: readonly WriteOperation[]): WriteReply {
         applyScrubWrite(database, statement.scrub);
         continue;
       }
-      if ('farmProvisioning' in statement) {
-        runDefaultFarmProvisioningBatch(database, statement.farmProvisioning.now);
-        continue;
-      }
       if ('farmDaily' in statement) {
         applyFarmDailyWrite(database, statement.farmDaily);
         continue;
       }
-      if ('farmFinal' in statement) {
-        rollupGame(database, statement.farmFinal.gameId);
-        rollupPitchingMilestones(database, statement.farmFinal.gameId);
-        rollupSituational(database, statement.farmFinal.gameId, statement.farmFinal.situational);
-        applyGameReadiness(database, statement.farmFinal.gameId);
-        finalizeFarmGame(database, statement.farmFinal.gameId, statement.farmFinal.now);
-        continue;
-      }
+      if (writeFarmWork(statement)) continue;
       if ('farmDecision' in statement) {
-        applyFarmDecision(
-          database,
-          statement.farmDecision.sourceGameId,
-          statement.farmDecision.now,
-          statement.farmDecision.phase,
-        );
+        queueFarmDecision(statement.farmDecision, finalDecisions);
         continue;
       }
       if ('readinessGameId' in statement) {
@@ -109,11 +134,98 @@ function writeRequest(statements: readonly WriteOperation[]): WriteReply {
         throw new Error('A league checkpoint changed before it could be saved.');
     }
     database.exec('RELEASE request');
+    batchDecisions.push(...finalDecisions);
     return { ok: true };
   } catch (error) {
     database.exec('ROLLBACK TO request; RELEASE request');
-    return { ok: false, error: serializeWriteError(error) };
+    return writeErrorReply(error);
   }
+}
+
+function writeErrorReply(error: unknown): WriteReply {
+  if (isSqliteBusy(error)) throw error;
+  return { ok: false, error: serializeWriteError(error) };
+}
+
+function queueFarmDecision(
+  decision: Extract<WriteOperation, { farmDecision: unknown }>['farmDecision'],
+  finalDecisions: FinalDecision[],
+) {
+  if (decision.phase === 'prepare')
+    applyFarmDecision(database, decision.sourceGameId, decision.now, 'prepare');
+  else finalDecisions.push(decision);
+}
+
+/** Finish every request in the batch before changing any roster. */
+function finishFarmDecisions(finalDecisions: FinalDecision[]) {
+  for (const { sourceGameId, now } of finalDecisions) {
+    applyFarmDecision(database, sourceGameId, now, 'final');
+    advanceInSeasonTrades(database, sourceGameId, now);
+  }
+}
+
+function writeFarmWork(
+  statement: WriteOperation,
+): statement is Extract<WriteOperation, { farmFinal: unknown } | { farmProvisioning: unknown }> {
+  return writeFarmProvisioning(statement) || writeFarmFinal(statement);
+}
+
+function writeFarmProvisioning(
+  statement: WriteOperation,
+): statement is Extract<WriteOperation, { farmProvisioning: unknown }> {
+  if (!('farmProvisioning' in statement)) return false;
+  runDefaultFarmProvisioningBatch(database, statement.farmProvisioning.now);
+  return true;
+}
+
+function writeFarmFinal(
+  statement: WriteOperation,
+): statement is Extract<WriteOperation, { farmFinal: unknown }> {
+  if (!('farmFinal' in statement)) return false;
+  const { gameId, situational, now } = statement.farmFinal;
+  advanceAwardClocks(database, gameId);
+  rollupGame(database, gameId);
+  rollupPitchingMilestones(database, gameId);
+  rollupSituational(database, gameId, situational);
+  applyGameReadiness(database, gameId);
+  finalizeFarmGame(database, gameId, now);
+  finishPendingPlayerRetirements(database, now);
+  return true;
+}
+
+function writeMaintenance(
+  statement: WriteOperation,
+): statement is Extract<
+  WriteOperation,
+  | { postseasonNews: unknown }
+  | { openingNews: unknown }
+  | { temporaryCleanup: unknown }
+  | { closure: unknown }
+> {
+  if ('closure' in statement) {
+    applyClosureWrite(database, statement.closure);
+    return true;
+  }
+  if ('temporaryCleanup' in statement) {
+    cleanupTemporaryData(
+      database,
+      statement.temporaryCleanup.now,
+      statement.temporaryCleanup.announceOnline,
+    );
+    return true;
+  }
+  if ('openingNews' in statement) {
+    announceOpeningSlate(database, statement.openingNews.gameId, statement.openingNews.now);
+    return true;
+  }
+  if (!('postseasonNews' in statement)) return false;
+  postseasonHeadlines(
+    database,
+    statement.postseasonNews.seasonId,
+    statement.postseasonNews.now,
+    statement.postseasonNews.series,
+  );
+  return true;
 }
 
 function writeSeasonStart(
@@ -167,13 +279,20 @@ function writeStatistics(
   { statsGameId: string } | { statsSituational: unknown } | { statsBackfill: number }
 > {
   if ('statsGameId' in statement) {
+    closeAwardRosterBoundary(database, statement.statsGameId);
+    advanceAwardClocks(database, statement.statsGameId);
     rollupGame(database, statement.statsGameId);
     recordLeagueStreakGame(database, statement.statsGameId);
+    refreshGameHittingStreaks(database, statement.statsGameId);
+    refreshGameExtraStreaks(database, statement.statsGameId);
+    recordGame(database, statement.statsGameId);
     rollupPitchingMilestones(database, statement.statsGameId, statement.notables);
     rollupManagerGame(database, statement.statsGameId);
     if (statement.situational)
       rollupSituational(database, statement.statsGameId, statement.situational);
+    gameHeadlines(database, statement.statsGameId, statement.notables);
     commitStrategyFinal(statement.statsGameId);
+    finishPendingPlayerRetirements(database, Date.now());
     return true;
   }
   if ('statsSituational' in statement) {
@@ -187,6 +306,10 @@ function writeStatistics(
   if ('statsBackfill' in statement) {
     backfill(database, Math.min(50, statement.statsBackfill));
     backfillManagerStats(database, Math.min(50, statement.statsBackfill));
+    backfillCurrentHitting(database);
+    backfillExtraStreaks(database);
+    if (database.prepare('SELECT ready FROM stats_progress WHERE singleton=1').get()?.ready)
+      backfillRecords(database);
     return true;
   }
   return false;

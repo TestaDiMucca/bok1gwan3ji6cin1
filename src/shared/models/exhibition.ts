@@ -55,6 +55,7 @@ export interface Player {
   readonly name: string;
   readonly firstName?: string;
   readonly lastName?: string;
+  readonly nickname?: string;
   readonly traits?: PlayerTraits;
   readonly fieldingProfile?: FieldingProfile;
 }

@@ -75,7 +75,7 @@ describe('fielding scorecard', () => {
     const slot = exhibitionFixture.home.lineup.findIndex(({ position }) => position === 'DH');
     scorecard.enterBatter('home', 'dh-replacement', slot, 'PH');
     scorecard.enterBatter('home', 'dh-replacement', slot, 'DH');
-    const render = fieldingBoxScore(true, { home, away }, { home: starter.id, away: undefined });
+    const render = fieldingBoxScore(true, { home, away }, { home: [starter.id], away: [] });
     const box = render(scorecard.boxScore());
     expect(box.home.fielding).toEqual(
       expect.arrayContaining([

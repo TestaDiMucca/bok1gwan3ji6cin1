@@ -9,7 +9,10 @@ import type { GameOptions } from '#simulation/game-v3';
 
 export function createLeaguePlayback(
   frozen: FrozenGame,
-  observer?: { onPitchDecision?: GameOptions['onPitchDecision']; record: (event: GameEvent, before: GamePosition) => void },
+  observer?: {
+    onPitchDecision?: GameOptions['onPitchDecision'];
+    record: (event: GameEvent, before: GamePosition) => void;
+  },
 ) {
   const playback = createPlayback(frozen, { onPitchDecision: observer?.onPitchDecision });
   const scorer = createPitchingDecisionScorer(frozen.fixture);

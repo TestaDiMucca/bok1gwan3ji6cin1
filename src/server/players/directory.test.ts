@@ -11,6 +11,71 @@ import {
 import { applyFarmDailyWrite } from '#server/farms/daily/repository';
 import { refreshPlayerDirectoryKeys } from '#server/players/directory-index';
 
+it('filters public players by primary or secondary position and displayed parent affiliation', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 71, preset: 'short' });
+  const parent = 'north-1';
+  inTransaction(db, () => ensureDefaultFarm(db, parent, Date.now()));
+  const league = String(
+    db
+      .prepare(
+        `SELECT l.id FROM teams t JOIN divisions d ON d.id=t.division_id
+    JOIN leagues l ON l.id=d.league_id WHERE t.id=?`,
+      )
+      .get(parent)!.id,
+  );
+  const tier = String(
+    db.prepare('SELECT classification FROM leagues WHERE id=?').get(league)!.classification,
+  );
+  const farm = String(
+    db.prepare('SELECT farm_team_id FROM club_farm_links WHERE parent_team_id=?').get(parent)!
+      .farm_team_id,
+  );
+  const insert = db.prepare(
+    "INSERT INTO players(id,role,player,public_known) VALUES(?,'batter',?,?)",
+  );
+  const membership = db.prepare(
+    "INSERT INTO player_memberships(player_id,team_id,role,slot) VALUES(?,?,'batter',?)",
+  );
+  insert.run(
+    'filter-farm',
+    JSON.stringify({
+      id: 'filter-farm',
+      name: 'Filter Farm',
+      position: 'SS',
+      secondaryPositions: ['CF'],
+      twoWay: { role: 'pitcher' },
+    }),
+    1,
+  );
+  membership.run('filter-farm', farm, 100);
+  insert.run(
+    'filter-hidden',
+    JSON.stringify({ id: 'filter-hidden', name: 'Filter Hidden', position: 'CF' }),
+    0,
+  );
+  membership.run('filter-hidden', farm, 101);
+  const filters = { tier: tier as 'sun' | 'earth' | 'moon', league, team: parent };
+  for (const position of ['SS', 'CF', 'OF', 'P'] as const) {
+    const entries = readPlayerDirectory(db, 'all', 1, false, { ...filters, position }).entries;
+    expect(entries.some(({ id }) => id === 'filter-farm')).toBe(true);
+    expect(entries.some(({ id }) => id === 'filter-hidden')).toBe(false);
+    expect(entries.find(({ id }) => id === 'filter-farm')?.team?.id).toBe(parent);
+  }
+  expect(
+    readPlayerDirectory(db, 'all', 1, false, {
+      ...filters,
+      team: 'north-2',
+      position: 'CF',
+    }).entries.some(({ id }) => id === 'filter-farm'),
+  ).toBe(false);
+  expect(
+    readPlayerDirectory(db, 'all', 1, false, { position: 'C', team: parent }).entries.some(
+      ({ id }) => id === 'filter-farm',
+    ),
+  ).toBe(false);
+});
+
 it('browses signed, unsigned and retired people by surname with stable paginated world links', () => {
   using db = openLeagueDatabase();
   initializeLeague(db, { seed: 71, preset: 'short' });
@@ -171,11 +236,16 @@ it('keeps a known demotee on the public parent link and shows private farm total
     name: expect.any(String),
     assignmentLabel: 'Farm assignment',
   });
-  expect(player?.farmPeriods).toMatchObject([
-    { classification: 'earth', year: 2026, games: 2, batting: { pa: 8, h: 3, hr: 1 } },
+  expect(player?.career?.farm?.seasons).toMatchObject([
+    {
+      farmTier: 'earth',
+      season: { number: 2026 },
+      team: { id: 'north-1', abbreviation: expect.stringMatching(/-F$/) },
+      batting: { games: 2, plateAppearances: 8, hits: 3, homeRuns: 1 },
+    },
   ]);
   expect(JSON.stringify(player?.team)).not.toContain(farmId);
-  expect(JSON.stringify(player?.farmPeriods)).not.toContain(farmId);
+  expect(JSON.stringify(player?.career?.farm)).not.toContain(farmId);
 });
 
 it('records only evidenced Sun game appearances and keeps the earliest debut', () => {

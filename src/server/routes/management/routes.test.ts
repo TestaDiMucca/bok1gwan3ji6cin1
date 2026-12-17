@@ -4,12 +4,16 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPlayback, type FrozenGame } from '#server/games/playback';
-import { startGameWrite } from '#server/league/history/game-checkpoints';
+import { checkpointWrites, startGameWrite } from '#server/league/history/game-checkpoints';
+import { freezeGame } from '#server/league/analysis/freeze-game';
+import { createLeaguePlayback } from '#server/league/running/league-playback';
+import { createWriteQueue } from '#server/storage/write-queue';
 import { leagueGameInputs } from '#server/league/game/game-inputs';
 import {
   initializeInterleague,
   initializeLeague,
   readSeason,
+  readCurrentSeasons,
   readTeamRoster,
 } from '#server/league/repository';
 import { fastForwardLeague } from '#server/league/running/slate-runner';
@@ -650,15 +654,47 @@ it('publishes two opted-in calendars once and uses the home league’s DH rule i
   }
 
   db.exec("UPDATE teams SET primary_color='#101010'");
-  const query = db.prepare(`SELECT id,slate,home_team_id AS team FROM scheduled_games
+  const query = db.prepare(`SELECT id,slate,home_team_id AS team,home_team_id AS homeId,
+    away_team_id AS awayId,season_id AS seasonId,away_season_id AS awaySeasonId,
+    scheduled_at AS scheduledAt,phase FROM scheduled_games
     WHERE season_id=? AND away_season_id IS NOT NULL ORDER BY slate LIMIT 1`);
   const hosted = [first, second].map(({ id }) => query.get(`${id}-1`)!);
-  await fastForwardLeague(db, join(worldDirectory, 'world.sqlite'), {
-    leagueId: first.id,
-    limit: { kind: 'through-slate', slate: Math.max(...hosted.map(({ slate }) => Number(slate))) },
-    signal: new AbortController().signal,
-    slatePauseMs: 0,
-  });
+  const seasons = new Map(readCurrentSeasons(db).map((season) => [season.id, season]));
+  const writer = createWriteQueue(join(worldDirectory, 'world.sqlite'));
+  try {
+    // Play the two interleague games needed to verify the home rules.
+    for (const game of hosted) {
+      const id = String(game.id);
+      const frozen = freezeGame(
+        db,
+        seasons,
+        game as unknown as Parameters<typeof freezeGame>[2],
+        Number(game.slate),
+      );
+      const playback = createLeaguePlayback(frozen);
+      await writer.write([startGameWrite(id, frozen, playback.snapshot())]);
+      const events: NonNullable<ReturnType<typeof playback.advance>>[] = [];
+      while (playback.snapshot().status !== 'final') {
+        const event = playback.advance();
+        if (event) events.push(event);
+      }
+      await writer.write(
+        checkpointWrites(
+          id,
+          0,
+          events,
+          playback.snapshot(),
+          1,
+          playback.pitchingDecisions(),
+          playback.notablePlays(),
+          false,
+          playback.situationalStats(),
+        ),
+      );
+    }
+  } finally {
+    await writer.close();
+  }
   for (const [index, game] of hosted.entries()) {
     const saved = db
       .prepare('SELECT inputs,status FROM league_game_runs WHERE game_id=?')

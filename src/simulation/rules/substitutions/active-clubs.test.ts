@@ -13,6 +13,7 @@ import type {
 } from '#models/exhibition';
 import type { GameInjury } from '#models/game-result';
 import { createScorecard } from '#simulation/scoring/score-game';
+import { fieldingBoxScore } from '#simulation/scoring/fielding-scorecard';
 import { activeFielders, createActiveClubs } from './active-clubs.ts';
 import { openingState, type GameState } from '#simulation/rules/game-flow';
 
@@ -301,6 +302,58 @@ it('records a fielding replacement with no plate appearances and leaves the DH i
     home.lineup.find(({ position }) => position === 'DH'),
   );
   expect(score.boxScore().home.details?.batting[sub.id].plateAppearances).toBe(0);
+});
+
+it('reclassifies a continuous-order defender as a DH after a defensive replacement', () => {
+  const { home } = exhibitionFixture;
+  const slot = home.lineup.findIndex(({ position }) => position === 'CF');
+  const current = home.lineup[slot];
+  const weak = {
+    ...current,
+    fieldingProfile: { handling: -1, arm: -1 },
+    traits: { speed: -1, reads: -1 },
+  };
+  const reserveFielder = {
+    ...current,
+    id: 'continuous-defensive-reserve',
+    fieldingProfile: { handling: 1, arm: 1 },
+    traits: { speed: 1, reads: 1 },
+  };
+  const team = continuousTeam(
+    { ...home, lineup: home.lineup.map((player, index) => (index === slot ? weak : player)) },
+    [reserveFielder],
+  );
+  const fixture = { ...exhibitionFixture, home: team };
+  const score = createScorecard(fixture, 5);
+  const fielding = fieldingBoxScore(
+    true,
+    { away: activeFielders(fixture.away), home: activeFielders(fixture.home) },
+    {
+      away: [],
+      home: team.lineup.filter(({ position }) => position === 'DH').map(({ id }) => id),
+    },
+  );
+  const clubs = createActiveClubs(fixture, standardV5.staff, score);
+  clubs.prepare({ ...openingState, inning: 9, runs: { away: 0, home: 1 } }, true);
+
+  expect(clubs.fixture().home.assignments?.fielders.CF).toBe(reserveFielder.id);
+  expect(
+    score.boxScore().home.battingOrder?.find(({ playerId }) => playerId === current.id)?.roles,
+  ).toContain('DH');
+  expect(fielding(score.boxScore()).home.fielding).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        playerId: current.id,
+        position: 'DH',
+        games: 1,
+        starts: 0,
+        outs: 0,
+        putouts: 0,
+        assists: 0,
+        errors: 0,
+      }),
+    ]),
+  );
 });
 
 it('replaces an injured runner in the batting slot and follows them onto the field', () => {

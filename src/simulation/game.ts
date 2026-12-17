@@ -121,6 +121,9 @@ export function* playGame(
   yield* playLegacyGame(fixture, pitchers, tuning, engine);
 }
 
+/**
+ *
+ */
 function enhancedPitcherBatting(
   fixture: ExhibitionFixture,
   tuning: SimulationTuning,

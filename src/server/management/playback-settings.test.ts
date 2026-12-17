@@ -3,10 +3,14 @@ import { expect, it } from 'vitest';
 import { applyMigrations } from '#server/storage/database';
 import { migrations } from '#server/storage/migrations';
 import {
+  effectiveLeaguePlayback,
+  parseLeaguePlaybackSettings,
+  saveLeaguePlaybackSettings,
   parsePlaybackSettings,
   readPlaybackSettings,
   savePlaybackSettings,
 } from './playback-settings.ts';
+import { readRestingUntil } from '#server/league/rest-hours';
 
 it('upgrades old warmup limits, preserves settings and accepts the admin five-to-sixty-second range', () => {
   using db = new DatabaseSync(':memory:');
@@ -73,5 +77,51 @@ it('stores an optional pair of rest hours and rejects incomplete or full-day win
   );
   expect(() => parsePlaybackSettings({ ...settings, restEnd: '22:30' })).toThrow(
     'must be different',
+  );
+});
+
+it('inherits, overrides and disables the rest window for a constant league', () => {
+  using db = new DatabaseSync(':memory:');
+  applyMigrations(db);
+  db.exec(`INSERT INTO leagues(id,name) VALUES ('test','Test');
+    INSERT INTO seasons(id,league_id,number,seed,preset,rules,tuning_profile,scheduling_mode) VALUES ('season','test',1,1,'short','{}','standard','constant');`);
+  const defaults = {
+    leaguePitchMs: 1000,
+    roundPauseMs: 1000,
+    restStart: '22:00',
+    restEnd: '06:00',
+  };
+  savePlaybackSettings(
+    db,
+    parsePlaybackSettings({
+      ...defaults,
+      exhibitionPitchMs: 1000,
+      warmupMs: 5000,
+      wrapupMs: 2000,
+      revision: 0,
+    }),
+  );
+  const now = Date.UTC(2026, 11, 14, 2);
+  expect(readRestingUntil(db, 'season', now)).toBe(Date.UTC(2026, 11, 14, 6));
+  const override = parseLeaguePlaybackSettings({
+    revision: 0,
+    leaguePitchMs: null,
+    roundPauseMs: null,
+    restOverride: true,
+    restStart: '01:00',
+    restEnd: '03:00',
+  });
+  saveLeaguePlaybackSettings(db, 'test', override);
+  expect(effectiveLeaguePlayback(db, 'test', defaults).restEnd).toBe('03:00');
+  expect(readRestingUntil(db, 'season', now)).toBe(Date.UTC(2026, 11, 14, 3));
+  saveLeaguePlaybackSettings(db, 'test', {
+    ...override,
+    revision: 1,
+    restStart: null,
+    restEnd: null,
+  });
+  expect(readRestingUntil(db, 'season', now)).toBeUndefined();
+  expect(() => parseLeaguePlaybackSettings({ ...override, restEnd: null })).toThrow(
+    'Enter both rest times',
   );
 });

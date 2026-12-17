@@ -13,7 +13,8 @@ export function readScrubPool(db: DatabaseSync): ScrubPerson[] {
   return db
     .prepare(
       `SELECT p.role,p.player,coalesce(r.readiness,0) AS readiness FROM players p
-    LEFT JOIN player_readiness r ON r.player_id=p.id WHERE p.retired=0
+    LEFT JOIN player_readiness r ON r.player_id=p.id WHERE p.retired=0 AND p.public_known=1
+    AND NOT EXISTS(SELECT 1 FROM player_contracts c WHERE c.player_id=p.id AND c.status='active')
     AND NOT EXISTS(SELECT 1 FROM player_memberships m WHERE m.player_id=p.id AND m.ended_at IS NULL)
     AND NOT EXISTS(SELECT 1 FROM player_injuries i WHERE i.player_id=p.id AND
       i.after_completed+i.games_out-

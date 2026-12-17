@@ -1,15 +1,21 @@
 import { interestNames } from './interests.ts';
+import { readRetirementLikelihood } from '#server/offseason/pool/retirement';
 import { cityAffinity } from '#helpers/city-affinity';
 import type { WorldCity } from '#models/world-enrichment';
 import type { DatabaseSync } from 'node:sqlite';
-import type { PlayerCardData, PlayerClub, WorldPlayer } from '#models/player-directory';
+import type {
+  PlayerCardData,
+  PlayerClub,
+  PlayerDirectoryFilters,
+  WorldPlayer,
+} from '#models/player-directory';
 import type { PlayerBiography } from '#models/league/league-stats';
 import type { Player, LineupPlayer } from '#models/exhibition';
 import { readPlayerCareer } from '#server/league/stats/career/career-repository';
 import { readInjuredList } from '#server/league/workload/injured-list';
 import { seasonLabel } from '#server/league/season-label';
 import { displayPlayerName } from './display-name.ts';
-import { readFarmPlayerPeriods } from '#server/farms/evidence/summaries';
+import { playerDirectoryConditions } from './directory-filters.ts';
 
 const query = `SELECT p.id,p.role,p.player,p.retired,t.id AS assignmentTeamId,
   CASE WHEN l.competition_kind='farm' THEN pt.id ELSE t.id END AS clubId,
@@ -39,7 +45,9 @@ export function readPlayerDirectory(
   letter: string,
   page: number,
   unsignedOnly = false,
+  filters: PlayerDirectoryFilters = {},
 ) {
+  const conditions = playerDirectoryConditions(filters);
   const filter = [
     'p.public_known=1',
     ...(letter === 'all' ? [] : ['p.surname_initial=?']),
@@ -48,8 +56,13 @@ export function readPlayerDirectory(
           "NOT EXISTS(SELECT 1 FROM player_contracts c WHERE c.player_id=p.id AND c.status='active')",
         ]
       : []),
+    ...conditions.clauses,
   ].join(' AND ');
-  const parameters = [...(letter === 'all' ? [] : [letter.toUpperCase()]), (page - 1) * 48];
+  const parameters = [
+    ...(letter === 'all' ? [] : [letter.toUpperCase()]),
+    ...conditions.values,
+    (page - 1) * 48,
+  ];
   const rows = db
     .prepare(`${query} WHERE ${filter} ORDER BY p.surname_sort,p.id LIMIT 49 OFFSET ?`)
     .all(...parameters);
@@ -105,6 +118,9 @@ function card(row: Row, injured = false): PlayerCardData {
   return {
     id: String(row.id),
     name: player.name,
+    firstName: player.firstName,
+    lastName: player.lastName,
+    nickname: player.nickname,
     positions: [...new Set(positions)],
     artwork: player.portrait,
     height: player.height,
@@ -140,6 +156,8 @@ export function readWorldPlayer(db: DatabaseSync, id: string): WorldPlayer | und
       .get(id)?.league_id;
   return {
     ...cards(db, [row])[0],
+    ...(!row.assignmentTeamId &&
+      !row.retired && { retirementLikelihood: readRetirementLikelihood(db, id) }),
     debut: readDebut(db, id),
     traits: player.traits,
     quirks: player.quirks,
@@ -162,7 +180,6 @@ export function readWorldPlayer(db: DatabaseSync, id: string): WorldPlayer | und
       hometownId: typeof city === 'string' ? hometown : undefined,
     },
     career: league ? readPlayerCareer(db, id, String(league)) : undefined,
-    farmPeriods: readFarmPlayerPeriods(db, id),
   };
 }
 

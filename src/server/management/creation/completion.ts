@@ -26,6 +26,7 @@ import { validateCreation } from './validation.ts';
 import { parkForTeam, readPark, parkInput } from '#server/cities/parks/repository';
 import { generateParkProposal } from '#data/generation/park-venues';
 import { isEligibleIsles, seasonPresetOptions } from '#helpers/league-season-eligibility';
+import { setupPlayerAvailable } from './player-pool.ts';
 
 function validateSetup(db: DatabaseSync, config: LeagueCreation) {
   validateText(config.name, 'league name');
@@ -38,25 +39,20 @@ function validateSetup(db: DatabaseSync, config: LeagueCreation) {
     sizes.length < 1 ||
     sizes.some((size) => size < 1 || size > 12) ||
     config.teams.length < 4 ||
-    (config.teams.length % 2 !== 0 && !(isles && config.teams.length === 5)) ||
+    (config.teams.length % 2 !== 0 && Boolean(config.season.partner)) ||
     !seasonPresetOptions(sizes, Boolean(config.season.partner)).includes(config.season.preset) ||
     (isles && config.season.mode === 'real-time')
   )
     invalid(
       'Choose a supported season format for one to four nonempty divisions and 4 to 24 clubs.',
     );
-  const usedPeople = new Set<string>(),
-    usedManagers = new Set<string>(),
+  validateSelections(db, config);
+  const usedManagers = new Set<string>(),
     abbreviations = new Set<string>();
   for (const division of config.divisions) validateText(division.name, 'division name');
   for (const team of config.teams) {
     validateHost(db, team, config);
     reserveAbbreviation(db, abbreviations, team.abbreviation);
-    for (const player of team.players) {
-      const id = player.kind === 'existing' ? player.playerId : player.key;
-      if (usedPeople.has(id)) invalid('A person can appear on only one staged roster.');
-      usedPeople.add(id);
-    }
     if (team.managerId) {
       if (usedManagers.has(team.managerId)) invalid('Select a different manager for each club.');
       usedManagers.add(team.managerId);
@@ -73,6 +69,26 @@ function validateSetup(db: DatabaseSync, config: LeagueCreation) {
     });
   } catch (error) {
     invalid(error instanceof Error ? error.message : 'Choose a valid calendar.');
+  }
+}
+
+function validateSelections(db: DatabaseSync, config: LeagueCreation) {
+  const usedPeople = new Set<string>();
+  for (const team of config.teams) {
+    for (const player of team.players) {
+      const id = player.kind === 'existing' ? player.playerId : player.key;
+      if (usedPeople.has(id)) invalid('A person can appear on only one staged roster.');
+      usedPeople.add(id);
+      if (
+        player.kind === 'existing' &&
+        (!setupPlayerAvailable(db, player.playerId) ||
+          db.prepare('SELECT revision FROM players WHERE id=?').get(player.playerId)?.revision !==
+            player.revision)
+      )
+        conflict(
+          `Unsigned player ${player.name} is no longer available. Refresh the setup choices.`,
+        );
+    }
   }
 }
 function validateHost(db: DatabaseSync, team: CreationTeam, config: LeagueCreation) {

@@ -72,12 +72,17 @@ export interface SeasonDraft {
 }
 
 export interface ManagedLeague {
+  readonly closure?: ManagedClosure;
   readonly offseason?: OffseasonSummary | null;
   readonly classification?: LeagueClass;
   readonly classLocked?: boolean;
   readonly motto?: string;
   readonly color: string;
-  readonly playback?: { readonly paused: boolean; readonly seasonId: string };
+  readonly playback?: {
+    readonly paused: boolean;
+    readonly seasonId: string;
+    readonly mode: SchedulingMode;
+  };
   readonly logoId: string | null;
   readonly portraitCaps: boolean;
   readonly id: string;
@@ -85,6 +90,7 @@ export interface ManagedLeague {
   readonly accent: LeagueAccent;
   readonly revision: number;
   readonly season: number | null;
+  readonly seasonMode?: SchedulingMode;
   readonly canPublish: boolean;
   readonly archived: boolean;
 }
@@ -99,6 +105,8 @@ export interface CompatibleLeagueDraft {
 }
 
 export interface ManagedTeam extends Required<ClubUniform> {
+  readonly closure?: ManagedClosure;
+  readonly closed?: boolean;
   readonly defaultLetterLogos?: boolean;
   readonly setupOpen?: boolean;
   readonly classification?: LeagueClass;
@@ -119,7 +127,15 @@ export interface ManagedTeam extends Required<ClubUniform> {
   readonly revision: number;
 }
 
+export interface ManagedClosure {
+  readonly id: string;
+  readonly revision: number;
+  readonly season: number;
+  readonly state: 'pending' | 'committed';
+}
+
 export interface ManagedPlayer {
+  readonly retirementPending?: boolean;
   readonly id: string;
   readonly role: 'batter' | 'pitcher';
   readonly slot: number;
@@ -131,6 +147,9 @@ export interface ManagedPlayer {
 export interface PlayerDirectoryEntry {
   readonly id: string;
   readonly name: string;
+  readonly firstName?: string;
+  readonly lastName?: string;
+  readonly nickname?: string;
   readonly position: string;
   readonly retired: boolean;
   readonly club: Pick<ManagedTeam, 'id' | 'name' | 'leagueId'> | null;

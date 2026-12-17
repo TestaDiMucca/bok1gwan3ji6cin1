@@ -8,8 +8,8 @@ import type {
 export type HittingObservation = 'hit' | 'break' | 'neutral' | 'unknown';
 export interface PlayerObservation {
   readonly hitting: HittingObservation;
-  /** One character per official at-bat: reached, failed, or unknown. */
-  readonly atBats: string;
+  /** One result per game. An empty value means no relevant opportunity. */
+  readonly reaching: '+' | '-' | '?' | '';
 }
 
 function isHit(play: PlateAppearanceEvent): boolean {
@@ -38,6 +38,22 @@ function batterId(play: PlateAppearanceEvent): string {
   return play.outcome === 'strikeout' ? (play.strikeoutBatterId ?? play.batterId) : play.batterId;
 }
 
+function ambiguousStrikeReach(play: PlateAppearanceEvent) {
+  return (
+    play.outcome === 'strikeout' &&
+    play.uncaughtThirdStrike?.batterReached &&
+    play.strikeoutBatterId &&
+    play.strikeoutBatterId !== play.batterId
+  );
+}
+
+export function plateAppearanceReachedBase(play: PlateAppearanceEvent) {
+  return (
+    ['walk', 'hitByPitch'].includes(play.outcome) ||
+    (!ambiguousStrikeReach(play) && atBat(play) === '+')
+  );
+}
+
 function fromPlays(
   line: BattingLine | undefined,
   plays: readonly PlateAppearanceEvent[],
@@ -51,7 +67,7 @@ function fromPlays(
     line.hits < 0 ||
     line.hits > line.atBats
   )
-    return { hitting: 'unknown', atBats: '?' };
+    return { hitting: 'unknown', reaching: '?' };
   const abs = plays.map(atBat).join('');
   const matching =
     complete && abs.length === line.atBats && plays.filter(isHit).length === line.hits;
@@ -64,7 +80,19 @@ function fromPlays(
         : matching
           ? 'neutral'
           : 'unknown';
-  return { hitting, atBats: matching ? abs : '?' };
+  return { hitting, reaching: reachingObservation(line, plays, abs, matching) };
+}
+
+function reachingObservation(
+  line: BattingLine,
+  plays: readonly PlateAppearanceEvent[],
+  abs: string,
+  matching: boolean,
+): PlayerObservation['reaching'] {
+  const reached = line.hits > 0 || line.walks > 0 || plays.some(plateAppearanceReachedBase);
+  if (reached) return '+';
+  if (!matching || abs.includes('?')) return '?';
+  return abs.includes('-') ? '-' : '';
 }
 
 export function playerObservations(
@@ -77,12 +105,7 @@ export function playerObservations(
   for (const { play } of events) {
     if (!play) continue;
     const id = batterId(play);
-    if (
-      play.outcome === 'strikeout' &&
-      play.uncaughtThirdStrike?.batterReached &&
-      play.strikeoutBatterId &&
-      play.strikeoutBatterId !== play.batterId
-    ) {
+    if (ambiguousStrikeReach(play) && play.strikeoutBatterId) {
       ambiguousReach.add(play.strikeoutBatterId);
       ambiguousReach.add(play.batterId);
     }
@@ -95,7 +118,12 @@ export function playerObservations(
   return new Map(
     [...ids].map((id) => {
       const observation = fromPlays(lines.get(id), grouped.get(id) ?? [], complete);
-      return [id, ambiguousReach.has(id) ? { ...observation, atBats: '?' } : observation];
+      return [
+        id,
+        ambiguousReach.has(id) && observation.reaching !== '+'
+          ? { ...observation, reaching: '?' }
+          : observation,
+      ];
     }),
   );
 }

@@ -5,9 +5,8 @@ import type { DifferentiationSwitches } from '#models/differentiation';
 import { readPlaybackSettings } from '#server/management/playback-settings';
 import type { DatabaseSync } from 'node:sqlite';
 import { CheckpointMismatchError } from '#errors/custom-errors';
-import type { LeaguePlaybackPacing } from '#models/admin';
+import type { EffectiveLeaguePlayback } from '#models/admin';
 import type { GamePhase } from '#models/league/league';
-import type { FrozenGame } from '#server/games/playback';
 import { pitchDelay } from '#server/games/pacing';
 import type { createWriteQueue, WriteOperation } from '#server/storage/write-queue';
 import { isSimulationEngine } from '#simulation/game';
@@ -68,11 +67,12 @@ export interface SlateRuntime {
   wait: (ms: number) => Promise<void>;
   signal: AbortSignal;
   pitchMs: number;
-  leaguePacing?: (id: string) => LeaguePlaybackPacing;
+  leaguePacing?: (id: string) => EffectiveLeaguePlayback;
   tuningOverride?: LeagueTuningId;
   differentiation?: DifferentiationSwitches;
   acceleratedBatchSize?: number;
   observeGame?: (id: string, frozen: FrozenGame) => GameObserver;
+  transformFrozenGame?: (frozen: FrozenGame) => FrozenGame;
   onGamesCompleted?: (count: number) => void;
   bootTime: number;
   fastForward?: { readonly throughTime?: number };
@@ -103,6 +103,18 @@ export async function playCalendarSlate(
 
   const incomplete = fixtures.filter(({ status }) => status !== 'final');
   const startDelays = constantPlayStartDelays(fixtures, bySeason, runtime);
+  const restWindows = new Map(
+    seasons.map((season) => {
+      const pacing = runtime.leaguePacing?.(season.leagueId);
+      return [
+        season.id,
+        {
+          start: pacing?.restStart === undefined ? runtime.restStart : pacing.restStart,
+          end: pacing?.restEnd === undefined ? runtime.restEnd : pacing.restEnd,
+        },
+      ] as const;
+    }),
+  );
   const cutoff = fastForward?.throughTime;
   let pending =
     cutoff === undefined
@@ -112,16 +124,24 @@ export async function playCalendarSlate(
   let active: CurrentGame[] = [];
   while (!signal.aborted && (pending.length || active.length)) {
     const time = now();
-    const restEnd = fastForward
-      ? undefined
-      : restingUntil(time, runtime.restStart ?? null, runtime.restEnd ?? null);
+    const restEnds = new Map(
+      seasons.map((season) => {
+        const { start, end } = restWindows.get(season.id)!;
+        return [
+          season.id,
+          fastForward || season.mode !== 'constant'
+            ? undefined
+            : restingUntil(time, start ?? null, end ?? null),
+        ] as const;
+      }),
+    );
     const due = fastForward
       ? pending
       : pending.filter(
           (game) =>
             dueAt(game) <= time &&
             !(
-              restEnd !== undefined &&
+              restEnds.get(game.seasonId) !== undefined &&
               game.status === null &&
               bySeason.get(game.seasonId)?.mode === 'constant'
             ),
@@ -145,10 +165,10 @@ export async function playCalendarSlate(
     if (pending.length || active.length) {
       const next = Math.min(
         ...pending.map((game) =>
-          restEnd !== undefined &&
+          restEnds.get(game.seasonId) !== undefined &&
           game.status === null &&
           bySeason.get(game.seasonId)?.mode === 'constant'
-            ? Math.max(dueAt(game), restEnd)
+            ? Math.max(dueAt(game), restEnds.get(game.seasonId)!)
             : dueAt(game),
         ),
         ...active.map(({ nextPitch }) => nextPitch),
@@ -212,7 +232,7 @@ async function openGames(
   if (decisionWrites.length) await writer.write(decisionWrites);
   const prepared = fixtures.map((fixture) => {
     const stored = readStoredGame(database, fixture.id);
-    const frozen = stored
+    const inputs = stored
       ? (JSON.parse(stored.inputs) as FrozenGame)
       : freezeGame(
           database,
@@ -223,6 +243,8 @@ async function openGames(
           runtime.differentiation,
           now,
         );
+    const frozen =
+      !stored && runtime.transformFrozenGame ? runtime.transformFrozenGame(inputs) : inputs;
     if (!isSimulationEngine(frozen.engine))
       throw new Error(`Unsupported engine version for ${fixture.id}.`);
     const observer = runtime.observeGame?.(fixture.id, frozen);
@@ -261,6 +283,7 @@ async function openGames(
         ? [
             ...strategyPreparationWrites(frozen),
             insert,
+            { openingNews: { gameId: game.id, now } },
             resultWrite(game.id, snapshot.result, now),
             scoutingWrite(game.id),
             { readinessGameId: game.id },
@@ -307,6 +330,8 @@ async function openGames(
     ...starts,
     ...(live.length < prepared.length ? pruneHistoryWrites() : []),
   ]);
+  const immediate = prepared.length - live.length;
+  if (immediate) runtime.onGamesCompleted?.(immediate);
   return live.map(({ game }) => game);
 }
 

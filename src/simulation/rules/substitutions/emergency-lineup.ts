@@ -3,14 +3,15 @@ import type { GameState } from '#simulation/rules/game-flow';
 import { canCover } from './position-eligibility.ts';
 
 const alignment = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'] as const;
-const defaultMargin = 8;
+/** Score lead that marks a game as a blowout when its rules omit a margin. */
+export const defaultBlowoutMargin = 8;
 
 export function canUseEmergencyPitcher(
   inning: number,
   regulation: number,
   lead: number,
   injured: boolean,
-  margin = defaultMargin,
+  margin = defaultBlowoutMargin,
 ) {
   return inning > regulation || Math.abs(lead) >= margin || injured;
 }

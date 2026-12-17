@@ -26,6 +26,7 @@ import { parseClass } from '#server/management/leagues/classification';
 import { validateCreation } from './validation.ts';
 import { readAllParks, findParkForTeam } from '#server/cities/parks/repository';
 import { generateParkProposal } from '#data/generation/park-venues';
+import { fillSetupFromPool } from './player-pool.ts';
 
 export function creationOptions(db: DatabaseSync): CreationOptions {
   const world = readWorld(db);
@@ -53,6 +54,17 @@ export function previewTeam(
   config: LeagueCreation,
   team: CreationTeam,
 ): CreationTeam {
+  const excluded = new Set(
+    config.teams
+      .filter((other) => other.id !== team.id)
+      .flatMap((other) =>
+        other.players.flatMap((player) => (player.kind === 'existing' ? [player.playerId] : [])),
+      ),
+  );
+  return fillSetupFromPool(db, [generateTeam(db, config, team)], excluded)[0];
+}
+
+function generateTeam(db: DatabaseSync, config: LeagueCreation, team: CreationTeam): CreationTeam {
   const roster = generateWorldRoster(
     db,
     `${team.id}/generation/${team.generation}`,
@@ -175,9 +187,9 @@ export function previewCreation(db: DatabaseSync, input: unknown): LeagueCreatio
       generation: 0,
       players: [],
     };
-    return previewTeam(db, config, team);
+    return generateTeam(db, config, team);
   });
-  return validateCreation({ ...config, teams });
+  return validateCreation({ ...config, teams: fillSetupFromPool(db, teams) });
 }
 
 export function previewPlayer(

@@ -1,3 +1,4 @@
+import { requestPlayerRetirement } from '#server/management/players/retirement';
 import { registerLeagueCreations } from './league-creations.ts';
 import { registerOffseason } from '#server/routes/management/offseason/routes';
 import { registerPublicationRoutes } from '#server/routes/management/publication/routes';
@@ -79,6 +80,8 @@ import { registerPlayerDirectory } from './player-directory.ts';
 import { registerEditorAuth, requireSession } from './auth.ts';
 import { registerWorldAdministration } from './admin.ts';
 import { registerFarmManagement } from './farms.ts';
+import { registerClosures } from './closures.ts';
+import { pairingIssue } from '#server/management/leagues/drafts';
 
 type Params = { id: string };
 type ParkParams = { id: string; parkId: string };
@@ -116,6 +119,7 @@ export function registerManagement(
     registerLeagueCreations(scope, db);
     registerWorldAdministration(scope, db, host);
     registerFarmManagement(scope, db, host);
+    registerClosures(scope, db, host);
     registerArtworkManagement(scope, db);
     registerWorld(scope, db);
     registerLeagues(scope, db, host);
@@ -231,6 +235,7 @@ function registerLeagues(app: FastifyInstance, db: DatabaseSync, host: HostPlayb
     return {
       league: managedLeague(db, id),
       draft: readDraft(db, id),
+      pairingIssue: pairingIssue(db, id),
       clubs: managedTeams(db, id),
       cities: readWorld(db).cities,
       parks: readAllParks(db),
@@ -315,6 +320,9 @@ function registerClubs(app: FastifyInstance, db: DatabaseSync, host: HostPlaybac
     const draft = readDraft(db, team.leagueId);
     return {
       team,
+      published: Boolean(
+        db.prepare('SELECT 1 FROM season_clubs WHERE team_id=? LIMIT 1').get(team.id),
+      ),
       currentManager: db
         .prepare(
           `SELECT m.id,m.name FROM season_managers a
@@ -414,6 +422,18 @@ function registerClubs(app: FastifyInstance, db: DatabaseSync, host: HostPlaybac
     const players = replacePlayer(db, req.params.id, req.params.player, req.body);
     activity(db, account.username, 'Retired or replaced player', req.params.player);
     return players;
+  });
+  app.post<{ Params: PlayerParams }>(`${path}/players/:player/retire`, (req) => {
+    const { account } = requireSession(db, req);
+    requestPlayerRetirement(db, req.params.id, req.params.player, req.body);
+    activity(db, account.username, 'Requested player retirement', req.params.player);
+    return {
+      retirementPending: Boolean(
+        db
+          .prepare('SELECT 1 FROM pending_player_retirements WHERE player_id=?')
+          .get(req.params.player),
+      ),
+    };
   });
 }
 

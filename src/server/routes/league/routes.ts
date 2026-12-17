@@ -1,7 +1,13 @@
+import { readHeadlines } from '#server/news/headlines';
+import { readHomeStreakLeaders } from '#server/league/stats/home-streaks';
+import { readLeagueGamePreview } from '#server/league/game-preview';
+import { headlinePageSize, type HeadlineScope } from '#models/headline';
 import { readTeamDirectory } from '#server/teams/directory';
 import { readManagerProfile } from '#server/league/managers/profile';
 import { createBoxSeasonReader } from '#server/league/stats/box-season-totals';
 import { readTeamForm } from '#server/league/stats/team-form';
+import { readTeamPerformance } from '#server/league/stats/team-performance';
+import { readTeamSeasonTotals } from '#server/league/stats/team-totals';
 import { readPlayerCareer } from '#server/league/stats/career/career-repository';
 import { readPlayerGameLog } from '#server/league/stats/career/game-log';
 import {
@@ -25,6 +31,7 @@ import type { FrozenGame } from '#server/games/playback';
 import type { GameEvent } from '#models/game-result';
 import { adminGameModifiers } from '#server/games/admin-modifiers';
 import { canViewAdminGameDetails } from '#server/routes/management/auth';
+import { readTeamModifiers } from '#server/league/analysis/club-modifiers';
 import {
   readSchedulePage,
   readScheduleCalendar,
@@ -73,6 +80,11 @@ interface TransactionQuery extends SeasonQuery {
   limit?: string;
 }
 
+function headlineScope(scope: string | undefined, leagueId: string | undefined): HeadlineScope {
+  if (scope === 'all' || scope === 'league' || scope === 'world') return scope;
+  return leagueId ? 'league' : 'world';
+}
+
 export function registerLeague(
   app: FastifyInstance,
   database: DatabaseSync,
@@ -81,8 +93,37 @@ export function registerLeague(
   fieldDelayMs: (leagueId: string) => number = () => 2_000,
   worldPaused: () => boolean = () => false,
 ): void {
+  app.get<{
+    Querystring: { league?: string; scope?: string; page?: string; team?: string };
+  }>('/api/headlines', ({ query }, reply) => {
+    const page = query.page === undefined ? 0 : Number(query.page);
+    if (!Number.isSafeInteger(page) || page < 0 || !Number.isSafeInteger(page * headlinePageSize)) {
+      return reply.code(400).send({ error: 'invalid-page' });
+    }
+    const scope = headlineScope(query.scope, query.league);
+    return reply
+      .header('cache-control', 'no-store')
+      .send(readHeadlines(database, query.league, now(), scope, page, query.team));
+  });
   const leaders = createLeaderboardReader(database);
   const boxSeason = createBoxSeasonReader(database);
+  app.get<{ Querystring: { ids?: string } }>('/api/teams/modifiers', (request, reply) => {
+    if (!canViewAdminGameDetails(database, request))
+      return reply.code(403).send({ error: 'Admin access required.' });
+    const ids = [...new Set((request.query.ids ?? '').split(',').filter(Boolean))];
+    if (ids.length > 100 || ids.some((id) => id.length > 200))
+      return reply.code(400).send({ error: 'Choose at most 100 teams.' });
+    return reply
+      .header('cache-control', 'no-store')
+      .send(Object.fromEntries(ids.map((id) => [id, readTeamModifiers(database, id)])));
+  });
+  app.get<{ Params: { id: string } }>('/api/teams/:id/modifiers', (request, reply) => {
+    if (!canViewAdminGameDetails(database, request))
+      return reply.code(403).send({ error: 'Admin access required.' });
+    return reply
+      .header('cache-control', 'no-store')
+      .send(readTeamModifiers(database, request.params.id));
+  });
   app.get('/api/teams', (_request, reply) =>
     reply.header('cache-control', 'no-store').send(readTeamDirectory(database)),
   );
@@ -90,6 +131,9 @@ export function registerLeague(
     reply
       .header('cache-control', 'no-store')
       .send(readLeagueDirectory(database, failed, now(), worldPaused())),
+  );
+  app.get('/api/home/streaks', (_request, reply) =>
+    reply.header('cache-control', 'no-store').send(readHomeStreakLeaders(database)),
   );
   app.get<{ Params: MemberParams }>('/api/managers/:id', ({ params }, reply) => {
     const manager = timedRead(app, 'manager', () => readManagerProfile(database, params.id));
@@ -160,6 +204,11 @@ function registerLeagueScope(
       return reply.header('cache-control', 'no-store').send(team);
     },
   );
+  app.get<{ Params: MemberParams }>(`${path}/teams/:id/performance`, ({ params }, reply) => {
+    const performance = readTeamPerformance(database, params.id, params.leagueId ?? 'continental');
+    if (!performance) return reply.code(404).send({ error: 'team-not-found' });
+    return reply.header('cache-control', 'no-store').send(performance);
+  });
   app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(
     `${path}/offseason`,
     ({ params, query }, reply) => {
@@ -270,7 +319,21 @@ function registerLeagueScope(
     ({ params, query }, reply) => {
       const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
       if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
-      return reply.header('cache-control', 'no-store').send(season ? reads.leaders(season.id) : []);
+      const leaders = season ? reads.leaders(season.id) : { ready: true, players: [] };
+      return reply
+        .header('cache-control', 'no-store')
+        .header('x-stats-ready', String(leaders.ready))
+        .send(leaders.players);
+    },
+  );
+  app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(
+    `${path}/team-totals`,
+    ({ params, query }, reply) => {
+      const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
+      if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
+      return reply
+        .header('cache-control', 'no-store')
+        .send(season ? readTeamSeasonTotals(database, season.id) : { ready: true, teams: [] });
     },
   );
   app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(
@@ -346,12 +409,22 @@ function registerLeagueScope(
       const view = update
         ? displayGameUpdate(database, params.id, update, reads.boxSeason)
         : { snapshot: null, cursor: 0, events: [] };
+      const preview =
+        !update && after === undefined
+          ? readLeagueGamePreview(
+              database,
+              params.id,
+              params.leagueId ?? 'continental',
+              reads.now(),
+            )
+          : undefined;
       const adminModifiers = canViewAdminGameDetails(database, request)
         ? storedAdminModifiers(database, params.id)
         : undefined;
       return reply.header('cache-control', 'no-store').send({
         ...view,
         ...(adminModifiers && { adminModifiers }),
+        ...(preview && { preview }),
         ...context,
         fieldInactiveDelayMs: reads.fieldDelayMs(params.leagueId ?? 'continental'),
       });

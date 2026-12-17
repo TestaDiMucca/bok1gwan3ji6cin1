@@ -113,8 +113,18 @@ export interface LeagueDirectoryEntry extends LeagueSortInfo {
   readonly season: Pick<
     LeagueOverview['season'],
     'number' | 'displayName' | 'abbreviation' | 'preset' | 'mode' | 'progress' | 'phase'
-  >;
+  > & { readonly completion?: LeagueDirectoryCompletion };
 }
+
+export type LeagueDirectoryCompletion =
+  | { readonly kind: 'regular'; readonly played: number; readonly total: number }
+  | {
+      readonly kind: 'postseason';
+      readonly completedRounds: number;
+      readonly totalRounds: number;
+      readonly round: import('./playoffs.ts').PlayoffRound;
+    }
+  | { readonly kind: 'complete' };
 
 interface NamedPlayer extends Player {
   readonly temporaryEvents?: readonly TemporaryEvent[];
@@ -149,6 +159,12 @@ export interface LeaguePitcher extends NamedPlayer {
 }
 
 export interface LeagueTeamDetail {
+  readonly continuousBattingOrder?: boolean;
+  readonly leagueLogo?: {
+    readonly logoId?: string | null;
+    readonly accent?: LeagueAccent;
+    readonly color?: string;
+  };
   readonly manager?: TeamManager;
   readonly team: LeagueTeamSummary;
   readonly divisionName: string;

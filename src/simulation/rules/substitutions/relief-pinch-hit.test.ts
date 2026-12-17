@@ -1,11 +1,13 @@
 import { expect, it } from 'vitest';
 import { standardV16 } from '#data/simulation/profiles/slice1/standard-v16';
+import { standardV17 } from '#data/simulation/profiles/slice1/standard-v17';
 import { neutralManagerTraits } from '#models/league/manager';
 import { exhibitionFixture } from '#fixtures/exhibition';
 import type { LineupPlayer, Position } from '#models/exhibition';
 import type { StaffTuning } from '#simulation/models/manager-policy';
 import { managerStrategyTuning } from '#data/simulation/managers/strategy';
 import { strategyPolicy } from '#simulation/decisions/managers/strategy/policy';
+import { doubleSwitch } from '#simulation/decisions/managers/non-dh-manager';
 import { createScorecard } from '#simulation/scoring/score-game';
 import { activeFielders, createActiveClubs } from './active-clubs.ts';
 import { openingState } from '#simulation/rules/game-flow';
@@ -138,7 +140,7 @@ it('favors the bench hitter and uses a legal double switch for a relief pitcher'
   const position = lineup[switchSlot].position;
   if (position === 'P' || position === 'DH') throw new Error('Expected a fielding position.');
   const hitter = pinchHitter(position);
-  const scenario = prepareReliefPitcher({ bench: [hitter] });
+  const scenario = prepareReliefPitcher({ bench: [hitter], profile: standardV17.staff });
 
   const atBat = scenario.clubs.prepare(scenario.state, true);
   expect(atBat.changes).toContainEqual(
@@ -161,6 +163,59 @@ it('favors the bench hitter and uses a legal double switch for a relief pitcher'
     position: 'P',
   });
   expect(new Set(Object.values(activeFielders(result))).size).toBe(9);
+});
+
+it.each([
+  { lead: 0, blowoutMargin: 8, doubleSwitch: true },
+  { lead: 7, blowoutMargin: 8, doubleSwitch: true },
+  { lead: -7, blowoutMargin: 8, doubleSwitch: true },
+  { lead: 8, blowoutMargin: 8, doubleSwitch: false },
+  { lead: -8, blowoutMargin: 8, doubleSwitch: false },
+  { lead: 3, blowoutMargin: 4, doubleSwitch: true },
+  { lead: -3, blowoutMargin: 4, doubleSwitch: true },
+  { lead: 4, blowoutMargin: 4, doubleSwitch: false },
+  { lead: -4, blowoutMargin: 4, doubleSwitch: false },
+])(
+  'uses the game blowout margin at a score difference of $lead runs',
+  ({ lead, blowoutMargin, doubleSwitch: shouldSwitch }) => {
+    const position = nonDhLineup()[switchSlot].position;
+    if (position === 'P' || position === 'DH') throw new Error('Expected a fielding position.');
+    const policy = standardV17.staff.substitutions;
+    if (!policy) throw new Error('Expected substitution policy.');
+    const decision = doubleSwitch(
+      {
+        lineup: nonDhLineup(),
+        bench: [pinchHitter(position)],
+        pitcherSlot,
+        due: pitcherSlot,
+        lead,
+        arm: reliefPitcher('test-arm', 'starter', 0.8, -1),
+        blowoutMargin,
+      },
+      policy,
+    );
+
+    expect(decision !== undefined).toBe(shouldSwitch);
+  },
+);
+
+it('does not double switch when no bench fielder can replace a player', () => {
+  const policy = standardV17.staff.substitutions;
+  if (!policy) throw new Error('Expected substitution policy.');
+  const decision = doubleSwitch(
+    {
+      lineup: nonDhLineup(),
+      bench: [],
+      pitcherSlot,
+      due: pitcherSlot,
+      lead: 0,
+      arm: reliefPitcher('test-arm', 'starter', 0.8, -1),
+      blowoutMargin: 8,
+    },
+    policy,
+  );
+
+  expect(decision).toBeUndefined();
 });
 
 it('makes adaptable managers more likely to pinch hit and double switch for a relief pitcher', () => {

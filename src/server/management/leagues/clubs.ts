@@ -19,6 +19,7 @@ import type { ClubStyle } from '#models/league/league';
 import { capStyles, jerseyStyles } from '#models/artwork';
 import { generateLeague } from '#server/seeding/league';
 import { generateWorldRoster } from '#server/seeding/players/world-roster';
+import { poolGeneratedRoster } from '#server/management/creation/pooled-roster';
 import { insertRosterPlayers } from '#server/seeding/players/store-roster';
 import { inTransaction } from '#server/storage/database';
 import { conflict, invalid, missing, object, validateText } from '#server/management/errors';
@@ -28,11 +29,14 @@ import { leagueCities } from './league-cities.ts';
 import { compatibleLeagueDraft } from './compatible.ts';
 import { parkForTeam, readPark } from '#server/cities/parks/repository';
 import { isEligibleIsles } from '#helpers/league-season-eligibility';
+import { readClosure } from '#server/management/closures';
 
 const clubQuery = `SELECT t.id,t.name,t.abbreviation,coalesce(p.name,'') AS park,t.park_id AS parkId,p.revision AS parkRevision,
   t.city_id AS cityId,t.primary_color AS primaryColor,
   t.secondary_color AS secondaryColor,t.logo_id AS logoId,t.revision,d.league_id AS leagueId,l.portrait_caps AS portraitCaps,l.letter_logos AS defaultLetterLogos,
-  t.cap_style AS capStyle,t.jersey_style AS jerseyStyle,t.motto,l.classification,(l.class_locked=0) AS setupOpen
+  t.cap_style AS capStyle,t.jersey_style AS jerseyStyle,t.motto,l.classification,l.archived AS leagueArchived,
+  EXISTS(SELECT 1 FROM club_budgets b WHERE b.team_id=t.id AND b.closed_reason IS NOT NULL) AS financeClosed,
+  (l.class_locked=0) AS setupOpen
   FROM teams t JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id
   LEFT JOIN world_parks p ON p.id=t.park_id`;
 
@@ -44,6 +48,8 @@ export function managedTeams(db: DatabaseSync, leagueId: string): ManagedTeam[] 
       (row) =>
         ({
           ...row,
+          closure: readClosure(db, 'team', String(row.id)),
+          closed: Boolean(row.leagueArchived) || Boolean(row.financeClosed),
           managerOptions: clubManagerOptions(db, String(row.id)),
           portraitCaps: Boolean(row.portraitCaps),
           defaultLetterLogos: Boolean(row.defaultLetterLogos),
@@ -58,6 +64,10 @@ export function managedTeam(db: DatabaseSync, id: string): ManagedTeam {
   if (!team) missing('Club not found.');
   return {
     ...team,
+    closure: readClosure(db, 'team', id),
+    closed:
+      Boolean((team as ManagedTeam & { leagueArchived?: number }).leagueArchived) ||
+      Boolean((team as ManagedTeam & { financeClosed?: number }).financeClosed),
     portraitCaps: Boolean(team.portraitCaps),
     defaultLetterLogos: Boolean(team.defaultLetterLogos),
     setupOpen: Boolean(team.setupOpen),
@@ -434,8 +444,19 @@ function insertTeam(
   const logo = defaults?.enabled ? defaultLetterLogo(db, config.name) : null;
   db.prepare('UPDATE teams SET motto=?,logo_id=? WHERE id=?').run(config.motto ?? '', logo, id);
   const managerId = createClubManagers(db, id, seed, locale);
-  const roster = generateWorldRoster(db, id, seed, style, locale, classification);
-  insertRosterPlayers(db, id, roster.lineup, roster.rotation, roster.bench, roster.bullpen);
+  const roster = poolGeneratedRoster(
+    db,
+    generateWorldRoster(db, id, seed, style, locale, classification),
+  );
+  insertRosterPlayers(
+    db,
+    id,
+    roster.lineup,
+    roster.rotation,
+    roster.bench,
+    roster.bullpen,
+    roster.existing,
+  );
   return { id, cityId: city.id, managerId };
 }
 
@@ -547,6 +568,8 @@ function stageClubPlacement(
 export function removeTeam(db: DatabaseSync, id: string, revision: unknown) {
   return inTransaction(db, () => {
     const club = managedTeam(db, id);
+    if (db.prepare('SELECT 1 FROM season_clubs WHERE team_id=? LIMIT 1').get(id))
+      conflict('Schedule a season-end closure for a published club.');
     assertNoFarmAffiliations(db, [id]);
     const { draft } = readDraft(db, club.leagueId);
     writeDraft(db, club.leagueId, revision, {
@@ -556,17 +579,6 @@ export function removeTeam(db: DatabaseSync, id: string, revision: unknown) {
         teams: division.teams.filter((team) => team.id !== id),
       })),
     });
-    if (db.prepare('SELECT 1 FROM season_clubs WHERE team_id=? LIMIT 1').get(id)) {
-      const latest = db
-        .prepare(
-          `SELECT p.champion_team_id FROM season_clubs sc JOIN seasons s ON s.id=sc.season_id
-        LEFT JOIN season_playoffs p ON p.season_id=s.id WHERE sc.team_id=? ORDER BY s.rowid DESC LIMIT 1`,
-        )
-        .get(id);
-      // Removing a club from the next draft must not empty its current playing roster.
-      if (latest?.champion_team_id) closeClubFinance(db, id, 'removed-from-league', Date.now());
-      return { archived: true };
-    }
     closeClubFinance(db, id, 'deleted-draft-club', Date.now(), true);
     detachClubInjuries(db, id);
     db.prepare('DELETE FROM player_memberships WHERE team_id=?').run(id);
@@ -586,19 +598,7 @@ export function removeLeague(db: DatabaseSync, id: string, revision: unknown) {
     )
       conflict('Remove this league from its partner draft first.');
     if (league.season !== null) {
-      if (!league.canPublish && !league.offseason)
-        conflict('Finish the current season before archiving the league.');
-      const teams = managedTeams(db, id);
-      assertNoFarmAffiliations(
-        db,
-        teams.map(({ id: teamId }) => teamId),
-      );
-      for (const team of teams) closeClubFinance(db, team.id, 'archived-league', Date.now());
-      db.prepare(
-        "UPDATE offseason_windows SET phase='published',paused=1,revision=revision+1,next_due=NULL,blocked_reason='League archived.' WHERE league_id=?",
-      ).run(id);
-      db.prepare('UPDATE leagues SET archived=1,revision=revision+1 WHERE id=?').run(id);
-      return 'Archived league';
+      conflict('Schedule a season-end closure for a published league.');
     }
     const teams = managedTeams(db, id);
     assertNoFarmAffiliations(

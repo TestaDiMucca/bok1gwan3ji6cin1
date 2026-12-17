@@ -5,28 +5,19 @@ import { expect, it } from 'vitest';
 import { differentiationPolicy } from '#data/differentiation/policy';
 import { gamePlayers } from '#helpers/game-players';
 import { initializeLeague, readSeason } from '#server/league/repository';
-import { fastForwardLeague } from '#server/league/running/slate-runner';
 import { openLeagueDatabase } from '#server/storage/database';
 import { runtimeBatter } from '#simulation/differentiation/runtime';
 import type { LineupPlayer } from '#models/exhibition';
+import { exhibitionFixture } from '#fixtures/exhibition';
+import { createScorecard } from '#simulation/scoring/score-game';
 import { freezeGame } from './freeze-game.ts';
 import { readSeasonAppearanceForms } from './season-appearances.ts';
 
-it('backfills committed pre-feature appearances once and leaves opening quirks expired on adoption', async () => {
+it('backfills committed pre-feature appearances once and leaves opening quirks expired on adoption', () => {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-appearance-adoption-'));
   try {
     using db = openLeagueDatabase(directory);
     initializeLeague(db, { seed: 775, preset: 'full' });
-    await fastForwardLeague(db, join(directory, 'world.sqlite'), {
-      leagueId: 'continental',
-      limit: { kind: 'through-slate', slate: 8 },
-      signal: new AbortController().signal,
-      slatePauseMs: 0,
-    });
-    const oldInputs = db
-      .prepare('SELECT game_id,inputs FROM league_game_runs ORDER BY game_id')
-      .all();
-    db.exec('DELETE FROM game_club_reviews');
     const season = readSeason(db)!;
     const first = db
       .prepare(
@@ -34,6 +25,43 @@ it('backfills committed pre-feature appearances once and leaves opening quirks e
       away_team_id AS awayId,scheduled_at AS scheduledAt,phase FROM scheduled_games WHERE slate=9 ORDER BY id LIMIT 1`,
       )
       .get()!;
+    const opening = freezeGame(
+      db,
+      new Map([[season.id, season]]),
+      first as unknown as Parameters<typeof freezeGame>[2],
+      9,
+      'differentiation-v1',
+    );
+    const priorGames = db
+      .prepare(
+        `SELECT id FROM scheduled_games WHERE slate<=8
+      AND (home_team_id=? OR away_team_id=?) ORDER BY slate LIMIT 8`,
+      )
+      .all(first.awayId, first.awayId);
+    expect(priorGames).toHaveLength(8);
+    const run = db.prepare(`INSERT INTO league_game_runs
+      (game_id,inputs,snapshot,cursor,status,inning,batting,away_runs,home_runs,away_hits,home_hits,away_errors,home_errors)
+      VALUES(?,?,'{}',0,'final',9,'home',0,0,0,0,0,0)`);
+    const result = db.prepare(`INSERT INTO league_game_results
+      (game_id,completed_at,box_score,home_runs_by_batter) VALUES(?,0,?,'{}')`);
+    const box = createScorecard(exhibitionFixture, 4).boxScore();
+    for (const game of priorGames) {
+      // Legacy games have frozen lineups and results but no club review.
+      run.run(
+        game.id,
+        JSON.stringify({ fixture: { home: opening.fixture.away, away: opening.fixture.away } }),
+      );
+      result.run(
+        game.id,
+        JSON.stringify({
+          ...box,
+          away: { ...box.away, pitching: { ...box.away.pitching, pitches: 1 } },
+        }),
+      );
+    }
+    const oldInputs = db
+      .prepare('SELECT game_id,inputs FROM league_game_runs ORDER BY game_id')
+      .all();
     const forms = readSeasonAppearanceForms(db, String(first.awayId), season.id);
     const player = db
       .prepare(

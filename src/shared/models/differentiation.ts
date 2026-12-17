@@ -46,7 +46,8 @@ export type QuirkGeneration =
       readonly quirks: readonly PlayerQuirk[];
     };
 export interface TemporaryModifier {
-  readonly kind: 'hot' | 'cold' | 'aggressive' | 'awareness';
+  readonly source?: 'manager';
+  readonly kind: 'hot' | 'cold' | 'aggressive' | 'awareness' | 'award';
   readonly magnitude: number;
   readonly remainingInnings: number;
 }

@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { clubPlayerHistories } from '#server/league/workload/history/player-history';
 import type { RotationPolicy } from '#simulation/models/lineup-policy';
+import type { PlayerWorkloadGame } from './history/player-history.ts';
 
 export interface RotationWorkload {
   readonly policy: RotationPolicy;
@@ -52,20 +53,35 @@ export function readRotationWorkload(
   }
   for (const [id, history] of clubPlayerHistories(database, club, season)) {
     outings.delete(id);
-    const relevant = history
-      .slice(0, policy.minimumStartGap)
-      .flatMap((game, index) =>
-        game.pitches > 0 && (game.started || game.pitches >= policy.longOutingPitches)
-          ? [{ gamesAgo: index + 1, at: game.at, started: game.started }]
-          : [],
-      );
-    for (const row of relevant) {
-      const previous = outings.get(id);
-      if (!previous || (row.started && !previous.started && !isRested(row, policy, nextStart)))
-        outings.set(id, row);
-    }
+    const outing = historyOuting(history, policy, nextStart);
+    if (outing) outings.set(id, outing);
   }
   return { policy, nextStart, outings };
+}
+
+function historyOuting(
+  history: readonly PlayerWorkloadGame[],
+  policy: RotationPolicy,
+  nextStart?: number,
+) {
+  let previous: RotationWorkload['outings'] extends ReadonlyMap<string, infer T>
+    ? T | undefined
+    : never;
+  for (const [index, game] of history.slice(0, policy.minimumStartGap).entries()) {
+    if (!game.pitches || (!game.started && game.pitches < policy.longOutingPitches)) continue;
+    const row = { gamesAgo: index + 1, at: game.at, started: game.started };
+    if (!previous || (row.started && !previous.started && !isRested(row, policy, nextStart)))
+      previous = row;
+  }
+  return previous;
+}
+
+export function canStartWithHistory(
+  history: readonly PlayerWorkloadGame[],
+  workload: RotationWorkload,
+) {
+  const outing = historyOuting(history, workload.policy, workload.nextStart);
+  return !outing || isRested(outing, workload.policy, workload.nextStart);
 }
 
 export function canStart(id: string, { policy, nextStart, outings }: RotationWorkload) {

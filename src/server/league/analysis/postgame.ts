@@ -13,6 +13,7 @@ import { partyInjury } from '#simulation/differentiation/extended/extended-quirk
 import { quirkStrength } from '#simulation/differentiation/quirks';
 import { recoverCold } from '#simulation/differentiation/composure';
 import { clubPlayers, type ClubAnalysis } from './pregame.ts';
+import { managerStreakForm } from '#simulation/differentiation/manager-form';
 
 interface Exposure {
   readonly pitches: number;
@@ -92,6 +93,16 @@ function reviewClub(
       return [id, form];
     }),
   );
+  const teamStreak = reviewManagerStreak(
+    gameId,
+    frozen,
+    result,
+    side,
+    input,
+    subjects,
+    played,
+    won,
+  );
   const workload = reviewWorkload(players, input, frozen, result, side, appeared, won);
   const review: ClubAnalysis & {
     exposure: typeof workload.exposure;
@@ -99,6 +110,7 @@ function reviewClub(
   } = {
     ...input,
     subjects,
+    teamStreak,
     recommendations: workload.recommendations,
     exposure: workload.exposure,
     injuries: workload.injuries,
@@ -110,6 +122,12 @@ function reviewClub(
     ON CONFLICT(game_id,club_id) DO NOTHING`,
       values: [gameId, team.id, input.seasonId, JSON.stringify(review)],
     },
+    ...(played
+      ? Object.entries(input.callupForms ?? {}).map(([id, form]) => ({
+          sql: 'DELETE FROM manager_callup_forms WHERE player_id=? AND team_id=? AND operation_key=?',
+          values: [id, team.id, form.key],
+        }))
+      : []),
     ...workload.injuries.map(({ playerId, gamesOut }) =>
       simulatedInjuryWrite(gameId, {
         side,
@@ -123,6 +141,38 @@ function reviewClub(
       }),
     ),
   ];
+}
+
+function reviewManagerStreak(
+  gameId: string,
+  frozen: FrozenGame,
+  result: GameResult,
+  side: BattingSide,
+  input: ClubAnalysis,
+  subjects: Record<string, import('#models/differentiation').SubjectForm>,
+  played: boolean,
+  won: boolean,
+) {
+  const team = frozen.fixture[side];
+  const opponent = result[side === 'away' ? 'home' : 'away'];
+  if (!played || result.forfeit || result[side].runs === opponent.runs) return input.teamStreak;
+  const streak = {
+    winning: won,
+    games: input.teamStreak?.winning === won ? input.teamStreak.games + 1 : 1,
+  };
+  const manager = team.managerStrategy;
+  const tuning = manager?.policy.tuning.form;
+  if (frozen.fixture.differentiation?.modifiers && manager?.managerId && tuning && subjects.team)
+    subjects.team = managerStreakForm(
+      subjects.team,
+      manager.traits,
+      streak,
+      team.classification,
+      frozen.fixture.seed,
+      `${team.id}/${gameId}/manager-streak`,
+      tuning,
+    );
+  return streak;
 }
 
 function afterGameLosingRecord(

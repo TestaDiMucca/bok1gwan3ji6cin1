@@ -7,6 +7,7 @@ export const metrics = [
   'doubles',
   'triples',
   'hr',
+  'grandSlams',
   'rbi',
   'bb',
   'so',

@@ -1,3 +1,8 @@
+import { announcementSchema } from '#server/news/announcement-schema';
+import { tradeSchema } from '#server/offseason/trades/schema';
+import { tradeSeasonSchema } from '#server/storage/schema/trade-season-schema';
+import { awardSchema, upgradeAwardSchema } from '#server/storage/schema/award-schema';
+import { headlineSchema } from '#server/news/schema';
 import { managerStrategySchema } from '#server/storage/schema/strategy/manager-strategy-schema';
 import { interestRaritySchema } from '#server/storage/schema/interest-rarity-schema';
 import { varyCityPopulation } from '#server/cities/population/population';
@@ -52,7 +57,10 @@ import { temporaryEventSchema } from '#server/storage/schema/temporary-event-sch
 import { streakSchema } from '#server/league/streaks/schema';
 import { pitchingStreakSchema } from '#server/league/streaks/pitching-schema';
 import { streakActivationSchema } from '#server/league/streaks/activation-schema';
+import { gameMetricSchema } from '#server/league/streaks/game-metric-schema';
 import { backfillFarmDirectoryKeys, farmSchema } from '#server/storage/schema/farm-schema';
+import { backfillTeamForm } from '#server/league/stats/team-form';
+import { recordsSchema } from '#server/storage/schema/records-schema';
 
 export const migrations = [
   `
@@ -431,6 +439,105 @@ export const migrations = [
   `CREATE INDEX transactions_by_team ON offseason_transactions(team_id,occurred_at DESC,id DESC);
    CREATE INDEX transactions_by_player ON offseason_transactions(player_id,occurred_at DESC,id DESC);`,
   addPublicTransactionVisibility,
+  `CREATE TABLE stats_team_form (
+    season_id TEXT NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+    team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+    wins INTEGER NOT NULL, losses INTEGER NOT NULL,
+    last_ten_wins INTEGER NOT NULL, last_ten_losses INTEGER NOT NULL,
+    winning INTEGER NOT NULL CHECK(winning IN (0,1)), streak INTEGER NOT NULL,
+    run_differential INTEGER NOT NULL, earned_runs INTEGER NOT NULL,
+    PRIMARY KEY(season_id,team_id)
+  ) STRICT;
+  CREATE TABLE stats_current_hitting (
+    league_id TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+    phase TEXT NOT NULL CHECK(phase IN ('regular','postseason')),
+    player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    games INTEGER CHECK(games IS NULL OR games>0),
+    PRIMARY KEY(league_id,phase,player_id)
+  ) STRICT;`,
+  backfillTeamForm,
+  // Preserve the original migration number for saves that already rebuilt hitting streaks.
+  'SELECT 1;',
+  `CREATE TABLE stats_hitting_backfill (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    player_id TEXT NOT NULL DEFAULT '',
+    ready INTEGER NOT NULL DEFAULT 0 CHECK(ready IN (0,1))
+  ) STRICT;
+  INSERT INTO stats_hitting_backfill(singleton) VALUES(1);`,
+  `CREATE TABLE stats_current_extra_streaks (
+    league_id TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+    phase TEXT NOT NULL CHECK(phase IN ('regular','postseason')),
+    player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    metric TEXT NOT NULL CHECK(metric IN ('reaching','scoreless')),
+    value INTEGER CHECK(value IS NULL OR value>0),
+    PRIMARY KEY(league_id,phase,player_id,metric)
+  ) STRICT;
+  CREATE TABLE stats_extra_streak_backfill (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    player_id TEXT NOT NULL DEFAULT '',
+    ready INTEGER NOT NULL DEFAULT 0 CHECK(ready IN (0,1))
+  ) STRICT;
+  INSERT INTO stats_extra_streak_backfill(singleton) VALUES(1);`,
+  gameMetricSchema,
+  headlineSchema,
+  announcementSchema,
+  tradeSchema,
+  tradeSeasonSchema,
+  awardSchema,
+  upgradeAwardSchema,
+  `CREATE TABLE season_closures (
+    id TEXT PRIMARY KEY, target_kind TEXT NOT NULL CHECK(target_kind IN ('team','league')),
+    target_id TEXT NOT NULL, season_id TEXT NOT NULL REFERENCES seasons(id),
+    state TEXT NOT NULL CHECK(state IN ('pending','cancelled','committed')),
+    revision INTEGER NOT NULL DEFAULT 0, requested_at INTEGER NOT NULL, closed_at INTEGER,
+    reason TEXT NOT NULL
+  ) STRICT;
+  CREATE UNIQUE INDEX active_season_closure ON season_closures(target_kind,target_id)
+    WHERE state IN ('pending','committed');
+  CREATE INDEX pending_season_closures ON season_closures(state,season_id);`,
+  `CREATE TABLE farm_market_reviews (
+    season_id TEXT NOT NULL REFERENCES seasons(id), farm_team_id TEXT NOT NULL REFERENCES teams(id),
+    operation_key TEXT NOT NULL UNIQUE, player_id TEXT REFERENCES players(id),
+    replaced_player_id TEXT REFERENCES players(id), reviewed_at INTEGER NOT NULL,
+    PRIMARY KEY(season_id,farm_team_id)
+  ) STRICT;`,
+  `CREATE TABLE market_pool_candidates (
+    season_id TEXT NOT NULL REFERENCES seasons(id), player_id TEXT NOT NULL REFERENCES players(id),
+    PRIMARY KEY(season_id,player_id)
+  ) STRICT;
+  CREATE TABLE market_pool_runs (
+    season_id TEXT PRIMARY KEY REFERENCES seasons(id), completed_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE player_market_exposures (
+    season_id TEXT NOT NULL REFERENCES seasons(id), player_id TEXT NOT NULL REFERENCES players(id),
+    outcome TEXT NOT NULL CHECK(outcome IN ('unavailable','exposed','retired')), streak INTEGER NOT NULL,
+    PRIMARY KEY(season_id,player_id)
+  ) STRICT;
+  CREATE TABLE player_unsigned_streaks (
+    player_id TEXT PRIMARY KEY REFERENCES players(id), count INTEGER NOT NULL CHECK(count>=0)
+  ) STRICT;
+  CREATE TABLE market_activity (
+    season_id TEXT NOT NULL REFERENCES seasons(id), operation_key TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('generated','signing','renewal','release','retired','closure','farm-cleanup')),
+    count INTEGER NOT NULL DEFAULT 1 CHECK(count>0), PRIMARY KEY(season_id,operation_key,kind)
+  ) STRICT;`,
+  recordsSchema,
+  `CREATE TABLE manager_callup_forms (
+    player_id TEXT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+    team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+    season_id TEXT NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+    operation_key TEXT NOT NULL,
+    modifier TEXT NOT NULL CHECK(json_valid(modifier))
+  ) STRICT;
+  CREATE INDEX manager_callup_forms_club ON manager_callup_forms(team_id,season_id);`,
+  `CREATE TABLE pending_player_retirements (
+    player_id TEXT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+    team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+    requested_at INTEGER NOT NULL
+  ) STRICT;`,
+  `ALTER TABLE league_playback_settings ADD COLUMN rest_override INTEGER NOT NULL DEFAULT 0 CHECK(rest_override IN (0,1));
+   ALTER TABLE league_playback_settings ADD COLUMN rest_start_minute INTEGER CHECK(rest_start_minute BETWEEN 0 AND 1439);
+   ALTER TABLE league_playback_settings ADD COLUMN rest_end_minute INTEGER CHECK(rest_end_minute BETWEEN 0 AND 1439);`,
 ] as const;
 
 function addRepairEmployerTeam(database: DatabaseSync): void {

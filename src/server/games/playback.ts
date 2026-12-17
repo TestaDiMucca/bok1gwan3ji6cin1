@@ -8,6 +8,8 @@ import { createScorecard, type ScorerVersion } from '#simulation/scoring/score-g
 import { createNotablePlayTracker } from '#simulation/scoring/notable/notable-plays';
 
 export interface FrozenGame {
+  readonly awardClocks?: readonly { playerId: string; seasonId: string }[];
+  readonly trackGrandSlams?: true;
   readonly readiness?: import('#server/players/readiness/repository').FrozenReadiness;
   readonly analysis?: Readonly<
     Record<'away' | 'home', import('#server/league/analysis/pregame').ClubAnalysis>

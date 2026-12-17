@@ -5,6 +5,9 @@ import type { createWriteQueue } from '#server/storage/write-queue';
 import { inTransaction } from '#server/storage/database';
 import { backfillManagerStats } from '#server/league/managers/summary';
 import { backfill } from './summaries/rollup.ts';
+import { backfillCurrentHitting } from '#server/league/streaks/current-hitting';
+import { backfillExtraStreaks } from '#server/league/streaks/current-extra';
+import { backfillRecords, recordsPending } from '#server/records/season';
 
 export function startStatsBackfill(
   db: DatabaseSync,
@@ -18,6 +21,7 @@ export function startStatsBackfill(
   let batches = 0;
   const done = run();
   async function run() {
+    await yieldLoop();
     while (!abort.signal.aborted) {
       if (!hasPendingWork()) {
         if (started) {
@@ -39,6 +43,10 @@ export function startStatsBackfill(
           inTransaction(db, () => {
             backfill(db, 50);
             backfillManagerStats(db, 50);
+            backfillCurrentHitting(db);
+            backfillExtraStreaks(db);
+            if (db.prepare('SELECT ready FROM stats_progress WHERE singleton=1').get()?.ready)
+              backfillRecords(db);
           });
         await backfillSituational(db, writer, abort.signal);
         batches++;
@@ -55,7 +63,11 @@ export function startStatsBackfill(
     }
     function hasPendingWork() {
       return Boolean(
+        recordsPending(db) ||
         !db.prepare('SELECT ready FROM stats_progress WHERE singleton=1').get()?.ready ||
+        !db.prepare('SELECT ready FROM stats_hitting_backfill WHERE singleton=1').get()?.ready ||
+        !db.prepare('SELECT ready FROM stats_extra_streak_backfill WHERE singleton=1').get()
+          ?.ready ||
         db
           .prepare(
             'SELECT 1 FROM league_game_results r LEFT JOIN manager_stats_receipts m ON m.game_id=r.game_id WHERE m.game_id IS NULL LIMIT 1',

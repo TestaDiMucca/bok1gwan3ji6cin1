@@ -1,4 +1,8 @@
 import { resolveStatsScope } from '#helpers/statistics/stats-scope';
+import {
+  battingAppearancesPerClubGame,
+  pitchingOutsPerClubGame,
+} from '#helpers/statistics/qualification';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import {
   hittingStats,
@@ -218,7 +222,10 @@ function playerEligibility(query: StatsQuery, values: SQLInputValue[]) {
   if (query.qualified) {
     const field = query.discipline === 'hitting' ? 'batting' : 'pitching';
     const metric = field === 'batting' ? 'pa' : 'outs';
-    const threshold = field === 'batting' ? 'round(3.1*max(clubGames))' : '3*max(clubGames)';
+    const threshold =
+      field === 'batting'
+        ? `round(${battingAppearancesPerClubGame}*max(clubGames))`
+        : `${pitchingOutsPerClubGame}*max(clubGames)`;
     where += ` AND id IN (SELECT id FROM scoped GROUP BY id,season_id HAVING max(clubGames)>0 AND sum(coalesce(json_extract(${field}_missing,'$.${metric}'),0))=0 AND sum(coalesce(json_extract(${field},'$.${metric}'),0))>0 AND sum(coalesce(json_extract(${field},'$.${metric}'),0))>=${threshold})`;
   }
   if (query.hideNoStats && !query.qualified) {

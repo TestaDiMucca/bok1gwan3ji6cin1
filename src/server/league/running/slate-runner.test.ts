@@ -86,6 +86,14 @@ it('holds new constant-play games until the configured rest window ends', async 
     restEnd: '06:00',
     revision: 0,
   });
+  saveLeaguePlaybackSettings(database, 'continental', {
+    revision: 0,
+    leaguePitchMs: null,
+    roundPauseMs: null,
+    restOverride: true,
+    restStart: '01:00',
+    restEnd: '04:00',
+  });
   database.prepare('UPDATE scheduled_games SET scheduled_at=0 WHERE slate=1').run();
   let time = Date.UTC(2026, 11, 14, 2);
   const app = buildApp({
@@ -101,7 +109,7 @@ it('holds new constant-play games until the configured rest window ends', async 
     await app.ready();
     await sleep(50);
     expect(readStoredGame(database, 'continental-1-regular-1-1')).toBeUndefined();
-    time = Date.UTC(2026, 11, 14, 6);
+    time = Date.UTC(2026, 11, 14, 4);
     await expect
       .poll(() => readStoredGame(database, 'continental-1-regular-1-1'), { timeout: 2500 })
       .toBeDefined();

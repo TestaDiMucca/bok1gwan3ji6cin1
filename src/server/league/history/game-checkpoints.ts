@@ -160,6 +160,7 @@ export function checkpointWrites(
       sql: 'INSERT INTO league_game_events (game_id, sequence, event) VALUES (?, ?, ?)',
       values: [id, event.sequence, JSON.stringify(event)],
     });
+  if (before === 0 && events.length > 0) writes.push({ openingNews: { gameId: id, now } });
   if (snapshot.status === 'final' && !deferFinal) {
     writes.push(resultWrite(id, snapshot.result, now, decisions, snapshot), scoutingWrite(id), {
       readinessGameId: id,

@@ -5,6 +5,7 @@ import { expect, it } from 'vitest';
 import { openLeagueDatabase } from '#server/storage/database';
 import { readTeam } from '#server/league/repository';
 import { readPlayerStats } from '#server/league/stats/stats-repository';
+import { createLeaderboardReader } from '#server/league/stats/leaderboard-reader';
 import { initializeLeague } from '#server/league/repository';
 import { fastForwardLeague } from '#server/league/running/slate-runner';
 import { resetCurrentSeasons, reseedLeagues } from '#server/management/world/world-maintenance';
@@ -50,6 +51,29 @@ it('commits summaries with accelerated finals, retains them through pruning, and
       expect(player.seasonStats).toEqual(legacy.get(player.id)?.pitching);
     }
     backfill(db);
+    const leaders = createLeaderboardReader(db)('continental-1');
+    expect(leaders.ready).toBe(true);
+    expect(leaders.players.length).toBeGreaterThan(0);
+    for (const player of leaders.players) {
+      const recorded = legacy.get(player.id);
+      expect(recorded).toBeDefined();
+      if (player.batting?.games) {
+        expect(player.batting).toMatchObject({
+          atBats: recorded!.batting!.atBats,
+          hits: recorded!.batting!.hits,
+          homeRuns: recorded!.batting!.homeRuns,
+          plateAppearances: recorded!.batting!.plateAppearances,
+        });
+      }
+      if (player.pitching?.outs) {
+        expect(player.pitching).toMatchObject({
+          outs: recorded!.pitching!.outs,
+          hits: recorded!.pitching!.hits,
+          walks: recorded!.pitching!.walks,
+          earnedRuns: recorded!.pitching!.earnedRuns,
+        });
+      }
+    }
     const beforeReplay = db
       .prepare(
         'SELECT season_id,team_id,player_id,batting,pitching FROM stats_player_totals ORDER BY season_id,team_id,player_id',

@@ -19,8 +19,11 @@ export function restingUntil(now: number, start: string | null, end: string | nu
 export function readRestingUntil(db: DatabaseSync, seasonId: string, now: number) {
   const row = db
     .prepare(
-      `SELECT s.scheduling_mode AS mode, p.rest_start_minute AS start, p.rest_end_minute AS end
-       FROM seasons s LEFT JOIN playback_settings p ON p.id=1 WHERE s.id=?`,
+      `SELECT s.scheduling_mode AS mode,
+       CASE WHEN l.rest_override=1 THEN l.rest_start_minute ELSE p.rest_start_minute END AS start,
+       CASE WHEN l.rest_override=1 THEN l.rest_end_minute ELSE p.rest_end_minute END AS end
+       FROM seasons s LEFT JOIN playback_settings p ON p.id=1
+       LEFT JOIN league_playback_settings l ON l.league_id=s.league_id WHERE s.id=?`,
     )
     .get(seasonId) as { mode: string; start: number | null; end: number | null } | undefined;
   if (row?.mode !== 'constant' || row.start === null || row.end === null) return undefined;

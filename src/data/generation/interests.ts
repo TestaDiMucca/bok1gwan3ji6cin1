@@ -19,6 +19,7 @@ export const interestPool: readonly InterestOption[] = [
     ['photography', 'Photography'],
     ['fitness', 'Fitness'],
     ['dancing', 'Dancing'],
+    ['catVideos', 'Cat videos'],
     ['baking', 'Baking'],
     ['boardGames', 'Board games'],
     ['swimming', 'Swimming'],

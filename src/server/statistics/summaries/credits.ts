@@ -9,6 +9,7 @@ export interface CreditContext {
   opponentHomers: number;
   starter: string;
   decisions?: PitchingDecisions;
+  grandSlams?: ReadonlyMap<string, number>;
 }
 
 export function playerSummary(
@@ -36,6 +37,7 @@ export function playerSummary(
           doubles: b.doubles,
           triples: b.triples,
           hr: b.homeRuns,
+          ...(context.grandSlams && { grandSlams: context.grandSlams.get(id) ?? 0 }),
           rbi: b.runsBattedIn,
           bb: b.walks,
           so: b.strikeouts,

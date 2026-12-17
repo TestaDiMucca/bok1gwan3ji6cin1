@@ -32,11 +32,11 @@ function fieldingLine(playerId: string, position: FieldingLine['position'], star
 
 type FieldingAccumulator = ReturnType<typeof fieldingLine> & { passedBalls?: number };
 type CurrentFielders = ReadonlyMap<FieldingPosition, FieldingAccumulator>;
-type StartingDesignatedHitters = Readonly<Record<BattingSide, string | undefined>>;
+type StartingDesignatedHitters = Readonly<Record<BattingSide, readonly string[]>>;
 
 export function createFieldingScorecard(
   starters: StartingFielders,
-  designatedHitters: StartingDesignatedHitters = { away: undefined, home: undefined },
+  designatedHitters: StartingDesignatedHitters = { away: [], home: [] },
 ) {
   const clubs = {
     away: new Map<string, ReturnType<typeof fieldingLine>>(),
@@ -69,7 +69,7 @@ export function createFieldingScorecard(
       if (!roles.includes('DH')) continue;
       const key = `DH/${playerId}`;
       if (!club.has(key)) {
-        club.set(key, fieldingLine(playerId, 'DH', designatedHitters[side] === playerId));
+        club.set(key, fieldingLine(playerId, 'DH', designatedHitters[side].includes(playerId)));
       }
     }
   }
@@ -203,7 +203,7 @@ function fielderAt(current: CurrentFielders, position: FieldingPosition) {
 export function fieldingBoxScore(
   enabled: boolean | undefined,
   starters: StartingFielders,
-  designatedHitters: StartingDesignatedHitters = { away: undefined, home: undefined },
+  designatedHitters: StartingDesignatedHitters = { away: [], home: [] },
 ): (box: GameBoxScore, event?: GameEvent) => GameBoxScore {
   if (!enabled) return (box) => box;
   const fielding = createFieldingScorecard(starters, designatedHitters);

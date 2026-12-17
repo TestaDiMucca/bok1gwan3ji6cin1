@@ -33,6 +33,8 @@ import { resetCurrentSeasonsAndReplay } from '#server/management/world/world-mai
 import { runDefaultFarmProvisioningBatch } from '#server/farms/provisioning/default-farms';
 import { startFarmDailyRunner } from '#server/farms/daily/runner';
 import { applyFarmDailyWrite, type FarmDailyWrite } from '#server/farms/daily/repository';
+import { cleanupTemporaryData } from '#server/storage/temporary-cleanup';
+import { applyClosureWrite, type ClosureWrite } from '#server/management/closures';
 
 export function createHostPlayback(
   database: DatabaseSync,
@@ -267,6 +269,11 @@ export function createHostPlayback(
     writeOffseason,
     writeManagerPlan,
     now,
+    writeClosure: async (command: ClosureWrite) => {
+      await scrubReady;
+      if (writer) await writer.write([{ closure: command }]);
+      else inTransaction(database, () => applyClosureWrite(database, command));
+    },
     writePublication: async (command: PublicationWrite) => {
       await scrubReady;
       if (writer) await writer.write([{ publication: command }]);
@@ -282,6 +289,11 @@ export function createHostPlayback(
       await scrubReady;
       if (writer) await writer.write([{ farmProvisioning: { now: now() } }]);
       else inTransaction(database, () => runDefaultFarmProvisioningBatch(database, now()));
+    },
+    cleanupTemporaryEvents: async (at: number, announceOnline = false): Promise<void> => {
+      await scrubReady;
+      if (writer) await writer.write([{ temporaryCleanup: { now: at, announceOnline } }]);
+      else inTransaction(database, () => cleanupTemporaryData(database, at, announceOnline));
     },
     writeFarmDaily: async (command: FarmDailyWrite) => {
       await scrubReady;

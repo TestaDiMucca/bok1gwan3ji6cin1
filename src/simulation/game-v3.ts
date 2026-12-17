@@ -31,6 +31,7 @@ import { pitchContext } from '#simulation/differentiation/pitch-context';
 import { managerBuntAttemptMultiplier } from '#simulation/decisions/managers/personalities/policy';
 import { createShakenTracker, shakenTuning } from '#simulation/differentiation/composure';
 import { randomFor } from '#helpers/generation/selection';
+import { continuousBattingOrder } from '#helpers/game-players';
 import type { ExhibitionFixture } from '#models/exhibition';
 import type {
   AutomaticOutEvent,
@@ -180,8 +181,11 @@ function activateUtilityFixture(fixture: ExhibitionFixture, enabled: boolean): E
   return { ...fixture, away: club(fixture.away), home: club(fixture.home) };
 }
 
-function startingDesignatedHitter(team: ExhibitionFixture['home']) {
-  return team.lineup.find(({ position }) => position === 'DH')?.id;
+function startingDesignatedHitters(team: ExhibitionFixture['home']) {
+  const continuous = continuousBattingOrder(team);
+  if (continuous)
+    return continuous.filter(({ position }) => position === 'DH').map(({ player }) => player.id);
+  return team.lineup.filter(({ position }) => position === 'DH').map(({ id }) => id);
 }
 
 export function* playGameV3(
@@ -211,8 +215,8 @@ export function* playGameV3(
       home: activeFielders(fixture.home),
     },
     {
-      away: startingDesignatedHitter(fixture.away),
-      home: startingDesignatedHitter(fixture.home),
+      away: startingDesignatedHitters(fixture.away),
+      home: startingDesignatedHitters(fixture.home),
     },
   );
   const emergency = Boolean(features.emergency);

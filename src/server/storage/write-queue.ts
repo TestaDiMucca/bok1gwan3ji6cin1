@@ -28,14 +28,24 @@ export type WriteOperation =
       };
     }
   | { readonly statsBackfill: number }
+  | {
+      readonly postseasonNews: {
+        readonly seasonId: string;
+        readonly now: number;
+        readonly series?: readonly { id: string; winner: string; opponent: string }[];
+      };
+    }
+  | { readonly openingNews: { readonly gameId: string; readonly now: number } }
   | { readonly scoutingGameId: string }
   | { readonly readinessGameId: string }
   | { readonly contractSeasonId: string; readonly now?: number }
   | { readonly offseason: OffseasonWrite }
   | { readonly publication: PublicationWrite }
+  | { readonly closure: import('#server/management/closures').ClosureWrite }
   | { readonly monthlyRollover: { readonly leagueId: string; readonly now: number } }
   | { readonly scrub: ScrubWrite }
   | { readonly farmProvisioning: { readonly now: number } }
+  | { readonly temporaryCleanup: { readonly now: number; readonly announceOnline?: boolean } }
   | { readonly farmDaily: FarmDailyWrite }
   | {
       readonly farmDecision: {

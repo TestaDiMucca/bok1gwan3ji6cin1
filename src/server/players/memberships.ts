@@ -6,6 +6,7 @@ import { inTransaction } from '#server/storage/database';
 import { conflict, missing } from '#server/management/errors';
 import { rosterMoveMetadata } from './roster-movement.ts';
 import { recordTemporaryEvent } from '#server/temporary-events/repository';
+import { hasFrozenRoster } from '#server/league/game/roster-lock';
 
 /** Membership changes keep the person, profile and injury clock intact. Slot legality remains a caller responsibility. */
 export function associatePlayer(
@@ -15,6 +16,59 @@ export function associatePlayer(
   slot?: number,
   now = Date.now(),
   terms?: ContractTerms,
+) {
+  return changeMembership(db, playerId, teamId, slot, now, terms);
+}
+
+/** End a private farm assignment without making the player public. */
+export function detachPrivatePlayer(db: DatabaseSync, playerId: string, now: number): void {
+  if (!db.isTransaction) return inTransaction(db, () => detachPrivatePlayer(db, playerId, now));
+  const person = db.prepare('SELECT public_known FROM players WHERE id=?').get(playerId);
+  if (!person || person.public_known) conflict('Only a private player can use this operation.');
+  const member = db
+    .prepare('SELECT team_id FROM player_memberships WHERE player_id=? AND ended_at IS NULL')
+    .get(playerId);
+  if (!member) return;
+  const teamId = String(member.team_id);
+  if (hasFrozenRoster(db, [teamId]))
+    conflict('Finish frozen games before changing player assignments.');
+  rebasePlayerWorkload(db, playerId, null);
+  rebasePlayerInjuries(db, playerId, null);
+  db.prepare('UPDATE player_memberships SET ended_at=? WHERE player_id=? AND ended_at IS NULL').run(
+    now,
+    playerId,
+  );
+  db.prepare('UPDATE players SET revision=revision+1 WHERE id=?').run(playerId);
+  db.prepare('UPDATE teams SET revision=revision+1 WHERE id=?').run(teamId);
+}
+
+/** Move an existing guarantee without releasing or signing the player. */
+export function assignContractedPlayer(
+  db: DatabaseSync,
+  playerId: string,
+  teamId: string | null,
+  slot: number | undefined,
+  employerId: string,
+  now: number,
+) {
+  if (!db.isTransaction) throw new Error('Contracted assignments require a transaction.');
+  if (
+    !db
+      .prepare("SELECT 1 FROM player_contracts WHERE player_id=? AND team_id=? AND status='active'")
+      .get(playerId, employerId)
+  )
+    conflict('The player no longer belongs to this employer.');
+  return changeMembership(db, playerId, teamId, slot, now, undefined, employerId);
+}
+
+function changeMembership(
+  db: DatabaseSync,
+  playerId: string,
+  teamId: string | null,
+  slot: number | undefined,
+  now: number,
+  terms?: ContractTerms,
+  employerId?: string,
 ) {
   const change = () => {
     const player = db.prepare('SELECT role,retired FROM players WHERE id=?').get(playerId);
@@ -37,7 +91,8 @@ export function associatePlayer(
         .get(previousTeam, teamId, previousTeam, teamId)
     )
       conflict('Finish the current games before changing club membership.');
-    changeMembershipContract(db, playerId, terms?.contractTeamId ?? teamId, now, terms);
+    if (!employerId)
+      changeMembershipContract(db, playerId, terms?.contractTeamId ?? teamId, now, terms);
     rebasePlayerWorkload(db, playerId, teamId);
     rebasePlayerInjuries(db, playerId, teamId);
     if (previousTeam)
@@ -59,6 +114,8 @@ export function associatePlayer(
         WHERE t.id=? AND l.competition_kind='ordinary'
       ) THEN 1 ELSE public_known END WHERE id=?`,
     ).run(teamId, teamId, playerId);
+    if (employerId && teamId === employerId)
+      db.prepare('UPDATE players SET public_known=1 WHERE id=?').run(playerId);
     db.prepare('UPDATE teams SET revision=revision+1 WHERE id IN (?,?)').run(previousTeam, teamId);
   };
   return db.isTransaction ? change() : inTransaction(db, change);

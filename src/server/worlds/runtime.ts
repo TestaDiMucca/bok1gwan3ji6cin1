@@ -8,11 +8,10 @@ import { catalogWorlds } from './catalog.ts';
 import { removeWorldFiles } from './deletion.ts';
 import { conflict } from '#server/management/errors';
 import { DebugRequestLogController } from '#server/request-logging';
-import {
-  cleanupExpiredTemporaryEvents,
-  nightlyCleanupDelay,
-} from '#server/temporary-events/repository';
+import { nightlyCleanupDelay } from '#server/temporary-events/repository';
 import { hasDefaultFarmProvisioningWork } from '#server/farms/provisioning/default-farms';
+import { retryBackgroundJob } from '#server/background/retry';
+import { isSqliteBusy } from '#server/storage/sqlite-errors';
 
 type Installation = ReturnType<typeof openInstallation>;
 export interface RuntimeOptions {
@@ -34,6 +33,7 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
   >();
   const pending = new Set<string>();
   const now = options.pacing?.now ?? Date.now;
+  let closed = false;
   let temporaryEventCleanup: ReturnType<typeof setTimeout> | undefined;
   function phase(id: string, status: string, pausedAt?: number) {
     installation.catalog
@@ -46,23 +46,24 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
       .run(status === 'running' ? 'running' : status === 'deleting' ? 'deleting' : 'paused', id);
   }
   function scheduleTemporaryEventCleanup() {
-    if (temporaryEventCleanup) return;
-    temporaryEventCleanup = setTimeout(() => {
-      for (const runtime of runtimes.values()) {
-        try {
-          const removed = cleanupExpiredTemporaryEvents(runtime.context.database);
-          if (removed > 0)
-            runtime.app.log.info(
-              { job: 'temporary-event-cleanup', worldId: runtime.context.world.id, removed },
-              'Expired temporary events removed.',
-            );
-        } catch (error) {
-          runtime.app.log.error({ err: error }, 'Temporary event cleanup failed.');
-        }
-      }
-      temporaryEventCleanup = undefined;
-      scheduleTemporaryEventCleanup();
-    }, nightlyCleanupDelay());
+    if (closed || temporaryEventCleanup) return;
+    temporaryEventCleanup = setTimeout(
+      () =>
+        void (async () => {
+          for (const runtime of runtimes.values()) {
+            try {
+              await retryBackgroundJob(() => runtime.host.cleanupTemporaryEvents(now()), {
+                shouldRetry: isSqliteBusy,
+              });
+            } catch (error) {
+              runtime.app.log.error({ err: error }, 'Temporary event cleanup failed.');
+            }
+          }
+          temporaryEventCleanup = undefined;
+          if (!closed) scheduleTemporaryEventCleanup();
+        })(),
+      nightlyCleanupDelay(),
+    );
     temporaryEventCleanup.unref();
   }
   async function open(context: WorldStorage) {
@@ -80,6 +81,13 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
       options.maintenanceMode,
       (fields, message) => child.log.info({ worldId: context.world.id, ...fields }, message),
     );
+    try {
+      await retryBackgroundJob(() => host.cleanupTemporaryEvents(now(), true), {
+        shouldRetry: isSqliteBusy,
+      });
+    } catch (error) {
+      child.log.error({ err: error, worldId: context.world.id }, 'World startup cleanup failed.');
+    }
     child.addHook('onClose', async () => {
       await host.close();
     });
@@ -93,7 +101,9 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
         farmProvisioningBusy = true;
         let nextDelay = 100;
         try {
-          await host.writeFarmProvisioning();
+          await retryBackgroundJob(() => host.writeFarmProvisioning(), {
+            shouldRetry: isSqliteBusy,
+          });
         } catch (error) {
           nextDelay = 5_000;
           child.log.error({ err: error, worldId: context.world.id }, 'Farm provisioning failed.');
@@ -203,6 +213,7 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
       for (const context of [...installation.worlds]) await open(context);
     },
     async close() {
+      closed = true;
       clearTimeout(temporaryEventCleanup);
       const results = await Promise.allSettled(
         [...runtimes.values()].map((runtime) => runtime.app.close()),

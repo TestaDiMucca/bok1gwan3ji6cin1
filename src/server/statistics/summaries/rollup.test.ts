@@ -1,10 +1,14 @@
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
 import { exhibitionFixture } from '#fixtures/exhibition';
-import type { GameBoxScore, GameResult, NotableGameTracking } from '#models/game-result';
+import type {
+  GameBoxScore,
+  GameResult,
+  NotableGameTracking,
+  PlateAppearanceEvent,
+} from '#models/game-result';
 import { createScorecard } from '#simulation/scoring/score-game';
-import { openLeagueDatabase, inTransaction, applyMigrations } from '#server/storage/database';
-import { migrations } from '#server/storage/migrations';
+import { openLeagueDatabase, inTransaction } from '#server/storage/database';
 import { initializeLeague } from '#server/league/repository';
 import { backfill, rollupGame, rollupPitchingMilestones } from './rollup.ts';
 import { rollupSituational } from './situational-rollup.ts';
@@ -13,6 +17,15 @@ import { playerSummary } from './credits.ts';
 import { resolvePlay } from '#simulation/rules/play-resolution';
 import { createStatsReader } from '#server/statistics/reader';
 import { parseStatsQuery } from '#server/statistics/query';
+import { readTeamForm } from '#server/league/stats/team-form';
+import { recordGame } from '#server/records/game';
+import { readRecordLeaders, resetRecords } from '#server/records/store';
+import {
+  backfillRecords,
+  recordsPending,
+  recordSeasonAwards,
+  recordSeasonStats,
+} from '#server/records/season';
 
 function source(db: DatabaseSync, index = 0, legacy = false, countsStats = true) {
   const game = db
@@ -111,6 +124,200 @@ function replaceBox(db: DatabaseSync, id: string, box: GameBoxScore) {
   );
 }
 
+it('stores records from finals once and keeps season and career counts separate', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 24, preset: 'short' });
+  const player = String(
+    db.prepare('SELECT id FROM players WHERE public_known=1 ORDER BY id LIMIT 1').get()!.id,
+  );
+  const games = [source(db, 0), source(db, 1)];
+  for (const { id, box, batter } of games) {
+    const away = {
+      ...box.away,
+      runs: 3,
+      hits: 4,
+      innings: [3, 0, 0],
+      batting: box.away.batting.map((line) =>
+        line.playerId === batter
+          ? { ...line, playerId: player, hits: 4, atBats: 4, runsBattedIn: 3 }
+          : line,
+      ),
+    };
+    replaceBox(db, id, { ...box, away });
+    db.prepare('UPDATE league_game_results SET home_runs_by_batter=? WHERE game_id=?').run(
+      JSON.stringify({ [player]: 1 }),
+      id,
+    );
+    inTransaction(db, () => {
+      rollupGame(db, id);
+      expect(recordGame(db, id)).toBe(true);
+      expect(recordGame(db, id)).toBe(false);
+    });
+  }
+  expect(readRecordLeaders(db, 'sun', 'regular').some((r) => r.kind === 'hits')).toBe(false);
+  const season = String(games[0].game.season_id);
+  db.prepare("INSERT INTO season_playoffs(season_id,seeds,champion_team_id) VALUES(?,'[]',?)").run(
+    season,
+    games[0].game.home_team_id,
+  );
+  inTransaction(db, () => {
+    recordSeasonStats(db, season);
+    recordSeasonStats(db, season);
+  });
+  const records = new Map(readRecordLeaders(db, 'sun', 'regular').map((r) => [r.kind, r]));
+  expect(records.get('fourHitGames')?.value).toBe(2);
+  expect(records.get('hittingStreak')?.value).toBe(2);
+  expect(records.get('reachingStreak')?.value).toBe(2);
+  expect(records.get('hits')?.value).toBe(8);
+  expect(records.get('gameRuns')?.value).toBe(4);
+  expect(records.get('gameInnings')?.value).toBe(3);
+  expect(records.get('inningRuns')?.subject.type).toBe('game');
+  expect(records.get('inningRuns')?.teamId).toBeDefined();
+  expect(records.get('gameRuns')?.teamId).toBeUndefined();
+  expect(records.get('hits')?.subject.id).toBe(player);
+  expect(readRecordLeaders(db, 'moon', 'regular')).toEqual([]);
+  expect(readRecordLeaders(db, 'sun', 'postseason')).toEqual([]);
+});
+
+it('counts recorded player awards and rings separately at season completion', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 24, preset: 'short' });
+  const player = String(
+    db.prepare('SELECT id FROM players WHERE public_known=1 ORDER BY id LIMIT 1').get()!.id,
+  );
+  const seasons = db
+    .prepare("SELECT id FROM seasons WHERE classification='sun' ORDER BY id LIMIT 2")
+    .all();
+  for (const { id } of seasons) {
+    for (const category of ['mvp', 'championshipRing'])
+      db.prepare(
+        `INSERT INTO season_awards(season_id,category,slot,recipient_type,recipient_id,context,evidence)
+        VALUES(?,?,?,'player',?,'{}','{}')`,
+      ).run(id, category, category, player);
+    inTransaction(db, () => {
+      recordSeasonAwards(db, String(id));
+      recordSeasonAwards(db, String(id));
+    });
+  }
+  const records = new Map(readRecordLeaders(db, 'sun', 'regular').map((r) => [r.kind, r.value]));
+  expect(records.get('awards')).toBe(seasons.length);
+  expect(records.get('championships')).toBe(seasons.length);
+});
+
+it('backfills saved finals and publishes completed seasons in resumable batches', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 24, preset: 'short' });
+  const game = source(db);
+  inTransaction(db, () => rollupGame(db, game.id));
+  db.prepare("INSERT INTO season_playoffs(season_id,seeds,champion_team_id) VALUES(?,'[]',?)").run(
+    game.game.season_id,
+    game.game.home_team_id,
+  );
+  expect(recordsPending(db)).toBe(true);
+  for (let i = 0; i < 20 && recordsPending(db); i++)
+    inTransaction(db, () => backfillRecords(db, 1));
+  expect(recordsPending(db)).toBe(false);
+  const before = readRecordLeaders(db, 'sun', 'regular');
+  expect(before.some((r) => r.kind === 'gameInnings')).toBe(false);
+  expect(before.some((r) => r.kind === 'teamLosses')).toBe(true);
+  inTransaction(db, () => backfillRecords(db, 1));
+  expect(readRecordLeaders(db, 'sun', 'regular')).toEqual(before);
+  inTransaction(db, () => resetRecords(db));
+  expect(readRecordLeaders(db, 'sun', 'regular')).toEqual([]);
+  for (let i = 0; i < 20 && recordsPending(db); i++)
+    inTransaction(db, () => backfillRecords(db, 1));
+  expect(readRecordLeaders(db, 'sun', 'regular')).toEqual(before);
+});
+
+it('continues a player record streak after a move to another league in the same tier', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 24, preset: 'short' });
+  initializeLeague(db, { seed: 25, preset: 'short', league: 'coastal' });
+  const schedule = db.prepare('SELECT season_id FROM scheduled_games ORDER BY slate,slot').all();
+  const second = schedule.findIndex((row) => row.season_id !== schedule[0].season_id);
+  const player = String(
+    db.prepare('SELECT id FROM players WHERE public_known=1 ORDER BY id LIMIT 1').get()!.id,
+  );
+  for (const index of [0, second]) {
+    const { id, box, batter } = source(db, index);
+    const away = {
+      ...box.away,
+      batting: box.away.batting.map((line) =>
+        line.playerId === batter ? { ...line, playerId: player } : line,
+      ),
+    };
+    replaceBox(db, id, { ...box, away });
+    inTransaction(db, () => {
+      rollupGame(db, id);
+      recordGame(db, id);
+    });
+  }
+  const streak = readRecordLeaders(db, 'sun', 'regular').find((r) => r.kind === 'hittingStreak');
+  expect(streak).toMatchObject({ value: 2, subject: { id: player } });
+});
+
+it('credits grand slams only for newly tracked games and rolls them up once', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 24, preset: 'short' });
+  const current = source(db);
+  const older = source(db, 1);
+  const exhibition = source(db, 2, false, false);
+  const homeBatter = exhibitionFixture.home.lineup[0].id;
+  const play = (overrides: Partial<PlateAppearanceEvent> = {}): PlateAppearanceEvent => ({
+    inning: 1,
+    batting: 'away',
+    batterId: current.batter,
+    outcome: 'homeRun',
+    outsRecorded: 0,
+    scoredPlayerIds: [current.batter, 'a', 'b', 'c'],
+    pitches: [],
+    runners: [],
+    defense: [],
+    ...overrides,
+  });
+  const plays = [
+    play(),
+    play(),
+    play({ scoredPlayerIds: [current.batter, 'a', 'b'] }),
+    play({ outcome: 'walk' }),
+    play({ outcome: 'reachedOnError' }),
+    play({ batting: 'home', batterId: homeBatter, scoredPlayerIds: [homeBatter, 'd', 'e', 'f'] }),
+  ];
+  for (const game of [older, current, exhibition]) {
+    replaceBox(db, game.id, game.box);
+    db.prepare(
+      "UPDATE league_game_runs SET snapshot=json_set(snapshot,'$.result.plays',json(?)) WHERE game_id=?",
+    ).run(JSON.stringify(plays), game.id);
+    if (game !== older)
+      db.prepare(
+        "UPDATE league_game_runs SET inputs=json_set(inputs,'$.trackGrandSlams',json('true')) WHERE game_id=?",
+      ).run(game.id);
+    inTransaction(db, () => expect(rollupGame(db, game.id)).toBe(true));
+    if (game === older)
+      expect(
+        db
+          .prepare(
+            "SELECT 1 FROM stats_player_totals WHERE json_type(batting,'$.grandSlams') IS NOT NULL",
+          )
+          .get(),
+      ).toBeUndefined();
+  }
+  inTransaction(db, () => expect(rollupGame(db, current.id)).toBe(false));
+  const batting = (team: unknown, player: string) => {
+    const row = db
+      .prepare('SELECT batting FROM stats_player_totals WHERE team_id=? AND player_id=?')
+      .get(String(team), player)!;
+    return JSON.parse(String(row.batting)) as Record<string, number>;
+  };
+  expect(batting(current.game.away_team_id, current.batter).grandSlams).toBe(2);
+  expect(batting(current.game.home_team_id, homeBatter).grandSlams).toBe(1);
+  expect(
+    db
+      .prepare("SELECT sum(json_extract(batting,'$.grandSlams')) AS n FROM stats_player_totals")
+      .get()?.n,
+  ).toBe(3);
+});
+
 it('rolls up only recorded participants, direct team counts and positions atomically once', () => {
   using db = openLeagueDatabase();
   initializeLeague(db, { seed: 24, preset: 'short' });
@@ -124,7 +331,11 @@ it('rolls up only recorded participants, direct team counts and positions atomic
   ).toThrow('rollback');
   expect(db.prepare('SELECT * FROM stats_receipts').all()).toEqual([]);
   expect(db.prepare('SELECT * FROM stats_player_totals').all()).toEqual([]);
+  expect(readTeamForm(db, String(game.season_id))).toEqual([]);
   inTransaction(db, () => expect(rollupGame(db, id)).toBe(true));
+  expect(
+    readTeamForm(db, String(game.season_id)).find((f) => f.teamId === game.home_team_id),
+  ).toMatchObject({ wins: 1, losses: 0, lastTen: { wins: 1, losses: 0 } });
   const rows = db.prepare('SELECT * FROM stats_player_totals ORDER BY player_id').all();
   expect(rows.map((row) => row.player_id).sort()).toEqual(
     [batter, 'runner-only', exhibitionFixture.home.startingPitcher.id].sort(),
@@ -208,13 +419,14 @@ it('bounds backfill, receives non-stat finals without totals, and assigns interl
   ).toBe(1);
 });
 
-it('adds empty summaries to an existing history without rewriting sources, then backfills partial legacy metrics', () => {
-  using db = new DatabaseSync(':memory:');
-  applyMigrations(db, migrations.slice(0, -1));
+it('backfills partial legacy metrics without rewriting source games', () => {
+  using db = openLeagueDatabase();
   initializeLeague(db, { seed: 24, preset: 'short' });
   const { batter } = source(db, 0, true);
   const saved = db.prepare('SELECT inputs,snapshot FROM league_game_runs').all();
-  applyMigrations(db);
+  db.exec(`DELETE FROM stats_receipts; DELETE FROM stats_player_totals;
+    DELETE FROM stats_team_totals; DELETE FROM stats_positions;
+    UPDATE stats_progress SET ready=0 WHERE singleton=1`);
   expect(db.prepare('SELECT ready FROM stats_progress').get()?.ready).toBe(0);
   expect(db.prepare('SELECT * FROM stats_team_totals').all()).toEqual([]);
   expect(backfill(db)).toMatchObject({ processed: 1, ready: true });

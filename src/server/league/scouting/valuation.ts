@@ -41,7 +41,7 @@ type Batting = CareerBatting & {
 type Pitching = CareerPitching & { homeRunsAllowed: number; hitBatters: number };
 const finite = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
-function completeBatting(value: CareerBatting | null): value is Batting {
+export function completeBatting(value: CareerBatting | null): value is Batting {
   return Boolean(
     value &&
     [
@@ -54,7 +54,7 @@ function completeBatting(value: CareerBatting | null): value is Batting {
     ].every(finite),
   );
 }
-function completePitching(value: CareerPitching | null): value is Pitching {
+export function completePitching(value: CareerPitching | null): value is Pitching {
   return Boolean(value && [value.homeRunsAllowed, value.hitBatters].every(finite));
 }
 function completeFielding(totals: CareerTotals): boolean {
@@ -63,7 +63,7 @@ function completeFielding(totals: CareerTotals): boolean {
     totals.fielding.every((row) => [row.outs, row.putouts, row.assists, row.errors].every(finite))
   );
 }
-function battingRuns(b: Batting) {
+export function battingRuns(b: Batting) {
   const w = policy.batting;
   const singles = b.hits - b.doubles - b.triples - b.homeRuns;
   const outs = b.plateAppearances - b.hits - b.walks - b.hitByPitch;
@@ -79,7 +79,7 @@ function battingRuns(b: Batting) {
     b.caughtStealing * w.caughtStealing
   );
 }
-function pitchingNumerator(p: Pitching) {
+export function pitchingNumerator(p: Pitching) {
   const w = policy.pitching;
   return (
     p.homeRunsAllowed * w.homeRun +
@@ -100,7 +100,7 @@ function fieldingRows(totals: CareerTotals) {
   }
   return positions;
 }
-function leagueBaselines(entries: readonly ScoutingInput[]) {
+export function leagueBaselines(entries: readonly ScoutingInput[]) {
   let batRuns = 0,
     pa = 0,
     pitchRuns = 0,

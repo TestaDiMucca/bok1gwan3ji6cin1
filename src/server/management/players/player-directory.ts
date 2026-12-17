@@ -37,7 +37,9 @@ export function listPlayers(
 ) {
   const results = db
     .prepare(
-      `SELECT id,player ->> '$.name' AS name,coalesce(player ->> '$.position','P') AS position,retired,clubId,clubName,leagueId
+      `SELECT id,player ->> '$.name' AS name,player ->> '$.firstName' AS firstName,
+    player ->> '$.lastName' AS lastName,player ->> '$.nickname' AS nickname,
+    coalesce(player ->> '$.position','P') AS position,retired,clubId,clubName,leagueId
     FROM (${directory}) WHERE (instr(lower(player ->> '$.name'),lower(?))>0 OR ?='')
     AND (?='[]' OR coalesce(player ->> '$.position','P') IN (SELECT value FROM json_each(?)))
     AND (?=0 OR (clubId IS NULL AND retired=0))
@@ -56,6 +58,9 @@ export function listPlayers(
   const entries: PlayerDirectoryEntry[] = results.slice(0, 50).map((row) => ({
     id: String(row.id),
     name: String(row.name),
+    firstName: row.firstName ? String(row.firstName) : undefined,
+    lastName: row.lastName ? String(row.lastName) : undefined,
+    nickname: row.nickname ? String(row.nickname) : undefined,
     position: String(row.position),
     retired: Boolean(row.retired),
     club: row.clubId
@@ -148,6 +153,15 @@ export function rerollUnsignedPlayer(db: DatabaseSync, id: string, input: unknow
     if (player.revision !== row.revision) conflict();
     writeRerolledPlayer(db, player);
     return unsignedPlayer(db, id);
+  });
+}
+
+export function retireUnsignedPlayer(db: DatabaseSync, id: string, input: unknown) {
+  const row = object(input);
+  return inTransaction(db, () => {
+    const player = unsignedPlayer(db, id);
+    if (player.revision !== row.revision || player.retired) conflict();
+    db.prepare('UPDATE players SET retired=1,revision=revision+1 WHERE id=?').run(id);
   });
 }
 

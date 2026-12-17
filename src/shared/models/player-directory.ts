@@ -1,8 +1,19 @@
 import type { PlayerAppearance, ClubUniform } from './artwork.ts';
 import type { PlayerCareerStats, PlayerBiography } from './league/league-stats.ts';
 import type { Player } from './exhibition.ts';
-import type { FarmPeriodSummary } from './farms.ts';
+import { statsPositions } from './statistics.ts';
+import type { LeagueClass } from './league/classification.ts';
 
+export const playerDirectoryPositions = statsPositions.filter(
+  (position) => position !== 'PH' && position !== 'PR',
+);
+export type PlayerDirectoryPosition = (typeof playerDirectoryPositions)[number];
+export interface PlayerDirectoryFilters {
+  readonly position?: PlayerDirectoryPosition;
+  readonly tier?: LeagueClass;
+  readonly league?: string;
+  readonly team?: string;
+}
 export interface PlayerClub extends ClubUniform {
   readonly id: string;
   readonly name: string;
@@ -21,17 +32,20 @@ export interface PlayerClub extends ClubUniform {
 export interface PlayerCardData extends PlayerAppearance {
   readonly id: string;
   readonly name: string;
+  readonly firstName?: string;
+  readonly lastName?: string;
+  readonly nickname?: string;
   readonly positions: readonly string[];
   readonly team?: PlayerClub;
   readonly retired?: boolean;
   readonly onInjuredList?: boolean;
 }
 export interface WorldPlayer extends PlayerCardData {
+  readonly retirementLikelihood?: number;
   readonly biography: PlayerBiography;
   readonly traits?: Player['traits'];
   readonly quirks?: Player['quirks'];
   readonly career?: PlayerCareerStats;
-  readonly farmPeriods?: readonly FarmPeriodSummary[];
   readonly debut?: {
     readonly team: { readonly id: string; readonly name: string; readonly leagueId: string };
     readonly season: {

@@ -4,7 +4,11 @@ import type { CareerBatting, CareerPitching, PitcherRecord } from '#models/leagu
 import type { CareerGameCredits } from './career-totals.ts';
 import type { MetricCounts } from '#server/statistics/summaries/summary-model';
 
-export function careerSummaryCredits(db: DatabaseSync, playerId: string) {
+export function careerSummaryCredits(
+  db: DatabaseSync,
+  playerId: string,
+  competitionKind: 'ordinary' | 'farm' = 'ordinary',
+) {
   const result = new Map<
     string,
     { phase: GamePhase; credits: CareerGameCredits; missingRecord: boolean }
@@ -13,10 +17,10 @@ export function careerSummaryCredits(db: DatabaseSync, playerId: string) {
     .prepare(
       `SELECT p.season_id,p.team_id,p.phase,p.batting,p.pitching,p.batting_missing,p.pitching_missing
        FROM stats_player_totals p JOIN seasons s ON s.id=p.season_id
-       JOIN leagues l ON l.id=s.league_id AND l.competition_kind='ordinary'
+       JOIN leagues l ON l.id=s.league_id AND l.competition_kind=?
        WHERE p.player_id=?`,
     )
-    .all(playerId);
+    .all(competitionKind, playerId);
   for (const row of rows) {
     const b = JSON.parse(String(row.batting)) as MetricCounts,
       p = JSON.parse(String(row.pitching)) as MetricCounts;

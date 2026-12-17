@@ -14,6 +14,8 @@ import { inTransaction } from '#server/storage/database';
 import { playerSummary, teamSummary, type CreditContext } from './credits.ts';
 import { participation } from './participation.ts';
 import { individualPitchingMilestones } from '#helpers/statistics/pitching-milestones';
+import { refreshTeamForm } from '#server/league/stats/team-form';
+import { grandSlamCounts } from './grand-slams.ts';
 import {
   addMetrics,
   emptySummary,
@@ -41,6 +43,10 @@ export function rollupGame(db: DatabaseSync, gameId: string): boolean {
   )
     return false;
   if (row.counts_stats) writeGame(db, row, gameId);
+  if (row.phase === 'regular' && row.competition_kind === 'ordinary') {
+    refreshTeamForm(db, String(row.away_season_id ?? row.season_id), String(row.away_team_id));
+    refreshTeamForm(db, String(row.season_id), String(row.home_team_id));
+  }
   db.prepare(
     'UPDATE stats_progress SET revision=revision+1,ordinary_revision=ordinary_revision+? WHERE singleton=1',
   ).run(Number(row.competition_kind === 'ordinary'));
@@ -310,7 +316,11 @@ function readNotableTracking(db: DatabaseSync, gameId: string): NotableGameTrack
 }
 
 function writeGame(db: DatabaseSync, row: Record<string, SQLInputValue>, gameId: string) {
-  const frozen = JSON.parse(String(row.inputs)) as { fixture: ExhibitionFixture; engine?: number };
+  const frozen = JSON.parse(String(row.inputs)) as {
+    fixture: ExhibitionFixture;
+    engine?: number;
+    trackGrandSlams?: boolean;
+  };
   const boxes = JSON.parse(String(row.box_score)) as { away: TeamBoxScore; home: TeamBoxScore };
   const result = (JSON.parse(String(row.snapshot)) as { result?: GameResult }).result;
   const homers = JSON.parse(String(row.home_runs_by_batter)) as Record<string, number>;
@@ -331,6 +341,10 @@ function writeGame(db: DatabaseSync, row: Record<string, SQLInputValue>, gameId:
       homers,
       starter: frozen.fixture[side].startingPitcher.id,
       decisions,
+      ...(frozen.trackGrandSlams &&
+        result?.plays && {
+          grandSlams: grandSlamCounts(result.plays, side),
+        }),
       opponentHomers: boxes[opponent].batting.reduce(
         (sum, batter) => sum + (homers[batter.playerId] ?? 0),
         0,

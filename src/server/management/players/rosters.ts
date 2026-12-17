@@ -17,10 +17,12 @@ import { recordTemporaryEvent } from '#server/temporary-events/repository';
 import { rosterMoveMetadata } from '#server/players/roster-movement';
 import { refreshPlayerDirectoryKeys } from '#server/players/directory-index';
 import { pitchTypes } from '#models/pitch-types';
+import { rosterPromotionHeadline } from '#server/news/roster-headlines';
 
 const positions = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
 const fieldPositions = positions.filter((position) => position !== 'DH');
-const playerQuery = 'SELECT id,role,slot,player,revision,retired FROM club_roster';
+const playerQuery = `SELECT id,role,slot,player,revision,retired,
+  EXISTS(SELECT 1 FROM pending_player_retirements r WHERE r.player_id=club_roster.id) AS retirementPending FROM club_roster`;
 
 function playerRow(row: Record<string, unknown>): ManagedPlayer {
   return {
@@ -30,6 +32,7 @@ function playerRow(row: Record<string, unknown>): ManagedPlayer {
     profile: JSON.parse(String(row.player)),
     revision: Number(row.revision),
     retired: Boolean(row.retired),
+    retirementPending: Boolean(row.retirementPending),
   };
 }
 
@@ -299,6 +302,35 @@ export function reorderRoster(db: DatabaseSync, team: string, input: unknown, no
   });
 }
 
+/** Promote an existing reserve into an open starter slot in the current transaction. */
+export function promoteRosterVacancy(
+  db: DatabaseSync,
+  team: string,
+  role: ManagedPlayer['role'],
+  slot: number,
+  candidate: string,
+  now: number,
+) {
+  if (!db.isTransaction) throw new Error('Roster promotion requires a transaction.');
+  const active = managedPlayers(db, team).filter(
+    (player) => !player.retired && player.role === role,
+  );
+  const size = role === 'batter' ? 9 : 5;
+  if (
+    slot < 1 ||
+    slot > size ||
+    active.some((player) => player.slot === slot) ||
+    !active.some((player) => player.id === candidate && player.slot > size)
+  )
+    conflict('Choose a reserve and an open starter slot.');
+  const starters = Array.from({ length: size }, (_, index) =>
+    index + 1 === slot ? candidate : active.find((player) => player.slot === index + 1)?.id,
+  );
+  reorderRole(db, team, active, role, starters, size, now);
+  validateActiveRoster(db, team);
+  bumpRoster(db, team);
+}
+
 function reorderRole(
   db: DatabaseSync,
   team: string,
@@ -319,6 +351,11 @@ function reorderRole(
   )
     invalid(`Select ${size} distinct ${role}s.`);
   const ordered = [...requested, ...ids.filter((id) => !requested.includes(id))];
+  const nextStarters = new Set(ordered.slice(0, size));
+  const promoted = ordered.slice(0, size).filter((id) => previousSlots.get(id)! > size);
+  const demoted = players
+    .filter(({ id, slot }) => slot <= size && !nextStarters.has(id))
+    .map(({ id }) => id);
   const move = db.prepare(
     'UPDATE player_memberships SET slot=? WHERE player_id=? AND ended_at IS NULL',
   );
@@ -345,6 +382,9 @@ function reorderRole(
   });
   const bump = db.prepare('UPDATE players SET revision=revision+1 WHERE id=?');
   ordered.forEach((id) => bump.run(id));
+  const headlineRole = role === 'batter' ? 'lineup' : 'rotation';
+  for (let index = 0; index < Math.min(promoted.length, demoted.length); index++)
+    rosterPromotionHeadline(db, team, headlineRole, promoted[index], demoted[index], now);
 }
 
 export function replacePlayer(db: DatabaseSync, team: string, id: string, input: unknown) {

@@ -9,7 +9,8 @@ import { frozenSeasonRoster, historicalRoster } from '#server/league/stats/caree
 import { generateClubColors } from '#data/generation/club-colors';
 import { pick, randomFor } from '#helpers/generation/selection';
 import { currentSeasonEngine } from '#data/simulation/season-engine';
-import { seasonFormat, seasonPlayoffFormat } from '#simulation/league/season-format';
+import { seasonPlayoffFormat } from '#simulation/league/season-format';
+import { seasonGameCount } from '#server/league/scheduling/season-game-count';
 import type { SimulationEngine } from '#simulation/game';
 import type { DatabaseSync } from 'node:sqlite';
 import {
@@ -40,7 +41,8 @@ import { inTransaction } from '#server/storage/database';
 import { displayPlayerName } from '#server/players/display-name';
 import { rosterMoveMetadata } from '#server/players/roster-movement';
 import { readProgress } from './clock-repository.ts';
-import { readRecords } from '#server/league/stats/stats-repository';
+import { previousSeasonCompleted, readDirectoryCompletion } from './directory-completion.ts';
+import { readTeamForm } from '#server/league/stats/team-form';
 import { reconcilePlan } from '#simulation/decisions/managers/strategy/state';
 import type { ManagerWorkingPlan } from '#models/league/manager-strategy';
 import {
@@ -148,7 +150,7 @@ export function readLeague(
 ): LeagueOverview | null {
   const season = readSeason(database, leagueId, number);
   if (!season) return null;
-  const gamesPerClub = seasonFormat(season.preset).gamesPerClub;
+  const gamesPerClub = seasonGameCount(database, season.id, season.preset);
   const regularSlates = regularScheduleLength(database, season.id) || gamesPerClub;
   const currentProgress = seasonProgress(database, season.id, now);
   const progress =
@@ -241,6 +243,12 @@ export function readLeagueDirectory(
   return readCurrentSeasons(database).map((season) => {
     const progress = seasonProgress(database, season.id, now);
     const regular = regularScheduleLength(database, season.id);
+    const phase = regular > 0 && progress.slate > regular ? 'postseason' : 'regular';
+    const clubCount = Number(count.get(season.id)?.clubs);
+    const waitingAfterSeason =
+      progress.slate === 1 &&
+      progress.state !== 'live' &&
+      previousSeasonCompleted(database, season);
     const { name: displayName, abbreviation } = seasonLabel(season);
     return {
       id: season.leagueId,
@@ -250,7 +258,7 @@ export function readLeagueDirectory(
       color: season.color,
       classification: season.classification,
       motto: season.motto,
-      clubCount: Number(count.get(season.id)?.clubs),
+      clubCount,
       currentSlate: progress.slate,
       seasonCount: Number(seasonCount.get(season.leagueId)?.count),
       season: {
@@ -259,7 +267,15 @@ export function readLeagueDirectory(
         abbreviation,
         preset: season.preset,
         mode: season.mode,
-        phase: regular > 0 && progress.slate > regular ? 'postseason' : 'regular',
+        phase,
+        completion: waitingAfterSeason
+          ? { kind: 'complete' }
+          : readDirectoryCompletion(
+              database,
+              season,
+              progress.state === 'complete' ? 'complete' : phase,
+              clubCount,
+            ),
         progress:
           progress.state !== 'complete' &&
           (worldPaused || season.playbackPaused || failed(season.leagueId))
@@ -275,7 +291,9 @@ export function readDivisions(
   leagueId: string,
   seasonId?: string,
 ): LeagueDivision[] {
-  const records = seasonId ? readRecords(database, seasonId) : undefined;
+  const records = seasonId
+    ? new Map(readTeamForm(database, seasonId).map((form) => [form.teamId, form]))
+    : undefined;
   const divisions = seasonId
     ? database
         .prepare(
@@ -391,6 +409,10 @@ export function readTeam(
     : primaryOrderMovements(roster, displayRoster);
   return {
     ...displayRoster,
+    leagueLogo: { logoId: season.logoId, accent: season.accent, color: season.color },
+    ...((JSON.parse(season.rules) as LeagueRules).continuousBattingOrder && {
+      continuousBattingOrder: true,
+    }),
     divisionName: division.name,
     team: {
       ...roster.team,
@@ -576,7 +598,7 @@ export function provisionStandaloneLeague(database: DatabaseSync, options: Leagu
       name: existing.leagueName,
       seed: existing.seed,
       preset: existing.preset,
-      gamesPerClub: seasonFormat(existing.preset).gamesPerClub,
+      gamesPerClub: seasonGameCount(database, existing.id, existing.preset),
     };
   }
   const calendar = worldCalendarOptions(options);

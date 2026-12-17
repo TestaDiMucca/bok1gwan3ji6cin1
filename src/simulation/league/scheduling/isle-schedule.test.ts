@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LeagueDivision } from '#models/league/league';
-import { generateRegularSchedule } from '#simulation/league/regular-schedule';
+import { generateRegularSchedule, standaloneGameCount } from '#simulation/league/regular-schedule';
 
 function isle(size: number): LeagueDivision[] {
   return [
@@ -24,31 +24,40 @@ describe('Isle schedules', () => {
     ['full', 162],
   ] as const)('balances the %s schedule for 4–6 clubs', (preset, gamesPerClub) => {
     for (const size of [4, 5, 6]) {
+      const count = standaloneGameCount(preset, size);
+      expect(count).toBeGreaterThanOrEqual(gamesPerClub);
       const divisions = isle(size);
       const games = generateRegularSchedule(divisions, 412, preset);
       expect(games).toEqual(generateRegularSchedule(divisions, 412, preset));
       for (const { id } of divisions[0].teams) {
         const appearances = games.filter(({ homeId, awayId }) => homeId === id || awayId === id);
-        expect(appearances).toHaveLength(gamesPerClub);
-        expect(appearances.filter(({ homeId }) => homeId === id)).toHaveLength(gamesPerClub / 2);
-        expect(new Set(appearances.map(({ slate }) => slate)).size).toBe(gamesPerClub);
+        expect(appearances).toHaveLength(count);
+        expect(appearances.filter(({ homeId }) => homeId === id)).toHaveLength(count / 2);
+        expect(new Set(appearances.map(({ slate }) => slate)).size).toBe(count);
       }
       const slateCounts = new Map<number, number>();
       for (const { slate } of games) slateCounts.set(slate, (slateCounts.get(slate) ?? 0) + 1);
       expect(Math.max(...slateCounts.keys())).toBe(slateCounts.size);
-      expect(games.length).toBe((size * gamesPerClub) / 2);
+      expect(games.length).toBe((size * count) / 2);
     }
   });
 
-  it('uses bye slates for five-club Full and Quarter seasons', () => {
-    for (const [preset, expectedSlates, lastSlateGames] of [
-      ['quarter', 50, 2],
-      ['full', 203, 1],
-    ] as const) {
-      const games = generateRegularSchedule(isle(5), 81, preset);
-      expect(Math.max(...games.map(({ slate }) => slate))).toBe(expectedSlates);
-      expect(games.filter(({ slate }) => slate === expectedSlates)).toHaveLength(lastSlateGames);
-    }
+  it('rotates exactly one bye per slate in odd standalone leagues', () => {
+    for (const size of [5, 7, 9, 15, 23])
+      for (const preset of (size === 5 ? ['short', 'quarter', 'full'] : ['full']) as readonly (
+        'short' | 'quarter' | 'full'
+      )[]) {
+        const schedule = generateRegularSchedule(isle(size), 81, preset);
+        const count = standaloneGameCount(preset, size);
+        const slates = Math.max(...schedule.map(({ slate }) => slate));
+        expect(slates).toBe((count * size) / (size - 1));
+        for (let slate = 1; slate <= slates; slate++)
+          expect(schedule.filter((game) => game.slate === slate)).toHaveLength((size - 1) / 2);
+        for (const { id } of isle(size)[0].teams)
+          expect(
+            schedule.filter(({ homeId, awayId }) => homeId === id || awayId === id),
+          ).toHaveLength(count);
+      }
   });
 
   it('rejects Quarter for non-Isle league sizes', () => {

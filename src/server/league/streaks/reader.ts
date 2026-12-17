@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { GamePhase } from '#models/league/league';
 import type { PlayerObservation } from './observations.ts';
+import { gameMetricRows, type GameMetric } from './game-metrics.ts';
 
 export interface Streak {
   /** Null means an earlier unknown observation could change this value. */
@@ -42,6 +43,7 @@ function subjectObservations(
   phase: GamePhase,
   scope: 'batting' | 'pitching' | 'team',
   subjectId: string,
+  historical = false,
 ) {
   const batting = scope !== 'pitching';
   const boundaryScope = batting ? 'batting' : 'pitching';
@@ -59,53 +61,187 @@ function subjectObservations(
       g.slate AS slate,g.calendar_slot AS calendar_slot,g.id AS game_id
     FROM ${table} o JOIN season_schedule g ON g.id=o.game_id AND g.calendar_season_id=o.season_id
     JOIN seasons s ON s.id=o.season_id
-    WHERE s.league_id=? AND o.phase=? AND ${subject}=?
-      AND NOT EXISTS (SELECT 1 FROM league_streak_boundaries b
-        WHERE b.league_id=s.league_id AND b.phase=g.phase AND b.scope=?
-        AND (s.number,g.slate,g.calendar_slot,g.id) <= (b.season_number,b.slate,b.calendar_slot,b.game_id))
+    WHERE s.league_id=$league AND o.phase=$phase AND ${subject}=$subject
+      AND ($historical OR NOT EXISTS (SELECT 1 FROM league_streak_boundaries b
+        WHERE b.league_id=s.league_id AND b.phase=g.phase AND b.scope=$scope
+        AND (s.number,g.slate,g.calendar_slot,g.id) <= (b.season_number,b.slate,b.calendar_slot,b.game_id)))
     UNION ALL
     SELECT NULL,1,0,s.number,g.slate,g.calendar_slot,g.id
     FROM ${gameTable} tracked JOIN season_schedule g ON g.id=tracked.game_id
     JOIN seasons s ON s.id=g.calendar_season_id
-    WHERE s.league_id=? AND g.phase=? AND tracked.${complete}=0 AND ${scope === 'team' ? '0' : '1'}
-      AND NOT EXISTS (SELECT 1 FROM league_streak_boundaries b
-        WHERE b.league_id=s.league_id AND b.phase=g.phase AND b.scope=?
-        AND (s.number,g.slate,g.calendar_slot,g.id) <= (b.season_number,b.slate,b.calendar_slot,b.game_id))
+    WHERE s.league_id=$league AND g.phase=$phase AND tracked.${complete}=0 AND ${scope === 'team' ? '0' : '1'}
+      AND ($historical OR NOT EXISTS (SELECT 1 FROM league_streak_boundaries b
+        WHERE b.league_id=s.league_id AND b.phase=g.phase AND b.scope=$scope
+        AND (s.number,g.slate,g.calendar_slot,g.id) <= (b.season_number,b.slate,b.calendar_slot,b.game_id)))
     UNION ALL
     SELECT NULL,1,0,s.number,g.slate,g.calendar_slot,g.id
     FROM season_schedule g JOIN seasons s ON s.id=g.calendar_season_id
-    WHERE s.league_id=? AND g.phase=?
-      AND NOT EXISTS (SELECT 1 FROM league_game_results r WHERE r.game_id=g.id)
-      AND NOT EXISTS (SELECT 1 FROM league_streak_boundaries b
-        WHERE b.league_id=s.league_id AND b.phase=g.phase AND b.scope=?
-        AND (s.number,g.slate,g.calendar_slot,g.id) <= (b.season_number,b.slate,b.calendar_slot,b.game_id))
+    WHERE s.league_id=$league AND g.phase=$phase
+      AND CASE WHEN $historical THEN NOT EXISTS (SELECT 1 FROM league_streak_games r WHERE r.game_id=g.id)
+        ELSE NOT EXISTS (SELECT 1 FROM league_game_results r WHERE r.game_id=g.id) END
+      ${
+        historical
+          ? scope === 'team'
+            ? 'AND $subject IN (g.home_team_id,g.away_team_id)'
+            : `AND EXISTS (
+        SELECT 1 FROM stats_player_totals p WHERE p.season_id=s.id AND p.phase=g.phase AND p.player_id=$subject
+          AND p.team_id IN (g.home_team_id,g.away_team_id))`
+          : ''
+      }
+      AND ($historical OR NOT EXISTS (SELECT 1 FROM league_streak_boundaries b
+        WHERE b.league_id=s.league_id AND b.phase=g.phase AND b.scope=$scope
+        AND (s.number,g.slate,g.calendar_slot,g.id) <= (b.season_number,b.slate,b.calendar_slot,b.game_id)))
       AND EXISTS (
         SELECT 1 FROM ${table} later
         JOIN seasons ls ON ls.id=later.season_id
         JOIN season_schedule lg ON lg.id=later.game_id AND lg.calendar_season_id=later.season_id
         WHERE ls.league_id=s.league_id AND later.phase=g.phase
-          AND NOT EXISTS (SELECT 1 FROM league_streak_boundaries b
-            WHERE b.league_id=ls.league_id AND b.phase=later.phase AND b.scope=?
+          ${
+            historical
+              ? scope === 'pitching'
+                ? 'AND later.pitcher_id=$subject'
+                : `AND later.subject_kind='${scope === 'team' ? 'team' : 'player'}' AND later.subject_id=$subject`
+              : ''
+          }
+          AND ($historical OR NOT EXISTS (SELECT 1 FROM league_streak_boundaries b
+            WHERE b.league_id=ls.league_id AND b.phase=later.phase AND b.scope=$scope
             AND (ls.number,lg.slate,lg.calendar_slot,lg.id)
-              <= (b.season_number,b.slate,b.calendar_slot,b.game_id))
+              <= (b.season_number,b.slate,b.calendar_slot,b.game_id)))
           AND (ls.number,lg.slate,lg.calendar_slot,lg.id)
             > (s.number,g.slate,g.calendar_slot,g.id))
     ORDER BY season_number,slate,calendar_slot,game_id,sort_rank
   `,
     )
-    .all(
-      leagueId,
-      phase,
-      subjectId,
-      boundaryScope,
-      leagueId,
-      phase,
-      boundaryScope,
-      leagueId,
-      phase,
-      boundaryScope,
-      boundaryScope,
-    );
+    .all({
+      $league: leagueId,
+      $phase: phase,
+      $subject: subjectId,
+      $scope: boundaryScope,
+      $historical: Number(historical),
+    });
+}
+
+/** Read observed record streaks, including saved observations from before streak activation. */
+export function readRecordStreaks(
+  db: DatabaseSync,
+  league: string,
+  phase: GamePhase,
+  id: string,
+  team: boolean,
+  tier: string,
+) {
+  const leagues = team
+    ? [league]
+    : db
+        .prepare(
+          `SELECT DISTINCT s.league_id FROM stats_player_totals p
+    JOIN seasons s ON s.id=p.season_id JOIN leagues l ON l.id=s.league_id
+    WHERE p.player_id=? AND p.phase=? AND s.classification=? AND l.competition_kind='ordinary'`,
+        )
+        .all(id, phase, tier)
+        .map((row) => String(row.league_id));
+  const counts = new Map<string, ReturnType<typeof counter>>();
+  function apply(kind: string, action: '+' | '-' | '?') {
+    const count = counts.get(kind) ?? counter();
+    counts.set(kind, count);
+    count.apply(action);
+  }
+  for (const row of recordObservations(db, leagues, phase, team ? 'team' : 'batting', id)) {
+    const observation = row.gap ? undefined : JSON.parse(String(row.value));
+    if (team) applyTeamRecord(apply, observation?.result);
+    else applyBattingRecord(apply, observation?.hitting);
+  }
+  if (!team) {
+    for (const metric of ['reaching', 'quality'] as const)
+      for (const row of recordMetrics(db, leagues, phase, id, metric))
+        if (row.result !== '0')
+          apply(
+            metric === 'reaching' ? 'reachingStreak' : 'qualityStreak',
+            row.result === '+' ? '+' : row.result === '-' ? '-' : '?',
+          );
+    for (const row of recordObservations(db, leagues, phase, 'pitching', id))
+      for (const action of row.gap ? '?' : String(row.value))
+        apply('scorelessStreak', action === '+' || action === '-' ? action : '?');
+  }
+  return new Map([...counts].map(([kind, count]) => [kind, count.read().observedMax ?? 0]));
+}
+
+function recordObservations(
+  db: DatabaseSync,
+  leagues: string[],
+  phase: GamePhase,
+  scope: 'team' | 'batting' | 'pitching',
+  id: string,
+) {
+  const rows = leagues.flatMap((league) => subjectObservations(db, league, phase, scope, id, true));
+  return orderRecordRows(db, rows, leagues.length, 'season_number', 'game_id');
+}
+
+function recordMetrics(
+  db: DatabaseSync,
+  leagues: string[],
+  phase: GamePhase,
+  id: string,
+  metric: GameMetric,
+) {
+  const rows = leagues.flatMap((league) => gameMetricRows(db, league, phase, id, metric, true));
+  return orderRecordRows(db, rows, leagues.length, 'number', 'id');
+}
+
+/** Use game times to order transfers between leagues when all times are available. */
+function orderRecordRows(
+  db: DatabaseSync,
+  rows: Record<string, unknown>[],
+  leagues: number,
+  number: string,
+  id: string,
+) {
+  const times = new Map<string, number>();
+  if (leagues > 1) {
+    const ids = JSON.stringify([...new Set(rows.map((row) => String(row[id])))]);
+    for (const row of db
+      .prepare(
+        `SELECT g.id,coalesce(g.scheduled_at,r.completed_at) AS time
+      FROM scheduled_games g LEFT JOIN league_game_results r ON r.game_id=g.id
+      WHERE g.id IN (SELECT value FROM json_each(?))`,
+      )
+      .all(ids))
+      if (row.time !== null) times.set(String(row.id), Number(row.time));
+  }
+  const completeTimes = leagues > 1 && rows.every((row) => times.has(String(row[id])));
+  return rows.sort((a, b) =>
+    completeTimes
+      ? times.get(String(a[id]))! - times.get(String(b[id]))! ||
+        compareRecordOrder(a, b, number, id)
+      : compareRecordOrder(a, b, number, id),
+  );
+}
+
+function compareRecordOrder(
+  a: Record<string, unknown>,
+  b: Record<string, unknown>,
+  number: string,
+  id: string,
+) {
+  return (
+    Number(a[number]) - Number(b[number]) ||
+    Number(a.slate) - Number(b.slate) ||
+    Number(a.calendar_slot) - Number(b.calendar_slot) ||
+    String(a[id]).localeCompare(String(b[id])) ||
+    Number(b.gap) - Number(a.gap)
+  );
+}
+
+type RecordAction = (kind: string, action: '+' | '-' | '?') => void;
+
+function applyTeamRecord(apply: RecordAction, result?: string) {
+  apply('winStreak', result === 'win' ? '+' : result === 'loss' || result === 'tie' ? '-' : '?');
+  apply('lossStreak', result === 'loss' ? '+' : result === 'win' || result === 'tie' ? '-' : '?');
+}
+
+function applyBattingRecord(apply: RecordAction, result?: string) {
+  if (result !== 'neutral')
+    apply('hittingStreak', result === 'hit' ? '+' : result === 'break' ? '-' : '?');
 }
 
 /** Counts are limited to finals observed after activation, in the league's scheduled order. */
@@ -116,28 +252,23 @@ export function readPlayerStreaks(
   playerId: string,
 ) {
   const hitting = counter();
-  const reaching = counter();
+  const reaching = readGameMetricStreak(db, leagueId, phase, playerId, 'reaching');
   const rows = subjectObservations(db, leagueId, phase, 'batting', playerId);
   let observedGames = 0;
   for (const row of rows) {
     if (row.gap) {
       hitting.apply('?');
-      reaching.apply('?');
       continue;
     }
     observedGames++;
     const observation = JSON.parse(String(row.value)) as PlayerObservation;
-    if (observation.hitting !== 'neutral')
-      hitting.apply(
-        observation.hitting === 'hit' ? '+' : observation.hitting === 'break' ? '-' : '?',
-      );
-    for (const ab of observation.atBats) reaching.apply(ab === '+' || ab === '-' ? ab : '?');
+    applyHittingObservation(hitting, observation.hitting);
   }
   const state = coverage(db, leagueId, phase, 'batting');
   const hittingStreak = hitting.read();
-  const reachingStreak = reaching.read();
+  const reachingStreak = reaching.streak;
   const hittingStatus = metricStatus(state, observedGames, hittingStreak);
-  const reachingStatus = metricStatus(state, observedGames, reachingStreak);
+  const reachingStatus = reaching.status;
   const status =
     hittingStatus === 'pending' || reachingStatus === 'pending'
       ? 'pending'
@@ -148,9 +279,7 @@ export function readPlayerStreaks(
     hitting: !rows.length
       ? safeStreak(hittingStreak, 'incomplete')
       : pendingStreak(hittingStreak, state),
-    reaching: !rows.length
-      ? safeStreak(reachingStreak, 'incomplete')
-      : pendingStreak(reachingStreak, state),
+    reaching: reachingStreak,
     hittingStatus,
     reachingStatus,
     observedGames,
@@ -158,6 +287,96 @@ export function readPlayerStreaks(
     activation: activation(db, leagueId, phase, 'batting'),
     ...state,
   };
+}
+
+/** The current hitting count uses the same observations and gaps as the player profile. */
+export function readCurrentHittingStreak(
+  db: DatabaseSync,
+  leagueId: string,
+  phase: GamePhase,
+  playerId: string,
+): number | null {
+  const hitting = counter();
+  const rows = subjectObservations(db, leagueId, phase, 'batting', playerId);
+  for (const row of rows) {
+    if (row.gap) {
+      hitting.apply('?');
+      continue;
+    }
+    const { hitting: observation } = JSON.parse(String(row.value)) as PlayerObservation;
+    applyHittingObservation(hitting, observation);
+  }
+  return rows.length ? hitting.read().current : null;
+}
+
+export function readCurrentReachingStreak(
+  db: DatabaseSync,
+  leagueId: string,
+  phase: GamePhase,
+  playerId: string,
+): number | null {
+  return readGameMetricStreak(db, leagueId, phase, playerId, 'reaching').streak.current;
+}
+
+export function readCurrentQualityStarts(
+  db: DatabaseSync,
+  leagueId: string,
+  phase: GamePhase,
+  playerId: string,
+) {
+  return readGameMetricStreak(db, leagueId, phase, playerId, 'quality').streak.current;
+}
+
+function readGameMetricStreak(
+  db: DatabaseSync,
+  leagueId: string,
+  phase: GamePhase,
+  playerId: string,
+  metric: GameMetric,
+) {
+  const rows = gameMetricRows(db, leagueId, phase, playerId, metric);
+  const count = counter();
+  for (const row of rows)
+    if (row.result !== '0') count.apply(row.result === '+' ? '+' : row.result === '-' ? '-' : '?');
+  const streak = count.read();
+  const status = rows.some((row) => row.gap === 1)
+    ? 'pending'
+    : streak.allTime === null
+      ? 'incomplete'
+      : rows.length
+        ? 'complete'
+        : 'no-observations';
+  return { streak: rows.length ? streak : safeStreak(streak, status), status };
+}
+
+export function readCurrentScorelessOuts(
+  db: DatabaseSync,
+  leagueId: string,
+  phase: GamePhase,
+  playerId: string,
+): number | null {
+  const streak = counter();
+  const rows = subjectObservations(db, leagueId, phase, 'pitching', playerId);
+  for (const row of rows) applyPitchingObservation(streak, row);
+  return rows.length ? streak.read().current : null;
+}
+
+function applyPitchingObservation(
+  streak: ReturnType<typeof counter>,
+  row: Record<string, unknown>,
+) {
+  if (row.gap) streak.apply('?');
+  else
+    for (const action of String(row.value))
+      streak.apply(action === '+' || action === '-' ? action : '?');
+}
+
+function applyHittingObservation(
+  hitting: ReturnType<typeof counter>,
+  observation: PlayerObservation['hitting'],
+) {
+  if (observation !== 'neutral')
+    hitting.apply(observation === 'hit' ? '+' : observation === 'break' ? '-' : '?');
 }
 
 function metricStatus(
@@ -222,12 +441,8 @@ export function readPitcherStreaks(
   const streak = counter();
   let observedGames = 0;
   for (const row of rows) {
-    if (row.gap) streak.apply('?');
-    else {
-      observedGames++;
-      for (const action of String(row.value))
-        streak.apply(action === '+' || action === '-' ? action : '?');
-    }
+    if (!row.gap) observedGames++;
+    applyPitchingObservation(streak, row);
   }
   const scorelessOuts = streak.read();
   const state = coverage(db, leagueId, phase, 'pitching');
@@ -236,6 +451,7 @@ export function readPitcherStreaks(
     scorelessOuts: !rows.length
       ? safeStreak(scorelessOuts, 'incomplete')
       : pendingStreak(scorelessOuts, state),
+    qualityStarts: readGameMetricStreak(db, leagueId, phase, pitcherId, 'quality').streak,
     status,
     observedGames,
     activation: activation(db, leagueId, phase, 'pitching'),

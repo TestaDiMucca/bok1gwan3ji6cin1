@@ -51,13 +51,12 @@ export function registerWorldAdministration(
   app.put<{ Params: { id: string } }>(`${route}/playback/leagues/:id`, (req) => {
     const { account } = requireSession(db, req, true);
     if (host.busy()) conflict('World maintenance is already in progress.');
-    const saved = saveLeaguePlaybackSettings(
-      db,
-      req.params.id,
-      parseLeaguePlaybackSettings(req.body),
-    );
-    activity(db, account.username, 'Updated playback settings', saved.name);
-    return saved;
+    const settings = parseLeaguePlaybackSettings(req.body);
+    return host.exclusive(() => {
+      const saved = saveLeaguePlaybackSettings(db, req.params.id, settings);
+      activity(db, account.username, 'Updated playback settings', saved.name);
+      return saved;
+    });
   });
 
   app.put(`${route}/playback`, (req) => {

@@ -7,6 +7,7 @@ import type { ClubStyle, LeagueBatter, LeaguePitcher } from '#models/league/leag
 import { generateReserves } from './roster.ts';
 import { ensureDefaultFarm } from '#server/farms/provisioning/default-farms';
 import { refreshPlayerDirectoryKeys } from '#server/players/directory-index';
+import { associatePlayer } from '#server/players/memberships';
 
 export function insertRosterPlayers(
   database: DatabaseSync,
@@ -15,6 +16,7 @@ export function insertRosterPlayers(
   rotation: readonly LeaguePitcher[],
   bench: readonly LeagueBatter[],
   bullpen: readonly LeaguePitcher[],
+  existingPlayers: ReadonlySet<string> = new Set(),
 ): void {
   const world = Boolean(
     database.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='players'").get(),
@@ -36,6 +38,10 @@ export function insertRosterPlayers(
     ['pitcher', bullpen, 5],
   ] as const) {
     players.forEach((player, index) => {
+      if (membership && existingPlayers.has(player.id)) {
+        associatePlayer(database, player.id, teamId, offset + index + 1);
+        return;
+      }
       const profile = { ...defaultMeasurements(player.id), ...player };
       fillPortraitDefaults(player.id, profile);
       if (membership) {
