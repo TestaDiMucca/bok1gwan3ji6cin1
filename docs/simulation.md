@@ -8,9 +8,9 @@ The game tracks the inning, count, outs, runners, score, and active players. For
 
 The pitch selection policy in standard-v17 uses the saved repertoire, count, batter tendencies and handedness to choose a target. Command and fatigue affect the executed location. The batter response uses that location and the previous pitch in the same plate appearance. The spectator zone illustrates movement by pitch type and speed and ends each path at the recorded location. Pitch shapes and target preferences are in the [pitch catalog](../src/shared/models/pitch-types.ts). Add a catalog entry and the matching display labels when introducing a pitch type.
 
-Started games retain their frozen tuning. Older profiles without a pitch selection policy keep their original behavior. Use `--pitch-diagnostics` with `dev:calibrate` to report pitch counts and outcomes by count, target, location, type, batter traits and sequence.
+Started games retain their frozen tuning. Older profiles without a pitch selection policy keep their original behavior. The [calibration command](calibration-tool.md) reports pitch counts and outcomes by count, target, location, type, batter traits and sequence.
 
-Managers prepare lineups and rotations and make legal in-game decisions. These can include steals, bunts, pitching changes, pinch hitters, and defensive substitutions. Injuries and ejections can require a replacement. In non-DH games, higher adaptability increases the chance that a manager will pinch hit for a relief pitcher in a close game. If the pinch hitter can cover a fielding position, the manager can use a double switch to change both the batting order and fielding assignments.
+Managers prepare lineups and rotations and make legal in-game decisions. These can include steals, bunts, pitching changes, pinch hitters, and defensive substitutions. Injuries and ejections can require a replacement. In non-DH games, higher adaptability increases the chance that a manager will pinch hit for a relief pitcher in a close game. A pitcher change can use a double switch when the score difference is below the game's blowout margin and a suitable bench fielder is available. This changes the batting order and fielding assignments together.
 
 League rules control options such as the designated hitter and automatic runners. The default rules use nine innings, a DH, and a regular-season automatic runner. The default postseason does not use an automatic runner. Generated rosters can have no dedicated DH; the starting card still covers all fielding positions.
 
@@ -76,6 +76,22 @@ Temporary modifiers affect a player's decisions or performance for a set number 
 | Awareness  | Improves player reads.                                  |
 
 Composure can damp or remove cold forms, and leader effects can shorten them. Modifiers do not rewrite a player's saved ratings.
+
+### Team modifiers
+
+Temporary team modifiers apply to players on the club while the modifier is active. The game saves the club form with its frozen inputs.
+
+| Modifier | Effect |
+| --- | --- |
+| Hot | Improves batting contact and power or pitching command for the club. |
+| Cold | Reduces batting contact and power or pitching command for the club. |
+
+Sources include
+
+- Pregame form draws that use the club's recent batting and pitching performance.
+- Club form from the previous game, with remaining innings reduced after play.
+
+See [club analysis](../src/server/league/analysis/pregame.ts), [form review](../src/simulation/differentiation/review.ts), and [runtime effects](../src/simulation/differentiation/runtime.ts).
 
 ### Player quirks
 
@@ -193,4 +209,4 @@ League games resume from the last saved pitch. Each league retains detailed play
 
 The server defaults to a 2-second league pitch delay, a 30-second round break, and a 1.5-second exhibition pitch delay. These can be set with `LEAGUE_PITCH_MS`, `LEAGUE_SLATE_PAUSE_MS`, and `EXHIBITION_PITCH_MS`, respectively. Saved world and league settings can override the host defaults.
 
-Use `npm run dev:calibrate` to compare profiles with repeatable seeds and DH or non-DH rules. Compare changes with matched fixtures and seeds, then check fresh seeds. Use the 2025 MLB regular season as the main reference and 2019 as context for play before the universal DH. Follow the quirk-free baseline requirement in [simulation guidance](../src/simulation/AGENTS.md). The [differentiation calibration record](differentiation-calibration.md) describes a historical comparison; its quirk-enabled runs are not a baseline for real statistics.
+Use the [calibration command](calibration-tool.md) to compare profiles with repeatable seeds and DH or non-DH rules. Compare changes with matched fixtures and seeds, then check fresh seeds. Use the 2025 MLB regular season as the main reference and 2019 as context for play before the universal DH. Follow the quirk-free baseline requirement in [simulation guidance](../src/simulation/AGENTS.md). The [differentiation calibration record](differentiation-calibration.md) describes a historical comparison; its quirk-enabled runs are not a baseline for real statistics.

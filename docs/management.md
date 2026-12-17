@@ -53,6 +53,8 @@ Accounts and sessions belong to the installation. Admin access applies to all re
 
 Each world has its own database, runtime, artwork cleanup, maintenance lock, exhibition sessions, and write worker. The default world keeps its existing `world.sqlite` path. Other registered worlds use `worlds/<opaque-id>/world.sqlite`. Scoped pages and API requests keep the world ID in the URL, so two browser tabs can view different worlds without changing a global selection.
 
+See the [database model](database-model.md) for the main storage relationships and ownership boundaries.
+
 On first startup, the app registers an existing `world.sqlite` as the default world and creates `installation.sqlite` beside it. The installation catalog stores shared accounts, sessions, and editor grants. League data, players, managers, artwork, and game checkpoints stay in each world's database.
 
 Before it moves existing accounts, startup saves `backups/world-before-installation.sqlite`. The import can resume after an interruption. Back up `installation.sqlite` and the world directories to preserve a complete installation. A world backup alone does not include current shared credentials.
