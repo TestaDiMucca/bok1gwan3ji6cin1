@@ -4,6 +4,7 @@ import { baseballCopy } from '#copy/en/baseball/baseball';
 import { exhibitionCopy as copy } from '#copy/en/exhibition';
 import type { FieldAnimation, PitchIntervalSignal } from '#hooks/use-exhibition';
 import { gamePlayers } from '#helpers/game-players';
+import { playerDisplayName } from '#helpers/player-display-name';
 import type { ExhibitionSnapshot, ExhibitionTeam, FieldingPosition } from '#models/exhibition';
 import type { ActiveFielders, FieldPoint, GameEvent, GamePosition } from '#models/game-result';
 import '#styles/game/ballpark.css';
@@ -53,9 +54,9 @@ export function Ballpark({
     fieldReady,
   );
   const allBatters = new Map(
-    [...gamePlayers(exhibition.away), ...gamePlayers(exhibition.home)].map(({ id, name }) => [
-      id,
-      name,
+    [...gamePlayers(exhibition.away), ...gamePlayers(exhibition.home)].map((player) => [
+      player.id,
+      playerDisplayName(player),
     ]),
   );
   const names = fieldNames(defending, allBatters, assignments);
@@ -210,8 +211,8 @@ function fieldNames(
   if (assignments)
     return new Map(Object.entries(assignments).map(([code, id]) => [code, players.get(id) ?? id]));
   return new Map<string, string>([
-    ...team.lineup.map(({ name, position }) => [position, name] as const),
-    ['P', team.startingPitcher.name],
+    ...team.lineup.map((player) => [player.position, playerDisplayName(player)] as const),
+    ['P', playerDisplayName(team.startingPitcher)],
   ]);
 }
 

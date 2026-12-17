@@ -9,6 +9,7 @@ import { leagueCopy as copy } from '#copy/en/league';
 import type { LeagueDirectoryEntry } from '#models/league/league';
 import { LeagueStatus } from './league-labels.tsx';
 import { sortLeagueEntries } from '#helpers/league-order';
+import { DirectoryProgress } from './directory-progress.tsx';
 
 export function DirectoryLeagues({ leagues }: { leagues: readonly LeagueDirectoryEntry[] }) {
   const orderedLeagues = sortLeagueEntries(leagues);
@@ -25,6 +26,7 @@ export function DirectoryLeagues({ leagues }: { leagues: readonly LeagueDirector
             <p>
               {copy.modes[season.mode]} · {copy.teamCount(clubCount)}
             </p>
+            {season.completion && <DirectoryProgress completion={season.completion} />}
             <p>
               {copy.namedSeason(season.number, season.displayName)}
               {season.progress && (

@@ -33,9 +33,11 @@ import type { SeasonBatting, SeasonPitching } from '#models/league/league-stats'
 import { FrontOfficePolicySection } from '#components/management/front-office-policy';
 import { ClubBudgetSection } from '#components/management/club-budget';
 import { CommissionerContractSection } from '#components/management/commissioner-contracts';
+import { ClosureAction } from '#components/management/closure-action';
 
 type TeamEditorData = {
   team: ManagedTeam;
+  published: boolean;
   players: ManagedPlayer[];
   draftRevision: number;
   draftManager?: string;
@@ -49,6 +51,9 @@ type TeamEditorData = {
 
 export function ManageTeamsPage() {
   const read = useManagementRead<DirectoryLeague[]>('/api/teams');
+  const past = useManagementRead<Array<{ id: string; name: string }>>(
+    '/api/manage/closures/past-teams',
+  );
   return (
     <ManagementPage title={copy.teams}>
       {(!read.data || read.error) && <ReadStatus error={read.error} retry={read.refresh} />}
@@ -62,6 +67,7 @@ export function ManageTeamsPage() {
           <ul className="management-list">
             {league.divisions
               .flatMap((division) => division.teams)
+              .filter((team) => !past.data?.some(({ id }) => id === team.id))
               .map((team) => (
                 <li key={team.id}>
                   <Link
@@ -76,6 +82,19 @@ export function ManageTeamsPage() {
           </ul>
         </section>
       ))}
+      {!!past.data?.length && (
+        <AccordionGroup>
+          <AccordionSection title={copy.pastTeams}>
+            <ul className="management-list">
+              {past.data.map((team) => (
+                <li key={team.id}>
+                  <Link to={`/manage/teams/${team.id}`}>{team.name}</Link>
+                </li>
+              ))}
+            </ul>
+          </AccordionSection>
+        </AccordionGroup>
+      )}
     </ManagementPage>
   );
 }
@@ -90,6 +109,22 @@ export function ManageTeamPage() {
     <ManagementPage title={data?.team.name ?? copy.clubs} trail={trail}>
       {data ? (
         <>
+          <section className="league-panel management-panel">
+            <h2>{copy.general}</h2>
+            <FrontOfficePolicySection teamId={data.team.id} />
+            {data.published && !data.team.closed && (
+              <div className="management-actions">
+                <ClosureAction
+                  target="team"
+                  id={data.team.id}
+                  revision={data.team.revision}
+                  closure={data.team.closure}
+                  refresh={read.refresh}
+                />
+              </div>
+            )}
+            {data.team.closed && <p>{copy.archived}</p>}
+          </section>
           <EditorSection
             title={copy.clubSettings}
             disabled={read.refreshing || Boolean(read.error)}
@@ -177,7 +212,6 @@ export function ManageTeamPage() {
             disabled={read.refreshing || Boolean(read.error)}
             refresh={read.refresh}
           />
-          <FrontOfficePolicySection teamId={data.team.id} />
           <ClubBudgetSection teamId={data.team.id} />
           <CommissionerContractSection teamId={data.team.id} />
           <FarmAssignments teamId={data.team.id} />
@@ -499,6 +533,14 @@ function TeamIdentity({
       submit={(fields) => void submit(fields)}
       pending={form.pending || uploading}
       status={<SaveStatus {...form} />}
+      secondaryAction={
+        !team.closed &&
+        !data.published && (
+          <button type="button" onClick={() => void archive()}>
+            {copy.archiveClub}
+          </button>
+        )
+      }
     >
       <ClassBadge classification={team.classification} />
       {team.motto && <p className="entity-motto">{team.motto}</p>}
@@ -548,9 +590,6 @@ function TeamIdentity({
           />
         </AccordionSection>
       </AccordionGroup>
-      <button type="button" onClick={() => void archive()}>
-        {copy.archiveClub}
-      </button>
     </FormPanel>
   );
 }

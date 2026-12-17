@@ -31,30 +31,6 @@
   white-space: nowrap;
   font-size: var(--font-size-sm);
 }
-.stats-pagination {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-md);
-  margin-block-start: var(--space-md);
-}
-.stats-pagination-controls {
-  grid-column: 2;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-md);
-}
-.stats-pagination-controls > button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.stats-page-size {
-  grid-column: 3;
-  justify-self: end;
-  align-self: center;
-}
 /* Keep scope pickers recognizable without repeating their visible labels. */
 .stats-filters .ui-filter-bar {
   gap: var(--space-sm);
@@ -104,6 +80,7 @@
 }
 .stats-page .stats-table thead .stats-name-column {
   z-index: 2;
+  background: var(--accent);
 }
 .stats-name-column > a,
 .stats-player-name > a {
@@ -126,21 +103,6 @@
   color: var(--muted-foreground);
   font-size: var(--font-size-sm);
   font-weight: 400;
-}
-
-@media (max-width: 40rem) {
-  .stats-pagination {
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: var(--space-sm);
-  }
-  .stats-pagination-controls {
-    grid-column: 1 / -1;
-    grid-row: 1;
-  }
-  .stats-page-size {
-    grid-column: 2;
-    grid-row: 2;
-  }
 }
 
 .stats-affiliation-list,

@@ -4,6 +4,12 @@
   border-bottom: 1px solid var(--primary-hover);
 }
 
+:root[data-color-mode='dark'] .site-header {
+  border-bottom-color: var(--border);
+  background: var(--card);
+  color: var(--foreground);
+}
+
 .site-header-inner {
   width: min(84rem, calc(100% - 2rem));
   min-height: 3.75rem;

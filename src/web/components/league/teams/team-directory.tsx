@@ -2,44 +2,55 @@ import { Link } from 'react-router';
 import type { CSSProperties } from 'react';
 import { leaguePath, teamPath } from '#api/league-path';
 import { IdentityMark } from '#components/portraits/appearance';
+import { TeamMark } from '#components/league/team-mark';
 import { leagueCopy as copy } from '#copy/en/league';
 import type { DirectoryLeague, DirectoryTeam } from '#models/league/team-directory';
 import '#styles/league.css';
 import { Hourglass } from 'lucide-react';
 import { FieldTooltip, TooltipScope } from '#components/ui/menu-controls';
+import { TeamModifierBadges, TeamModifierList } from './team-modifier-badges.tsx';
+import { TeamRecord } from '#components/league/league-labels';
+import { ClassBadge } from '#components/league/class-badge';
 
 export function TeamDirectory({ leagues }: { leagues: readonly DirectoryLeague[] }) {
   return (
-    <div className="team-directory">
-      {leagues.map((league) => (
-        <section
-          className="team-directory-league"
-          key={league.id}
-          aria-labelledby={`teams-league-${league.id}`}
-        >
-          <h2 id={`teams-league-${league.id}`} className="portrait-identity">
-            <IdentityMark kind="league" identity={league} />
-            <Link to={leaguePath(league.id)}>{league.name}</Link>
-          </h2>
-          {league.divisions.map((division) => (
-            <section
-              key={division.id}
-              className="team-directory-division"
-              aria-labelledby={`teams-division-${division.id}`}
-            >
-              <h3 id={`teams-division-${division.id}`}>{division.name}</h3>
-              <ul className="team-directory-grid">
-                {division.teams.map((team) => (
-                  <li key={team.id}>
-                    <TeamCard team={team} leagueId={league.id} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </section>
-      ))}
-    </div>
+    <TeamModifierList
+      ids={leagues.flatMap((league) =>
+        league.divisions.flatMap((division) => division.teams.map((team) => team.id)),
+      )}
+    >
+      <div className="team-directory">
+        {leagues.map((league) => (
+          <section
+            className="team-directory-league"
+            key={league.id}
+            aria-labelledby={`teams-league-${league.id}`}
+          >
+            <h2 id={`teams-league-${league.id}`} className="portrait-identity">
+              <IdentityMark kind="league" identity={league} />
+              <Link to={leaguePath(league.id)}>{league.name}</Link>
+              {league.classification && <ClassBadge classification={league.classification} />}
+            </h2>
+            {league.divisions.map((division) => (
+              <section
+                key={division.id}
+                className="team-directory-division"
+                aria-labelledby={`teams-division-${division.id}`}
+              >
+                <h3 id={`teams-division-${division.id}`}>{division.name}</h3>
+                <ul className="team-directory-grid">
+                  {division.teams.map((team) => (
+                    <li key={team.id}>
+                      <TeamCard team={team} leagueId={league.id} />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </section>
+        ))}
+      </div>
+    </TeamModifierList>
   );
 }
 
@@ -51,8 +62,10 @@ function TeamCard({ team, leagueId }: { team: DirectoryTeam; leagueId: string })
   return (
     <Link className="team-directory-card" to={teamPath(team, leagueId)}>
       <div className="team-directory-card-heading">
-        <IdentityMark kind="club" identity={team} />
+        <TeamMark team={team} />
         <strong>{team.name}</strong>
+        <TeamModifierBadges id={team.id} />
+        {team.record && <TeamRecord record={team.record} />}
         {team.pending && (
           <TooltipScope>
             <FieldTooltip label={copy.teamPending} text={copy.teamPending}>

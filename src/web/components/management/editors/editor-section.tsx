@@ -12,6 +12,7 @@ export function EditorSection({
   disabled = false,
   onClose,
   inline = false,
+  inlineHeading = false,
   actions,
   iconOnly = false,
   initialOpen = false,
@@ -23,6 +24,7 @@ export function EditorSection({
   disabled?: boolean;
   onClose?: () => void;
   inline?: boolean;
+  inlineHeading?: boolean;
   actions?: ReactNode;
   iconOnly?: boolean;
   initialOpen?: boolean;
@@ -43,6 +45,7 @@ export function EditorSection({
     >
       <div className="editor-summary-heading">
         {!inline && <h2>{title}</h2>}
+        {inline && inlineHeading && <h3>{title}</h3>}
         <span className="editor-row-actions">
           {action === copy.edit || iconOnly ? (
             <IconButton

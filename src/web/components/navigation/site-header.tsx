@@ -15,6 +15,7 @@ import { leagueCopy as copy } from '#copy/en/league';
 import { exhibitionCopy } from '#copy/en/exhibition';
 import '#styles/controls/site-header.css';
 import { Notify } from '#components/ui/notify';
+import { settingsCopy } from '#copy/en/settings';
 
 export function SiteHeader({
   exhibition,
@@ -40,7 +41,10 @@ export function SiteHeader({
   useEffect(() => {
     if (worlds.result.status !== 'ready' || !worlds.result.value) return;
     if (worlds.result.value.some(({ id }) => id === currentWorld)) return;
-    if (!worldBasePath() && ['/manage', '/admin', '/admin/accounts', '/sign-in'].includes(pathname))
+    if (
+      !worldBasePath() &&
+      ['/manage', '/admin', '/admin/accounts', '/settings', '/sign-in'].includes(pathname)
+    )
       return;
     const next = worlds.result.value[0];
     if (next) window.location.replace(`/worlds/${next.id}/world`);
@@ -127,6 +131,8 @@ export function SiteHeader({
               exhibitionCurrent={exhibition}
               exhibitionTournamentCurrent={pathname === '/exhibition/tournament'}
               manageLabel={session ? managementCopy.manage : undefined}
+              settingsLabel={settingsCopy.settings}
+              settingsCurrent={pathname === '/settings'}
               signInLabel={session ? undefined : managementCopy.signIn}
               signInCurrent={pathname === '/sign-in'}
               current={managing}

@@ -24,6 +24,7 @@ import { useManagementRead, useManagementWrite, useUnsavedEdits } from '#hooks/u
 import type { WorldCity, WorldSettings } from '#models/management';
 import { regionIds, type RegionId, type WorldRegion } from '#models/world-enrichment';
 import { EntityAdminMenu } from '#components/management/entity-admin-menu';
+import { CityHostBadge } from '#components/cities/city-host-badge';
 
 type WorldData = WorldSettings & {
   cities: WorldCity[];
@@ -116,7 +117,9 @@ function WorldView({ world }: { world: WorldData }) {
               <li key={city.id}>
                 <Link to={`/cities/${encodeURIComponent(city.id)}`}>{city.name}</Link>
                 <span>{city.population.toLocaleString('en')}</span>
-                <span>{cityCopy.tiers[city.hostTier]}</span>
+                <span>
+                  <CityHostBadge tier={city.hostTier} />
+                </span>
                 <span>
                   {cityCopy.clubCount(
                     world.clubs.filter(({ cityId }) => cityId === city.id).length,

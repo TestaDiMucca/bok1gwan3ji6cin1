@@ -13,6 +13,7 @@ import {
   type PlayerDirectoryEntry,
 } from '#models/management';
 import { Notify } from '#components/ui/notify';
+import { playerDisplayName } from '#helpers/player-display-name';
 
 const path = '/api/manage/players';
 
@@ -57,16 +58,20 @@ export function ManagePlayersPage() {
         ) : (
           <>
             <ul className="management-list">
-              {read.data.entries.map(({ id, name, position, club, retired }) => (
-                <li key={id}>
+              {read.data.entries.map((player) => (
+                <li key={player.id}>
                   <Link
-                    to={club ? `/manage/teams/${club.id}/players/${id}` : `/manage/players/${id}`}
+                    to={
+                      player.club
+                        ? `/manage/teams/${player.club.id}/players/${player.id}`
+                        : `/manage/players/${player.id}`
+                    }
                   >
-                    {name}
+                    {playerDisplayName(player)}
                   </Link>
                   <span className="management-subtext">
-                    {position} · {club?.name ?? copy.unsigned}
-                    {retired ? ` · ${copy.retired}` : ''}
+                    {player.position} · {player.club?.name ?? copy.unsigned}
+                    {player.retired ? ` · ${copy.retired}` : ''}
                   </span>
                 </li>
               ))}

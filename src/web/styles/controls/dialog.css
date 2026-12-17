@@ -78,8 +78,12 @@
 .editor-summary-heading {
   display: flex;
   justify-content: space-between;
-  align-items: start;
+  align-items: center;
   gap: var(--space-md);
+}
+.editor-summary {
+  display: grid;
+  gap: var(--space-sm);
 }
 .editor-summary-heading h2 {
   margin: 0;
@@ -92,10 +96,12 @@
 .editor-summary dl {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-md) var(--space-xl);
+  gap: var(--space-sm) var(--space-lg);
+  margin: 0;
 }
 .editor-summary dd {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 .editor-summary dt {
   font-size: var(--font-size-sm);

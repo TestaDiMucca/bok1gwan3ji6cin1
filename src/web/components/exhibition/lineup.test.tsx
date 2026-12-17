@@ -56,3 +56,24 @@ it('shows the frozen pitching plan and its recorded reason', () => {
 
   expect(markup).toContain('Pitching plan: <strong>Alternative starter</strong> · Rest');
 });
+
+it('shows EH for continuous-order hitters who are outside the fielding assignments', () => {
+  const { away } = exhibitionFixture;
+  const team = {
+    ...away,
+    assignments: {
+      battingOrder: away.lineup.map(({ id }) => id),
+      fielders: {
+        ...Object.fromEntries(
+          away.lineup
+            .filter(({ position }) => position !== 'DH')
+            .map(({ id, position }) => [position, id]),
+        ),
+        P: away.startingPitcher.id,
+      },
+      continuousOrder: true as const,
+    },
+  };
+  const markup = renderToStaticMarkup(createElement(Lineup, { team, side: 'away' }));
+  expect(markup).toContain('class="position">EH</span>');
+});

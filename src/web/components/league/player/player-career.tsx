@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { useUrlTab } from '#hooks/use-url-tab';
 import { teamPath } from '#api/league-path';
 import { TabBlock } from '#components/layout/tab-block';
 import { SegmentedFilter, SwitchField } from '#components/ui/controls';
 import { LoadingStatus } from '#components/ui/loading-status';
 import { ReadError } from '#components/league/read-error';
 import { leagueCopy as copy } from '#copy/en/league';
+import { classificationCopy } from '#copy/en/classification';
 import {
   battingAverage,
   earnedRunAverage,
@@ -31,6 +33,7 @@ import type {
 import { rate, StatTable } from './league-stats.tsx';
 
 type Category = 'batting' | 'fielding' | 'pitching';
+type CareerScope = GamePhase | 'farm';
 
 const battingColumns = [
   'team',
@@ -159,11 +162,12 @@ export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
   const [query] = useSearchParams();
   const [extra, setExtra] = useState(false);
   const [phase, selectPhase] = useState<GamePhase>('regular');
-  const [category, selectCategory] = useState<Category>(
-    player.position === 'P' ? 'pitching' : 'batting',
-  );
-  const rows = player.seasons.filter((row) => row.phase === phase);
-  const total = player.totals[phase];
+  const [scope, selectScope] = useState<CareerScope>('regular');
+  const farm = scope === 'farm';
+  const rows = farm
+    ? (player.farm?.seasons ?? [])
+    : player.seasons.filter((row) => row.phase === scope);
+  const total = farm ? player.farm!.totals : player.totals[scope];
   const available = {
     batting: Boolean(total.batting),
     fielding: total.fielding.length > 0,
@@ -173,27 +177,33 @@ export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
   const hasPostseasonStats =
     Boolean(postseasonTotals.batting || postseasonTotals.pitching) ||
     postseasonTotals.fielding.length > 0;
-  const selected = available[category]
-    ? category
-    : (['batting', 'fielding', 'pitching'] as const).find((entry) => available[entry]);
+  const categories = (['batting', 'fielding', 'pitching'] as const).map((id) => ({
+    id,
+    disabled: !available[id],
+  }));
+  const defaultCategory = player.position === 'P' ? 'pitching' : 'batting';
+  const fallback = available[defaultCategory]
+    ? defaultCategory
+    : categories.find((entry) => !entry.disabled)?.id;
+  const [selected] = useUrlTab<Category>('category', fallback, categories);
   const tabs = [
     {
       id: 'batting',
       label: copy.battingStats,
       disabled: !available.batting,
-      content: <BattingHistory rows={rows} total={total.batting} extra={extra} />,
+      content: <BattingHistory rows={rows} total={total.batting} extra={extra} farm={farm} />,
     },
     {
       id: 'fielding',
       label: copy.fieldingStats,
       disabled: !available.fielding,
-      content: <FieldingHistory rows={rows} total={total} />,
+      content: <FieldingHistory rows={rows} total={total} farm={farm} />,
     },
     {
       id: 'pitching',
       label: copy.pitchingStats,
       disabled: !available.pitching,
-      content: <PitchingHistory rows={rows} total={total} extra={extra} />,
+      content: <PitchingHistory rows={rows} total={total} extra={extra} farm={farm} />,
     },
   ] as const;
   const selectedTab = tabs.find((tab) => tab.id === selected);
@@ -213,8 +223,11 @@ export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
           <div className="player-career-panel-controls">
             <SegmentedFilter
               label={copy.seasonScope}
-              value={phase}
-              change={selectPhase}
+              value={scope}
+              change={(value) => {
+                selectScope(value);
+                if (value !== 'farm') selectPhase(value);
+              }}
               options={[
                 { value: 'regular', label: copy.regularSeason },
                 {
@@ -222,13 +235,16 @@ export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
                   label: copy.careerPostseason,
                   disabled: !hasPostseasonStats,
                 },
+                ...(player.farm?.seasons.length
+                  ? [{ value: 'farm' as const, label: copy.careerFarm }]
+                  : []),
               ]}
             />
             <TabBlock
               bare
+              urlKey="category"
               label={copy.careerStats}
               selected={selected}
-              onSelect={selectCategory}
               tabs={tabs}
             />
           </div>
@@ -517,10 +533,12 @@ function BattingHistory({
   rows,
   total,
   extra,
+  farm,
 }: {
   rows: readonly CareerSeasonStats[];
   total: CareerTotals['batting'];
   extra: boolean;
+  farm: boolean;
 }) {
   return (
     <StatTable
@@ -540,7 +558,7 @@ function BattingHistory({
       )}
       {total ? (
         <tr>
-          <SeasonCells />
+          <SeasonCells farm={farm} />
           <BattingCells line={total} extra={extra} />
         </tr>
       ) : (
@@ -595,10 +613,12 @@ function PitchingHistory({
   rows,
   total,
   extra,
+  farm,
 }: {
   rows: readonly CareerSeasonStats[];
   total: CareerTotals;
   extra: boolean;
+  farm: boolean;
 }) {
   return (
     <StatTable
@@ -618,7 +638,7 @@ function PitchingHistory({
       )}
       {total.pitching ? (
         <tr>
-          <SeasonCells />
+          <SeasonCells farm={farm} />
           <PitchingCells line={total.pitching} record={total.pitchingRecord} extra={extra} />
         </tr>
       ) : (
@@ -685,16 +705,22 @@ function PitchingCells({
 function FieldingHistory({
   rows,
   total,
+  farm,
 }: {
   rows: readonly CareerSeasonStats[];
   total: CareerTotals;
+  farm: boolean;
 }) {
   return (
     <StatTable label={copy.fieldingStats} name={copy.seasonColumn} columns={fieldingColumns}>
       {rows.map((row) => (
         <FieldingRows key={`${row.seasonId}/${row.team.id}`} row={row} line={row} />
       ))}
-      {rows.length ? <FieldingRows line={total} /> : <EmptyRow columns={fieldingColumns.length} />}
+      {rows.length ? (
+        <FieldingRows line={total} farm={farm} />
+      ) : (
+        <EmptyRow columns={fieldingColumns.length} />
+      )}
     </StatTable>
   );
 }
@@ -707,12 +733,20 @@ function EmptyRow({ columns }: { columns: number }) {
   );
 }
 
-function FieldingRows({ row, line }: { row?: CareerSeasonStats; line: CareerTotals }) {
+function FieldingRows({
+  row,
+  line,
+  farm,
+}: {
+  row?: CareerSeasonStats;
+  line: CareerTotals;
+  farm?: boolean;
+}) {
   const status = line.fieldingAvailability;
   if (line.fielding.length === 0) {
     return (
       <tr>
-        <SeasonCells row={row} />
+        <SeasonCells row={row} farm={farm} />
         <td colSpan={fieldingColumns.length - 1}>
           {status === 'recorded' ? copy.fieldingNoAppearances : copy.fieldingUnrecorded}
         </td>
@@ -723,6 +757,7 @@ function FieldingRows({ row, line }: { row?: CareerSeasonStats; line: CareerTota
     <tr key={entry.position}>
       <SeasonCells
         row={row}
+        farm={farm}
         note={status === 'partial' && index === 0 ? copy.fieldingPartial : undefined}
       />
       <FieldingCells line={entry} />
@@ -750,16 +785,32 @@ function FieldingCells({ line: f }: { line: SeasonFielding }) {
   ]);
 }
 
-function SeasonCells({ row, note }: { row?: CareerSeasonStats; note?: string }) {
+function SeasonCells({
+  row,
+  note,
+  farm,
+}: {
+  row?: CareerSeasonStats;
+  note?: string;
+  farm?: boolean;
+}) {
   const leagueId = useLeagueId();
   return (
     <>
       <th scope="row" title={row?.season.abbreviation}>
-        {row ? copy.namedSeason(row.season.number, row.season.name) : copy.careerTotals}
+        {row?.farmTier
+          ? copy.farmSeason(row.season.number, classificationCopy.classes[row.farmTier])
+          : row
+            ? copy.namedSeason(row.season.number, row.season.name)
+            : farm
+              ? copy.farmTotals
+              : copy.careerTotals}
         {note && <small className="league-rate-note">{note}</small>}
       </th>
       <td>
-        {row ? (
+        {row?.farmTier ? (
+          <span title={row.team.name}>{row.team.abbreviation}</span>
+        ) : row ? (
           <Link
             to={teamPath(row.team, leagueId, row.team.leagueId !== (leagueId ?? 'continental'))}
             title={row.team.name}

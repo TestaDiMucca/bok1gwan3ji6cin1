@@ -1,6 +1,7 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import '#styles/controls/tab-block.css';
 import { FilterBar } from '#components/ui/controls';
+import { useUrlTab } from '#hooks/use-url-tab';
 
 type Tab<Key> = { id: Key; label: string; content: ReactNode; disabled?: boolean };
 
@@ -14,19 +15,31 @@ export function TabBlock<Key extends string>({
   afterTabs,
   variant = 'segmented',
   bare = false,
+  urlKey = 'tab',
+  urlPath,
+  updateQuery,
 }: {
   label: string;
   variant?: 'segmented' | 'underline' | 'subtle';
   /** Renders only the tab buttons, for toggles whose content lives elsewhere. */
   bare?: boolean;
+  urlKey?: string;
+  urlPath?: string;
+  updateQuery?: (params: URLSearchParams, id: Key) => void;
   tabs: readonly Tab<Key>[];
   selected?: Key;
   controls?: ReactNode;
   trailingControls?: ReactNode;
   afterTabs?: ReactNode;
-  onSelect: (id: Key) => void;
+  onSelect?: (id: Key) => void;
 }) {
   const prefix = useId();
+  const [active, selectUrlTab] = useUrlTab(urlKey, selected, tabs);
+  function select(id: Key) {
+    if (id === active) return;
+    selectUrlTab(id, (params) => updateQuery?.(params, id), urlPath);
+    onSelect?.(id);
+  }
   const buttons = useRef(new Map<Key, HTMLButtonElement>());
 
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -53,7 +66,7 @@ export function TabBlock<Key extends string>({
     event.preventDefault();
     const id = enabled[next].id;
     buttons.current.get(id)?.focus();
-    onSelect(id);
+    select(id);
   }
 
   const buttonsView = (
@@ -69,10 +82,10 @@ export function TabBlock<Key extends string>({
             else buttons.current.delete(id);
           }}
           aria-controls={`${prefix}-${id}-panel`}
-          aria-selected={selected === id}
-          tabIndex={selected === id ? 0 : -1}
+          aria-selected={active === id}
+          tabIndex={active === id ? 0 : -1}
           disabled={tabs[index].disabled}
-          onClick={() => onSelect(id)}
+          onClick={() => select(id)}
           onKeyDown={(event) => onKeyDown(event, index)}
         >
           {text}
@@ -102,10 +115,10 @@ export function TabBlock<Key extends string>({
           role="tabpanel"
           id={`${prefix}-${id}-panel`}
           aria-labelledby={`${prefix}-${id}-tab`}
-          hidden={selected !== id}
+          hidden={active !== id}
           tabIndex={0}
         >
-          {selected === id && content}
+          {active === id && content}
         </div>
       ))}
     </div>

@@ -82,6 +82,9 @@ test('front-office policy editor persists quirks and prevents conflicting choice
   const world = await fixture(page);
   try {
     await page.goto(`${world.url}/manage/teams/north-1`);
+    const general = page.getByRole('heading', { name: 'General', exact: true });
+    await expect(general).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Schedule closure' })).toBeVisible();
     await page.getByRole('button', { name: 'Edit Front-office policy' }).click();
     const editor = page.getByRole('dialog', { name: 'Front-office policy' });
     const stingy = editor.getByLabel('Stingy', { exact: true });
@@ -103,6 +106,22 @@ test('front-office policy editor persists quirks and prevents conflicting choice
       .toMatchObject({
         quirks: expect.arrayContaining([expect.objectContaining({ key: 'stingy' })]),
       });
+  } finally {
+    await world.close();
+  }
+});
+
+test('league general contains scheduling and closure actions', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.goto(`${world.url}/manage/leagues/continental`);
+    const general = page
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: 'General', exact: true }) })
+      .first();
+    await expect(general.getByRole('heading', { name: 'Scheduling' })).toBeVisible();
+    await expect(general.getByRole('button', { name: 'Schedule closure' })).toBeVisible();
+    await expect(general.getByRole('button', { name: 'Edit overrides' })).toBeVisible();
   } finally {
     await world.close();
   }
@@ -412,16 +431,15 @@ test('saves precise player ratings untouched and capitalizes club abbreviations 
   const world = await fixture(page, true);
   try {
     await page.goto(`${world.url}/manage/players/${world.unsigned.id}`);
-    await page.getByRole('button', { name: 'Edit Player details' }).click();
-    const player = page.getByRole('dialog', { name: 'Player details' });
-    await player.getByRole('button', { name: 'Skills and traits', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit Skills and traits' }).click();
+    const player = page.getByRole('dialog', { name: 'Skills and traits' });
     await expect(player.getByRole('spinbutton', { name: 'Contact', exact: true })).toHaveValue(
       '0.135',
     );
     await expect(player.getByRole('spinbutton', { name: 'Power', exact: true })).toHaveValue(
       '-0.1875',
     );
-    await player.getByLabel('Nickname').fill('Precise');
+    await player.getByRole('spinbutton', { name: 'Power', exact: true }).fill('-0.18');
     const save = page.waitForResponse(
       (response) =>
         response.url().includes(`/manage/players/${world.unsigned.id}`) &&
@@ -433,7 +451,7 @@ test('saves precise player ratings untouched and capitalizes club abbreviations 
     const saved = await (
       await page.request.get(`${world.url}/api/manage/players/${world.unsigned.id}`)
     ).json();
-    expect(saved.player.profile.battingProfile).toMatchObject({ contact: 0.135, power: -0.1875 });
+    expect(saved.player.profile.battingProfile).toMatchObject({ contact: 0.135, power: -0.18 });
     await page.goto(`${world.url}/manage/teams/north-1`);
     await page.getByRole('button', { name: 'Edit Club identity' }).click();
     const club = page.getByRole('dialog', { name: 'Club identity' });
@@ -441,6 +459,30 @@ test('saves precise player ratings untouched and capitalizes club abbreviations 
     await abbreviation.fill('abc3');
     await abbreviation.blur();
     await expect(abbreviation).toHaveValue('ABC3');
+  } finally {
+    await world.close();
+  }
+});
+
+test('player general confirms a full reroll before changing the profile', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.goto(`${world.url}/manage/players/${world.unsigned.id}`);
+    await expect(page.getByRole('heading', { name: 'General', exact: true })).toBeVisible();
+    const reroll = page.getByRole('button', { name: 'Re-roll player', exact: true });
+    page.once('dialog', (dialog) => void dialog.dismiss());
+    await reroll.click();
+    const before = await (
+      await page.request.get(`${world.url}/api/manage/players/${world.unsigned.id}`)
+    ).json();
+    expect(before.player.revision).toBe(world.unsigned.revision);
+    page.once('dialog', (dialog) => void dialog.accept());
+    const saved = page.waitForResponse(
+      (response) => response.url().endsWith('/reroll') && response.request().method() === 'POST',
+    );
+    await reroll.click();
+    expect((await saved).ok()).toBe(true);
+    await expect(page.getByRole('button', { name: 'Edit Skills and traits' })).toBeVisible();
   } finally {
     await world.close();
   }

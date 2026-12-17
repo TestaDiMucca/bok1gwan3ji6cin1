@@ -44,6 +44,8 @@ import '#styles/tokens.css';
 import '#styles/base.css';
 import { AppToaster } from '#components/ui/notify';
 import { LoadingStatus } from '#components/ui/loading-status';
+import { ThemeProvider } from '#hooks/use-theme';
+import { SettingsPage } from '#pages/settings';
 
 const PortraitPreviewPage = lazy(() =>
   import('./pages/portrait-preview.tsx').then(({ PortraitPreviewPage }) => ({
@@ -95,7 +97,9 @@ const router = createBrowserRouter(
 );
 createRoot(root).render(
   <StrictMode>
-    <RouterProvider router={router} />
+    <ThemeProvider>
+      <RouterProvider router={router} />
+    </ThemeProvider>
   </StrictMode>,
 );
 
@@ -139,6 +143,7 @@ function App() {
           <Route path="/cities/:id" element={<CityPage />} />
           <Route path="/exhibition/portraits" element={<PortraitPreviewPage />} />
           <Route path="/world" element={<WorldPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route path="/sign-in" element={<SignInPage />} />
           <Route element={<RequireEditor admin />}>
             <Route path="/manage/scrub" element={<ManageScrubPage />} />

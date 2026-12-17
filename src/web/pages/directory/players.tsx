@@ -1,65 +1,55 @@
 import { useCallback } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
 import { readPlayers } from '#api/players';
 import { PageLayout, PageHeader } from '#components/layout/page';
 import { PlayerCardLink } from '#components/players/player-card';
+import { PlayerDirectoryFilters } from '#components/players/player-directory-filters';
 import { ReadError } from '#components/league/read-error';
-import { FilterBar, SelectField } from '#components/ui/controls';
 import { usePollingRead } from '#hooks/use-polling-read';
 import { leagueCopy } from '#copy/en/league';
 import { playerCopy as copy } from '#copy/en/players';
-import '#styles/league.css';
+import {
+  playerDirectoryPositions,
+  type PlayerDirectoryFilters as Filters,
+} from '#models/player-directory';
+import { leagueClasses } from '#models/league/classification';
 import { LoadingStatus } from '#components/ui/loading-status';
+import { Pagination } from '#components/ui/pagination';
+import { paginationCopy } from '#copy/en/pagination';
+import '#styles/league.css';
 
-const letters = ['all', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
 export function PlayersPage() {
   const [query, setQuery] = useSearchParams();
-  const letter = letters.includes(query.get('letter') ?? '') ? query.get('letter')! : 'A';
-  const page = Math.max(1, Number(query.get('page')) || 1);
+  const filters = directoryFilters(query);
+  const requestedPage = Number(query.get('page'));
+  const page =
+    Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 100000
+      ? requestedPage
+      : 1;
   const unsignedOnly = query.get('unsigned') === '1';
+  const { position, tier, league, team } = filters;
   const read = useCallback(
-    (signal: AbortSignal) => readPlayers(letter, page, signal, unsignedOnly),
-    [letter, page, unsignedOnly],
+    (signal: AbortSignal) =>
+      readPlayers({ position, tier, league, team }, page, signal, unsignedOnly),
+    [position, tier, league, team, page, unsignedOnly],
   );
   const { result, retry } = usePollingRead(read, 30000, true);
+  function update(fields: Record<string, string | undefined>) {
+    const next = new URLSearchParams(query);
+    next.delete('letter');
+    next.delete('page');
+    for (const [key, value] of Object.entries(fields)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    setQuery(next);
+  }
   return (
     <PageLayout className="league-page">
       <PageHeader>
         <h1>{leagueCopy.players}</h1>
       </PageHeader>
-      <FilterBar>
-        <SelectField
-          label={copy.surnameLetter}
-          aria-label={copy.surnameLetter}
-          value={letter}
-          onChange={(event) =>
-            setQuery({
-              letter: event.target.value,
-              ...(unsignedOnly && { unsigned: '1' }),
-            })
-          }
-        >
-          {letters.map((value) => (
-            <option key={value} value={value}>
-              {value === 'all' ? copy.all : value === '#' ? copy.other : value}
-            </option>
-          ))}
-        </SelectField>
-        <SelectField
-          label={copy.contractStatus}
-          aria-label={copy.contractStatus}
-          value={unsignedOnly ? 'unsigned' : 'all'}
-          onChange={(event) =>
-            setQuery({
-              letter,
-              ...(event.target.value === 'unsigned' && { unsigned: '1' }),
-            })
-          }
-        >
-          <option value="all">{copy.allPlayers}</option>
-          <option value="unsigned">{copy.unsigned}</option>
-        </SelectField>
-      </FilterBar>
+      <PlayerDirectoryFilters filters={filters} unsignedOnly={unsignedOnly} update={update} />
       {result.status === 'loading' && <LoadingStatus>{copy.loading}</LoadingStatus>}
       {result.status === 'error' && <ReadError message={copy.failed} retry={retry} />}
       {result.status === 'ready' && (
@@ -72,22 +62,31 @@ export function PlayersPage() {
             ))}
           </ul>
           {!result.value?.entries.length && <p>{copy.empty}</p>}
-          <nav className="player-pagination" aria-label={leagueCopy.players}>
-            {page > 1 && (
-              <Link to={playersQuery(letter, page - 1, unsignedOnly)}>{copy.previous}</Link>
-            )}
-            {result.value?.hasNext && (
-              <Link to={playersQuery(letter, page + 1, unsignedOnly)}>{copy.next}</Link>
-            )}
-          </nav>
+          <Pagination
+            label={leagueCopy.players}
+            status={paginationCopy.page(page)}
+            previous={page > 1 ? () => setQuery(playersQuery(query, page - 1)) : undefined}
+            next={result.value?.hasNext ? () => setQuery(playersQuery(query, page + 1)) : undefined}
+          />
         </>
       )}
     </PageLayout>
   );
 }
 
-function playersQuery(letter: string, page: number, unsignedOnly: boolean) {
-  const query = new URLSearchParams({ letter, page: String(page) });
-  if (unsignedOnly) query.set('unsigned', '1');
-  return `?${query}`;
+function directoryFilters(query: URLSearchParams): Filters {
+  return {
+    position: playerDirectoryPositions.find((value) => value === query.get('position')),
+    tier: leagueClasses.find((value) => value === query.get('tier')),
+    league: query.get('league') || undefined,
+    team: query.get('team') || undefined,
+  };
+}
+
+function playersQuery(query: URLSearchParams, page: number) {
+  const next = new URLSearchParams(query);
+  next.delete('letter');
+  if (page === 1) next.delete('page');
+  else next.set('page', String(page));
+  return next;
 }

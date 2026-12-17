@@ -16,14 +16,20 @@ export function pitchTrace(pitch: Pitch, throws: ThrowingHand) {
     0.75,
     Math.min(1.25, (profile.referenceMph / Math.max(1, pitch.velocity)) ** 2),
   );
-  // Offset the control point opposite the break so the path bends toward it at the plate.
-  const lateral = (start.x + end.x) / 2 - armSide * profile.movement.armSide * 34 * speedScale;
+  // A quadratic curve reaches half its control-point offset at the midpoint.
+  // Double the illustrated break so it remains visible in the small zone chart.
+  const lateral = (start.x + end.x) / 2 - armSide * profile.movement.armSide * 34 * 2 * speedScale;
+  // Exaggerate the curveball's vertical bend in the chart only.
+  const illustratedDrop = profile.movement.drop * (pitch.kind === 'curveball' ? 1.7 : 1);
   // Breaking pitches may bow across the zone. Lobs rise above the release point.
   const control = {
-    x: profile.movement.bow ? between(lateral, 8, 232) : between(lateral, start.x, end.x),
+    x:
+      profile.movement.bow || profile.family === 'breaking'
+        ? between(lateral, 8, 232)
+        : between(lateral, start.x, end.x),
     y: profile.movement.arc
       ? Math.max(6, Math.min(start.y, end.y) - profile.movement.arc * speedScale)
-      : between((start.y + end.y) / 2 - profile.movement.drop * 46 * speedScale, start.y, end.y),
+      : between((start.y + end.y) / 2 - illustratedDrop * 46 * 2 * speedScale, 6, 214),
   };
   return { start, control, end };
 }

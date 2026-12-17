@@ -44,6 +44,11 @@ export function PlayoffBracket({
   selection?: SeedSelection;
 }) {
   const { series, champion } = bracket;
+  const rounds = roundOrder.filter((round) => series.some((entry) => entry.round === round));
+  const slots = Math.max(
+    1,
+    ...rounds.map((round) => series.filter((entry) => entry.round === round).length),
+  );
   return (
     <div className="playoff-bracket">
       {champion && (
@@ -53,36 +58,29 @@ export function PlayoffBracket({
         </section>
       )}
       <div
-        className={roundsClass(series.length)}
-        style={
-          { '--bracket-rounds': new Set(series.map(({ round }) => round)).size } as CSSProperties
-        }
+        className="playoff-rounds"
+        style={{ '--bracket-rounds': rounds.length, '--bracket-slots': slots } as CSSProperties}
       >
-        {roundOrder
-          .filter((round) => series.some((entry) => entry.round === round))
-          .map((round) => (
-            <RoundColumn
-              key={round}
-              round={round}
-              series={series.filter((entry) => entry.round === round)}
-              scope={scope}
-              paused={paused}
-              selection={round === series[0]?.round ? selection : undefined}
-            />
-          ))}
+        {rounds.map((round) => (
+          <RoundColumn
+            key={round}
+            round={round}
+            series={series.filter((entry) => entry.round === round)}
+            slots={slots}
+            scope={scope}
+            paused={paused}
+            selection={round === series[0]?.round ? selection : undefined}
+          />
+        ))}
       </div>
     </div>
   );
 }
 
-function roundsClass(seriesCount: number) {
-  if (seriesCount === 1) return 'playoff-rounds playoff-rounds-single';
-  return seriesCount === 3 ? 'playoff-rounds playoff-rounds-classic' : 'playoff-rounds';
-}
-
 function RoundColumn({
   round,
   series,
+  slots,
   scope,
   paused,
   selection,
@@ -90,17 +88,21 @@ function RoundColumn({
   round: PlayoffRound;
   paused: boolean;
   series: readonly PlayoffSeries[];
+  slots: number;
   scope: BracketScope;
   selection?: SeedSelection;
 }) {
   const heading = useId();
+  const span = slots / series.length;
   return (
     <section className="playoff-round" data-round={round} aria-labelledby={heading}>
       <h3 id={heading}>{copy.rounds[round]}</h3>
-      {series.map((entry) => (
+      {series.map((entry, index) => (
         <SeriesCard
           key={entry.id}
           series={entry}
+          row={2 + index * span}
+          span={span}
           scope={scope}
           paused={paused}
           selection={selection}
@@ -112,11 +114,15 @@ function RoundColumn({
 
 function SeriesCard({
   series,
+  row,
+  span,
   scope,
   paused,
   selection,
 }: {
   series: PlayoffSeries;
+  row: number;
+  span: number;
   scope: BracketScope;
   paused: boolean;
   selection?: SeedSelection;
@@ -124,7 +130,11 @@ function SeriesCard({
   const heading = useId();
   const { higher, lower, winner, wins, games } = series;
   return (
-    <article className="league-panel playoff-series" aria-labelledby={heading}>
+    <article
+      className="league-panel playoff-series"
+      aria-labelledby={heading}
+      style={{ '--series-row': row, '--series-span': span } as CSSProperties}
+    >
       <header className="playoff-series-heading">
         <h4 id={heading}>{copy.seriesName[series.round](Number(series.id.split('-').at(-1)))}</h4>
         <p>{copy.bestOf(series.bestOf)}</p>

@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '#server/app';
 import { initializeLeague, provisionStandaloneLeague } from '#server/league/repository';
-import { openLeagueDatabase } from '#server/storage/database';
+import { inTransaction, openLeagueDatabase } from '#server/storage/database';
+import { saveCandidates } from '#server/records/store';
 
 async function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-statistics-'));
@@ -64,6 +65,84 @@ async function fixture() {
     },
   };
 }
+
+test('records switch tiers and hide single-count most records', async ({ page }) => {
+  const world = await fixture();
+  try {
+    const game = world.db
+      .prepare(
+        `SELECT g.id, a.name AS away, h.name AS home FROM scheduled_games g
+         JOIN teams a ON a.id=g.away_team_id JOIN teams h ON h.id=g.home_team_id LIMIT 1`,
+      )
+      .get()!;
+    inTransaction(world.db, () =>
+      saveCandidates(world.db, [
+        {
+          tier: 'sun',
+          phase: 'regular',
+          kind: 'hittingStreak',
+          key: 'sun',
+          type: 'player',
+          subject: 'stats-person-0',
+          league: 'continental',
+          value: 3,
+        },
+        {
+          tier: 'sun',
+          phase: 'regular',
+          kind: 'hits',
+          key: 'one',
+          type: 'player',
+          subject: 'stats-person-0',
+          league: 'continental',
+          value: 1,
+        },
+        {
+          tier: 'sun',
+          phase: 'regular',
+          kind: 'gameRuns',
+          key: 'game',
+          type: 'game',
+          subject: String(game.id),
+          league: 'continental',
+          value: 12,
+        },
+        {
+          tier: 'earth',
+          phase: 'regular',
+          kind: 'teamWins',
+          key: 'earth',
+          type: 'team',
+          subject: world.teams[0],
+          league: 'continental',
+          value: 12,
+        },
+      ]),
+    );
+    await page.goto(`${world.url}/worlds/default/stats?view=records`);
+    await expect(page.getByRole('heading', { name: 'Player career records' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Game records' })).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Player career records' }).getByRole('columnheader', {
+        name: 'Record holder',
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: `${String(game.away)} @ ${String(game.home)}` }),
+    ).toHaveAttribute('href', new RegExp(`/games/${String(game.id)}$`));
+    await expect(page.getByRole('link', { name: 'Statistics Player 00' })).toHaveAttribute(
+      'href',
+      /player\/stats-person-0/,
+    );
+    await expect(page.getByRole('row', { name: /Most hits/ })).toHaveCount(0);
+    await page.getByLabel('League tier').selectOption('earth');
+    await expect(page.getByRole('row', { name: /Most wins/ })).toContainText('12');
+    await page.getByLabel('Competition').selectOption('postseason');
+    await expect(page.getByText('No records are available for this selection.')).toBeVisible();
+  } finally {
+    await world.close();
+  }
+});
 
 test('world statistics keep independent player columns, URL filters, qualification and bounded pages', async ({
   page,
@@ -353,9 +432,9 @@ test('stats use the standard page width and keep player/team names pinned during
     const standard = (await page.locator('main').boundingBox())!;
     await page.goto(`${world.url}/stats`);
     await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(25);
-    const pagination = page.locator('.stats-pagination');
-    const pageControls = page.locator('.stats-pagination-controls');
-    const pageSize = page.locator('.stats-page-size');
+    const pagination = page.locator('.ui-pagination');
+    const pageControls = page.locator('.ui-pagination-controls');
+    const pageSize = page.locator('.ui-pagination-trailing');
     const paginationBox = (await pagination.boundingBox())!;
     const controlsBox = (await pageControls.boundingBox())!;
     const pageSizeBox = (await pageSize.boundingBox())!;

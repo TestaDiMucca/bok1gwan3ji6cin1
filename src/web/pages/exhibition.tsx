@@ -29,6 +29,8 @@ import { Notify } from '#components/ui/notify';
 import { useExhibitionSetup } from '#hooks/use-exhibition-setup';
 import { useEditorSession } from '#components/management/session';
 import { GameModifierBadge } from '#components/exhibition/modifier-badges';
+import { LeagueGamePreview } from '#components/exhibition/league-game-preview';
+import type { ExhibitionPreview } from '#models/exhibition-setup';
 
 export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
   const {
@@ -36,6 +38,7 @@ export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
     adminModifiers,
     phase,
     seasonNumber,
+    gamePreview,
     animation,
     pitchInterval,
     fieldReady,
@@ -63,10 +66,12 @@ export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
         phase={phase}
         season={seasonNumber}
         exhibition={exhibition}
+        preview={gamePreview?.projected}
         adminModifiers={admin ? adminModifiers : undefined}
       />
       {connectionError && <ConnectionOverlay />}
-      {!exhibition && !connectionError && (
+      {!exhibition && gamePreview && <LeagueGamePreview preview={gamePreview} />}
+      {!exhibition && !gamePreview && !connectionError && (
         <GamePlaceholder saved={Boolean(game)} missing={missing} scheduled={scheduled} />
       )}
 
@@ -253,15 +258,17 @@ function GameHeading({
   phase,
   season,
   exhibition,
+  preview,
   adminModifiers,
 }: {
   game?: SavedGameRoute;
   phase?: GamePhase;
   season?: number;
   exhibition: ExhibitionSnapshot | null;
+  preview?: ExhibitionPreview;
   adminModifiers?: import('#models/game-modifiers').AdminGameModifiers;
 }) {
-  const title = game ? savedGameTitle(game, exhibition) : copy.title;
+  const title = game ? savedGameTitle(game, exhibition, preview) : copy.title;
   const links = game ? gameBreadcrumb(game, phase, season) : null;
 
   useEffect(() => {
@@ -283,10 +290,15 @@ function GameHeading({
   );
 }
 
-function savedGameTitle(game: SavedGameRoute, exhibition: ExhibitionSnapshot | null) {
+function savedGameTitle(
+  game: SavedGameRoute,
+  exhibition: ExhibitionSnapshot | null,
+  preview?: ExhibitionPreview,
+) {
   if (game.source === 'scenario')
     return copy.scenarioNames[game.id as keyof typeof copy.scenarioNames] ?? copy.playScenarios;
   if (exhibition) return leagueCopy.matchup(exhibition.away.name, exhibition.home.name);
+  if (preview) return leagueCopy.matchup(preview.away.name, preview.home.name);
   return game.source === 'tournament' ? playoffCopy.tournamentGame : leagueCopy.game;
 }
 
@@ -398,7 +410,12 @@ export function ExhibitionContent({
     return (
       <>
         <p className="league-status">{leagueCopy.historyExpired}</p>
-        <BoxScore exhibition={exhibition} league={league} worldPlayers={worldPlayers} />
+        <BoxScore
+          exhibition={exhibition}
+          league={league}
+          worldPlayers={worldPlayers}
+          adminModifiers={adminModifiers}
+        />
       </>
     );
   }
@@ -419,7 +436,12 @@ export function ExhibitionContent({
             fieldNotices={fieldNotices}
             onFieldNoticeExpire={onFieldNoticeExpire}
           />
-          <BoxScore exhibition={exhibition} league={league} worldPlayers={worldPlayers} />
+          <BoxScore
+            exhibition={exhibition}
+            league={league}
+            worldPlayers={worldPlayers}
+            adminModifiers={adminModifiers}
+          />
           {exhibition.status === 'playing' ? (
             <RecentPlays exhibition={exhibition} adminModifiers={adminModifiers} />
           ) : (
@@ -492,7 +514,9 @@ function ForfeitedGame({
             : copy.forfeitInning(forfeit.inning, result.away.runs, result.home.runs)}
         </p>
       </section>
-      {forfeit.countsStats && <BoxScore exhibition={exhibition} league={league} />}
+      {forfeit.countsStats && (
+        <BoxScore exhibition={exhibition} league={league} adminModifiers={adminModifiers} />
+      )}
       {forfeit.stage === 'inGame' &&
         (historyAvailable ? (
           <PlayLog exhibition={exhibition} adminModifiers={adminModifiers} />

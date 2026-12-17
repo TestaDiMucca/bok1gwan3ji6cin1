@@ -1,3 +1,4 @@
+import { Headlines } from '#components/news/headlines';
 import { Link } from 'react-router';
 import { leaguePath, playoffSchedulePath } from '#api/league-path';
 import { exhibitionCopy as rulesCopy } from '#copy/en/exhibition';
@@ -52,6 +53,7 @@ export function LeagueHome({ league }: { league: LeagueOverview }) {
       )}
 
       <OverviewSlates league={league} />
+      <Headlines leagueId={league.id} scopeOptions={['league', 'all']} />
 
       <section aria-labelledby="league-divisions-title">
         <h2 className="league-section-title" id="league-divisions-title">

@@ -18,6 +18,7 @@ export type SavedGameUpdate = Omit<ExhibitionUpdate, 'snapshot'> & {
   readonly snapshot: ExhibitionUpdate['snapshot'] | null;
   readonly phase?: GamePhase;
   readonly seasonNumber?: number;
+  readonly preview?: import('#models/league/game-preview').LeagueGamePreview;
 };
 
 async function requestExhibition(path: string, init?: RequestInit): Promise<ExhibitionUpdate> {

@@ -104,11 +104,13 @@ export function ScoutingReport({
   grade,
   report,
   hasLeague = true,
+  showPerformance = true,
 }: {
   traits?: PlayerTraits;
   grade?: PlayerCareerStats['scoutingGrade'];
   report?: PlayerCareerStats['scouting'];
   hasLeague?: boolean;
+  showPerformance?: boolean;
 }) {
   return (
     <section className="league-panel" aria-labelledby="scouting-report-heading">
@@ -123,7 +125,7 @@ export function ScoutingReport({
           }))}
           label={copy.scoutingScale}
         />
-        <ScoutingPerformance report={report} hasLeague={hasLeague} />
+        {showPerformance && <ScoutingPerformance report={report} hasLeague={hasLeague} />}
       </div>
     </section>
   );

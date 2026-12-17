@@ -6,6 +6,7 @@ import {
 } from '#copy/en/baseball/baseball';
 import { exhibitionCopy as copy } from '#copy/en/exhibition';
 import { gamePlayers } from '#helpers/game-players';
+import { playerDisplayName } from '#helpers/player-display-name';
 import type { ExhibitionSnapshot } from '#models/exhibition';
 import type {
   GameInjury,
@@ -30,7 +31,10 @@ interface PlayLogProps {
 
 export function PlayLog({ exhibition: { away, home, result }, adminModifiers }: PlayLogProps) {
   const names = new Map(
-    [...gamePlayers(away), ...gamePlayers(home)].map(({ id, name }) => [id, name]),
+    [...gamePlayers(away), ...gamePlayers(home)].map((player) => [
+      player.id,
+      playerDisplayName(player),
+    ]),
   );
   const byInning = new Map<number, LogEntry[]>();
   for (const play of orderedLog(result)) {

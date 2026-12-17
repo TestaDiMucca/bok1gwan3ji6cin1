@@ -1,6 +1,4 @@
 import { EditorSection } from './editors/editor-section.tsx';
-import { PublicationActions } from '#components/management/publication/actions';
-import { publicationCopy } from '#copy/en/season-publication';
 import { EditorDrillIn, useEditorNavigation } from './editors/editor-dialog.tsx';
 import { AccordionGroup, AccordionSection } from '#components/ui/accordion';
 import { editorCopy } from '#copy/en/editors';
@@ -21,6 +19,7 @@ import {
 
 type SeasonFormData = {
   league: ManagedLeague;
+  pairingIssue?: string | null;
   draft: { revision: number; draft: SeasonDraft };
   clubs: ManagedTeam[];
   cities: WorldCity[];
@@ -30,9 +29,7 @@ type SeasonDraftProps = {
   data: SeasonFormData;
   changed: (dirty: boolean) => void;
   refresh: () => void;
-  onPublished: (season: number) => void;
   locked: boolean;
-  publishingBlocked: boolean;
   createClub?: ReactNode;
 };
 
@@ -42,15 +39,7 @@ export function SeasonDraftForm(props: SeasonDraftProps) {
   );
 }
 
-function SeasonDraftEditor({
-  data,
-  changed,
-  refresh,
-  onPublished,
-  locked,
-  publishingBlocked,
-  createClub,
-}: SeasonDraftProps) {
+function SeasonDraftEditor({ data, changed, refresh, locked, createClub }: SeasonDraftProps) {
   const { league, draft, clubs, cities } = data;
   const [dirty, setDirty] = useState(false);
   const [rules, setRules] = useState(draft.draft.rules);
@@ -106,6 +95,11 @@ function SeasonDraftEditor({
             <AccordionSection title={editorCopy.calendarRules}>
               <CalendarFields
                 draft={draft.draft}
+                pairingIssue={data.pairingIssue}
+                onChange={() => {
+                  setDirty(true);
+                  changed(true);
+                }}
                 partners={leagues.data?.filter(({ id, archived }) => id !== league.id && !archived)}
                 partnerError={leagues.error}
                 retryPartners={leagues.refresh}
@@ -171,27 +165,21 @@ function SeasonDraftEditor({
           />
         </DraftEditorForm>
       </EditorSection>
-      <section className="league-panel management-panel">
-        <h2>{publicationCopy.scheduling}</h2>
-        <PublicationActions
-          leagueId={league.id}
-          revision={draft.revision}
-          disabled={busy || dirty || publishingBlocked || league.archived}
-          refresh={refresh}
-          onPublished={onPublished}
-        />
-      </section>
     </>
   );
 }
 
 function CalendarFields({
   draft,
+  pairingIssue,
+  onChange,
   partners,
   partnerError,
   retryPartners,
 }: {
   draft: SeasonDraft;
+  pairingIssue?: string | null;
+  onChange: () => void;
   partners?: readonly ManagedLeague[];
   partnerError?: string;
   retryPartners: () => void;
@@ -288,6 +276,18 @@ function CalendarFields({
           ))}
         </select>
       </label>
+      {pairingIssue && partner && partner === draft.partner && (
+        <button
+          type="button"
+          title={pairingIssue}
+          onClick={() => {
+            setPartner('');
+            onChange();
+          }}
+        >
+          {copy.useStandalone}
+        </button>
+      )}
       {partnerError && (
         <div className="management-wide">
           <ReadStatus error={partnerError} retry={retryPartners} />

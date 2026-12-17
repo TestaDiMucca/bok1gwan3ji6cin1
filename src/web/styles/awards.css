@@ -1,0 +1,54 @@
+.award-inline {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: 0.25rem;
+  color: var(--accent-foreground);
+  vertical-align: middle;
+}
+
+.award-groups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.award-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.55rem;
+  border: 1px solid var(--border, #c7cdbd);
+  border-radius: 0.4rem;
+  background: var(--surface, transparent);
+  color: inherit;
+}
+
+.award-count {
+  font-size: 0.75rem;
+  font-weight: 700;
+  border-radius: 1rem;
+  padding: 0.1rem 0.35rem;
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.award-preview {
+  max-height: min(65vh, 24rem);
+  overflow: auto;
+}
+
+.award-preview ul,
+.award-list ul {
+  margin: 0.2rem 0 0.5rem;
+  padding-inline-start: 1.2rem;
+}
+
+.award-list {
+  margin-block: 0.4rem;
+  font-size: 0.9rem;
+}
+
+.team-award-history {
+  margin-block-start: var(--space-md);
+}

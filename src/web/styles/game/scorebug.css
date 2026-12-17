@@ -111,7 +111,7 @@
   padding: 0.65rem 0.9rem;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--scorebug-text);
+  background: var(--card);
 }
 
 .live-matchup div {

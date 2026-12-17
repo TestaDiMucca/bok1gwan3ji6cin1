@@ -1,5 +1,111 @@
 import { expect, test } from '@playwright/test';
 
+test('team performance and transactions are available from the team tabs', async ({ page }) => {
+  await page.goto('/teams/north-1?league=continental');
+  await page.getByRole('tab', { name: 'Performance' }).click();
+  await expect(page.getByRole('heading', { name: 'Current season' })).toBeVisible();
+  const history = page.getByRole('table', { name: 'Season performance' });
+  await expect(history.getByRole('columnheader')).toHaveText([
+    'Season',
+    'W–L',
+    'PCT',
+    'L10',
+    'STRK',
+    'RDIFF',
+    'HR',
+    'AVG',
+    'OPS',
+    'ERA',
+    'WHIP',
+  ]);
+  await expect(page.getByRole('heading', { name: 'Farm performance' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Transactions' }).click();
+  const previous = page.getByRole('button', { name: 'Previous page' });
+  await expect(previous).toBeDisabled();
+  await expect(previous).toHaveCSS('cursor', 'not-allowed');
+  const entry = page.locator('.transaction-entry').first();
+  await expect(entry).toBeVisible();
+  await expect(entry).toContainText('credits');
+  await expect(entry.locator('time')).not.toContainText('1969');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(entry).toBeVisible();
+  await page.route('**/teams/north-1/transactions*', (route) =>
+    route.fulfill({ json: { entries: [], nextCursor: null } }),
+  );
+  await page.reload();
+  await page.getByRole('tab', { name: 'Transactions' }).click();
+  const next = page.getByRole('button', { name: 'Next page' });
+  await expect(next).toBeDisabled();
+  await expect(next).toHaveCSS('cursor', 'not-allowed');
+});
+
+test('performance leaders and streaks use roster player identities', async ({ page }) => {
+  await page.route('**/teams/north-1/performance', async (route) => {
+    const response = await route.fetch();
+    const performance = await response.json();
+    const batter = { id: 'north-1-b1', name: 'Test Batter' };
+    const pitcher = { id: 'north-1-p1', name: 'Test Pitcher' };
+    await route.fulfill({
+      response,
+      json: {
+        ...performance,
+        statsReady: true,
+        hittingReady: true,
+        extraStreaksReady: true,
+        leaders: [{ metric: 'homeRuns', value: 4, players: [batter] }],
+        hittingStreaks: [{ ...batter, games: 3 }],
+        reachingStreaks: [{ ...batter, games: 5 }],
+        scorelessStreaks: [{ ...pitcher, outs: 13 }],
+        qualityStartStreaks: [{ ...pitcher, starts: 3 }],
+      },
+    });
+  });
+  await page.goto('/teams/north-1?league=continental');
+  await page.getByRole('tab', { name: 'Performance' }).click();
+  for (const title of [
+    'Qualified team leaders',
+    'Current hitting streaks',
+    'Reaching-base streaks',
+    'Scoreless pitching streaks',
+    'Quality start streaks',
+  ]) {
+    const section = page
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+    await expect(section.locator('.roster-portrait .player-portrait')).toBeVisible();
+    await expect(section.locator('.league-roster-stats')).toBeVisible();
+    await expect(section.getByRole('link')).toHaveAttribute('href', /^\/player\/north-1-/);
+  }
+  await expect(page.getByText('5 games')).toBeVisible();
+  await expect(page.getByText('3 starts')).toBeVisible();
+  await expect(page.getByText('4.1 IP')).toBeVisible();
+  const hitting = page.getByRole('table', { name: 'Current hitting streaks' });
+  const reaching = page.getByRole('table', { name: 'Reaching-base streaks' });
+  const hittingBox = await hitting.boundingBox();
+  const reachingBox = await reaching.boundingBox();
+  expect(reachingBox!.x).toBeGreaterThan(hittingBox!.x + hittingBox!.width);
+  const headerColor = await page
+    .getByRole('table', { name: 'Season performance' })
+    .getByRole('columnheader')
+    .first()
+    .evaluate((element) => getComputedStyle(element).backgroundColor);
+  await expect(hitting.getByRole('columnheader').first()).toHaveCSS(
+    'background-color',
+    headerColor,
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  const narrowHitting = await hitting.boundingBox();
+  const narrowReaching = await reaching.boundingBox();
+  expect(narrowReaching!.y).toBeGreaterThan(narrowHitting!.y + narrowHitting!.height);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole('tab', { name: 'Roster' }).click();
+  const rosterHeader = page
+    .getByRole('table', { name: 'Primary lineup' })
+    .getByRole('columnheader')
+    .first();
+  await expect(rosterHeader).toHaveCSS('background-color', headerColor);
+});
+
 test('teams are grouped by league and division, with identity and season details', async ({
   page,
 }) => {

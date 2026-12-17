@@ -33,6 +33,7 @@ export function useExhibition(game?: SavedGameRoute) {
   const [adminModifiers, setAdminModifiers] = useState<AdminGameModifiers>();
   const [phase, setPhase] = useState<GamePhase>();
   const [seasonNumber, setSeasonNumber] = useState<number>();
+  const [gamePreview, setGamePreview] = useState<SavedGameUpdate['preview']>();
   const [fieldResumeInMs, setFieldResume] = useState<number>();
   const [pitchInterval, setPitchInterval] = useState<PitchIntervalSignal | null>(null);
   const [fieldNotices, setFieldNotices] = useState<ToastNotice[]>([]);
@@ -49,6 +50,19 @@ export function useExhibition(game?: SavedGameRoute) {
     (exhibition?.status === 'final' && !exhibition.lifecycle) || exhibition?.status === 'failed';
   const cursor = useRef<number | undefined>(undefined);
   const reconnecting = useRef(false);
+  const routeKey = `${source ?? ''}/${leagueId ?? ''}/${id ?? ''}`;
+  const previousRoute = useRef(routeKey);
+
+  useEffect(() => {
+    if (previousRoute.current === routeKey) return;
+    previousRoute.current = routeKey;
+    cursor.current = undefined;
+    setExhibition(null);
+    setGamePreview(undefined);
+    setScheduled(false);
+    setMissing(false);
+    setConnectionError(false);
+  }, [routeKey]);
 
   const showFieldNotice = useCallback((notice: ToastNotice) => {
     setFieldNotices((current) =>
@@ -74,6 +88,7 @@ export function useExhibition(game?: SavedGameRoute) {
       phase,
       seasonNumber,
       adminModifiers,
+      preview,
     }: SavedGameUpdate) => {
       const previousCursor = cursor.current;
       const interval = pitchIntervalForUpdate(previousCursor, nextCursor, snapshot, resumeInMs);
@@ -113,6 +128,7 @@ export function useExhibition(game?: SavedGameRoute) {
       setFieldInactiveDelayMs(delayMs ?? 2_000);
       setPhase(phase);
       setSeasonNumber(seasonNumber);
+      if (preview) setGamePreview(preview);
       setHistoryAvailable(retained ?? true);
       setScheduled(snapshot === null);
       setConnectionError(false);
@@ -195,6 +211,7 @@ export function useExhibition(game?: SavedGameRoute) {
     adminModifiers,
     phase,
     seasonNumber,
+    gamePreview,
     pitchInterval,
     animation,
     fieldInactiveDelayMs,

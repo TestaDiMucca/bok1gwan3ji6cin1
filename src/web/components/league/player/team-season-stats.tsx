@@ -1,17 +1,14 @@
 import { Link } from 'react-router';
-import { IdentityMark } from '#components/portraits/appearance';
+import { TeamMark } from '#components/league/team-mark';
 import { teamPath } from '#api/league-path';
 import { leagueCopy as copy } from '#copy/en/league';
 import { useLeagueId } from '#hooks/use-league-scope';
-import {
-  battingAverage,
-  earnedRunAverage,
-  onBasePlusSlugging,
-  whip,
-} from '#helpers/statistics/stat-rates';
-import type { PlayerSeasonStats, TeamSeasonForm } from '#models/league/league-stats';
+import { teamPerformanceStats } from '#helpers/statistics/team-performance-stats';
+import { TeamStatCells, teamStatColumns } from '../teams/team-stat-cells.tsx';
+import type { TeamSeasonForm } from '#models/league/league-stats';
+import type { TeamSeasonTotals } from '#models/league/team-performance';
 import type { LeagueDivision } from '#models/league/league';
-import { rate, RunDifferentialCell, StatTable } from './league-stats.tsx';
+import { StatTable } from './league-stats.tsx';
 
 export function TeamSeasonStats({
   divisions,
@@ -19,12 +16,10 @@ export function TeamSeasonStats({
   formByTeam,
 }: {
   divisions: readonly LeagueDivision[];
-  totals: readonly PlayerSeasonStats[];
+  totals: readonly TeamSeasonTotals[];
   formByTeam: ReadonlyMap<string, TeamSeasonForm>;
 }) {
-  const aggregates = new Map(
-    totals.map(({ id, batting, pitching }) => [id, { batting, pitching }]),
-  );
+  const aggregates = new Map(totals.map((line) => [line.teamId, line]));
   const rankedTeams = divisions
     .flatMap(({ teams }) => teams)
     .map((team) => {
@@ -40,22 +35,7 @@ export function TeamSeasonStats({
   return (
     <section className="league-panel">
       <h3>{copy.teamStats}</h3>
-      <StatTable
-        label={copy.teamStats}
-        name={copy.team}
-        columns={[
-          'record',
-          'percentage',
-          'lastTen',
-          'streak',
-          'runDifferential',
-          'homeRuns',
-          'average',
-          'ops',
-          'era',
-          'whip',
-        ]}
-      >
+      <StatTable label={copy.teamStats} name={copy.team} columns={teamStatColumns}>
         {rankedTeams.map((entry) => (
           <TeamStatsRow key={entry.team.id} {...entry} lines={aggregates.get(entry.team.id)} />
         ))}
@@ -70,40 +50,22 @@ type RankedTeam = {
   winPercentage: number | null;
 };
 
-function TeamStatsRow({
-  team,
-  form,
-  winPercentage,
-  lines,
-}: RankedTeam & { lines?: Pick<PlayerSeasonStats, 'batting' | 'pitching'> }) {
+function TeamStatsRow({ team, form, lines }: RankedTeam & { lines?: TeamSeasonTotals }) {
   const leagueId = useLeagueId();
-  const { batting, pitching } = lines ?? {};
-  const counts = batting ?? { atBats: 0, hits: 0, homeRuns: 0 };
-  const ops = batting ? onBasePlusSlugging(batting, batting.totalBases) : null;
-  const era = pitching ? earnedRunAverage(pitching) : null;
-  const pitchingWhip = pitching ? whip(pitching) : null;
+  const stats = teamPerformanceStats(lines?.batting, lines?.pitching);
   return (
     <tr>
       <th scope="row">
         <Link
           to={teamPath(team, leagueId)}
           title={team.name}
-          className={team.logoId ? 'schedule-club-mark' : undefined}
+          className="schedule-club-mark"
         >
-          {team.logoId && <IdentityMark kind="club" identity={team} />}
+          <TeamMark team={team} />
           {team.abbreviation}
         </Link>
       </th>
-      <td>{copy.recordLabel(form?.wins ?? 0, form?.losses ?? 0)}</td>
-      <td>{winPercentage === null ? '–' : rate(winPercentage)}</td>
-      <td>{form ? copy.recordLabel(form.lastTen.wins, form.lastTen.losses) : '–'}</td>
-      <td>{form ? copy.streakLabel(form.streak.winning, form.streak.games) : '–'}</td>
-      <RunDifferentialCell value={form?.runDifferential} />
-      <td>{counts.homeRuns}</td>
-      <td>{rate(battingAverage(counts))}</td>
-      <td>{rate(ops)}</td>
-      <td>{era?.toFixed(2) ?? '–'}</td>
-      <td>{pitchingWhip?.toFixed(2) ?? '–'}</td>
+      <TeamStatCells form={form} stats={stats} />
     </tr>
   );
 }

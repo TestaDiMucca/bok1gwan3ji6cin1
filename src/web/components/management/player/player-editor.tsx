@@ -10,7 +10,7 @@ import {
 } from '#components/management/artwork/player-portrait-editor';
 import type { PlayerArtwork } from '#models/artwork';
 import { TooltipScope } from '#components/ui/menu-controls';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { FormPanel, ReadStatus, SaveStatus } from '#components/management/forms';
 import type { PlayerTraits } from '#models/player-profile';
@@ -30,6 +30,66 @@ export interface PlayerEditorData {
   cities: WorldCity[];
   team?: ManagedTeam;
   portraitCaps?: boolean;
+}
+export function PlayerGeneral({
+  path,
+  player,
+  team,
+  refresh,
+  abilitiesOnly = false,
+}: {
+  path: string;
+  player: ManagedPlayer;
+  team?: ManagedTeam;
+  refresh: () => void;
+  abilitiesOnly?: boolean;
+}) {
+  const form = useManagementWrite();
+  const navigate = useNavigate();
+  async function run(action: 'reroll' | 'reroll-abilities' | 'retire') {
+    if (action === 'reroll' && !window.confirm(copy.confirmReroll)) return;
+    if (action === 'reroll-abilities' && !window.confirm(copy.confirmRerollAbilities)) return;
+    if (action === 'retire' && !window.confirm(copy.confirmRemove)) return;
+    const result = await form.write<{ retirementPending: boolean }>(`${path}/${action}`, 'POST', {
+      revision: action === 'retire' && team ? team.revision : player.revision,
+    });
+    if (result.ok) {
+      if (action === 'retire' && !result.result?.retirementPending && team)
+        void navigate(`/manage/players/${player.id}`);
+      refresh();
+    }
+  }
+  if (abilitiesOnly)
+    return (
+      <>
+        <button
+          type="button"
+          disabled={form.pending || player.retired}
+          onClick={() => void run('reroll-abilities')}
+        >
+          {copy.rerollAbilities}
+        </button>
+        <SaveStatus {...form} />
+      </>
+    );
+  return (
+    <section className="league-panel management-panel">
+      <h2>{copy.general}</h2>
+      {player.retired && <p>{copy.retired}</p>}
+      {player.retirementPending && <p>{copy.retirementScheduled}</p>}
+      <div className="management-actions">
+        <button type="button" disabled={form.pending} onClick={() => void run('reroll')}>
+          {copy.reroll}
+        </button>
+        {!player.retired && !player.retirementPending && (
+          <button type="button" disabled={form.pending} onClick={() => void run('retire')}>
+            {copy.retire}
+          </button>
+        )}
+        <SaveStatus {...form} />
+      </div>
+    </section>
+  );
 }
 export function PlayerEditorScreen({ path, onSaved }: { path: string; onSaved?: () => void }) {
   const read = useManagementRead<PlayerEditorData>(path, true);
@@ -55,6 +115,7 @@ export function PlayerForm({
   portraitCaps,
   refresh,
   onStageSave,
+  section = 'all',
 }: {
   team?: ManagedTeam;
   portraitCaps?: boolean;
@@ -63,11 +124,11 @@ export function PlayerForm({
   cities: WorldCity[];
   refresh: () => void;
   onStageSave?: (profile: Record<string, unknown>) => void;
+  section?: 'all' | 'identity' | 'skills';
 }) {
   const form = useManagementWrite();
   const changes = useFormChanges();
   const editor = useEditorNavigation();
-  const navigate = useNavigate();
   const [quirksEdited, setQuirksEdited] = useState(false);
   const [quirks, setQuirks] = useState((player.profile.quirks as PlayerQuirk[] | undefined) ?? []);
   const [pitches, setPitches] = useState(
@@ -83,7 +144,28 @@ export function PlayerForm({
   });
   const pitching = player.role === 'pitcher';
   async function submit(fields: FormData) {
-    const input = profileFromForm(fields, player.profile.traits as PlayerTraits | undefined);
+    const parsed = profileFromForm(fields, player.profile.traits as PlayerTraits | undefined);
+    const input =
+      section === 'all'
+        ? parsed
+        : section === 'skills'
+          ? {
+              ...player.profile,
+              ...Object.fromEntries(Object.keys(groups).map((key) => [key, parsed[key]])),
+            }
+          : {
+              ...player.profile,
+              ...Object.fromEntries(
+                Object.entries(parsed).filter(
+                  ([key]) =>
+                    !Object.hasOwn(groups, key) &&
+                    key !== 'secondaryPositions' &&
+                    key !== 'interests',
+                ),
+              ),
+              secondaryPositions: parsed.secondaryPositions,
+              interests: parsed.interests,
+            };
     delete input.quirkKeys;
     if (onStageSave) {
       onStageSave({
@@ -114,35 +196,10 @@ export function PlayerForm({
       editor?.saved();
     }
   }
-  async function reroll() {
-    const result = await form.write(`${path}/reroll`, 'POST', { revision: player.revision });
-    if (result.ok) refresh();
-  }
-  async function rerollAbilities() {
-    const result = await form.write(`${path}/reroll-abilities`, 'POST', {
-      revision: player.revision,
-    });
-    if (result.ok) refresh();
-  }
-  async function retire() {
-    if (!team || !window.confirm(copy.confirmRemove)) return;
-    const result = await form.write(`${path}/replace`, 'POST', {
-      revision: team.revision,
-      generate: false,
-    });
-    if (result.ok) void navigate(`/manage/teams/${team.id}`);
-  }
-
   if (player.retired)
     return (
       <>
         <p>{copy.retired}</p>
-        <button type="button" disabled={form.pending} onClick={() => void reroll()}>
-          {copy.reroll}
-        </button>
-        <button type="button" disabled={form.pending} onClick={() => void rerollAbilities()}>
-          {copy.rerollAbilities}
-        </button>
         <SaveStatus {...form} />
       </>
     );
@@ -156,122 +213,72 @@ export function PlayerForm({
         status={<SaveStatus {...form} />}
         change={() => changes.mark('profile', true)}
       >
-        <AccordionGroup defaultOpen={[editorCopy.identity]}>
-          <AccordionSection title={editorCopy.identity}>
-            <IdentityFields
-              player={player}
-              cities={cities}
-              changed={() => changes.mark('profile', true)}
-              build={(key, value) => setBuild((current) => ({ ...current, [key]: value }))}
-            />
-          </AccordionSection>
-          <AccordionSection title={editorCopy.artwork}>
-            <PlayerPortraitEditor
-              artwork={artwork}
-              identity={team ?? { portraitCaps }}
-              {...build}
-              busy={setUploading}
-              change={(next) => {
-                setArtwork(next);
-                changes.mark('profile', true);
-              }}
-            />
-          </AccordionSection>
-          <AccordionSection title={editorCopy.ratings}>
-            <TooltipScope>
-              {Object.entries(groups).map(([group, fields]) => (
-                <RatingFields
-                  key={group}
-                  group={group as keyof typeof groups}
-                  fields={fields}
-                  values={player.profile[group] as Record<string, number> | undefined}
-                />
-              ))}
-            </TooltipScope>
-          </AccordionSection>
-          <AccordionSection title={editorCopy.options}>
-            <QuirkEditor
-              role={player.role}
-              twoWay={Boolean(player.profile.twoWay)}
-              quirks={quirks}
-              change={(next) => {
-                setQuirks(next);
-                setQuirksEdited(true);
-                changes.mark('profile', true);
-              }}
-            />
-            {pitching && (
-              <PitchEditor
-                pitches={pitches}
-                setPitches={(next) => {
-                  setPitches(next);
+        <AccordionGroup
+          defaultOpen={[section === 'skills' ? editorCopy.ratings : editorCopy.identity]}
+        >
+          {section !== 'skills' && (
+            <AccordionSection title={editorCopy.identity}>
+              <IdentityFields
+                player={player}
+                cities={cities}
+                changed={() => changes.mark('profile', true)}
+                build={(key, value) => setBuild((current) => ({ ...current, [key]: value }))}
+              />
+            </AccordionSection>
+          )}
+          {section !== 'skills' && (
+            <AccordionSection title={editorCopy.artwork}>
+              <PlayerPortraitEditor
+                artwork={artwork}
+                identity={team ?? { portraitCaps }}
+                {...build}
+                busy={setUploading}
+                change={(next) => {
+                  setArtwork(next);
                   changes.mark('profile', true);
                 }}
               />
-            )}
-          </AccordionSection>
+            </AccordionSection>
+          )}
+          {section !== 'identity' && (
+            <Fragment>
+              <TooltipScope>
+                {Object.entries(groups).map(([group, fields]) => (
+                  <RatingFields
+                    key={group}
+                    group={group as keyof typeof groups}
+                    fields={fields}
+                    values={player.profile[group] as Record<string, number> | undefined}
+                  />
+                ))}
+              </TooltipScope>
+            </Fragment>
+          )}
+          {section !== 'identity' && (
+            <AccordionSection title={editorCopy.options}>
+              <QuirkEditor
+                role={player.role}
+                twoWay={Boolean(player.profile.twoWay)}
+                quirks={quirks}
+                change={(next) => {
+                  setQuirks(next);
+                  setQuirksEdited(true);
+                  changes.mark('profile', true);
+                }}
+              />
+              {pitching && (
+                <PitchEditor
+                  pitches={pitches}
+                  setPitches={(next) => {
+                    setPitches(next);
+                    changes.mark('profile', true);
+                  }}
+                />
+              )}
+            </AccordionSection>
+          )}
         </AccordionGroup>
-        {!onStageSave && (
-          <PlayerActions
-            player={player}
-            team={team}
-            blocked={changes.blocked}
-            pending={form.pending}
-            uploading={uploading}
-            reroll={reroll}
-            rerollAbilities={rerollAbilities}
-            retire={retire}
-          />
-        )}
       </FormPanel>
     </>
-  );
-}
-
-function PlayerActions({
-  player,
-  team,
-  blocked,
-  pending,
-  uploading,
-  reroll,
-  rerollAbilities,
-  retire,
-}: {
-  player: ManagedPlayer;
-  team?: ManagedTeam;
-  blocked: boolean;
-  pending: boolean;
-  uploading: boolean;
-  reroll: () => Promise<void>;
-  rerollAbilities: () => Promise<void>;
-  retire: () => Promise<void>;
-}) {
-  return (
-    <div className="management-wide management-inline">
-      <button
-        type="button"
-        disabled={blocked || pending || uploading}
-        onClick={() => void reroll()}
-      >
-        {copy.reroll}
-      </button>
-      <button
-        type="button"
-        disabled={blocked || pending || uploading}
-        onClick={() => void rerollAbilities()}
-      >
-        {copy.rerollAbilities}
-      </button>
-      {team && (
-        <button
-          type="button"
-          disabled={blocked || pending || player.slot <= (player.role === 'pitcher' ? 5 : 9)}
-          onClick={() => void retire()}
-        >
-          {copy.retire}
-        </button>
-      )}
-    </div>
   );
 }

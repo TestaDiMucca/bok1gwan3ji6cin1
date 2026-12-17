@@ -1,6 +1,12 @@
 import { Link, useSearchParams } from 'react-router';
+import { playerDisplayName } from '#helpers/player-display-name';
+import { PlayerAwardBadge } from '#components/league/award-history';
 import { playoffSchedulePath, teamPath } from '#api/league-path';
-import { IdentityMark } from '#components/portraits/appearance';
+import { TeamMark } from '#components/league/team-mark';
+import {
+  TeamModifierBadges,
+  TeamModifierList,
+} from '#components/league/teams/team-modifier-badges';
 import { leagueCopy as copy } from '#copy/en/league';
 import { playoffCopy } from '#copy/en/playoffs';
 import type { ClubStanding, DivisionStandings, TeamSeasonForm } from '#models/league/league-stats';
@@ -104,62 +110,62 @@ export function StandingsTables({
     : divisions;
 
   return (
-    <div className="league-sections">
-      {sections.map(({ id, name, clubs }) => (
-        <section className="league-panel" key={id}>
-          <h3>{name}</h3>
-          <StatTable label={name} name={copy.team} columns={columns}>
-            {clubs.map((standing) => {
-              const {
-                team,
-                wins,
-                losses,
-                percentage,
-                gamesBack,
-                runsFor,
-                runsAgainst,
-                playoffSeed,
-              } = standing;
-              const form = formByTeam.get(team.id);
-              return (
-                <tr
-                  key={team.id}
-                  className={
-                    wildCard &&
-                    id === 'wild-card' &&
-                    standing.playoffRace?.seed === divisions.length + 1
-                      ? 'wild-card-cutoff'
-                      : undefined
-                  }
-                >
-                  <th scope="row">
-                    <Link
-                      to={teamPath(team, leagueId)}
-                      className={team.logoId ? 'schedule-club-mark' : undefined}
-                    >
-                      {team.logoId && <IdentityMark kind="club" identity={team} />}
-                      {team.name}
-                    </Link>
-                  </th>
-                  <td>{wins}</td>
-                  <td>{losses}</td>
-                  <td>{percentage === null ? '–' : rate(percentage)}</td>
-                  <td>{gamesBack === 0 ? '–' : gamesBack}</td>
-                  <td>{form ? copy.recordLabel(form.lastTen.wins, form.lastTen.losses) : '–'}</td>
-                  <td>{form ? copy.streakLabel(form.streak.winning, form.streak.games) : '–'}</td>
-                  <RunDifferentialCell value={runsFor - runsAgainst} />
-                  {playoffsSet && (
-                    <td>
-                      <StandingSeed seed={playoffSeed} />
-                    </td>
-                  )}
-                </tr>
-              );
-            })}
-          </StatTable>
-        </section>
-      ))}
-    </div>
+    <TeamModifierList ids={divisions.flatMap(({ clubs }) => clubs.map(({ team }) => team.id))}>
+      <div className="league-sections">
+        {sections.map(({ id, name, clubs }) => (
+          <section className="league-panel" key={id}>
+            <h3>{name}</h3>
+            <StatTable label={name} name={copy.team} columns={columns}>
+              {clubs.map((standing) => {
+                const {
+                  team,
+                  wins,
+                  losses,
+                  percentage,
+                  gamesBack,
+                  runsFor,
+                  runsAgainst,
+                  playoffSeed,
+                } = standing;
+                const form = formByTeam.get(team.id);
+                return (
+                  <tr
+                    key={team.id}
+                    className={
+                      wildCard &&
+                      id === 'wild-card' &&
+                      standing.playoffRace?.seed === divisions.length + 1
+                        ? 'wild-card-cutoff'
+                        : undefined
+                    }
+                  >
+                    <th scope="row">
+                      <Link to={teamPath(team, leagueId)} className="schedule-club-mark">
+                        <TeamMark team={team} />
+                        {team.name}
+                        <TeamModifierBadges id={team.id} />
+                      </Link>
+                    </th>
+                    <td>{wins}</td>
+                    <td>{losses}</td>
+                    <td>{percentage === null ? '–' : rate(percentage)}</td>
+                    <td>{gamesBack === 0 ? '–' : gamesBack}</td>
+                    <td>{form ? copy.recordLabel(form.lastTen.wins, form.lastTen.losses) : '–'}</td>
+                    <td>{form ? copy.streakLabel(form.streak.winning, form.streak.games) : '–'}</td>
+                    <RunDifferentialCell value={runsFor - runsAgainst} />
+                    {playoffsSet && (
+                      <td>
+                        <StandingSeed seed={playoffSeed} />
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </StatTable>
+          </section>
+        ))}
+      </div>
+    </TeamModifierList>
   );
 }
 
@@ -178,14 +184,23 @@ function StandingSeed({ seed }: { seed: ClubStanding['playoffSeed'] }) {
   );
 }
 
-export function PlayerLink({ player }: { player: { id: string; name: string } }) {
+export function PlayerLink({
+  player,
+  showNickname = true,
+}: {
+  player: { id: string; name: string; firstName?: string; lastName?: string; nickname?: string };
+  showNickname?: boolean;
+}) {
   const [search] = useSearchParams();
   const season = search.get('season');
   return (
-    <Link
-      to={`/player/${encodeURIComponent(player.id)}${season ? `?season=${encodeURIComponent(season)}` : ''}`}
-    >
-      {player.name}
-    </Link>
+    <>
+      <Link
+        to={`/player/${encodeURIComponent(player.id)}${season ? `?season=${encodeURIComponent(season)}` : ''}`}
+      >
+        {showNickname ? playerDisplayName(player) : player.name}
+      </Link>
+      <PlayerAwardBadge id={player.id} />
+    </>
   );
 }

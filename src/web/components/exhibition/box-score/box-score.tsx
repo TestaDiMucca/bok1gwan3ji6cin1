@@ -1,12 +1,12 @@
 import { IdentityMark, JerseyColorContext } from '#components/portraits/appearance';
-import { useState } from 'react';
 import { Link } from 'react-router';
+import { useUrlTab } from '#hooks/use-url-tab';
 import { SquareArrowRightExit } from 'lucide-react';
 import { teamPath } from '#api/league-path';
 import { TabBlock } from '#components/layout/tab-block';
 import { scoreCopy as copy } from '#copy/en/exhibition';
 import type { ExhibitionSnapshot } from '#models/exhibition';
-import type { BattingSide } from '#models/game-result';
+import type { AdminGameModifiers } from '#models/game-modifiers';
 import { TeamBoxTables } from './game-box-tables.tsx';
 import { LineScore } from '#components/exhibition/line-score';
 import '#styles/game/game-box-score.css';
@@ -15,17 +15,18 @@ interface BoxScoreProps {
   exhibition: Extract<ExhibitionSnapshot, { status: 'playing' | 'final' }>;
   league?: { leagueId?: string };
   worldPlayers?: boolean;
+  adminModifiers?: AdminGameModifiers;
 }
 
 const sides = ['away', 'home'] as const;
 
-export function BoxScore({ exhibition, league, worldPlayers }: BoxScoreProps) {
+export function BoxScore({ exhibition, league, worldPlayers, adminModifiers }: BoxScoreProps) {
   const { position } = exhibition;
   const live = exhibition.status === 'playing';
   const scores = live ? exhibition.boxScore : exhibition.result;
-  const half = `${position.inning}-${position.batting}`;
-  const [manual, setManual] = useState<{ half: string; side: BattingSide } | null>(null);
-  const selected = manual?.half === half ? manual.side : position.batting;
+  const [team] = useUrlTab<string>('team', undefined);
+  const requested = sides.find((side) => exhibition[side].id === team);
+  const selected = requested ?? position.batting;
 
   return (
     <section className="scorecard" aria-labelledby="box-score-title">
@@ -49,8 +50,8 @@ export function BoxScore({ exhibition, league, worldPlayers }: BoxScoreProps) {
       />
       <TabBlock
         label={copy.teamBoxScores}
-        selected={selected}
-        onSelect={(side) => setManual({ half, side })}
+        urlKey="team"
+        selected={exhibition[selected].id}
         trailingControls={
           (league || exhibition[selected].leagueId) && (
             <Link
@@ -63,11 +64,13 @@ export function BoxScore({ exhibition, league, worldPlayers }: BoxScoreProps) {
           )
         }
         tabs={sides.map((id) => ({
-          id,
+          id: exhibition[id].id,
           label: exhibition[id].name,
           content: (
             <JerseyColorContext.Provider value={id === 'away' ? '#e4eeed' : undefined}>
               <TeamBoxTables
+                adminModifiers={adminModifiers}
+                modifierInning={live ? position.inning : 1}
                 team={exhibition[id]}
                 managerContext={
                   league || exhibition[id].leagueId
@@ -75,6 +78,11 @@ export function BoxScore({ exhibition, league, worldPlayers }: BoxScoreProps) {
                     : undefined
                 }
                 score={scores[id]}
+                notesContext={{
+                  side: id,
+                  opponent: exhibition[id === 'away' ? 'home' : 'away'],
+                  result: live ? undefined : exhibition.result,
+                }}
                 season={exhibition.seasonBox}
                 showReserves={live}
                 appearance={live ? undefined : exhibition.playerAppearance}

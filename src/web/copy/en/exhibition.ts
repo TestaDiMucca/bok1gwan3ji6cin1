@@ -39,7 +39,6 @@ export const exhibitionCopy = {
   startError: 'Couldn’t start the exhibition. Try again.',
   setupError: 'Couldn’t load exhibition teams. Try again.',
   previewError: 'Couldn’t load the starting lineups. Try again.',
-  versus: 'vs',
   retry: 'Retry',
   awayTeam: 'Away team',
   homeTeam: 'Home team',
@@ -51,6 +50,7 @@ export const exhibitionCopy = {
     cold: 'Cold form',
     aggressive: 'Aggressive approach',
     awareness: 'Improved awareness',
+    award: 'Award',
   },
   modifierEffects: {
     contactScale: 'contact',
@@ -64,8 +64,8 @@ export const exhibitionCopy = {
     fieldingErrorScale: 'fielding errors',
   },
   gameModifierDetails: (name: string, target: string, effects: string) =>
-    `${name}${target ? ` · ${target}` : ''}${effects ? ` · ${effects}` : ''}`,
-  playModifierDetails: (kind: string, subject: string, magnitude: string, innings: number) =>
+    `${name}${target}${effects ? ` · ${effects}` : ''}`,
+  playModifierDetails: (kind: string, subject: string, magnitude: string, innings: string) =>
     `${kind} · ${subject} · ${magnitude} · ${innings} innings remaining`,
   noModifier: 'None',
   innings: 'Regulation innings',
@@ -216,8 +216,16 @@ export const scoreCopy = {
   opsHelp: 'On-base plus slugging',
   unavailableStat: 'Statistic unavailable',
   decisions: { wins: 'W', losses: 'L', saves: 'SV', holds: 'HLD' },
-  battingNotes: (team: string) => `Batting notes · ${team}`,
-  pitchingNotes: (team: string) => `Pitching notes · ${team}`,
+  battingNotes: 'Batting notes',
+  baserunningNotes: 'Baserunning notes',
+  fieldingNotes: 'Fielding notes',
+  pitchingNotes: 'Pitching notes',
+  baserunningPickoffs: 'PO',
+  fieldingNoteLabels: { outfieldAssists: 'Outfield assists', doublePlays: 'DP', errors: 'E' },
+  fieldingError: (name: string, count: number, kind?: 'fielding' | 'throw') =>
+    `${name} (${count}${kind ? `, ${kind}` : ''})`,
+  outfieldAssistDetail: (name: string, runner: string, base: number) =>
+    `${name} (${runner} at ${['', '1st base', '2nd base', '3rd base', 'home'][base]})`,
   notes: {
     doubles: '2B',
     triples: '3B',

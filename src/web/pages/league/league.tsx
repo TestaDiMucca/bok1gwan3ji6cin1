@@ -1,3 +1,4 @@
+import { TeamModifierBadges } from '#components/league/teams/team-modifier-badges';
 import { ClassBadge } from '#components/league/class-badge';
 import { BreadcrumbPageHeader, PageLayout, PageHeader } from '#components/layout/page';
 import { IdentityMark } from '#components/portraits/appearance';
@@ -14,6 +15,8 @@ import { TeamGames } from '#components/league/league-schedule';
 import { LeagueTeams } from '#components/league/teams/league-teams';
 import { TeamStatsSection } from '#components/league/teams/team-stats-section';
 import { OffseasonActivity } from '#components/league/offseason-activity';
+import { TeamPerformance } from '#components/league/teams/team-performance';
+import { teamPerformanceCopy } from '#copy/en/team-performance';
 import { ReadError } from '#components/league/read-error';
 import { leagueCopy as copy } from '#copy/en/league';
 import { useLeague, useLeagueDirectory, useLeagueTeam } from '#hooks/use-league';
@@ -29,6 +32,9 @@ import { useManagementWrite } from '#hooks/use-management';
 import { managementCopy } from '#copy/en/management';
 import { Notify } from '#components/ui/notify';
 import { TabBlock } from '#components/layout/tab-block';
+import { AwardHistory } from '#components/league/award-history';
+import { Headlines } from '#components/news/headlines';
+import { headlinesCopy } from '#copy/en/headlines';
 
 export type LeagueRoute =
   | { kind: 'overview' }
@@ -269,7 +275,6 @@ export function TeamContent({
   standalone: boolean;
 }) {
   const { result, retry } = useLeagueTeam(teamId);
-  const [selectedTab, setSelectedTab] = useState<'roster' | 'schedule' | 'transactions'>('roster');
   const detail = result.status === 'ready' ? result.value : undefined;
   const name = detail?.team.name;
   const breadcrumbCurrent =
@@ -350,15 +355,29 @@ export function TeamContent({
       {header}
       <TabBlock
         label={copy.teamTabs}
-        selected={selectedTab}
-        onSelect={setSelectedTab}
+        selected="roster"
         tabs={[
           { id: 'roster', label: copy.roster, content: roster },
           { id: 'schedule', label: copy.schedule, content: schedule },
           {
+            id: 'performance',
+            label: teamPerformanceCopy.tab,
+            content: (
+              <>
+                <TeamPerformance teamId={teamId} identity={detail.team} />
+                <AwardHistory type="team" id={teamId} />
+              </>
+            ),
+          },
+          {
             id: 'transactions',
             label: copy.transactionFeed,
             content: <OffseasonActivity teamId={teamId} />,
+          },
+          {
+            id: 'headlines',
+            label: headlinesCopy.teamTab,
+            content: <Headlines leagueId={detail.team.leagueId} teamId={teamId} />,
           },
         ]}
       />
@@ -420,18 +439,22 @@ function TeamPageHeader({
                 <IdentityMark kind="club" identity={detail.team} />
                 {detail.team.name} <ClassBadge classification={detail.team.classification} />{' '}
                 <TeamRecord record={detail.team.record} />
+                <TeamModifierBadges id={detail.team.id} />
               </Heading>
             </EntityAdminTitle>
             <p className="team-venue">
-              {detail.team.cityId ? (
-                <Link to={`/cities/${encodeURIComponent(detail.team.cityId)}`}>
-                  {detail.team.location}
-                </Link>
-              ) : (
-                detail.team.location
-              )}
-              {copy.venueSeparator}
-              {detail.park}
+              {detail.leagueLogo && <IdentityMark kind="league" identity={detail.leagueLogo} />}
+              <span>
+                {detail.team.cityId ? (
+                  <Link to={`/cities/${encodeURIComponent(detail.team.cityId)}`}>
+                    {detail.team.location}
+                  </Link>
+                ) : (
+                  detail.team.location
+                )}
+                {copy.venueSeparator}
+                {detail.park}
+              </span>
             </p>
           </div>
           {detail.team.motto && <p className="entity-motto">{detail.team.motto}</p>}

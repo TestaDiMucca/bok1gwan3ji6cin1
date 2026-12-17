@@ -1,16 +1,39 @@
 import { adminCopy as copy } from '#copy/en/admin';
+import { FieldTooltip, TooltipScope } from '#components/ui/menu-controls';
+import { Info } from 'lucide-react';
 
 type RestSegment = { readonly left: number; readonly width: number };
 
-export function RestHoursTimeline({ start, end }: { start: string; end: string }) {
+export function RestHoursTimeline({
+  start,
+  end,
+  timeZone,
+}: {
+  start: string;
+  end: string;
+  timeZone: string;
+}) {
   const segments = restSegments(start, end);
   const configured = segments.length > 0;
-  const label = configured ? copy.restTimelineRange(start, end) : copy.restTimelineEmpty;
+  const label = configured ? copy.restTimelineRange(start, end, timeZone) : copy.restTimelineEmpty;
   const ticks = [0, 25, 50, 75, 100];
 
   return (
     <div className="rest-hours-visualizer">
-      <p className="management-subtext">{copy.restTimeline}</p>
+      <p className="management-subtext">
+        {copy.restTimeline(timeZone)}{' '}
+        <TooltipScope>
+          <FieldTooltip label={copy.restTimeHelpLabel} text={copy.restTimeHelp}>
+            <button
+              type="button"
+              className="management-field-help"
+              aria-label={copy.restTimeHelpLabel}
+            >
+              <Info size={16} aria-hidden="true" />
+            </button>
+          </FieldTooltip>
+        </TooltipScope>
+      </p>
       <div className="rest-hours-track" role="img" aria-label={label}>
         {segments.map(({ left, width }, index) => (
           <span

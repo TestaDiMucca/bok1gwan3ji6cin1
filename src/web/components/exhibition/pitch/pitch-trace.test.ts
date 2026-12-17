@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { PitchKind } from '#models/game-result';
+import { pitchTypes } from '#models/pitch-types';
 import { pitchTrace, taperedPitchPath } from './pitch-trace.ts';
 
-const kinds: readonly PitchKind[] = ['fastball', 'slider', 'curveball', 'changeup', 'knuckleball'];
+const kinds = Object.keys(pitchTypes) as PitchKind[];
 
 describe('strike-zone pitch traces', () => {
-  it.each(kinds)('keeps %s paths monotone, mirrored, and on the recorded endpoint', (kind) => {
+  it.each(kinds)('keeps %s paths in the chart, mirrored, and on the recorded endpoint', (kind) => {
     for (const x of [-1.9, -0.5, 0, 0.5, 1.9]) {
       for (const y of [-1.9, -0.5, 0, 0.5, 1.9]) {
         const pitch = { kind, x, y, velocity: 90 };
@@ -14,14 +15,10 @@ describe('strike-zone pitch traces', () => {
 
         expect(right.start.y).toBe(64);
         expect(right.end).toEqual({ x: 120 + 34 * x, y: 126 - 46 * y });
-        for (const axis of ['x', 'y'] as const) {
-          expect(right.control[axis]).toBeGreaterThanOrEqual(
-            Math.min(right.start[axis], right.end[axis]),
-          );
-          expect(right.control[axis]).toBeLessThanOrEqual(
-            Math.max(right.start[axis], right.end[axis]),
-          );
-        }
+        expect(right.control.x).toBeGreaterThanOrEqual(8);
+        expect(right.control.x).toBeLessThanOrEqual(232);
+        expect(right.control.y).toBeGreaterThanOrEqual(6);
+        expect(right.control.y).toBeLessThanOrEqual(214);
         for (const point of ['start', 'control', 'end'] as const) {
           expect(right[point].x + left[point].x).toBeCloseTo(240);
           expect(right[point].y).toBeCloseTo(left[point].y);
@@ -32,15 +29,35 @@ describe('strike-zone pitch traces', () => {
   });
 
   it('shows glove-side slider movement, arm-side changeup fade, and a more downward curve', () => {
-    const [fastball, slider, curve, change] = kinds.map((kind) =>
-      pitchTrace({ kind, x: 1.6, y: -1, velocity: 90 }, 'right'),
-    );
+    const [fastball, slider, curve, change] = (
+      ['fastball', 'slider', 'curveball', 'changeup'] as const
+    ).map((kind) => pitchTrace({ kind, x: 1.6, y: -1, velocity: 90 }, 'right'));
     const middleX = (fastball.start.x + fastball.end.x) / 2;
     expect(slider.control.x).toBeLessThan(middleX);
     expect(change.control.x).toBeGreaterThan(middleX);
     expect(curve.control.y).toBeLessThan(change.control.y);
     expect(change.control.y).toBeLessThan(slider.control.y);
     expect(slider.control.y).toBeLessThan(fastball.control.y);
+  });
+
+  it('gives the curve a distinct late drop while keeping the plate location fixed', () => {
+    const trace = (kind: PitchKind) => pitchTrace({ kind, x: 0, y: 0, velocity: 85 }, 'right');
+    const curve = trace('curveball');
+    const slider = trace('slider');
+    const fastball = trace('fastball');
+    expect(curve.control.y).toBeLessThan(curve.start.y);
+    expect(curve.control.y).toBeLessThan(slider.control.y);
+    expect(slider.control.y).toBeLessThan(fastball.control.y);
+    expect(curve.end).toEqual(fastball.end);
+  });
+
+  it('gives the curveball a visibly stronger vertical arc than the changeup', () => {
+    const trace = (kind: PitchKind) => pitchTrace({ kind, x: 0.5, y: -0.5, velocity: 85 }, 'right');
+    const curve = trace('curveball');
+    const change = trace('changeup');
+    const bend = ({ start, control, end }: typeof curve) => (start.y + end.y) / 2 - control.y;
+    expect(bend(curve)).toBeGreaterThan(bend(change) + 20);
+    expect(curve.end).toEqual(change.end);
   });
 
   it('shows more break for a slower pitch and keeps the recorded endpoint', () => {

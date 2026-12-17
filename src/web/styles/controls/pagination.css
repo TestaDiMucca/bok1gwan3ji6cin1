@@ -1,0 +1,38 @@
+.ui-pagination {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-md);
+  margin-block-start: var(--space-md);
+}
+.ui-pagination-controls {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-md);
+}
+.ui-pagination-controls > button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ui-pagination-trailing {
+  grid-column: 3;
+  justify-self: end;
+  align-self: center;
+}
+@media (max-width: 40rem) {
+  .ui-pagination {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: var(--space-sm);
+  }
+  .ui-pagination-controls {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .ui-pagination-trailing {
+    grid-column: 2;
+    grid-row: 2;
+  }
+}

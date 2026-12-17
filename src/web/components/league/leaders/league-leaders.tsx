@@ -3,6 +3,10 @@ import { teamPath } from '#api/league-path';
 import { useLeagueId } from '#hooks/use-league-scope';
 import { leagueCopy as copy } from '#copy/en/league';
 import {
+  requiredBattingAppearances,
+  requiredPitchingOuts,
+} from '#helpers/statistics/qualification';
+import {
   battingAverage,
   earnedRunAverage,
   formatInnings,
@@ -11,7 +15,7 @@ import {
   whip,
 } from '#helpers/statistics/stat-rates';
 import type { PlayerSeasonStats, SeasonBatting, SeasonPitching } from '#models/league/league-stats';
-import { IdentityMark } from '#components/portraits/appearance';
+import { TeamMark } from '#components/league/team-mark';
 import { PlayerLink, rate, StatTable } from '#components/league/player/league-stats';
 import { rankLeaders } from './leader-ranking.ts';
 
@@ -41,14 +45,16 @@ function battingRate(read: (line: SeasonBatting) => number | null): PlayerValue 
     batting &&
     (clubGames === undefined ||
       (batting.plateAppearances !== null &&
-        batting.plateAppearances >= Math.round(3.1 * clubGames)))
+        batting.plateAppearances >= requiredBattingAppearances(clubGames)))
       ? read(batting)
       : null;
 }
 
 function pitchingRate(read: (line: SeasonPitching) => number | null): PlayerValue {
   return ({ pitching }, clubGames) =>
-    pitching && (clubGames === undefined || pitching.outs >= clubGames * 3) ? read(pitching) : null;
+    pitching && (clubGames === undefined || pitching.outs >= requiredPitchingOuts(clubGames))
+      ? read(pitching)
+      : null;
 }
 
 const batting: readonly Category[] = [
@@ -171,16 +177,16 @@ function LeaderTable({
                   <Link
                     to={teamPath(player.team, leagueId)}
                     title={player.team.name}
-                    className={player.team.logoId ? 'schedule-club-mark' : undefined}
+                    className="schedule-club-mark"
                   >
-                    {player.team.logoId && <IdentityMark kind="club" identity={player.team} />}
+                    <TeamMark team={player.team} />
                     {player.team.name}
                   </Link>
                 ) : (
                   <>
-                    <span className={player.team.logoId ? 'schedule-club-mark' : undefined}>
-                      {player.team.logoId && <IdentityMark kind="club" identity={player.team} />}
-                      <PlayerLink player={player} />
+                    <span className="schedule-club-mark">
+                      <TeamMark team={player.team} />
+                      <PlayerLink player={player} showNickname={false} />
                     </span>{' '}
                     <span className="league-record">{player.team.abbreviation}</span>
                   </>

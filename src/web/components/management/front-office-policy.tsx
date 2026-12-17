@@ -6,6 +6,7 @@ import {
   type FrontOfficeQuirkKey,
 } from '#models/front-office';
 import { frontOfficeCopy, frontOfficeManagementCopy } from '#copy/en/front-office';
+import { editorCopy } from '#copy/en/editors';
 import { EditorSection } from '#components/management/editors/editor-section';
 import { FormPanel, ReadStatus, SaveStatus } from '#components/management/forms';
 import { useManagementRead, useManagementWrite } from '#hooks/use-management';
@@ -18,15 +19,20 @@ export function FrontOfficePolicySection({ teamId }: { teamId: string }) {
   return (
     <EditorSection
       title={frontOfficeManagementCopy.title}
-      disabled={!read.data || read.refreshing || Boolean(read.error)}
+      inline
       summary={
-        <p>
-          {read.data?.quirks
-            .filter(({ strength }) => strength > 0)
-            .map(({ key }) => frontOfficeCopy[key])
-            .join(', ') || frontOfficeManagementCopy.neutral}
-        </p>
+        read.data?.quirks.some(({ strength }) => strength > 0) && (
+          <ul className="quirk-badges" aria-label={frontOfficeManagementCopy.title}>
+            {read.data.quirks
+              .filter(({ strength }) => strength > 0)
+              .map(({ key }) => (
+                <li key={key}>{frontOfficeCopy[key]}</li>
+              ))}
+          </ul>
+        )
       }
+      action={editorCopy.editSection(frontOfficeManagementCopy.title)}
+      disabled={!read.data || read.refreshing || Boolean(read.error)}
     >
       {read.data ? (
         <FrontOfficeEditor

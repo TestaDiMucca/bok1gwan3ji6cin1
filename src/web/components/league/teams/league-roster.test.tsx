@@ -8,6 +8,7 @@ import { LeagueRoster, RosterMovement } from './league-roster.tsx';
 import { TooltipScope } from '#components/ui/menu-controls';
 
 vi.mock('#components/portraits/appearance', () => ({ PlayerThumbnail: () => null }));
+vi.mock('#components/management/session', () => ({ useEditorSession: () => ({ session: null }) }));
 
 it('links the primary lineup and rotation to team-filtered hitting and pitching stats', () => {
   const detail: LeagueTeamDetail = {
@@ -43,6 +44,15 @@ it('links the primary lineup and rotation to team-filtered hitting and pitching 
     'href="/stats?league=coastal&amp;timeframe=season&amp;discipline=pitching&amp;season=4&amp;team=north-1"',
   );
   expect(markup.match(/>Full stats<\/a>/g)).toHaveLength(2);
+  const continuous = renderToStaticMarkup(
+    <MemoryRouter>
+      <LeagueScope.Provider value="coastal">
+        <LeagueRoster detail={{ ...detail, continuousBattingOrder: true }} />
+      </LeagueScope.Provider>
+    </MemoryRouter>,
+  );
+  expect(continuous).toContain('Primary fielders');
+  expect(continuous).toContain('Extra hitters');
 });
 
 it('renders an accessible move arrow only in the destination roster section', () => {

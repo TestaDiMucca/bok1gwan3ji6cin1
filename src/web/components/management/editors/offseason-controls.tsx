@@ -13,6 +13,44 @@ export function OffseasonControls({
   leagueId: string;
   refresh: () => void;
 }) {
+  return (
+    <>
+      <AwardControls leagueId={leagueId} />
+      <MarketControls leagueId={leagueId} refresh={refresh} />
+    </>
+  );
+}
+
+function AwardControls({ leagueId }: { leagueId: string }) {
+  const path = `/api/manage/leagues/${encodeURIComponent(leagueId)}/award-status`;
+  const read = useCallback(
+    (signal: AbortSignal) =>
+      managementRequest<{ seasonId: string; reason: string | null } | null>(path, { signal }),
+    [path],
+  );
+  const poll = usePollingRead(read, 1000);
+  const form = useManagementWrite();
+  const blocked = poll.result.status === 'ready' ? poll.result.value : null;
+  if (!blocked) return null;
+  return (
+    <section className="league-panel management-panel" aria-label={copy.awardsBlocked}>
+      <h2>{copy.title}</h2>
+      <p role="alert">
+        {copy.awardsBlocked} · {blocked.reason}
+      </p>
+      <button
+        type="button"
+        disabled={form.pending}
+        onClick={() => void form.write(path, 'PUT', { seasonId: blocked.seasonId })}
+      >
+        {copy.retryAwards}
+      </button>
+      <SaveStatus {...form} />
+    </section>
+  );
+}
+
+function MarketControls({ leagueId, refresh }: { leagueId: string; refresh: () => void }) {
   const path = `/api/manage/leagues/${encodeURIComponent(leagueId)}/offseason`;
   const phase = useRef<string | undefined>(undefined);
   const read = useCallback(

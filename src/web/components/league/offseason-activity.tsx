@@ -8,6 +8,10 @@ import { playerCopy } from '#copy/en/players';
 import type { PublicOffseasonTransaction } from '#models/offseason';
 import { ReadError } from './read-error.tsx';
 import { LoadingStatus } from '#components/ui/loading-status';
+import { Pagination } from '#components/ui/pagination';
+import { paginationCopy } from '#copy/en/pagination';
+import { TransactionDate, TransactionBadge } from './transaction-date.tsx';
+import { TradeActivityDetails } from './trade-activity-details.tsx';
 
 export function OffseasonActivity({ teamId }: { teamId?: string }) {
   const leagueId = useLeagueId();
@@ -29,55 +33,74 @@ function ActivityPage({ leagueId, teamId }: { leagueId: string | undefined; team
       {result.status === 'error' && <ReadError message={copy.transactionFailed} retry={retry} />}
       {result.status === 'ready' &&
         (result.value?.entries.length ? (
-          <ul className="league-list">
-            {result.value.entries.map((entry) => (
-              <ActivityEntry key={entry.id} entry={entry} />
-            ))}
-          </ul>
+          <ActivityTable entries={result.value.entries} />
         ) : (
           <p>{copy.transactionEmpty}</p>
         ))}
-      <nav className="slate-navigation" aria-label={copy.pageNavigation}>
-        <button
-          type="button"
-          className="ui-control"
-          disabled={cursors.length === 1}
-          onClick={() => setCursors((values) => values.slice(0, -1))}
-        >
-          {copy.previousPage}
-        </button>
-        <button
-          type="button"
-          className="ui-control"
-          disabled={result.status !== 'ready' || !result.value?.nextCursor}
-          onClick={() => {
-            const next = result.status === 'ready' ? result.value?.nextCursor : null;
-            if (next) setCursors((values) => [...values, next]);
-          }}
-        >
-          {copy.nextPage}
-        </button>
-      </nav>
+      <Pagination
+        label={copy.transactionFeed}
+        status={paginationCopy.page(cursors.length)}
+        previous={
+          cursors.length > 1 ? () => setCursors((values) => values.slice(0, -1)) : undefined
+        }
+        next={
+          result.status === 'ready' && result.value?.nextCursor
+            ? () => {
+                const next = result.value?.nextCursor;
+                if (next) setCursors((values) => [...values, next]);
+              }
+            : undefined
+        }
+      />
     </section>
   );
 }
 
-export function ActivityEntry({ entry }: { entry: PublicOffseasonTransaction }) {
+function ActivityTable({ entries }: { entries: readonly PublicOffseasonTransaction[] }) {
   return (
-    <li>
-      <Link to={`/players/${encodeURIComponent(entry.player.id)}`}>{entry.player.name}</Link> ·{' '}
-      {copy.transactionKinds[entry.kind]} · {new Date(entry.occurredAt).toLocaleDateString()} ·{' '}
-      {entry.team.name}
-      {entry.contract && (
-        <span>
-          {' · '}
-          {playerCopy.contractTerms(
-            entry.contract.salary,
-            entry.contract.seasons,
-            entry.contract.totalGuarantee,
-          )}
-        </span>
-      )}
-    </li>
+    <div className="table-scroll">
+      <table className="league-roster transaction-table" aria-labelledby="offseason-activity-title">
+        <thead>
+          <tr>
+            <th scope="col">{copy.transactionColumns.player}</th>
+            <th scope="col">{copy.transactionColumns.type}</th>
+            <th scope="col">{copy.transactionColumns.date}</th>
+            <th scope="col">{copy.transactionColumns.contract}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map((entry) => (
+            <tr key={entry.id}>
+              <th scope="row">
+                {entry.trade ? (
+                  <TradeActivityDetails trade={entry.trade} />
+                ) : (
+                  <Link to={`/players/${encodeURIComponent(entry.player.id)}`}>
+                    {entry.player.name}
+                  </Link>
+                )}
+              </th>
+              <td>
+                <TransactionBadge kind={entry.kind} occurredAt={entry.occurredAt} />
+              </td>
+              <td>
+                <TransactionDate occurredAt={entry.occurredAt} />
+              </td>
+              <td>
+                {entry.contract ? (
+                  playerCopy.contractTerms(
+                    entry.contract.salary,
+                    entry.contract.seasons,
+                    entry.contract.totalGuarantee,
+                  )
+                ) : (
+                  <span aria-label={copy.noTransactionContract}>—</span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

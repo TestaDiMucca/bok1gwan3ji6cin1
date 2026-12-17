@@ -127,7 +127,7 @@
 
 .player-profile-summary-row {
   display: grid;
-  grid-template-columns: minmax(17rem, 0.9fr) minmax(0, 1.4fr);
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
   gap: var(--space-lg);
 }
@@ -148,7 +148,15 @@
 .player-bio-row {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-sm) var(--space-xl);
+  gap: var(--space-xs) var(--space-lg);
+}
+.player-bio-row:first-child:not(:empty) {
+  padding: var(--space-sm);
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+}
+.player-bio-row:empty {
+  display: none;
 }
 .player-bio dt {
   color: var(--muted-foreground);
@@ -283,6 +291,9 @@
   min-width: 0;
 }
 .team-heading-row .team-venue {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
   margin: 0 0 0 auto;
   color: var(--muted-foreground);
   text-align: end;
@@ -301,6 +312,81 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.team-performance-players {
+  display: grid;
+  margin: var(--space-sm) 0;
+  padding: 0;
+  list-style: none;
+}
+.team-performance-players li {
+  padding-block: var(--space-xs);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.transaction-date {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+.team-performance-card strong,
+.team-performance-streaks td {
+  font-weight: 700;
+}
+.transaction-date,
+.team-performance-subtitle {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-sm);
+}
+.transaction-kind {
+  padding: 0 var(--space-xs);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+}
+.transaction-kind[data-kind='release'] {
+  color: var(--stat-negative);
+}
+.team-performance-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-xl);
+  margin: var(--space-sm) 0 0;
+  padding: var(--space-sm);
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+}
+.team-performance-facts dt {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-sm);
+}
+.team-performance-facts dd {
+  margin: var(--space-xs) 0 0;
+  font-weight: 700;
+}
+.team-performance-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--accent);
+  border-radius: var(--radius-sm);
+}
+.team-performance-card h3 {
+  margin: 0;
+  font-size: var(--font-size-subheading);
+}
+.team-performance-streaks {
+  margin: 0;
+}
+.team-performance-streaks h2 {
+  margin: 0 0 var(--space-sm);
+  font-size: var(--font-size-heading);
 }
 .league-division-grid,
 .league-roster-grid {
@@ -721,6 +807,15 @@
 .season-stats td {
   white-space: nowrap;
 }
+.season-stats thead th,
+.league-roster thead th {
+  background: var(--accent);
+  color: var(--accent-foreground);
+  border-bottom-color: var(--accent-border);
+}
+.season-stats thead th[data-sorted] {
+  background: var(--muted);
+}
 .player-career .season-stats tbody :is(th, td) {
   white-space: nowrap;
 }
@@ -781,7 +876,6 @@
   position: sticky;
   inset-block-start: 0;
   z-index: 1;
-  background: var(--card);
 }
 .league-panel > .league-rate-note {
   margin-block: var(--space-sm) 0;
@@ -828,9 +922,11 @@
   padding: 0;
 }
 .quirk-badges li {
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--accent-border);
+  background: var(--accent);
+  color: var(--accent-foreground);
   border-radius: var(--radius-sm);
-  padding: 0.25rem 0.65rem;
+  padding: var(--space-xs) var(--space-sm);
   font-size: var(--font-size-sm);
 }
 
@@ -950,6 +1046,41 @@
 .league-directory-card {
   position: relative;
 }
+.league-directory-card:has(.league-directory-progress) > p:last-of-type {
+  padding-inline-end: 5rem;
+}
+.league-directory-progress {
+  position: absolute;
+  inset-block-end: var(--space-md);
+  inset-inline-end: var(--space-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 1.5rem;
+  color: var(--primary);
+  border-radius: var(--radius-sm);
+}
+.league-directory-progress:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.player-preview-tooltip.league-directory-progress-tooltip {
+  padding: var(--space-sm) var(--space-md);
+}
+.league-directory-progress-track {
+  display: block;
+  inline-size: 4rem;
+  block-size: 0.4rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--muted);
+}
+.league-directory-progress-track > span {
+  display: block;
+  block-size: 100%;
+  background: var(--primary);
+}
 .league-directory-list {
   grid-auto-rows: 1fr;
   align-items: stretch;
@@ -987,4 +1118,20 @@
   .scrub-participants {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.transaction-table th,
+.transaction-table td {
+  text-align: left;
+  vertical-align: middle;
+}
+
+.transaction-table time {
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  font-size: var(--font-size-sm);
+}
+
+.transaction-kind {
+  user-select: none;
 }

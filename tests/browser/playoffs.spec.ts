@@ -81,6 +81,38 @@ const bracket: PlayoffBracket = {
   ],
 };
 
+test('centers later bracket rounds between their feeder series', async ({ page }) => {
+  const quarters = Array.from({ length: 4 }, (_, index) => ({
+    id: `quarterfinal-${index + 1}`,
+    round: 'quarterfinal' as const,
+    bestOf: 3,
+    higher: seeds[index],
+    lower: seeds[3 - index],
+    wins: { higher: 0, lower: 0 },
+    games: [],
+  }));
+  const expanded: PlayoffBracket = { ...bracket, series: [...quarters, ...bracket.series] };
+  await page.route('**/api/league/playoffs', (route) => route.fulfill({ json: expanded }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/league/playoffs');
+  const center = async (name: string) => {
+    const card = page.getByRole('article', { name, exact: true });
+    await expect(card).toBeVisible();
+    const box = (await card.boundingBox())!;
+    return box.y + box.height / 2;
+  };
+  const first = await center('Quarterfinal 1');
+  const second = await center('Quarterfinal 2');
+  const third = await center('Quarterfinal 3');
+  const fourth = await center('Quarterfinal 4');
+  const semifinalOne = await center('Semifinal 1');
+  const semifinalTwo = await center('Semifinal 2');
+  const final = await center('Final');
+  expect(Math.abs(semifinalOne - (first + second) / 2)).toBeLessThan(12);
+  expect(Math.abs(semifinalTwo - (third + fourth) / 2)).toBeLessThan(12);
+  expect(Math.abs(final - (semifinalOne + semifinalTwo) / 2)).toBeLessThan(12);
+});
+
 test('the league bracket reveals seeds, series scores and playoff game navigation', async ({
   page,
 }) => {

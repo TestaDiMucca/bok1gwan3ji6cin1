@@ -10,6 +10,7 @@ import {
   readLeagueSeasons,
   readLeagueTeam,
   readLeagueTeamForm,
+  readTeamTotals,
   readLeaders,
   readPlayerCareer,
   readPlayerGameLog,
@@ -103,8 +104,22 @@ export function useStandings() {
   return useScopedRead(readStandings, 2000);
 }
 
-export function useLeaders() {
-  return useScopedRead(readLeaders, 4000);
+export function useLeaders(enabled = true) {
+  const read = useCallback(
+    (id: string | undefined, signal: AbortSignal, season?: string) =>
+      enabled ? readLeaders(id, signal, season) : Promise.resolve(null),
+    [enabled],
+  );
+  return useScopedRead(read, 4000);
+}
+
+export function useTeamTotals(enabled = true) {
+  const read = useCallback(
+    (id: string | undefined, signal: AbortSignal, season?: string) =>
+      enabled ? readTeamTotals(id, signal, season) : Promise.resolve(null),
+    [enabled],
+  );
+  return useScopedRead(read, 4000);
 }
 
 export function usePlayerCareer(playerId: string) {

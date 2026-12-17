@@ -2,6 +2,10 @@ import type { SchedulingMode } from '#models/league/league';
 import { siteTitle } from '#models/site-title';
 
 export const leagueCopy = {
+  directoryGamesProgress: (played: number, total: number) => `${played}/${total} games`,
+  directoryRoundsProgress: (round: string, completed: number, total: number) =>
+    `${round} · ${completed}/${total} rounds`,
+  directorySeasonComplete: 'Season complete',
   forfeitRecord: (won: boolean) => (won ? 'W (forfeit)' : 'L (forfeit)'),
   emergencyPitchingRule: (margin: number) => `Blowout margin: ${margin} runs`,
   brand: siteTitle,
@@ -41,7 +45,7 @@ export const leagueCopy = {
   scheduleList: 'Schedule list',
   scheduleCalendar: 'Schedule calendar',
   calendarToday: 'Today',
-  calendarGame: (away: string, home: string, time: string) => `${away} at ${home}, ${time}`,
+  calendarGame: (away: string, home: string, time: string) => `${away} @ ${home}, ${time}`,
   scheduleViews: { past: 'Past', current: 'Current', upcoming: 'Upcoming' },
   emptySchedule: {
     past: 'No completed games yet.',
@@ -91,8 +95,8 @@ export const leagueCopy = {
   loadingGame: 'Loading game…',
   gameScheduled: 'Waiting for first pitch.',
   gameNotFound: 'Game not found.',
-  matchup: (away: string, home: string) => `${away} at ${home}`,
-  openGame: (status: string, away: string, home: string) => `${status} · ${away} at ${home}`,
+  matchup: (away: string, home: string) => `${away} @ ${home}`,
+  openGame: (status: string, away: string, home: string) => `${status} · ${away} @ ${home}`,
   historyExpired: 'Detailed play history has expired. The final box score is still available.',
   rules: 'League rules',
   extraInningsRules: (regular: string, postseason: string) =>
@@ -143,7 +147,19 @@ export const leagueCopy = {
   transactionLoading: 'Loading transactions…',
   transactionFailed: 'Transactions could not be loaded.',
   transactionEmpty: 'No public transactions yet.',
-  transactionKinds: { signing: 'Signed', renewal: 'Renewed', release: 'Released' },
+  transactionColumns: { player: 'Player', type: 'Transaction', date: 'Date', contract: 'Contract' },
+  noTransactionContract: 'No contract details',
+  initialRoster: 'Initial roster',
+  transactionKinds: {
+    signing: 'Signed',
+    renewal: 'Renewed',
+    release: 'Released',
+    trade: 'Trade',
+    designation: 'Designated',
+    claim: 'Waiver claim',
+    return: 'Returned',
+    assignment: 'Farm assignment',
+  },
   transactionTerms: (salary: number, seasons: number) =>
     `${salary} per season · ${seasons} seasons`,
   schedulePublished: 'Schedule published',
@@ -165,7 +181,7 @@ export const leagueCopy = {
   pageOf: (number: number, total: number) => `Page ${number} of ${total}`,
   jumpToSlate: (mode: SchedulingMode) => (mode === 'constant' ? 'Go to round' : 'Go to game day'),
   go: 'Go',
-  at: 'at',
+  at: '@',
   nextGames: 'Next five games',
   recentResults: 'Last five results',
   fullTeamSchedule: 'Full team schedule',
@@ -192,6 +208,8 @@ export const leagueCopy = {
   battingOrder: 'Batting order',
   startingRotation: 'Starting rotation',
   primaryLineup: 'Primary lineup',
+  primaryFielders: 'Primary fielders',
+  extraHitters: 'Extra hitters',
   primaryRotation: 'Primary rotation',
   rosterMoves: {
     orderUp: 'Moved up order',
@@ -224,6 +242,9 @@ export const leagueCopy = {
   loadingCareer: 'Loading career stats…',
   careerError: 'Career stats could not be loaded.',
   careerPostseason: 'Postseason',
+  careerFarm: 'Farm',
+  farmTotals: 'Farm totals',
+  farmSeason: (number: number, tier: string) => `${number}: ${tier} farm`,
   fieldingStats: 'Fielding',
   fieldingUnrecorded: 'Fielding unavailable for these games.',
   fieldingPartial: 'Partial fielding records',

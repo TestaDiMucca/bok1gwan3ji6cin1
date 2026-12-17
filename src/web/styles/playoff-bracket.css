@@ -1,8 +1,3 @@
-.playoff-bracket,
-.playoff-rounds-single {
-  grid-template-columns: minmax(0, 1fr);
-}
-
 .playoff-round {
   display: grid;
   gap: var(--space-lg);
@@ -15,17 +10,9 @@
 }
 
 .playoff-round {
-  grid-template-rows: auto;
   align-content: start;
   align-items: start;
   min-width: 0;
-}
-.playoff-round[data-round='final'] {
-  grid-template-rows: auto minmax(0, 1fr);
-  align-content: stretch;
-}
-.playoff-round[data-round='final'] > .playoff-series {
-  align-self: center;
 }
 .playoff-round h3,
 .playoff-series-heading h4 {
@@ -143,49 +130,17 @@
 
 @supports (grid-template-rows: subgrid) {
   @media (min-width: 44.01rem) {
-    .playoff-rounds-classic {
-      grid-template-rows: auto auto auto;
+    .playoff-rounds {
+      grid-template-rows: auto repeat(var(--bracket-slots), minmax(min-content, 1fr));
     }
-    .playoff-rounds-classic .playoff-round {
-      grid-row: 1 / 4;
-    }
-    .playoff-rounds-classic .playoff-round[data-round] {
+    .playoff-rounds .playoff-round {
+      grid-row: 1 / -1;
       grid-template-rows: subgrid;
+      align-content: normal;
     }
-    .playoff-rounds-classic .playoff-round[data-round='semifinal'] > .playoff-series {
-      position: relative;
-      align-self: stretch;
-    }
-    .playoff-rounds-classic .playoff-round[data-round='final'] > .playoff-series {
-      position: relative;
-      grid-row: 2 / 4;
-    }
-    .playoff-rounds-classic .playoff-round[data-round='semifinal'] > .playoff-series::after {
-      position: absolute;
-      inset-inline-start: 100%;
-      width: calc(var(--bracket-column-gap) / 2);
-      border-inline-end: 1px solid var(--border-strong);
-      content: '';
-    }
-    .playoff-rounds-classic
-      .playoff-round[data-round='semifinal']
-      > .playoff-series:first-of-type::after {
-      inset-block: 50% calc(var(--space-lg) / -2);
-      border-block-start: 1px solid var(--border-strong);
-    }
-    .playoff-rounds-classic
-      .playoff-round[data-round='semifinal']
-      > .playoff-series:last-of-type::after {
-      inset-block: calc(var(--space-lg) / -2) 50%;
-      border-block-end: 1px solid var(--border-strong);
-    }
-    .playoff-rounds-classic .playoff-round[data-round='final'] > .playoff-series::before {
-      position: absolute;
-      inset-block-start: 50%;
-      inset-inline-end: 100%;
-      width: calc(var(--bracket-column-gap) / 2);
-      border-block-start: 1px solid var(--border-strong);
-      content: '';
+    .playoff-rounds .playoff-series {
+      grid-row: var(--series-row) / span var(--series-span);
+      align-self: center;
     }
   }
 }

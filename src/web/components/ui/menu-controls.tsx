@@ -52,6 +52,8 @@ export function SiteMenu({
   exhibitionCurrent,
   exhibitionTournamentCurrent,
   manageLabel,
+  settingsLabel,
+  settingsCurrent,
   signInLabel,
   signInCurrent,
   current,
@@ -70,6 +72,8 @@ export function SiteMenu({
   exhibitionCurrent?: 'page' | 'location';
   exhibitionTournamentCurrent: boolean;
   manageLabel?: string;
+  settingsLabel: string;
+  settingsCurrent: boolean;
   signInLabel?: string;
   signInCurrent?: boolean;
   current: boolean;
@@ -164,6 +168,17 @@ export function SiteMenu({
               </DropdownMenu.Item>
             </>
           )}
+          <DropdownMenu.Separator className="ui-dropdown-separator" />
+          <DropdownMenu.Item asChild>
+            <Link
+              className="ui-dropdown-item ui-dropdown-link"
+              to="/settings"
+              aria-current={settingsCurrent ? 'page' : undefined}
+            >
+              <span aria-hidden="true" />
+              {settingsLabel}
+            </Link>
+          </DropdownMenu.Item>
           {signInLabel && (
             <>
               <DropdownMenu.Separator className="ui-dropdown-separator" />
@@ -309,11 +324,13 @@ export function RichTooltip({
   content,
   onOpenChange,
   label,
+  tooltipClassName,
 }: {
   children: ReactNode;
   content: ReactNode;
   onOpenChange?: (open: boolean) => void;
   label: string;
+  tooltipClassName?: string;
 }) {
   const container = useOverlayContainer();
   return (
@@ -322,7 +339,7 @@ export function RichTooltip({
         <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
         <Tooltip.Portal container={container}>
           <Tooltip.Content
-            className="ui-tooltip player-preview-tooltip"
+            className={`ui-tooltip player-preview-tooltip ${tooltipClassName ?? ''}`}
             sideOffset={8}
             collisionPadding={12}
             aria-label={label}

@@ -1,0 +1,37 @@
+.league-game-preview {
+  display: grid;
+  gap: var(--space-lg);
+}
+
+.league-game-preview-overview h2 {
+  margin: 0 0 var(--space-md);
+}
+
+.game-preview-team h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0 0 var(--space-md);
+}
+
+.game-preview-team dl {
+  display: grid;
+  gap: var(--space-sm);
+  margin: 0;
+}
+
+.game-preview-team dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.game-preview-team dt {
+  color: var(--muted-foreground);
+}
+
+.game-preview-team dd {
+  margin: 0;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}

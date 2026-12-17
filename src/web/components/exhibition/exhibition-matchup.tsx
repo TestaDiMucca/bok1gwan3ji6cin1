@@ -5,6 +5,8 @@ import { exhibitionCopy as copy } from '#copy/en/exhibition';
 import { leagueCopy } from '#copy/en/league';
 import type { ExhibitionTeam, Player } from '#models/exhibition';
 import type { ExhibitionPreview } from '#models/exhibition-setup';
+import { startingLineupRows } from './lineup-positions.ts';
+import { playerDisplayName } from '#helpers/player-display-name';
 
 export function ExhibitionMatchup({
   preview,
@@ -20,7 +22,7 @@ export function ExhibitionMatchup({
         <span>
           <IdentityMark kind="club" identity={away} /> {away.name}
         </span>{' '}
-        <span>{copy.versus}</span>{' '}
+        <span>{leagueCopy.at}</span>{' '}
         <span>
           <IdentityMark kind="club" identity={home} /> {home.name}
         </span>
@@ -49,16 +51,12 @@ function StartingLineup({ team, worldPlayers }: { team: ExhibitionTeam; worldPla
             </tr>
           </thead>
           <tbody>
-            {team.lineup.map((player) => (
+            {startingLineupRows(team).map(({ player, position, secondaryPositions }) => (
               <tr key={player.id}>
                 <th scope="row">
                   <RosterPlayer player={player} team={team} worldPlayers={worldPlayers} />
                 </th>
-                <td>
-                  {displayPositions([player.position, ...(player.secondaryPositions ?? [])]).join(
-                    ' / ',
-                  )}
-                </td>
+                <td>{displayPositions([position, ...secondaryPositions]).join(' / ')}</td>
                 <td>
                   {player.bats ? leagueCopy.handCode[player.bats] : '–'} /{' '}
                   {player.throws ? leagueCopy.handCode[player.throws] : '–'}
@@ -88,7 +86,7 @@ function RosterPlayer({
   return (
     <span className="portrait-identity roster-portrait">
       <PlayerThumbnail player={player} identity={team} />
-      {worldPlayers ? <PlayerLink player={player} /> : player.name}
+      {worldPlayers ? <PlayerLink player={player} /> : playerDisplayName(player)}
     </span>
   );
 }

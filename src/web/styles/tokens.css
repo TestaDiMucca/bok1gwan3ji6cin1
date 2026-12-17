@@ -83,3 +83,25 @@
   --portrait-iris: #64574a;
   --portrait-glint: #fff8ea;
 }
+
+:root[data-color-mode='dark'] {
+  color-scheme: dark;
+  --background: #161b19;
+  --foreground: #e7ece7;
+  --card: #202724;
+  --muted: #29352e;
+  --muted-foreground: #a9bbb0;
+  --border: #3b4941;
+  --border-subtle: #303b35;
+  --border-strong: #536359;
+  --border-table: #627469;
+  --primary-foreground: #14211a;
+  --overlay-backdrop: #080d0bbf;
+  --overlay-shadow: #0008;
+  --stat-positive: #82d89e;
+  --stat-negative: #ff9da6;
+  --diagram-background: #1c2821;
+  --zone-surface: #29362e;
+  --zone-grid: #54675b;
+  --zone-plate-outline: #a4b6a9;
+}

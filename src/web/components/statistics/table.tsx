@@ -136,6 +136,7 @@ export function StatisticsTable({
                   <span className="stats-player-name">
                     <PlayerPreview
                       player={row.player}
+                      showNickname={false}
                       href={`/players/${encodeURIComponent(row.id)}`}
                     />
                     {row.player.positions[0] && (

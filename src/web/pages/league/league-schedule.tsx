@@ -1,4 +1,4 @@
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useCallback, useEffect } from 'react';
 import { leaguePath } from '#api/league-path';
 import { readPublicOffseason } from '#api/league';
@@ -99,7 +99,6 @@ function ScheduleTabs({
 }) {
   const schedulePath = leaguePath(useLeagueId(), '/schedule');
   const { view, page, slate } = route;
-  const navigate = useNavigate();
   const [currentQuery] = useSearchParams();
   const season = currentQuery.get('season');
   const current = withSeason(schedulePath, season);
@@ -125,21 +124,6 @@ function ScheduleTabs({
       document.getElementById(`slate-${Number(slate)}`)?.scrollIntoView();
   }, [ready, slate]);
 
-  function selectLayout(next: 'gameday' | 'calendar' | 'list') {
-    const search = layoutSearch(next, route.team, season, hotStove || route.playoffs);
-    void navigate(`${schedulePath}?${search}`);
-  }
-
-  function select(next: ScheduleTab) {
-    if (next === selected) return;
-    const search = new URLSearchParams(
-      next === 'playoffs' || next === 'hot-stove' ? { panel: next } : { view: next },
-    );
-    if (route.team) search.set('team', route.team);
-    if (season) search.set('season', season);
-    void navigate(`${schedulePath}?${search}`);
-  }
-
   const content = switchingSeason ? (
     <LoadingStatus>{copy.loadingSchedule}</LoadingStatus>
   ) : (
@@ -163,12 +147,18 @@ function ScheduleTabs({
   return (
     <TabBlock
       label={copy.schedule}
+      urlKey={hotStove || route.playoffs ? 'panel' : 'view'}
+      urlPath={schedulePath}
       selected={selected}
-      onSelect={select}
+      updateQuery={(search, next) => {
+        for (const key of ['panel', 'page', 'slate', 'layout']) search.delete(key);
+        if (next === 'playoffs' || next === 'hot-stove') {
+          search.delete('view');
+          search.set('panel', next);
+        } else search.set('view', next);
+      }}
       controls={<SeasonSelection />}
-      trailingControls={
-        <LayoutToggle alternative={alternative} layout={alternativeLayout} select={selectLayout} />
-      }
+      trailingControls={<LayoutToggle alternative={alternative} layout={alternativeLayout} />}
       afterTabs={
         <AlternativePanel
           alternative={alternative}
@@ -187,20 +177,6 @@ function ScheduleTabs({
       ]}
     />
   );
-}
-
-function layoutSearch(
-  next: 'gameday' | 'calendar' | 'list',
-  team: string | null,
-  season: string | null,
-  resetView: boolean,
-) {
-  const search = new URLSearchParams();
-  if (next !== 'gameday') search.set('layout', next);
-  if (next !== 'gameday' || resetView) search.set('view', 'current');
-  if (team) search.set('team', team);
-  if (season) search.set('season', season);
-  return search;
 }
 
 function AlternativePanel({
@@ -312,18 +288,22 @@ function selectedTab({
 function LayoutToggle({
   alternative,
   layout,
-  select,
 }: {
   alternative: boolean;
   layout: 'calendar' | 'list';
-  select: (layout: 'gameday' | 'calendar' | 'list') => void;
 }) {
   return (
     <TabBlock
       bare
+      urlKey="layout"
+      urlPath={leaguePath(useLeagueId(), '/schedule')}
       label={copy.scheduleLayout}
       selected={alternative ? layout : 'gameday'}
-      onSelect={select}
+      updateQuery={(search, next) => {
+        if (next === 'gameday') search.delete('layout');
+        for (const key of ['panel', 'page', 'slate']) search.delete(key);
+        search.set('view', 'current');
+      }}
       tabs={(['gameday', layout] as const).map((id) => ({
         id,
         label: copy.scheduleLayouts[id],

@@ -197,6 +197,16 @@ export const managementCopy = {
   latestSeason: 'Latest season',
   season: 'Season',
   calendarTotal: (games: number, slates: number) => `${games} games across ${slates} rounds`,
+  byeCalendar: (games: number, extra: number) =>
+    `${games} games per club · ${extra} additional rounds for byes`,
+  scheduleClosure: 'Schedule closure',
+  cancelClosure: 'Cancel closure',
+  pendingClosure: (season: number) => `Closure scheduled after season ${season}`,
+  committedClosure: (season: number) => `Closed after season ${season}`,
+  confirmClosure: 'Schedule closure after the current season?',
+  pastTeams: 'Past teams',
+  pastLeagues: 'Past leagues',
+  useStandalone: 'Use standalone scheduling',
   home: 'Home',
   away: 'Away',
   slate: 'Round',
@@ -347,6 +357,10 @@ export const managementCopy = {
     composure: 'A scouting trait reserved for future morale and resilience effects.',
   },
   reroll: 'Re-roll player',
+  confirmReroll: 'Re-roll this player? This replaces their player properties.',
+  confirmRerollAbilities:
+    'Re-roll this player’s abilities? This replaces their ratings and traits.',
+  retirementScheduled: 'Retirement pending until the club can safely update its roster.',
   rerollAbilities: 'Re-roll abilities',
   rerollTeamAbilities: 'Re-roll team abilities',
   rerollTeamAbilitiesNote:

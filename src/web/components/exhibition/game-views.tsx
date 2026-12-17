@@ -1,4 +1,5 @@
 import type { ToastNotice } from '#components/ui/inline-toast';
+import { playerDisplayName } from '#helpers/player-display-name';
 import { gamePitcher, gamePlayers } from '#helpers/game-players';
 import type { FieldAnimation, PitchIntervalSignal } from '#hooks/use-exhibition';
 import type { ExhibitionSnapshot } from '#models/exhibition';
@@ -51,7 +52,7 @@ export function GameViews({
       />
       <StrikeZone
         atBat={atBat}
-        batterName={batter?.name}
+        batterName={batter && playerDisplayName(batter)}
         throws={pitcher.throws}
         result={latest?.batterId === atBat.batterId ? latest.play?.outcome : undefined}
       />

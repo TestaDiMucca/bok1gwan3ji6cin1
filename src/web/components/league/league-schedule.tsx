@@ -336,16 +336,7 @@ export function TeamGames({
           const atHome = teamId === home.id;
           return (
             <li key={id}>
-              <Link
-                to={
-                  final
-                    ? leaguePath(leagueId, `/games/${encodeURIComponent(id)}`)
-                    : leaguePath(
-                        leagueId,
-                        `/schedule?slate=${slate}&team=${encodeURIComponent(teamId)}#slate-${slate}`,
-                      )
-                }
-              >
+              <Link to={leaguePath(leagueId, `/games/${encodeURIComponent(id)}`)}>
                 {copy.slate(mode, slate)}
               </Link>
               <TeamLink team={atHome ? away : home} interleague={interleague} />
@@ -388,10 +379,10 @@ export function TeamLink({
       to={teamPath(team, leagueId, interleague)}
       title={short || logoOnly ? team.name : undefined}
       aria-label={logoOnly ? team.name : undefined}
-      className={team.logoId ? 'schedule-club-mark' : undefined}
+      className="schedule-club-mark"
     >
-      {team.logoId && <IdentityMark kind="club" identity={team} />}
-      {logoOnly ? !team.logoId && team.abbreviation : short ? team.abbreviation : team.name}
+      <IdentityMark kind="club" identity={team} />
+      {!logoOnly && (short ? team.abbreviation : team.name)}
       {interleague && !logoOnly && (
         <span className="interleague-mark" aria-hidden="true" title={copy.interleague}>
           <ArrowLeftRight aria-hidden="true" size={14} />

@@ -1,33 +1,105 @@
 .home-page {
-  width: min(72rem, calc(100% - 2rem));
-  padding-block: clamp(2rem, 8vw, 6rem);
+  display: grid;
+  align-content: start;
+  gap: var(--space-lg);
 }
 
-.home-page p {
-  max-width: 46ch;
-  margin-top: var(--space-md);
-  color: var(--muted-foreground);
+.home-activity-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-lg);
 }
 
-.home-actions {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
+.home-activity-grid > .headline-panel {
+  margin: 0;
+  min-width: 0;
+}
+
+.home-streaks {
+  min-width: 0;
+}
+
+.home-scores > h2,
+.home-streaks > h2 {
+  margin: 0 0 var(--space-md);
+}
+
+.home-score-grid,
+.home-streak-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
   gap: var(--space-md);
-  margin-top: var(--space-xl);
 }
 
-.home-actions a {
+.home-score-league {
+  min-width: 0;
+}
+
+.home-score-league h3,
+.home-streak-group h3 {
+  margin: 0 0 var(--space-sm);
+  font-size: 1rem;
+}
+
+.home-score-league .home-score-slate {
+  margin: 0 0 var(--space-sm);
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.home-score-league > h3 a {
+  color: var(--primary);
+}
+
+.home-streak-list {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-streak-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0 var(--space-sm);
+  padding-block: var(--space-xs);
+  border-bottom: 1px solid var(--border);
+}
+
+.home-streak-list li > a {
+  min-width: 0;
+  overflow: hidden;
   color: var(--primary);
   font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.home-actions .home-primary {
-  padding: var(--space-sm) var(--space-lg);
-  border-radius: var(--radius-sm);
-  color: var(--primary-foreground);
-  background: var(--primary);
+
+.home-streak-list li > strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.home-streak-list li > span {
+  grid-column: 1 / -1;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.home-streak-list li > span a {
+  color: inherit;
   text-decoration: none;
 }
-.home-actions .home-primary:hover {
-  background: var(--primary-hover);
+
+.home-streak-list li > span a:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 48rem) {
+  .home-activity-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

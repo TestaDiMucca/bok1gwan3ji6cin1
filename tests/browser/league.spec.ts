@@ -309,7 +309,7 @@ test('team venue links the city and roster positions collapse the outfield', asy
   const firstBatter = detail.lineup[0];
   if (!firstBatter || !detail.team.cityId) throw new Error('Expected a seeded team and roster.');
 
-  await page.route('**/api/league/teams/north-1*', async (route) => {
+  await page.route('**/api/leagues/*/teams/north-1*', async (route) => {
     const response = await route.fetch();
     await route.fulfill({
       response,
@@ -330,6 +330,7 @@ test('team venue links the city and roster positions collapse the outfield', asy
 
   const venue = page.locator('.layout-header p').filter({ hasText: detail.park });
   await expect(venue).toHaveCount(1);
+  await expect(venue.locator('.portrait-sample-mark')).toHaveCount(1);
   await expect(venue).toContainText(`${detail.team.location} · ${detail.park}`);
   await expect(venue.getByRole('link')).toHaveText(detail.team.location);
   await expect(venue.getByRole('link')).toHaveAttribute(
@@ -353,7 +354,7 @@ test('team venue links the city and roster positions collapse the outfield', asy
 
   await expect(
     page
-      .getByRole('region', { name: 'Batting order' })
+      .getByRole('region', { name: 'Primary lineup' })
       .locator('tbody tr')
       .first()
       .locator('td')
@@ -410,16 +411,27 @@ test('the schedule opens a specific slate and links to its teams', async ({ page
   await expect(page.getByText('No completed games yet.')).toBeVisible();
 });
 
-test('home links to the league directory, which explains how to set up an empty world', async ({
-  page,
-}) => {
+test('home arranges activity panels and links to the league directory', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.route('**/api/leagues', (route) => route.fulfill({ json: [] }));
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'The Baseball - 扑棍二千' })).toBeVisible();
-  await page.getByRole('link', { name: 'Browse leagues' }).click();
+  await expect(page.getByRole('region', { name: 'Scores' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'The Baseball - 扑棍二千' })).toHaveCount(0);
+  const headlines = page.getByRole('region', { name: 'Headlines' });
+  const streaks = page.getByRole('region', { name: 'Active streaks' });
+  await expect(headlines).toBeVisible();
+  await expect(streaks).toBeVisible();
+  const wideHeadlines = await headlines.boundingBox();
+  const wideStreaks = await streaks.boundingBox();
+  expect(wideStreaks?.y).toBe(wideHeadlines?.y);
+  expect(wideStreaks!.x).toBeGreaterThan(wideHeadlines!.x);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const narrowHeadlines = await headlines.boundingBox();
+  const narrowStreaks = await streaks.boundingBox();
+  expect(narrowStreaks!.y).toBeGreaterThan(narrowHeadlines!.y);
+  await page.getByRole('link', { name: 'Leagues', exact: true }).click();
   await expect(page).toHaveURL('/leagues');
-  await expect(page.getByRole('heading', { name: 'No league yet' })).toBeVisible();
-  await expect(page.getByText('npm run setup:league', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Leagues', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: 'Exhibition', exact: true })).toBeVisible();
 });
@@ -850,6 +862,43 @@ test('changing the season keeps the team leaders view and selector focus', async
     'href',
     /view=teams/,
   );
+});
+
+test('leaders show a preparing state and refresh when summaries are ready', async ({ page }) => {
+  let reads = 0;
+  await page.route('**/api/**/leaders*', (route) => {
+    reads++;
+    return route.fulfill({
+      headers: { 'x-stats-ready': String(reads > 1) },
+      json:
+        reads === 1
+          ? []
+          : [
+              {
+                id: 'north-1-b1',
+                name: 'Leader Batter',
+                team: { id: 'north-1', name: 'North', location: 'North', abbreviation: 'NOR' },
+                batting: {
+                  games: 3,
+                  atBats: 10,
+                  hits: 4,
+                  homeRuns: 2,
+                  totalBases: 10,
+                  walks: 1,
+                  plateAppearances: 11,
+                  hitByPitch: 0,
+                  sacrificeFlies: 0,
+                },
+                pitching: null,
+              },
+            ],
+    });
+  });
+  await page.goto('/league/leaders');
+  await expect(page.getByText(/preparing/i)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Leader Batter' }).first()).toBeVisible({
+    timeout: 12000,
+  });
 });
 
 test('the teams page ends with team stats sorted by win percentage', async ({ page }) => {

@@ -9,10 +9,15 @@ import { initializeLeague } from '#server/league/repository';
 import { hashPassword } from '#server/management/passwords';
 import { placeOnInjuredList } from '#server/league/workload/injured-list';
 
-async function fixture(page: Page) {
+async function fixture(page: Page, mode: 'real-time' | 'constant' = 'real-time') {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-ui-consistency-'));
   const db = openLeagueDatabase(directory);
-  initializeLeague(db, { seed: 81, preset: 'short', mode: 'real-time', openingDate: '2099-01-01' });
+  initializeLeague(db, {
+    seed: 81,
+    preset: 'short',
+    mode,
+    openingDate: mode === 'real-time' ? '2099-01-01' : undefined,
+  });
   const password = 'consistent management password';
   db.prepare(
     "INSERT INTO accounts(id,username,password_hash,role,must_change) VALUES('admin','admin',?,'admin',0)",
@@ -31,13 +36,71 @@ async function fixture(page: Page) {
     db,
     url,
     async close() {
-      await page.close();
+      await page.context().close();
       await app.close();
       db.close();
       rmSync(directory, { recursive: true, force: true });
     },
   };
 }
+
+test.describe('local rest hours', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' });
+
+  test('shows and saves rest hours in the browser timezone', async ({ page }) => {
+    const world = await fixture(page);
+    try {
+      await page.clock.setFixedTime(new Date('2026-01-15T12:00:00Z'));
+      await page.goto(`${world.url}/manage/world`);
+      await page.getByLabel('Rest starts (local)').fill('22:30');
+      await page.getByLabel('Rest ends (local)').fill('06:15');
+      await expect(
+        page.getByRole('img', { name: 'Rest hours from 22:30 to 06:15 · America/Los_Angeles' }),
+      ).toBeVisible();
+      await page.getByRole('button', { name: 'Save changes' }).click();
+      await expect(page.locator('.world-save-actions').getByRole('status')).toHaveText('Saved.');
+      expect(
+        world.db
+          .prepare('SELECT rest_start_minute,rest_end_minute FROM playback_settings WHERE id=1')
+          .get(),
+      ).toMatchObject({ rest_start_minute: 390, rest_end_minute: 855 });
+      await page.reload();
+      await expect(page.getByLabel('Rest starts (local)')).toHaveValue('22:30');
+      await expect(page.getByLabel('Rest ends (local)')).toHaveValue('06:15');
+    } finally {
+      await world.close();
+    }
+  });
+});
+test('manage pages share panel spacing and keep switches and editors aligned', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${world.url}/manage/farms`);
+    const main = page.locator('.management-page');
+    await expect(main).toHaveCSS('display', 'grid');
+    const toggle = page.getByRole('switch', { name: 'Run farm games' });
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveCSS('align-items', 'center');
+    await expect(toggle).toHaveCSS('border-top-width', '0px');
+    await page.goto(`${world.url}/manage/leagues/continental`);
+    const summary = page.locator('.editor-summary').first();
+    await expect(summary).toHaveCSS('display', 'grid');
+    await expect(summary.locator('.editor-summary-heading')).toHaveCSS('align-items', 'center');
+    await summary.getByRole('button', { name: 'Edit League identity' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.management-fields')).toHaveCSS('align-content', 'start');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      1440,
+    );
+  } finally {
+    await world.close();
+  }
+});
+
 test('world management groups cities and puts maintenance before world creation', async ({
   page,
 }) => {
@@ -328,10 +391,21 @@ test('world creation verifies its map in a child screen, retains values on Back,
 test('normal league management exposes playback overrides with baseline inheritance', async ({
   page,
 }) => {
-  const world = await fixture(page);
+  const world = await fixture(page, 'constant');
   try {
     await page.goto(`${world.url}/manage/leagues/continental`);
-    const edit = page.getByRole('button', { name: 'Edit League playback overrides', exact: true });
+    const edit = page.getByRole('button', { name: 'Edit overrides', exact: true });
+    const timeline = page.getByRole('img', { name: 'No rest window configured.' });
+    const heading = page.getByRole('heading', { name: 'League playback', exact: true });
+    await expect(timeline).toBeVisible();
+    const headingBox = await heading.boundingBox();
+    const editBox = await edit.boundingBox();
+    const timelineBox = await timeline.boundingBox();
+    expect(headingBox && editBox && timelineBox).toBeTruthy();
+    expect(
+      Math.abs(headingBox!.y + headingBox!.height / 2 - editBox!.y - editBox!.height / 2),
+    ).toBeLessThan(12);
+    expect(timelineBox!.y).toBeGreaterThan(headingBox!.y + headingBox!.height);
     await edit.click();
     const dialog = page.getByRole('dialog');
     await expect(
@@ -344,8 +418,12 @@ test('normal league management exposes playback overrides with baseline inherita
     const delay = dialog.getByLabel('League pitch delay (s)', { exact: true });
     await delay.fill('8');
     await dialog.getByLabel('Break between rounds (s)', { exact: true }).fill('45');
+    await dialog.getByLabel('Override the world rest window').check();
+    await dialog.getByLabel('Rest starts (local)').fill('22:30');
+    await dialog.getByLabel('Rest ends (local)').fill('06:15');
     await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
     await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('img', { name: /Rest hours from 22:30 to 06:15/ })).toBeVisible();
     expect(
       world.db
         .prepare(
@@ -355,6 +433,7 @@ test('normal league management exposes playback overrides with baseline inherita
     ).toMatchObject({ league_pitch_ms: 8000, round_pause_ms: 45000 });
     await edit.click();
     await expect(delay).toHaveValue('8');
+    await expect(dialog.getByLabel('Rest starts (local)')).toHaveValue('22:30');
     await delay.fill('');
     await dialog.getByLabel('Break between rounds (s)', { exact: true }).fill('');
     await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();

@@ -181,9 +181,7 @@ test('configures an isolated exhibition with current world teams', async ({ page
   }
 });
 
-test('shows intentional balls and batting IBB notes at narrow and wide widths', async ({
-  page,
-}) => {
+test('shows intentional balls and box-score notes at narrow and wide widths', async ({ page }) => {
   const batter = exhibitionFixture.away.lineup[0];
   const pitch = {
     kind: 'fastball',
@@ -220,10 +218,31 @@ test('shows intentional balls and batting IBB notes at narrow and wide widths', 
       },
     ],
     pitching: { outs: 0, hits: 0, runs: 0, walks: 0, strikeouts: 0, pitches: 0 },
+    fielding: [
+      {
+        playerId: batter.id,
+        position: 'CF',
+        games: 1,
+        starts: 1,
+        outs: 0,
+        putouts: 0,
+        assists: 0,
+        errors: 1,
+        doublePlays: 0,
+      },
+    ],
     details: {
       scoringVersion: 5,
       batting: {
-        [batter.id]: { doubles: 0, triples: 0, homeRuns: 0, totalBases: 0, intentionalWalks: 1 },
+        [batter.id]: {
+          doubles: 0,
+          triples: 0,
+          homeRuns: 0,
+          totalBases: 0,
+          intentionalWalks: 1,
+          stolenBases: 2,
+          caughtStealing: 1,
+        },
       },
       pitching: {},
     },
@@ -281,6 +300,23 @@ test('shows intentional balls and batting IBB notes at narrow and wide widths', 
       matchup.nth(1).locator('[data-asset="jerseys/1/piece.svg"] [data-fill="primary"]').first(),
     ).toHaveCSS('fill', 'rgb(170, 68, 0)');
     await expect(page.locator('.game-box-notes dt').filter({ hasText: 'IBB' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Baserunning notes' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Fielding notes' })).toBeVisible();
+    expect(
+      (await page.locator('.game-box-notes:visible h3').allTextContents()).slice(0, 3),
+    ).toEqual(['Batting notes', 'Baserunning notes', 'Fielding notes']);
+    const baserunning = page.locator('.game-box-notes').filter({
+      has: page.getByRole('heading', { name: 'Baserunning notes' }),
+    });
+    await expect(baserunning.locator('dt')).toHaveText(['SB', 'CS']);
+    await expect(
+      page
+        .locator('.game-box-notes')
+        .filter({
+          has: page.getByRole('heading', { name: 'Fielding notes' }),
+        })
+        .locator('dd'),
+    ).toHaveText(/Marín \(1\)/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     );
@@ -368,7 +404,8 @@ test('the strike zone follows the latest pitch and substitutions announce who le
                 ...pitch,
                 kind,
               })),
-              ...Array(4).fill(pitch),
+              { ...pitch, kind: 'curveball' },
+              ...Array(3).fill(pitch),
             ],
       },
       position: {
@@ -388,9 +425,11 @@ test('the strike zone follows the latest pitch and substitutions announce who le
   await page.goto('/exhibition');
   const history = page.locator('.zone-history');
   await expect(history.getByRole('listitem')).toHaveCount(8);
-  for (const name of ['Sinker', 'Cutter', 'Sweeper', 'Eephus']) {
+  for (const name of ['Sinker', 'Cutter', 'Sweeper', 'Eephus', 'Curveball']) {
     await expect(history.getByText(name, { exact: false })).toBeVisible();
   }
+  const paths = page.locator('.zone-pitch path');
+  expect(await paths.nth(4).getAttribute('d')).not.toBe(await paths.nth(5).getAttribute('d'));
   await expect
     .poll(() =>
       history.evaluate(
@@ -548,8 +587,8 @@ fixtureTest(
     await expect(score.getByRole('columnheader', { name: 'H', exact: true })).toBeVisible();
     await expect(score.getByRole('columnheader', { name: 'E', exact: true })).toBeVisible();
     await expect(returning.getByText('GB%', { exact: true })).toHaveCount(0);
-    await expect(returning.getByRole('heading', { name: 'Batting notes · IRN' })).toBeVisible();
-    await expect(returning.getByRole('heading', { name: 'Pitching notes · IRN' })).toBeVisible();
+    await expect(returning.getByRole('heading', { name: 'Batting notes' })).toBeVisible();
+    await expect(returning.getByRole('heading', { name: 'Pitching notes' })).toBeVisible();
     await expect(
       score.getByRole('row', { name: /Breakwater Gulls/ }).locator('.total-start'),
     ).toHaveText(String(final.result.away.runs));

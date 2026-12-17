@@ -1,6 +1,15 @@
 import { useParams } from 'react-router';
+import { PlayerQuirks, ScoutingReport } from '#components/league/player/player-profile';
+import type { PlayerTraits } from '#models/player-profile';
+import type { PlayerQuirk } from '#models/differentiation';
+import { playerDisplayName } from '#helpers/player-display-name';
+import { useEffect } from 'react';
 import { EditorSection } from '#components/management/editors/editor-section';
-import { PlayerForm, type PlayerEditorData } from '#components/management/player/player-editor';
+import {
+  PlayerForm,
+  PlayerGeneral,
+  type PlayerEditorData,
+} from '#components/management/player/player-editor';
 import { ManagementPage, ReadStatus } from '#components/management/forms';
 import { PortraitAppearance } from '#components/portraits/appearance';
 import type { PlayerArtwork } from '#models/artwork';
@@ -13,6 +22,12 @@ export function ManagePlayerPage() {
   const path = id ? `/api/manage/teams/${id}/players/${player}` : `/api/manage/players/${player}`;
   const read = useManagementRead<PlayerEditorData>(path, true);
   const data = read.data;
+  const refresh = read.refresh;
+  useEffect(() => {
+    if (!data?.player.retirementPending) return;
+    const timer = window.setInterval(refresh, 5000);
+    return () => window.clearInterval(timer);
+  }, [data?.player.retirementPending, refresh]);
   const trail = data?.team
     ? [
         { href: '/manage/leagues', label: copy.leagues },
@@ -20,37 +35,99 @@ export function ManagePlayerPage() {
       ]
     : [{ href: '/manage/players', label: copy.players }];
   return (
-    <ManagementPage title={data ? String(data.player.profile.name) : copy.players} trail={trail}>
+    <ManagementPage
+      title={
+        data
+          ? playerDisplayName({
+              name: String(data.player.profile.name),
+              firstName: data.player.profile.firstName as string | undefined,
+              lastName: data.player.profile.lastName as string | undefined,
+              nickname: data.player.profile.nickname as string | undefined,
+            })
+          : copy.players
+      }
+      trail={trail}
+    >
       {data && (
-        <EditorSection
-          title={editorCopy.playerDetails}
-          disabled={read.refreshing || Boolean(read.error)}
-          summary={
-            <>
-              <PortraitAppearance
-                player={{ artwork: data.player.profile.portrait as PlayerArtwork | undefined }}
-                identity={data.team}
-                label={String(data.player.profile.name)}
+        <>
+          <PlayerGeneral
+            key={`general-${data.player.revision}`}
+            path={path}
+            player={data.player}
+            team={data.team}
+            refresh={read.refresh}
+          />
+          <EditorSection
+            title={editorCopy.playerDetails}
+            disabled={read.refreshing || Boolean(read.error)}
+            summary={
+              <>
+                <PortraitAppearance
+                  player={{ artwork: data.player.profile.portrait as PlayerArtwork | undefined }}
+                  identity={data.team}
+                  label={String(data.player.profile.name)}
+                />
+                <dl>
+                  {[
+                    ['position', copy.position],
+                    ['age', copy.age],
+                    ['bats', copy.bats],
+                    ['throws', copy.throws],
+                  ].map(([key, label]) => (
+                    <div key={key}>
+                      <dt>{label}</dt>
+                      <dd>
+                        {String(data.player.profile[key] ?? (key === 'position' ? 'P' : '—'))}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                {data.player.retired && <p>{copy.retired}</p>}
+              </>
+            }
+          >
+            <PlayerForm
+              key={`identity-${data.player.revision}`}
+              section="identity"
+              path={path}
+              {...data}
+              refresh={read.refresh}
+            />
+          </EditorSection>
+          {!data.player.retired && (
+            <EditorSection
+              title={editorCopy.ratings}
+              summary={
+                <>
+                  <ScoutingReport
+                    traits={data.player.profile.traits as PlayerTraits | undefined}
+                    showPerformance={false}
+                  />
+                  <PlayerQuirks quirks={data.player.profile.quirks as PlayerQuirk[] | undefined} />
+                </>
+              }
+              disabled={read.refreshing || Boolean(read.error)}
+              iconOnly
+              actions={
+                <PlayerGeneral
+                  path={path}
+                  player={data.player}
+                  team={data.team}
+                  refresh={read.refresh}
+                  abilitiesOnly
+                />
+              }
+            >
+              <PlayerForm
+                key={`skills-${data.player.revision}`}
+                section="skills"
+                path={path}
+                {...data}
+                refresh={read.refresh}
               />
-              <dl>
-                {[
-                  ['position', copy.position],
-                  ['age', copy.age],
-                  ['bats', copy.bats],
-                  ['throws', copy.throws],
-                ].map(([key, label]) => (
-                  <div key={key}>
-                    <dt>{label}</dt>
-                    <dd>{String(data.player.profile[key] ?? (key === 'position' ? 'P' : '—'))}</dd>
-                  </div>
-                ))}
-              </dl>
-              {data.player.retired && <p>{copy.retired}</p>}
-            </>
-          }
-        >
-          <PlayerForm key={data.player.revision} path={path} {...data} refresh={read.refresh} />
-        </EditorSection>
+            </EditorSection>
+          )}
+        </>
       )}
       {(!data || read.error) && <ReadStatus error={read.error} retry={read.refresh} />}
     </ManagementPage>

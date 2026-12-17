@@ -1,6 +1,8 @@
 import { exhibitionCopy as copy } from '#copy/en/exhibition';
 import type { ExhibitionTeam, OpeningLineupChange } from '#models/exhibition';
 import type { BattingSide } from '#models/game-result';
+import { startingLineupRows } from './lineup-positions.ts';
+import { playerDisplayName } from '#helpers/player-display-name';
 
 interface LineupProps {
   team: ExhibitionTeam;
@@ -15,15 +17,15 @@ export function Lineup({ team, side }: LineupProps) {
         <h2 id={`${team.id}-heading`}>{team.name}</h2>
       </header>
       <ol aria-label={copy.battingOrder(team.name)}>
-        {team.lineup.map((player) => (
+        {startingLineupRows(team).map(({ player, position }) => (
           <li key={player.id}>
-            <span>{player.name}</span>
-            <span className="position">{player.position}</span>
+            <span>{playerDisplayName(player)}</span>
+            <span className="position">{position}</span>
           </li>
         ))}
       </ol>
       <p className="starter">
-        {copy.startingPitcher} <strong>{team.startingPitcher.name}</strong>
+        {copy.startingPitcher} <strong>{playerDisplayName(team.startingPitcher)}</strong>
       </p>
       {team.managerStrategy?.pitchingPlan && (
         <p className="opening-changes">

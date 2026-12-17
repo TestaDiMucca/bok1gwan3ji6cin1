@@ -15,6 +15,9 @@ export function gamePlayerCard(
   return {
     id: player.id,
     name: player.name,
+    firstName: player.firstName,
+    lastName: player.lastName,
+    nickname: player.nickname,
     positions: [...new Set(positions)],
     artwork: player.portrait,
     height: player.height,

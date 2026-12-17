@@ -1,4 +1,5 @@
 import { BreadcrumbPageHeader } from '#components/layout/page';
+import { playerDisplayName } from '#helpers/player-display-name';
 import { PortraitAppearance } from '#components/portraits/appearance';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -8,13 +9,20 @@ import { PlayerCareer } from '#components/league/player/player-career';
 import { PlayerBio, PlayerQuirks, ScoutingReport } from '#components/league/player/player-profile';
 import { FilterBar, SegmentedFilter } from '#components/ui/controls';
 import { SeasonSelection } from '#components/league/season-selection';
-import { teamLeaderTotals } from '#helpers/statistics/team-leader-totals';
 import { TabBlock } from '#components/layout/tab-block';
 import { LeagueLeaders } from '#components/league/leaders/league-leaders';
 import { ReadError } from '#components/league/read-error';
 import { leagueCopy as copy } from '#copy/en/league';
-import { useLeaders, usePlayerCareer, useStandings, useTeamForm } from '#hooks/use-league';
+import { statsCopy } from '#copy/en/statistics';
+import {
+  useLeaders,
+  usePlayerCareer,
+  useStandings,
+  useTeamForm,
+  useTeamTotals,
+} from '#hooks/use-league';
 import { useLeagueId } from '#hooks/use-league-scope';
+import { useUrlTab } from '#hooks/use-url-tab';
 import type { LeagueDivision, LeagueOverview } from '#models/league/league';
 import { LoadingStatus } from '#components/ui/loading-status';
 import { EntityAdminTitle } from '#components/management/entity-admin-menu';
@@ -23,7 +31,10 @@ export { fullStatsHref } from '#components/statistics/links';
 
 export function StandingsContent({ switchingSeason }: { switchingSeason: boolean }) {
   const { result, retry } = useStandings();
-  const [view, selectView] = useState<'division' | 'wildCard'>('division');
+  const [view] = useUrlTab<'division' | 'wildCard'>('tab', 'division', [
+    { id: 'division' },
+    { id: 'wildCard' },
+  ]);
   const form = useTeamForm(true);
   const formByTeam = new Map(
     (form.result.status === 'ready' ? (form.result.value ?? []) : []).map((line) => [
@@ -52,7 +63,6 @@ export function StandingsContent({ switchingSeason }: { switchingSeason: boolean
     <TabBlock
       label={copy.standingsView}
       selected={view}
-      onSelect={selectView}
       controls={<SeasonSelection />}
       tabs={[
         { id: 'division', label: copy.divisionStandings, content: content(false) },
@@ -76,9 +86,14 @@ export function LeadersContent({
   divisions: readonly LeagueDivision[];
   switchingSeason: boolean;
 }) {
-  const { result, retry } = useLeaders();
   const [scope, select] = useState<'players' | 'teams'>('players');
-  const [discipline, selectDiscipline] = useState<'batting' | 'pitching'>('batting');
+  const teamRows = scope === 'teams';
+  const { result, retry } = useLeaders(!teamRows);
+  const totals = useTeamTotals(teamRows);
+  const [discipline] = useUrlTab<'batting' | 'pitching'>('tab', 'batting', [
+    { id: 'batting' },
+    { id: 'pitching' },
+  ]);
   const [query] = useSearchParams();
   const leagueId = useLeagueId();
   const clubGames = new Map(
@@ -86,29 +101,39 @@ export function LeadersContent({
       teams.map(({ id, record }) => [id, (record?.wins ?? 0) + (record?.losses ?? 0)]),
     ),
   );
-  const teamRows = scope === 'teams';
-  const form = useTeamForm(teamRows);
-  const players = result.status === 'ready' ? (result.value ?? []) : [];
-  const formByTeam = new Map(
-    (form.result.status === 'ready' ? (form.result.value ?? []) : []).map((line) => [
+  const players = result.status === 'ready' ? (result.value?.players ?? []) : [];
+  const teamTotals = new Map(
+    (totals.result.status === 'ready' ? (totals.result.value?.teams ?? []) : []).map((line) => [
       line.teamId,
       line,
     ]),
   );
-  const teamEarnedRuns = new Map(
-    [...formByTeam.values()].flatMap(({ teamId, earnedRuns }) =>
-      earnedRuns == null ? [] : [[teamId, earnedRuns] as const],
-    ),
-  );
-  const rows = teamRows ? teamLeaderTotals(players, divisions, teamEarnedRuns) : players;
+  const rows = teamRows
+    ? divisions.flatMap(({ teams }) =>
+        teams.map((team) => ({
+          id: team.id,
+          name: team.name,
+          team,
+          batting: teamTotals.get(team.id)?.batting ?? null,
+          pitching: teamTotals.get(team.id)?.pitching ?? null,
+        })),
+      )
+    : players;
   function board(selected: 'batting' | 'pitching') {
-    if (switchingSeason || result.status === 'loading')
+    const active = teamRows ? totals : { result, retry };
+    if (switchingSeason || active.result.status === 'loading')
       return <LoadingStatus>{copy.loadingStats}</LoadingStatus>;
-    if (result.status === 'error') return <ReadError message={copy.statsError} retry={retry} />;
-    if (teamRows && form.result.status === 'error')
-      return <ReadError message={copy.statsError} retry={form.retry} />;
-    if (teamRows && form.result.status !== 'ready')
-      return <LoadingStatus>{copy.loadingStats}</LoadingStatus>;
+    if (active.result.status === 'error')
+      return <ReadError message={copy.statsError} retry={active.retry} />;
+    if (!teamRows && result.status === 'ready' && result.value && !result.value.ready)
+      return <LoadingStatus>{statsCopy.preparing}</LoadingStatus>;
+    if (
+      teamRows &&
+      totals.result.status === 'ready' &&
+      totals.result.value &&
+      !totals.result.value.ready
+    )
+      return <LoadingStatus>{statsCopy.preparing}</LoadingStatus>;
     return (
       <div className="league-sections">
         <LeagueLeaders
@@ -125,7 +150,6 @@ export function LeadersContent({
       <TabBlock
         label={copy.leaderDiscipline}
         selected={discipline}
-        onSelect={selectDiscipline}
         controls={
           <>
             <SeasonSelection />
@@ -143,7 +167,7 @@ export function LeadersContent({
         trailingControls={
           <Link
             className="league-leaders-full-stats"
-            to={fullStatsHref(leagueId, query.get('season'), discipline, scope)}
+            to={fullStatsHref(leagueId, query.get('season'), discipline ?? 'batting', scope)}
           >
             {copy.fullStats}
           </Link>
@@ -168,7 +192,10 @@ export function PlayerContent({
   const { result, retry } = usePlayerCareer(playerId);
   const player = result.status === 'ready' ? result.value : null;
   useEffect(() => {
-    if (player) document.title = copy.pageTitle(player.name);
+    if (player)
+      document.title = copy.pageTitle(
+        playerDisplayName({ ...player, nickname: player.biography.nickname }),
+      );
   }, [player]);
 
   if (result.status === 'error') return <ReadError message={copy.careerError} retry={retry} />;
@@ -194,7 +221,7 @@ export function PlayerContent({
             label: player.team.name,
           },
         ]}
-        current={player.name}
+        current={playerDisplayName({ ...player, nickname: player.biography.nickname })}
         detail
       >
         <EntityAdminTitle
@@ -202,7 +229,7 @@ export function PlayerContent({
           entity={player.name}
         >
           <h2 className="player-name-heading">
-            {player.name}
+            {playerDisplayName({ ...player, nickname: player.biography.nickname })}
             {player.onInjuredList && <span className="player-injury-chip">{copy.injuredList}</span>}
           </h2>
         </EntityAdminTitle>

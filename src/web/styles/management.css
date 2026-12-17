@@ -1,12 +1,42 @@
 .management-page {
   max-width: 72rem;
   margin-inline: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
 }
 .management-panel {
-  margin-block: var(--space-md);
+  min-inline-size: 0;
 }
-.management-panel > h2 {
+.management-general {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-lg);
+}
+.management-general > h2 {
+  margin: 0;
+}
+.management-subsection,
+.management-subsection .editor-launcher {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-sm);
+  min-inline-size: 0;
+}
+.management-subsection .editor-summary-heading h3,
+.management-subsection > h3 {
+  margin: 0;
+}
+.management-subsection .management-actions {
   margin-block-start: 0;
+}
+.management-subsection .rest-hours-visualizer {
+  max-inline-size: 32rem;
+}
+.management-panel > h2,
+.management-page > .league-panel > h2 {
+  margin: 0 0 var(--space-md);
+  font-size: var(--font-size-heading);
 }
 .management-fields {
   display: grid;
@@ -42,13 +72,24 @@
   display: grid;
   gap: var(--space-xs);
 }
+.management-fields > label:has(input[type='checkbox'], input[type='radio']) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  align-self: end;
+  min-block-size: var(--control-height);
+}
 .management-fields :is(input, select, textarea) {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-block-size: var(--control-height);
   min-width: 0;
   max-width: 100%;
   padding: var(--space-xs) var(--space-sm);
   color: var(--foreground);
   background: var(--card);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   font: inherit;
 }
@@ -174,8 +215,8 @@
 
 .management-page {
   box-sizing: border-box;
-  width: min(100%, 72rem);
-  padding: var(--space-layout);
+  width: min(72rem, calc(100% - 2rem));
+  padding-block: clamp(var(--space-lg), 3vw, var(--space-xl));
 }
 .management-narrow {
   max-width: 28rem;
@@ -185,11 +226,14 @@
   margin-block: var(--space-sm);
 }
 .management-page > .league-nav {
-  margin-block-end: var(--space-lg);
+  margin: 0;
+  column-gap: var(--space-lg);
 }
-.management-panel > h2 {
-  margin-block-end: var(--space-sm);
-  font-size: var(--font-size-heading);
+.management-page > .layout-header {
+  margin: 0;
+}
+.management-page > .league-panel {
+  min-inline-size: 0;
 }
 .management-subtext {
   color: var(--muted-foreground);
@@ -219,17 +263,12 @@
   font-weight: 600;
 }
 .management-fields :is(input, select, textarea) {
-  box-sizing: border-box;
-  display: block;
-  width: 100%;
-  min-block-size: var(--control-height);
   font-weight: 400;
-  border-color: var(--border-strong);
 }
 .management-fields :is(input[type='checkbox'], input[type='color']) {
   display: inline-block;
   width: auto;
-  min-height: auto;
+  min-block-size: auto;
   vertical-align: middle;
 }
 .management-fields textarea {
@@ -244,7 +283,10 @@
   font-weight: 600;
   font-size: var(--font-size-sm);
 }
-:is(.management-page, .management-editor) :is(button, .management-button) {
+:is(.management-page, .management-editor)
+  :is(button, .management-button):not(
+    :where(.ui-switch-field, .ui-control, .tab-block-options button)
+  ) {
   box-sizing: border-box;
   min-block-size: var(--control-height);
   border: 1px solid var(--border-strong);
@@ -328,7 +370,7 @@
 .management-list > li {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
+  align-items: center;
   gap: var(--space-xs) var(--space-md);
   padding: var(--space-sm) 0;
   border-block-start: 1px solid var(--border-subtle);
@@ -506,7 +548,7 @@
   border: 0;
 }
 .management-editor .management-list > li {
-  align-items: end;
+  align-items: center;
 }
 .management-icon-button {
   display: inline-flex;

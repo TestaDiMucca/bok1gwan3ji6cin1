@@ -1,6 +1,12 @@
 import { worldFetch } from './world-scope.ts';
-import type { PlayerCardData, PlayerDirectory, WorldPlayer } from '#models/player-directory';
+import type {
+  PlayerCardData,
+  PlayerDirectory,
+  PlayerDirectoryFilters,
+  WorldPlayer,
+} from '#models/player-directory';
 import type { PublicPlayerContracts } from '#models/offseason';
+import type { TemporaryModifier } from '#models/differentiation';
 async function read<T>(path: string, signal: AbortSignal): Promise<T | null> {
   const response = await worldFetch(path, { signal });
   if (response.status === 404) return null;
@@ -8,15 +14,15 @@ async function read<T>(path: string, signal: AbortSignal): Promise<T | null> {
   return response.json();
 }
 export function readPlayers(
-  letter: string,
+  filters: PlayerDirectoryFilters,
   page: number,
   signal: AbortSignal,
   unsignedOnly = false,
 ) {
-  return read<PlayerDirectory>(
-    `/api/players?letter=${encodeURIComponent(letter)}&page=${page}${unsignedOnly ? '&unsigned=1' : ''}`,
-    signal,
-  );
+  const query = new URLSearchParams({ page: String(page) });
+  for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value);
+  if (unsignedOnly) query.set('unsigned', '1');
+  return read<PlayerDirectory>(`/api/players?${query}`, signal);
 }
 export function readWorldPlayer(id: string, signal: AbortSignal) {
   return read<WorldPlayer>(`/api/players/${encodeURIComponent(id)}`, signal);
@@ -26,4 +32,40 @@ export function readPlayerCard(id: string, signal: AbortSignal) {
 }
 export function readPlayerContracts(id: string, signal: AbortSignal) {
   return read<PublicPlayerContracts>(`/api/players/${encodeURIComponent(id)}/contracts`, signal);
+}
+export function readPlayerModifiers(id: string, signal: AbortSignal) {
+  return read<readonly TemporaryModifier[]>(
+    `/api/players/${encodeURIComponent(id)}/modifiers`,
+    signal,
+  );
+}
+export function readTeamModifiers(id: string, signal: AbortSignal) {
+  return read<readonly TemporaryModifier[]>(
+    `/api/teams/${encodeURIComponent(id)}/modifiers`,
+    signal,
+  );
+}
+export async function readTeamModifierList(ids: readonly string[], signal: AbortSignal) {
+  const batches: Record<string, readonly TemporaryModifier[]>[] = [];
+  for (let offset = 0; offset < ids.length; offset += 100) {
+    const query = new URLSearchParams({ ids: ids.slice(offset, offset + 100).join(',') });
+    const batch = await read<Record<string, readonly TemporaryModifier[]>>(
+      `/api/teams/modifiers?${query}`,
+      signal,
+    );
+    if (batch) batches.push(batch);
+  }
+  return Object.assign({}, ...batches) as Record<string, readonly TemporaryModifier[]>;
+}
+export async function readPlayerModifierList(ids: readonly string[], signal: AbortSignal) {
+  const batches: Record<string, readonly TemporaryModifier[]>[] = [];
+  for (let offset = 0; offset < ids.length; offset += 100) {
+    const query = new URLSearchParams({ ids: ids.slice(offset, offset + 100).join(',') });
+    const batch = await read<Record<string, readonly TemporaryModifier[]>>(
+      `/api/players/modifiers?${query}`,
+      signal,
+    );
+    if (batch) batches.push(batch);
+  }
+  return Object.assign({}, ...batches) as Record<string, readonly TemporaryModifier[]>;
 }

@@ -7,7 +7,9 @@ import { statsPositions, type StatsQuery } from '#models/statistics';
 
 export function useStatistics() {
   const [params, setParams] = useSearchParams();
-  const search = params.toString();
+  const request = new URLSearchParams(params);
+  if (request.get('view') === 'records') request.set('view', 'players');
+  const search = request.toString();
   const read = useCallback((signal: AbortSignal) => readStatistics(search, signal), [search]);
   const state = usePollingRead(read, 30000);
   const data = state.result.status === 'ready' ? state.result.value : undefined;
@@ -32,7 +34,12 @@ export function useStatistics() {
     query,
     update,
     reset: () =>
-      setParams({ timeframe: query.timeframe, ...(query.league ? { league: query.league } : {}) }),
+      setParams({
+        timeframe: query.timeframe,
+        view: query.view,
+        discipline: query.discipline,
+        ...(query.league ? { league: query.league } : {}),
+      }),
   };
 }
 function controlsQuery(params: URLSearchParams): StatsQuery {

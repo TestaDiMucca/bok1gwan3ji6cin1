@@ -15,12 +15,15 @@ import type {
   DivisionStandings,
   PlayerCareerStats,
   PlayerGameLog,
+  LeagueLeadersResponse,
   PlayerSeasonStats,
   TeamSeasonForm,
 } from '#models/league/league-stats';
+import type { HomeStreakLeaders } from '#models/home';
 import type { PlayoffBracket } from '#models/league/playoffs';
 import { leagueApiPath } from './league-path.ts';
 import type { PublicOffseasonProgress, PublicTransactionPage } from '#models/offseason';
+import type { TeamPerformance, TeamSeasonTotalsResponse } from '#models/league/team-performance';
 
 async function read<T>(path: string, signal: AbortSignal, season?: string): Promise<T | null> {
   const response = await worldFetch(
@@ -47,6 +50,10 @@ export function readLeagueDirectory(signal: AbortSignal): Promise<LeagueDirector
   return read('/api/leagues', signal);
 }
 
+export function readHomeStreakLeaders(signal: AbortSignal): Promise<HomeStreakLeaders | null> {
+  return read('/api/home/streaks', signal);
+}
+
 export function readLeague(
   leagueId: string | undefined,
   signal: AbortSignal,
@@ -64,6 +71,21 @@ export function readLeagueTeam(
   return read(leagueApiPath(leagueId, `/teams/${encodeURIComponent(teamId)}`), signal, season);
 }
 
+export function readTeamPerformance(
+  leagueId: string | undefined,
+  teamId: string,
+  signal: AbortSignal,
+) {
+  return read<TeamPerformance>(
+    leagueApiPath(leagueId, `/teams/${encodeURIComponent(teamId)}/performance`),
+    signal,
+  );
+}
+
+export function readTeamTotals(leagueId: string | undefined, signal: AbortSignal, season?: string) {
+  return read<TeamSeasonTotalsResponse>(leagueApiPath(leagueId, '/team-totals'), signal, season);
+}
+
 export function readPublicOffseason(
   leagueId: string | undefined,
   signal: AbortSignal,
@@ -77,7 +99,8 @@ export function readPublicTransactions(
   signal: AbortSignal,
   options: { teamId?: string; cursor?: string; season?: string } = {},
 ) {
-  const query = new URLSearchParams({ limit: '25' });
+  // Keep the transaction table to ten entries per page.
+  const query = new URLSearchParams({ limit: '10' });
   if (options.cursor) query.set('cursor', options.cursor);
   if (options.season) query.set('season', options.season);
   const suffix = options.teamId
@@ -139,12 +162,22 @@ export function readLeaguePlayoffs(
   return read(leagueApiPath(leagueId, '/playoffs'), signal, season);
 }
 
-export function readLeaders(
+export async function readLeaders(
   leagueId: string | undefined,
   signal: AbortSignal,
   season?: string,
-): Promise<PlayerSeasonStats[] | null> {
-  return read(leagueApiPath(leagueId, '/leaders'), signal, season);
+): Promise<LeagueLeadersResponse | null> {
+  const path = leagueApiPath(leagueId, '/leaders');
+  const response = await worldFetch(
+    season ? `${path}?season=${encodeURIComponent(season)}` : path,
+    { signal },
+  );
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`League request failed (${response.status}).`);
+  return {
+    ready: response.headers.get('x-stats-ready') !== 'false',
+    players: (await response.json()) as PlayerSeasonStats[],
+  };
 }
 
 export function readPlayerCareer(

@@ -1,5 +1,6 @@
 import { LeaguePlaybackEditor } from '#components/management/league-playback-settings';
 import { OffseasonControls } from '#components/management/editors/offseason-controls';
+import { MarketReports } from '#components/management/editors/market-reports';
 import { ScrubEntry } from '#components/league/scrub-entry';
 import { LeagueCreationLaunch } from '#components/management/creation/launch';
 import { EditorSection } from '#components/management/editors/editor-section';
@@ -27,6 +28,10 @@ import type {
 } from '#models/management';
 import type { WorldPark } from '#models/park';
 import { Notify } from '#components/ui/notify';
+import { ClosureAction } from '#components/management/closure-action';
+import { PublicationActions } from '#components/management/publication/actions';
+import { publicationCopy } from '#copy/en/season-publication';
+import { AccordionGroup, AccordionSection } from '#components/ui/accordion';
 
 const listPath = '/api/manage/leagues';
 
@@ -47,21 +52,38 @@ export function ManageLeaguesPage() {
         <h2>{copy.existingLeagues}</h2>
         {read.data && (
           <ul className="management-list">
-            {read.data.map(({ name, id, archived, season, classification, motto }) => (
-              <li key={id}>
-                <Link to={`/manage/leagues/${id}`}>{name}</Link>{' '}
-                {!archived && !season && <span className="league-draft-badge">{copy.draft}</span>}
-                <ClassBadge classification={classification} />
-                {motto && <p className="entity-motto">{motto}</p>}
-                {(archived || season) && (
-                  <span className="management-subtext">
-                    {archived ? copy.archived : `${copy.season} ${season}`}
-                  </span>
-                )}
-              </li>
-            ))}
+            {read.data
+              .filter(({ archived }) => !archived)
+              .map(({ name, id, archived, season, classification, motto }) => (
+                <li key={id}>
+                  <Link to={`/manage/leagues/${id}`}>{name}</Link>{' '}
+                  {!archived && !season && <span className="league-draft-badge">{copy.draft}</span>}
+                  <ClassBadge classification={classification} />
+                  {motto && <p className="entity-motto">{motto}</p>}
+                  {(archived || season) && (
+                    <span className="management-subtext">
+                      {archived ? copy.archived : `${copy.season} ${season}`}
+                    </span>
+                  )}
+                </li>
+              ))}
             <ScrubEntry management />
           </ul>
+        )}
+        {!!read.data?.some(({ archived }) => archived) && (
+          <AccordionGroup>
+            <AccordionSection title={copy.pastLeagues}>
+              <ul className="management-list">
+                {read.data
+                  .filter(({ archived }) => archived)
+                  .map(({ id, name }) => (
+                    <li key={id}>
+                      <Link to={`/manage/leagues/${id}`}>{name}</Link>
+                    </li>
+                  ))}
+              </ul>
+            </AccordionSection>
+          </AccordionGroup>
         )}
         {(!read.data || read.error) && <ReadStatus error={read.error} retry={read.refresh} />}
       </section>
@@ -111,13 +133,42 @@ function LeagueEditor({ id }: { id: string }) {
               {copy.newCompatibleLeague}
             </button>
           </p>
-          {data.league.playback && (
-            <LeaguePlayback
-              key={`playback:${data.league.playback.seasonId}`}
-              league={data.league}
-              refresh={read.refresh}
-            />
-          )}
+          <section className="league-panel management-panel management-general">
+            <h2>{copy.general}</h2>
+            {(data.league.playback || !data.league.archived) && (
+              <LeaguePlayback
+                key={`playback:${data.league.playback?.seasonId ?? 'draft'}`}
+                league={data.league}
+                constant={constantPlayback(data)}
+                refresh={read.refresh}
+              />
+            )}
+            {!data.league.archived && (
+              <div className="management-subsection">
+                <h3>{publicationCopy.scheduling}</h3>
+                <div className="management-actions">
+                  <PublicationActions
+                    leagueId={id}
+                    revision={data.draft.revision}
+                    disabled={locked || changes.blocked}
+                    refresh={read.refresh}
+                    onPublished={setPublished}
+                  />
+                </div>
+              </div>
+            )}
+            {data.league.season && !data.league.archived && (
+              <div className="management-actions">
+                <ClosureAction
+                  target="league"
+                  id={id}
+                  revision={data.league.revision}
+                  closure={data.league.closure}
+                  refresh={read.refresh}
+                />
+              </div>
+            )}
+          </section>
           <EditorSection
             title={copy.leagueSettings}
             disabled={locked}
@@ -140,15 +191,13 @@ function LeagueEditor({ id }: { id: string }) {
               changed={(dirty) => changes.mark('league', dirty)}
             />
           </EditorSection>
-          {!data.league.archived && <LeaguePlaybackEditor leagueId={id} />}
           {!data.league.archived && <OffseasonControls leagueId={id} refresh={read.refresh} />}
+          <MarketReports leagueId={id} />
           <SeasonDraftForm
             key={`draft:${data.draft.revision}`}
             data={data}
             refresh={read.refresh}
             locked={locked}
-            publishingBlocked={Boolean(changes.dirty.league)}
-            onPublished={setPublished}
             createClub={
               <NewClubForm
                 data={data}
@@ -166,10 +215,23 @@ function LeagueEditor({ id }: { id: string }) {
   );
 }
 
-function LeaguePlayback({ league, refresh }: { league: ManagedLeague; refresh: () => void }) {
+function constantPlayback(data: LeagueEditorData) {
+  return (data.league.seasonMode ?? data.draft.draft.mode) === 'constant';
+}
+
+function LeaguePlayback({
+  league,
+  constant,
+  refresh,
+}: {
+  league: ManagedLeague;
+  constant: boolean;
+  refresh: () => void;
+}) {
   const form = useManagementWrite();
-  const playback = league.playback!;
+  const playback = league.playback;
   async function toggle() {
+    if (!playback) return;
     const result = await form.write(`${listPath}/${league.id}/playback`, 'PUT', {
       seasonId: playback.seasonId,
       paused: !playback.paused,
@@ -177,16 +239,28 @@ function LeaguePlayback({ league, refresh }: { league: ManagedLeague; refresh: (
     if (result.ok) refresh();
   }
   return (
-    <section className="league-panel management-panel">
-      <h2>{copy.leaguePlayback}</h2>
-      <p className="management-subtext">
-        {playback.paused ? copy.leaguePaused : copy.leagueRunning}
-      </p>
-      <button type="button" disabled={form.pending} onClick={() => void toggle()}>
-        {playback.paused ? copy.resumeLeague : copy.pauseLeague}
-      </button>
-      <SaveStatus pending={form.pending} error={form.error} />
-    </section>
+    <div className="management-subsection">
+      <LeaguePlaybackEditor
+        leagueId={league.id}
+        constant={constant}
+        editable={!league.archived}
+        controls={
+          <div className="management-actions">
+            {playback && (
+              <>
+                <p className="management-subtext">
+                  {playback.paused ? copy.leaguePaused : copy.leagueRunning}
+                </p>
+                <button type="button" disabled={form.pending} onClick={() => void toggle()}>
+                  {playback.paused ? copy.resumeLeague : copy.pauseLeague}
+                </button>
+              </>
+            )}
+            <SaveStatus pending={form.pending} error={form.error} />
+          </div>
+        }
+      />
+    </div>
   );
 }
 
@@ -237,6 +311,14 @@ function LeagueIdentity({
       submit={(data) => void submit(data)}
       pending={form.pending || uploading || locked}
       status={<SaveStatus {...form} />}
+      secondaryAction={
+        !league.season &&
+        league.canPublish && (
+          <button type="button" disabled={archiveDisabled} onClick={() => void remove()}>
+            {copy.deleteLeague}
+          </button>
+        )
+      }
       change={() => changed(true)}
     >
       <label>
@@ -283,11 +365,6 @@ function LeagueIdentity({
           editor?.mark(true);
         }}
       />
-      {league.canPublish && (
-        <button type="button" disabled={archiveDisabled} onClick={() => void remove()}>
-          {league.season ? copy.archiveLeague : copy.deleteLeague}
-        </button>
-      )}
     </FormPanel>
   );
 }

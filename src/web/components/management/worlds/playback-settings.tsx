@@ -3,6 +3,7 @@ import { useWorldSaveSection } from './world-save.tsx';
 import { FormPanel, ReadStatus, SaveStatus } from '#components/management/forms';
 import { PlaybackDelayField } from '#components/management/playback-delay-field';
 import { RestHoursTimeline } from './rest-hours-timeline.tsx';
+import { shiftRestTime } from './rest-hours-time.ts';
 import { adminCopy as copy } from '#copy/en/admin';
 import { useManagementRead, useManagementWrite } from '#hooks/use-management';
 import {
@@ -43,8 +44,14 @@ function PlaybackForm({
   const form = useManagementWrite();
   const ref = useRef<HTMLFormElement>(null);
   const [revision, setRevision] = useState(settings.revision);
-  const [restStart, setRestStart] = useState(settings.restStart ?? '');
-  const [restEnd, setRestEnd] = useState(settings.restEnd ?? '');
+  const [clock] = useState(() => ({
+    offset: new Date().getTimezoneOffset(),
+    zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  }));
+  const [restStart, setRestStart] = useState(() =>
+    shiftRestTime(settings.restStart, -clock.offset),
+  );
+  const [restEnd, setRestEnd] = useState(() => shiftRestTime(settings.restEnd, -clock.offset));
 
   async function save(fields: FormData) {
     const pacing = Object.fromEntries(
@@ -52,8 +59,8 @@ function PlaybackForm({
     );
     const response = await form.write<PlaybackSettings>(`${path}/playback`, 'PUT', {
       ...pacing,
-      restStart: fields.get('restStart') || null,
-      restEnd: fields.get('restEnd') || null,
+      restStart: shiftRestTime(String(fields.get('restStart') ?? ''), clock.offset) || null,
+      restEnd: shiftRestTime(String(fields.get('restEnd') ?? ''), clock.offset) || null,
       revision,
     });
     if (response.ok) {
@@ -103,7 +110,7 @@ function PlaybackForm({
           onChange={(event) => setRestEnd(event.currentTarget.value)}
         />
       </label>
-      <RestHoursTimeline start={restStart} end={restEnd} />
+      <RestHoursTimeline start={restStart} end={restEnd} timeZone={clock.zone} />
     </FormPanel>
   );
 }

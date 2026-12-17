@@ -17,6 +17,7 @@ import '#styles/cities.css';
 import '#styles/league.css';
 import { LoadingStatus } from '#components/ui/loading-status';
 import { EntityAdminTitle } from '#components/management/entity-admin-menu';
+import { CityHostBadge } from '#components/cities/city-host-badge';
 export function CityPage() {
   const { id = '' } = useParams();
   const [query] = useSearchParams();
@@ -63,7 +64,9 @@ function CityContent({ data, page }: { data: CityDetail; page: number }) {
             </div>
             <div>
               <dt>{copy.eligibility}</dt>
-              <dd>{copy.tiers[city.hostTier]}</dd>
+              <dd>
+                <CityHostBadge tier={city.hostTier} />
+              </dd>
             </div>
           </dl>
         </div>

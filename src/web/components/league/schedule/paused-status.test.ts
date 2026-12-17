@@ -26,12 +26,12 @@ it('uses paused status for active cards while preserving the inning, outs and sc
   const render = (paused: boolean) =>
     renderToStaticMarkup(h(MemoryRouter, null, h(SlateGames, { games: [game], paused })));
   const paused = render(true);
-  expect(paused).toContain('aria-label="Paused · TOP 7 · 1 out · Away at Home"');
+  expect(paused).toContain('aria-label="Paused · TOP 7 · 1 out · Away @ Home"');
   expect(paused).toContain('data-state="paused"');
   expect(paused).toContain('Live game situation');
   expect(paused).not.toContain('data-state="live"');
   const live = render(false);
-  expect(live).toContain('aria-label="Live · TOP 7 · 1 out · Away at Home"');
+  expect(live).toContain('aria-label="Live · TOP 7 · 1 out · Away @ Home"');
   expect(live).toContain('data-state="live"');
   expect(renderToStaticMarkup(h(LeagueStatus, { state: 'paused' }))).toContain('lucide-pause');
 });

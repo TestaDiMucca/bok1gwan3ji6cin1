@@ -14,6 +14,7 @@ import {
 import { useEditorSession } from '#components/management/session';
 import { ManagementPage } from '#components/management/forms';
 import { TabBlock } from '#components/layout/tab-block';
+import { useUrlTab } from '#hooks/use-url-tab';
 import { Modal } from '#components/ui/dialog';
 import { LoadingStatus } from '#components/ui/loading-status';
 import type {
@@ -55,7 +56,12 @@ export function OffseasonSimulatorPage() {
   const [setupOpen, setSetupOpen] = useState(false);
   const setupTrigger = useRef<HTMLButtonElement>(null);
   const [run, setRun] = useState<OffseasonSimulatorRun>();
-  const [tab, setTab] = useState<Tab>('controls');
+  const [tab] = useUrlTab<Tab>('tab', 'controls', [
+    { id: 'controls' },
+    { id: 'market' },
+    { id: 'inspector' },
+    { id: 'preview' },
+  ]);
   const [selectedDecision, setSelectedDecision] = useState<number>();
   const [pending, setPending] = useState('');
   const [error, setError] = useState('');
@@ -186,7 +192,6 @@ export function OffseasonSimulatorPage() {
         <TabBlock
           label={copy.title}
           selected={tab}
-          onSelect={setTab}
           tabs={[
             {
               id: 'controls',

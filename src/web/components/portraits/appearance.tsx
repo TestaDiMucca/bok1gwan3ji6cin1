@@ -95,7 +95,7 @@ export function PlayerThumbnail({
   player,
   identity,
 }: {
-  player: Player;
+  player: Pick<Player, 'portrait' | 'height' | 'weight'>;
   identity?: ArtworkIdentity;
 }) {
   return (

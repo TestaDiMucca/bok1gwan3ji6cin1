@@ -20,8 +20,18 @@ import type {
   PitchingLine,
   TeamBoxScore,
 } from '#models/game-result';
-import { BattingNotes, PitchingNotes, StatValue } from './game-box-notes.tsx';
+import {
+  BaserunningNotes,
+  BattingNotes,
+  FieldingNotes,
+  PitchingNotes,
+  StatValue,
+} from './game-box-notes.tsx';
+import type { BoxNoteContext } from './fielding-notes.ts';
 import { ReserveTables } from './reserve-tables.tsx';
+import { displayBattingRole } from '../lineup-positions.ts';
+import { AdminModifierBadges } from '#components/exhibition/modifier-badges';
+import type { AdminGameModifiers } from '#models/game-modifiers';
 
 const battingColumns = ['atBats', 'runs', 'hits', 'runsBattedIn', 'walks', 'strikeouts'] as const;
 const pitchingColumns = [
@@ -44,6 +54,9 @@ interface BoxTeamProps {
   playerHref?: (playerId: string) => string;
   showReserves?: boolean;
   managerContext?: { leagueId?: string };
+  notesContext?: BoxNoteContext;
+  adminModifiers?: AdminGameModifiers;
+  modifierInning?: number;
 }
 
 export function TeamBoxTables(props: BoxTeamProps) {
@@ -64,13 +77,25 @@ export function TeamBoxTables(props: BoxTeamProps) {
   );
 }
 
-function BattingTable({ team, score, activeBatter, playerHref, season, appearance }: BoxTeamProps) {
+function BattingTable({
+  team,
+  score,
+  activeBatter,
+  playerHref,
+  season,
+  appearance,
+  notesContext,
+  adminModifiers,
+  modifierInning,
+}: BoxTeamProps) {
   const players = new Map(gamePlayers(team).map((player) => [player.id, player]));
   const lineByPlayer = new Map(score.batting.map((line) => [line.playerId, line]));
   const battingRows =
     score.battingOrder?.map(({ playerId, slot, roles }, index, order) => ({
       line: lineByPlayer.get(playerId)!,
-      position: roles.join('–'),
+      position: roles
+        .map((role) => displayBattingRole(role, Boolean(team.assignments?.continuousOrder)))
+        .join('–'),
       reserve: order[index - 1]?.slot === slot,
     })) ??
     score.batting.map((line) => ({
@@ -122,8 +147,19 @@ function BattingTable({ team, score, activeBatter, playerHref, season, appearanc
                       href={playerHref}
                       portrait={appearance?.[line.playerId]}
                       team={team}
+                      modifiers={
+                        adminModifiers ? (adminModifiers.players[line.playerId] ?? []) : undefined
+                      }
+                      inning={modifierInning}
                     />{' '}
                     <span className="box-score-position">{position}</span>
+                    <AdminModifierBadges
+                      modifiers={
+                        adminModifiers ? (adminModifiers.players[line.playerId] ?? []) : undefined
+                      }
+                      level="P"
+                      inning={modifierInning}
+                    />
                   </th>
                   <BattingCells
                     line={line}
@@ -145,11 +181,21 @@ function BattingTable({ team, score, activeBatter, playerHref, season, appearanc
         </table>
       </div>
       <BattingNotes team={team} score={score} />
+      <BaserunningNotes team={team} score={score} context={notesContext} />
+      <FieldingNotes team={team} score={score} context={notesContext} />
     </div>
   );
 }
 
-function PitchingTable({ team, score, playerHref, season, appearance }: BoxTeamProps) {
+function PitchingTable({
+  team,
+  score,
+  playerHref,
+  season,
+  appearance,
+  adminModifiers,
+  modifierInning,
+}: BoxTeamProps) {
   const { pitching } = score;
   const names = new Map(gamePlayers(team).map(({ id, name }) => [id, name]));
   const appearances = score.pitchingAppearances ?? [
@@ -182,6 +228,14 @@ function PitchingTable({ team, score, playerHref, season, appearance }: BoxTeamP
                       href={playerHref}
                       portrait={appearance?.[line.playerId]}
                       team={team}
+                      modifiers={adminModifiers?.players[line.playerId]}
+                      inning={modifierInning}
+                    />
+                    <span className="box-score-position">P</span>
+                    <AdminModifierBadges
+                      modifiers={adminModifiers?.players[line.playerId]}
+                      level="P"
+                      inning={modifierInning}
                     />
                   </th>
                   <PitchingCells line={line} details={line.details} season={totals} />
@@ -210,16 +264,26 @@ function BoxPlayer({
   href,
   portrait,
   team,
+  modifiers,
+  inning,
 }: {
   id: string;
   name?: string;
   href?: BoxTeamProps['playerHref'];
   portrait?: PlayerAppearance;
   team: ExhibitionTeam;
+  modifiers?: readonly import('#models/differentiation').TemporaryModifier[];
+  inning?: number;
 }) {
   const profile = gamePlayers(team).find((candidate) => candidate.id === id) ?? { id, name };
   const player = (
-    <PlayerPreview player={gamePlayerCard(profile, team, portrait)} href={href?.(id)} />
+    <PlayerPreview
+      player={gamePlayerCard(profile, team, portrait)}
+      showNickname={false}
+      href={href?.(id)}
+      modifiers={modifiers}
+      inning={inning}
+    />
   );
   return portrait ? (
     <span className="box-player-mark">

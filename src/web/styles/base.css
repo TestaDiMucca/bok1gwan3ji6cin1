@@ -6,6 +6,10 @@
   scrollbar-gutter: stable;
 }
 
+:where([data-color-mode='dark']) a {
+  color: var(--primary);
+}
+
 body {
   margin: 0;
 }

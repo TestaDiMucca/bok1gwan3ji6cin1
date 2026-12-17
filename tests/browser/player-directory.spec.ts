@@ -2,26 +2,58 @@ import { expect, test } from '@playwright/test';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { PlayerDirectory, WorldPlayer } from '#models/player-directory';
+import type { DirectoryLeague } from '#models/league/team-directory';
 import { exhibitionFixture } from '#fixtures/exhibition';
 import type { TeamBoxScore } from '#models/game-result';
 
-test('surname selection keeps focus, shows shared cards and opens a reloadable world profile', async ({
+test('player pagination uses the stats controls and preserves filters', async ({ page }) => {
+  await page.route('**/api/players?*', async (route) => {
+    const response = await route.fetch();
+    const data = (await response.json()) as PlayerDirectory;
+    const current = new URL(route.request().url()).searchParams.get('page');
+    await route.fulfill({ json: { ...data, hasNext: current === '1' } });
+  });
+  await page.goto('/players?position=P');
+  const pagination = page.locator('.ui-pagination');
+  await expect(pagination.getByText('Page 1', { exact: true })).toBeVisible();
+  await expect(pagination.getByRole('button', { name: 'Previous' })).toBeDisabled();
+  await pagination.getByRole('button', { name: 'Next' }).click();
+  await expect(page).toHaveURL(/position=P.*page=2/);
+  await expect(pagination.getByText('Page 2', { exact: true })).toBeVisible();
+  await expect(pagination.getByRole('button', { name: 'Next' })).toBeDisabled();
+  await pagination.getByRole('button', { name: 'Previous' }).click();
+  await expect(page).toHaveURL(/position=P$/);
+});
+
+test('player filters keep focus, cascade and open a reloadable world profile', async ({
   page,
   request,
 }) => {
-  const initial = (await (await request.get('/api/players?letter=A')).json()) as PlayerDirectory;
-  expect(initial.entries.length).toBeGreaterThan(0);
+  const leagues = (await (await request.get('/api/teams')).json()) as DirectoryLeague[];
+  const league = leagues.find((entry) =>
+    entry.divisions.some((division) => division.teams.some((team) => team.id === 'north-1')),
+  )!;
+  expect(league.classification).toBeTruthy();
   await page.goto('/players');
-  const filter = page.getByRole('combobox', { name: 'Surname initial', exact: true });
+  await expect(page.getByRole('combobox', { name: 'Surname initial' })).toHaveCount(0);
+  await expect(
+    page.locator('.player-directory-filters .ui-select-field > .visually-hidden'),
+  ).toHaveCount(5);
+  const filter = page.getByRole('combobox', { name: 'Position', exact: true });
   await filter.focus();
-  await filter.selectOption('Z');
-  await expect(page).toHaveURL(/letter=Z/);
+  await filter.selectOption('P');
+  await expect(page).toHaveURL(/position=P/);
   await expect(filter).toBeFocused();
-  await filter.selectOption('all');
-  await expect(page).toHaveURL(/letter=all/);
-  await expect(filter).toBeFocused();
+  await page.getByRole('combobox', { name: 'League tier' }).selectOption(league.classification!);
+  await page.getByRole('combobox', { name: 'League', exact: true }).selectOption(league.id);
+  await page.getByRole('combobox', { name: 'Team', exact: true }).selectOption('north-1');
+  await expect(page).toHaveURL(/position=P.*tier=.*league=.*team=north-1/);
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Team', exact: true })).toHaveValue('north-1');
   await expect(page.locator('.player-card-link').first()).toBeVisible();
-  await filter.selectOption('A');
+  await page.getByRole('combobox', { name: 'League tier' }).selectOption('');
+  await expect(page.getByRole('combobox', { name: 'League', exact: true })).toHaveValue('');
+  await expect(page.getByRole('combobox', { name: 'Team', exact: true })).toHaveValue('');
   await expect(page.locator('.player-card-link').first()).toBeVisible();
   const card = page.locator('.player-card-link').first();
   await expect(card.locator('.player-portrait')).toBeVisible();
@@ -294,6 +326,7 @@ test('unsigned bios display natural positions in the shared layout and have no l
   await page.route('**/api/players/unsigned-bio', (route) => route.fulfill({ json: player }));
   await page.goto('/players/unsigned-bio');
   await expect(page.getByRole('heading', { name: player.name, exact: true })).toBeVisible();
+  await expect(page.locator('.player-profile-portrait .player-portrait')).toBeVisible();
   const bio = page.locator('.player-bio');
   await expect(bio.locator('dt').first()).toHaveText('Position');
   await expect(bio.locator('dd').first()).toHaveText('SS / 2B / P');
@@ -305,4 +338,63 @@ test('unsigned bios display natural positions in the shared layout and have no l
   );
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('shows farm pitching in the career scope without adding it to the game log', async ({
+  page,
+  request,
+}) => {
+  const directory = (await (await request.get('/api/players?letter=A')).json()) as PlayerDirectory;
+  const card = directory.entries.find(({ team }) => team)!;
+  const player = (await (await request.get(`/api/players/${card.id}`)).json()) as WorldPlayer;
+  const pitching = {
+    appearances: 1,
+    starts: 1,
+    outs: 17,
+    hits: 4,
+    runs: 2,
+    earnedRuns: 2,
+    walks: 1,
+    strikeouts: 5,
+    pitches: 80,
+    hitBatters: 0,
+    homeRunsAllowed: 0,
+    battersFaced: 22,
+    strikes: 50,
+    groundOuts: 4,
+    airOuts: 3,
+  };
+  const totals = {
+    batting: null,
+    pitching,
+    fielding: [],
+    fieldingAvailability: 'unavailable' as const,
+  };
+  const farm = {
+    totals,
+    seasons: [
+      {
+        ...totals,
+        seasonId: 'farm-2026',
+        phase: 'regular',
+        farmTier: 'earth',
+        season: { number: 2026, name: '', abbreviation: '' },
+        team: { id: 'north-1', name: 'North Club', abbreviation: 'NOR-F', location: 'North' },
+      },
+    ],
+  };
+  await page.route(`**/api/players/${card.id}`, (route) =>
+    route.fulfill({ json: { ...player, career: { ...player.career!, farm } } }),
+  );
+  await page.goto(`/players/${card.id}`);
+  const career = page.getByRole('region', { name: 'Career statistics' });
+  await expect(career.getByText('NOR-F')).toHaveCount(0);
+  await career.getByRole('button', { name: 'Farm', exact: true }).click();
+  await career.getByRole('tab', { name: 'Pitching' }).click();
+  await expect(career.getByText('2026: Earth farm')).toBeVisible();
+  await expect(career.getByText('NOR-F')).toBeVisible();
+  await expect(career.getByRole('cell', { name: '5.2', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Game log' }).getByText('NOR-F')).toHaveCount(0);
+  await career.getByRole('button', { name: 'Regular season' }).click();
+  await expect(career.getByText('NOR-F')).toHaveCount(0);
 });

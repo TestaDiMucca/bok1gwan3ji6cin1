@@ -9,9 +9,14 @@ import { statsCopy as copy } from '#copy/en/statistics';
 import '#styles/statistics.css';
 import '#styles/league.css';
 import { LoadingStatus } from '#components/ui/loading-status';
+import { Pagination } from '#components/ui/pagination';
+import { useSearchParams } from 'react-router';
+import { Records } from '#components/statistics/records';
 
 export function StatsPage() {
   const [extra, setExtra] = useState(false);
+  const [params] = useSearchParams();
+  const records = params.get('view') === 'records';
   const stats = useStatistics();
   const { data, query, update } = stats;
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / query.limit));
@@ -32,27 +37,16 @@ export function StatsPage() {
           ) : (
             <p role="status">{copy.empty}</p>
           )}
-          <nav className="stats-pagination" aria-label={copy.pagination}>
-            <div className="stats-pagination-controls">
-              <button
-                className="ui-control"
-                type="button"
-                disabled={query.page <= 1}
-                onClick={() => update({ page: String(query.page - 1) }, false)}
-              >
-                {copy.previous}
-              </button>
-              <span aria-live="polite">{copy.page(query.page, pages, data.total)}</span>
-              <button
-                className="ui-control"
-                type="button"
-                disabled={query.page >= pages}
-                onClick={() => update({ page: String(query.page + 1) }, false)}
-              >
-                {copy.next}
-              </button>
-            </div>
-            <div className="stats-page-size">
+          <Pagination
+            label={copy.pagination}
+            status={copy.page(query.page, pages, data.total)}
+            previous={
+              query.page > 1 ? () => update({ page: String(query.page - 1) }, false) : undefined
+            }
+            next={
+              query.page < pages ? () => update({ page: String(query.page + 1) }, false) : undefined
+            }
+            trailing={
               <SelectField
                 label={copy.pageSize}
                 value={query.limit}
@@ -64,20 +58,23 @@ export function StatsPage() {
                   </option>
                 ))}
               </SelectField>
-            </div>
-          </nav>
+            }
+          />
         </>
       )}
     </>
   );
   const discipline = (
     <TabBlock
+      urlKey="discipline"
       variant="subtle"
       label={copy.discipline}
       selected={query.discipline}
-      onSelect={(discipline) =>
-        update({ discipline, sort: discipline === 'hitting' ? 'hr' : 'so', direction: 'desc' })
-      }
+      updateQuery={(next, discipline) => {
+        next.set('sort', discipline === 'hitting' ? 'hr' : 'so');
+        next.set('direction', 'desc');
+        next.delete('page');
+      }}
       tabs={[
         { id: 'hitting', label: copy.hitting, content },
         { id: 'pitching', label: copy.pitching, content },
@@ -103,13 +100,21 @@ export function StatsPage() {
         <h1>{copy.title}</h1>
       </PageHeader>
       <TabBlock
+        urlKey="view"
         variant="underline"
         label={copy.view}
-        selected={query.view}
-        onSelect={(view) => update({ view })}
+        selected={records ? 'records' : query.view}
+        updateQuery={(next) => {
+          next.delete('page');
+        }}
         tabs={[
           { id: 'players', label: copy.players, content: filtered },
           { id: 'teams', label: copy.teams, content: filtered },
+          {
+            id: 'records',
+            label: copy.records,
+            content: <Records />,
+          },
         ]}
       />
     </PageLayout>

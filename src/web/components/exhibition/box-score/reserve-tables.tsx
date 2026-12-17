@@ -23,6 +23,7 @@ export function ReserveTables({
   const { bench, relief } = availableSubstitutes(team, score);
   const name = (id: string, label: string) => (
     <PlayerPreview
+      showNickname={false}
       player={gamePlayerCard(
         gamePlayers(team).find((player) => player.id === id) ?? { id, name: label },
         team,

@@ -1,0 +1,77 @@
+.settings-page {
+  display: grid;
+  align-content: start;
+  gap: var(--space-md);
+}
+
+.settings-section {
+  display: grid;
+  gap: var(--space-lg);
+  padding: var(--space-lg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.settings-section h2 {
+  margin: 0;
+}
+
+.settings-theme-field {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-xs);
+}
+
+.settings-appearance-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-lg);
+}
+
+.settings-mode-select {
+  inline-size: 9rem;
+}
+
+.settings-field-label {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-sm);
+  font-weight: 650;
+}
+
+.settings-theme-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  inline-size: min(18rem, calc(100vw - 3rem));
+  text-align: start;
+  cursor: pointer;
+}
+
+.settings-theme-options {
+  inline-size: min(18rem, calc(100vw - 2rem));
+}
+
+.settings-theme-option {
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
+  cursor: pointer;
+}
+
+.settings-theme-indicator {
+  color: var(--primary);
+}
+
+.settings-theme-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.settings-theme-swatches > span {
+  inline-size: 1rem;
+  block-size: 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+}

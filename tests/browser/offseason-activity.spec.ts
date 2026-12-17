@@ -24,7 +24,7 @@ test('Hot Stove exposes only settled activity and navigates bounded pages with t
   const contract = db
     .prepare("SELECT id,player_id AS player FROM player_contracts WHERE team_id='north-1' LIMIT 1")
     .get()!;
-  for (let i = 0; i < 30; i++)
+  for (let i = 0; i < 12; i++)
     db.prepare(
       `INSERT INTO offseason_transactions(id,operation_key,league_id,team_id,player_id,contract_id,kind,source,occurred_at,public_visible)
     VALUES(?,?,'continental','north-1',?,?,'signing','test',?,1)`,
@@ -40,13 +40,23 @@ test('Hot Stove exposes only settled activity and navigates bounded pages with t
     await page.goto(`${url}/league/schedule?panel=hot-stove`);
     await expect(page.getByRole('heading', { name: 'Player market' })).toBeVisible();
     const activity = page.getByRole('region', { name: 'Transactions' });
-    await expect(activity.locator('li')).toHaveCount(25);
-    await activity.getByRole('button', { name: 'Next page' }).focus();
+    const table = activity.getByRole('table', { name: 'Transactions' });
+    await expect(table.getByRole('columnheader')).toHaveText([
+      'Player',
+      'Transaction',
+      'Date',
+      'Contract',
+    ]);
+    await expect(table.locator('tbody tr')).toHaveCount(10);
+    await expect(table.getByText('North', { exact: true })).toHaveCount(0);
+    await expect(activity.getByText('Page 1', { exact: true })).toBeVisible();
+    await activity.getByRole('button', { name: 'Next', exact: true }).focus();
     await page.keyboard.press('Enter');
-    await expect(activity.locator('li')).toHaveCount(5);
-    await expect(activity.getByRole('button', { name: 'Next page' })).toBeDisabled();
-    await activity.getByRole('button', { name: 'Previous page' }).click();
-    await expect(activity.locator('li')).toHaveCount(25);
+    await expect(table.locator('tbody tr')).toHaveCount(2);
+    await expect(activity.getByText('Page 2', { exact: true })).toBeVisible();
+    await expect(activity.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
+    await activity.getByRole('button', { name: 'Previous', exact: true }).click();
+    await expect(table.locator('tbody tr')).toHaveCount(10);
     const publicRead = await page.request.get(`${url}/api/league/transactions`);
     expect(JSON.stringify(await publicRead.json())).not.toMatch(
       /annualBudget|valuation|potential|__farm/,
@@ -55,7 +65,7 @@ test('Hot Stove exposes only settled activity and navigates bounded pages with t
       401,
     );
   } finally {
-    await page.close();
+    await page.context().close();
     await app.close();
     rmSync(directory, { recursive: true, force: true });
   }

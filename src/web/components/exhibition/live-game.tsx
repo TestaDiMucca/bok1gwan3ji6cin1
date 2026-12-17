@@ -1,4 +1,5 @@
 import type { PlayerAppearance } from '#models/artwork';
+import { playerDisplayName } from '#helpers/player-display-name';
 import { PlayerPreview } from '#components/players/player-preview';
 import { gamePlayerCard } from '#components/players/game-player-card';
 import {
@@ -118,7 +119,10 @@ export function RecentPlays({
 }: Pick<LiveGameProps, 'exhibition'> & { adminModifiers?: AdminGameModifiers }) {
   const { away, home, recentPlays } = exhibition;
   const players = new Map(
-    [...gamePlayers(away), ...gamePlayers(home)].map(({ id, name }) => [id, name]),
+    [...gamePlayers(away), ...gamePlayers(home)].map((player) => [
+      player.id,
+      playerDisplayName(player),
+    ]),
   );
 
   return (
@@ -206,12 +210,12 @@ function describeRecentPlay(
   const label = playLabel(play);
   const nameAt = (position: keyof ActiveFielders) => {
     const id = fielders?.[position];
-    return id
-      ? players.get(id)
-      : (position === 'P'
-          ? defense.startingPitcher
-          : defense.lineup.find((player) => player.position === position)
-        )?.name;
+    if (id) return players.get(id);
+    const player =
+      position === 'P'
+        ? defense.startingPitcher
+        : defense.lineup.find((player) => player.position === position);
+    return player && playerDisplayName(player);
   };
   const errorPosition =
     play.outcome === 'reachedOnError' ? play.contact?.fielding?.fielder : undefined;

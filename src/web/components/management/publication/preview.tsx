@@ -8,6 +8,9 @@ export function CalendarPreview({ value }: { value: PublicationPreview }) {
         {copy.calendarTotal(value.games, value.slates)}
         {value.partner && ` · ${value.partner}`}
       </p>
+      {value.byeCalendar && (
+        <p>{copy.byeCalendar(value.byeCalendar.gamesPerClub, value.byeCalendar.extraSlates)}</p>
+      )}
       <div className="table-scroll">
         <table>
           <thead>

@@ -1,17 +1,21 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useWorldSaveSection } from './worlds/world-save.tsx';
 import { FormPanel, ReadStatus, SaveStatus } from '#components/management/forms';
 import { PlaybackDelayField } from '#components/management/playback-delay-field';
 import { SelectField } from '#components/ui/controls';
 import { adminCopy as copy } from '#copy/en/admin';
+import { managementCopy } from '#copy/en/management';
 import { useEditorNavigation } from '#components/management/editors/editor-dialog';
 import { EditorSection } from '#components/management/editors/editor-section';
 import { useEditorSession } from '#components/management/session';
 import { useManagementRead, useManagementWrite } from '#hooks/use-management';
+import { RestHoursTimeline } from './worlds/rest-hours-timeline.tsx';
+import { shiftRestTime } from './worlds/rest-hours-time.ts';
 import {
   leaguePlaybackFields,
   type LeaguePlaybackEntry,
   type LeaguePlaybackPacing,
+  type PlaybackSettings,
   type WorldAdministration,
 } from '#models/admin';
 
@@ -23,10 +27,12 @@ export function LeaguePlaybackSettings({
   refresh,
   refreshing,
   leagueId,
+  constant,
 }: {
   leagueId?: string;
+  constant?: boolean;
   leagues: readonly LeaguePlaybackEntry[];
-  global: LeaguePlaybackPacing;
+  global: LeaguePlaybackPacing & Pick<PlaybackSettings, 'restStart' | 'restEnd'>;
   changed: (dirty: boolean) => void;
   dirty: boolean;
   refresh: () => void;
@@ -41,6 +47,20 @@ export function LeaguePlaybackSettings({
   const league = leagueId
     ? leagues.find(({ id }) => id === leagueId)
     : (leagues.find(({ id }) => selected === id) ?? leagues[0]);
+  const [clock] = useState(() => ({
+    offset: new Date().getTimezoneOffset(),
+    zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  }));
+  const [restOverride, setRestOverride] = useState(league?.restOverride ?? false);
+  const [restStart, setRestStart] = useState(() =>
+    shiftRestTime(
+      league?.restOverride ? (league.restStart ?? null) : global.restStart,
+      -clock.offset,
+    ),
+  );
+  const [restEnd, setRestEnd] = useState(() =>
+    shiftRestTime(league?.restOverride ? (league.restEnd ?? null) : global.restEnd, -clock.offset),
+  );
   const worldSave = useWorldSaveSection('leaguePlayback', {
     validate: () => !refreshing && !form.pending && Boolean(ref.current?.reportValidity()),
     prepare: () => {
@@ -68,7 +88,21 @@ export function LeaguePlaybackSettings({
     const result = await form.write(
       `/api/manage/admin/playback/leagues/${encodeURIComponent(id)}`,
       'PUT',
-      { ...overrides, revision },
+      {
+        ...overrides,
+        revision,
+        ...((constant ?? league?.constant)
+          ? {
+              restOverride,
+              restStart: restOverride
+                ? shiftRestTime(String(fields.get('restStart') ?? ''), clock.offset) || null
+                : null,
+              restEnd: restOverride
+                ? shiftRestTime(String(fields.get('restEnd') ?? ''), clock.offset) || null
+                : null,
+            }
+          : {}),
+      },
     );
     if (result.ok) {
       changed(false);
@@ -121,6 +155,48 @@ export function LeaguePlaybackSettings({
           global={global[field]}
         />
       ))}
+      {(constant ?? league.constant) && (
+        <>
+          <label>
+            <input
+              type="checkbox"
+              checked={restOverride}
+              onChange={(event) => {
+                setRestOverride(event.target.checked);
+                changed(true);
+              }}
+            />{' '}
+            {copy.restOverride}
+          </label>
+          {restOverride && (
+            <>
+              <label>
+                {copy.restStart}
+                <input
+                  name="restStart"
+                  type="time"
+                  value={restStart}
+                  onChange={(event) => setRestStart(event.target.value)}
+                />
+              </label>
+              <label>
+                {copy.restEnd}
+                <input
+                  name="restEnd"
+                  type="time"
+                  value={restEnd}
+                  onChange={(event) => setRestEnd(event.target.value)}
+                />
+              </label>
+            </>
+          )}
+          <RestHoursTimeline
+            start={restOverride ? restStart : shiftRestTime(global.restStart, -clock.offset)}
+            end={restOverride ? restEnd : shiftRestTime(global.restEnd, -clock.offset)}
+            timeZone={clock.zone}
+          />
+        </>
+      )}
       {dirty && (
         <button type="button" onClick={discard}>
           {copy.discardPlayback}
@@ -130,17 +206,81 @@ export function LeaguePlaybackSettings({
   );
 }
 
-export function LeaguePlaybackEditor({ leagueId }: { leagueId: string }) {
+export function LeaguePlaybackEditor({
+  leagueId,
+  constant,
+  controls,
+  editable = true,
+}: {
+  leagueId: string;
+  constant: boolean;
+  controls: ReactNode;
+  editable?: boolean;
+}) {
   const { session } = useEditorSession();
-  if (session?.account.role !== 'admin') return null;
+  if (!editable || session?.account.role !== 'admin')
+    return (
+      <div className="management-subsection">
+        <h3>{managementCopy.leaguePlayback}</h3>
+        {controls}
+      </div>
+    );
+  return <LeaguePlaybackSection leagueId={leagueId} constant={constant} controls={controls} />;
+}
+
+function LeaguePlaybackSection({
+  leagueId,
+  constant,
+  controls,
+}: {
+  leagueId: string;
+  constant: boolean;
+  controls: ReactNode;
+}) {
+  const read = useManagementRead<WorldAdministration>('/api/manage/admin', true);
+  const league = read.data?.leagues.find(({ id }) => id === leagueId);
+  const settings = read.data?.settings;
+  const offset = new Date().getTimezoneOffset();
   return (
-    <EditorSection title={copy.leaguePlayback}>
-      <LeaguePlaybackRead leagueId={leagueId} />
+    <EditorSection
+      title={managementCopy.leaguePlayback}
+      inline
+      inlineHeading
+      action={copy.editLeaguePlayback}
+      disabled={!league || read.refreshing || Boolean(read.error)}
+      summary={
+        <>
+          {controls}
+          {constant && league && settings && (
+            <RestHoursTimeline
+              start={shiftRestTime(
+                league.restOverride ? (league.restStart ?? null) : settings.restStart,
+                -offset,
+              )}
+              end={shiftRestTime(
+                league.restOverride ? (league.restEnd ?? null) : settings.restEnd,
+                -offset,
+              )}
+              timeZone={Intl.DateTimeFormat().resolvedOptions().timeZone}
+            />
+          )}
+        </>
+      }
+    >
+      <LeaguePlaybackRead leagueId={leagueId} constant={constant} refresh={read.refresh} />
     </EditorSection>
   );
 }
 
-function LeaguePlaybackRead({ leagueId }: { leagueId: string }) {
+function LeaguePlaybackRead({
+  leagueId,
+  constant,
+  refresh,
+}: {
+  leagueId: string;
+  constant: boolean;
+  refresh: () => void;
+}) {
   const read = useManagementRead<WorldAdministration>('/api/manage/admin', true);
   const [dirty, changed] = useState(false);
   return (
@@ -149,11 +289,15 @@ function LeaguePlaybackRead({ leagueId }: { leagueId: string }) {
       {read.data && (
         <LeaguePlaybackSettings
           leagueId={leagueId}
+          constant={constant}
           leagues={read.data.leagues}
           global={read.data.settings}
           changed={changed}
           dirty={dirty}
-          refresh={read.refresh}
+          refresh={() => {
+            read.refresh();
+            refresh();
+          }}
           refreshing={read.refreshing || Boolean(read.error)}
         />
       )}
