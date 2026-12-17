@@ -6,6 +6,11 @@ import { initializeLeague, readSeason } from '#server/league/repository';
 import { freezeGame } from '#server/league/analysis/freeze-game';
 import { provisionPendingDefaultFarms } from '#server/farms/provisioning/default-farms';
 import { assignFarmPlayer, swapFarmPlayers } from './movements.ts';
+import { readPlayerCareer } from '#server/league/stats/career/career-repository';
+import { readSeasonManager } from '#server/league/managers/assignments';
+import { callupHotForm } from '#simulation/differentiation/manager-form';
+import { managerFormTuning } from '#data/simulation/managers/form';
+import { readClubAnalysis } from '#server/league/analysis/pregame';
 
 function setup(db: DatabaseSync) {
   initializeLeague(db, { seed: 48, preset: 'short' });
@@ -46,6 +51,95 @@ function move(
     ),
   };
 }
+
+it('keeps a direct callup bonus through retries and removes it on a return to the farm', () => {
+  using db = openLeagueDatabase();
+  const { parent, farm } = setup(db);
+  const player = String(
+    db.prepare("SELECT id FROM club_roster WHERE team_id=? AND role='batter' AND slot=13").get(farm)
+      ?.id,
+  );
+  const season = db
+    .prepare(
+      `SELECT s.id,s.seed FROM seasons s JOIN season_clubs c ON c.season_id=s.id
+    WHERE c.team_id=? AND s.schedule_published=1 ORDER BY s.number DESC LIMIT 1`,
+    )
+    .get(parent)!;
+  const manager = readSeasonManager(db, String(season.id), parent)!;
+  const reads = Number(
+    db.prepare("SELECT player ->> '$.traits.reads' AS reads FROM players WHERE id=?").get(player)
+      ?.reads ?? 0,
+  );
+  const key = Array.from({ length: 1000 }, (_, i) => `callup-${i}`).find((id) =>
+    callupHotForm(
+      manager.traits!,
+      reads,
+      Number(season.seed),
+      `${id}/${player}/manager-callup`,
+      managerFormTuning,
+    ),
+  );
+  expect(key).toBeDefined();
+  db.prepare(
+    "UPDATE player_memberships SET ended_at=1 WHERE team_id=? AND role='batter' AND slot=13 AND ended_at IS NULL",
+  ).run(parent);
+  const promotion = {
+    ...move(db, player, farm, parent, 13),
+    operationKey: key!,
+    reason: 'callup' as const,
+  };
+  assignFarmPlayer(db, promotion);
+  assignFarmPlayer(db, promotion);
+  const forms = readClubAnalysis(db, parent, String(season.id)).callupForms!;
+  expect(forms[player].modifier).toMatchObject({ kind: 'hot', magnitude: 0.3 });
+  db.prepare(
+    "UPDATE player_memberships SET ended_at=1 WHERE team_id=? AND role='batter' AND slot=13 AND ended_at IS NULL",
+  ).run(farm);
+  assignFarmPlayer(db, {
+    ...move(db, player, parent, farm, 13),
+    operationKey: 'return',
+    reason: 'demotion',
+  });
+  expect(readClubAnalysis(db, parent, String(season.id)).callupForms?.[player]).toBeUndefined();
+});
+
+it('shows farm totals under the parent club after a private player is called up', () => {
+  using db = openLeagueDatabase();
+  const { parent, farm } = setup(db);
+  const player = String(
+    db.prepare("SELECT id FROM club_roster WHERE team_id=? AND role='batter' AND slot=13").get(farm)
+      ?.id,
+  );
+  db.prepare(
+    `
+    INSERT INTO seasons(id,league_id,number,seed,preset,rules,tuning_profile)
+    SELECT 'test-farm-season',d.league_id,2026,s.seed,s.preset,s.rules,s.tuning_profile
+    FROM teams t JOIN divisions d ON d.id=t.division_id JOIN seasons s ON s.id='continental-1'
+    WHERE t.id=?
+  `,
+  ).run(farm);
+  db.prepare(
+    `
+    INSERT INTO stats_player_totals(season_id,phase,team_id,player_id,batting,pitching,batting_missing,pitching_missing)
+    VALUES('test-farm-season','regular',?,?,?,'{}','{}','{}')
+  `,
+  ).run(farm, player, JSON.stringify({ g: 3, pa: 12, ab: 10, h: 4, hr: 1 }));
+  expect(readPlayerCareer(db, player)).toBeUndefined();
+  db.prepare(
+    "UPDATE player_memberships SET ended_at=1 WHERE team_id=? AND role='batter' AND slot=13 AND ended_at IS NULL",
+  ).run(parent);
+  assignFarmPlayer(db, move(db, player, farm, parent, 13));
+  const career = readPlayerCareer(db, player)!;
+  expect(career.totals.regular.batting).toBeNull();
+  expect(career.farm?.seasons).toMatchObject([
+    {
+      team: { id: parent, abbreviation: expect.stringMatching(/-F$/) },
+      batting: { games: 3, hits: 4 },
+    },
+  ]);
+  expect(career.farm?.totals.batting?.homeRuns).toBe(1);
+  expect(JSON.stringify(career.farm)).not.toContain(farm);
+});
 
 it('rejects an assignment that removes a starting slot even when destination headcounts fit', () => {
   using db = openLeagueDatabase();

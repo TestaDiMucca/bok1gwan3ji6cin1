@@ -1,8 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { marketPolicy } from '#data/offseason/market-policy';
+import { resetTradeRounds } from '#server/offseason/trades/waivers';
 
 /** A reset invalidates in-flight world snapshots; committed contracts keep their history. */
 export function resetOffseason(db: DatabaseSync, seasons: readonly string[], now: number) {
+  resetTradeRounds(db, seasons, now);
   db.exec(`UPDATE club_budgets SET revision=revision+1 WHERE team_id IN (
       SELECT o.team_id FROM offseason_offers o JOIN offseason_proposals p ON p.id=o.id WHERE o.status='live');
     UPDATE offseason_offers SET status='withdrawn',revision=revision+1 WHERE status='live' AND id IN (SELECT id FROM offseason_proposals);

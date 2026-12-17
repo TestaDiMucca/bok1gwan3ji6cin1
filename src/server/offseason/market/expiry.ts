@@ -1,7 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { marketPolicy } from '#data/offseason/market-policy';
 import { expireContract } from '#server/offseason/finance/ledger';
-import { associatePlayer } from '#server/players/memberships';
+import { associatePlayer, detachPrivatePlayer } from '#server/players/memberships';
+import { hasFrozenRoster } from '#server/league/game/roster-lock';
 
 const due = `FROM player_contracts c JOIN season_clubs sc ON sc.team_id=c.team_id
   WHERE sc.season_id=$season AND c.status='active'
@@ -19,13 +20,21 @@ export function expireIncumbents(db: DatabaseSync, seasonId: string, now: number
   for (const row of people) {
     const id = String(row.player_id),
       key = `expire/${seasonId}/${id}`;
-    if (expireContract(db, id, key, now))
-      associatePlayer(db, id, null, undefined, now, {
-        operationKey: key,
-        salary: marketPolicy.minimumSalary,
-        seasons: 1,
-        source: 'contract-expiry',
-      });
+    const member = db
+      .prepare('SELECT team_id FROM player_memberships WHERE player_id=? AND ended_at IS NULL')
+      .get(id);
+    if (member && hasFrozenRoster(db, [String(member.team_id)])) continue;
+    if (expireContract(db, id, key, now)) {
+      if (!db.prepare('SELECT public_known FROM players WHERE id=?').get(id)?.public_known)
+        detachPrivatePlayer(db, id, now);
+      else
+        associatePlayer(db, id, null, undefined, now, {
+          operationKey: key,
+          salary: marketPolicy.minimumSalary,
+          seasons: 1,
+          source: 'contract-expiry',
+        });
+    }
   }
   return !db.prepare(`SELECT 1 ${due} LIMIT 1`).get({ $season: seasonId });
 }

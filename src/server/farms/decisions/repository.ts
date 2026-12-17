@@ -23,10 +23,13 @@ import { projectGameSkills } from '#server/players/readiness/policy';
 import { readReadiness } from '#server/players/readiness/repository';
 import { localDate } from '#server/scrub/runtime/slots';
 import { callupInactiveReserve } from './reserve-callups.ts';
+import { callupVacantFarm } from './vacant-callups.ts';
 import { decisionParticipants } from './participants.ts';
+import { clubDecisionPreferences, readDecisionControl, optionSignals } from './evidence.ts';
 import type { ExhibitionFixture } from '#models/exhibition';
 import type { GameResult, TeamBoxScore } from '#models/game-result';
 import type { DatabaseSync } from 'node:sqlite';
+import { hasFrozenRoster } from '#server/league/game/roster-lock';
 
 interface RosterPlayer {
   id: string;
@@ -132,27 +135,39 @@ function runOrganizationDecision(
   const previous = readDecisionReceipt(db, parentTeamId, farmTeamId, sourceGameId, phase);
   if (previous) return previous;
   if (hasLiveOrganizationGame(db, organizationTeams)) return 'deferred';
+  if (
+    callupVacantFarm(
+      db,
+      parentTeamId,
+      farmTeamId,
+      sourceGameId,
+      phase,
+      now,
+      injuryOnly,
+      (team, player) => farmStarterRested(db, team, player, now),
+      (player) => effectiveRoleRating(db, player),
+    )
+  )
+    return 'moved';
 
   const cutoff = decisionEvidenceCutoff(db, parentTeamId, farmTeamId);
-  const state = db
-    .prepare(
-      `SELECT last_cutoff AS cutoff,last_merit_at AS meritAt FROM farm_decision_state
-       WHERE parent_team_id=? AND farm_team_id=?`,
-    )
-    .get(parentTeamId, farmTeamId) as { cutoff: string | null; meritAt: number | null } | undefined;
-  const organizationMeritAt = db
-    .prepare(
-      `SELECT max(last_merit_at) AS at FROM farm_decision_state
-     WHERE parent_team_id IN (SELECT value FROM json_each(?))`,
-    )
-    .get(JSON.stringify(organizationTeams))?.at;
+  const root = organizationTeams[0];
+  const { state, clock, previousMeritAt, cooldownComplete } = readDecisionControl(
+    db,
+    organizationTeams,
+    parentTeamId,
+    farmTeamId,
+    now,
+  );
   const options = decisionOptions(db, parentTeamId, farmTeamId, now, cutoff, sourceGameId);
   const decision = evaluateFarmDecision({
     cutoff,
     previousCutoff: state?.cutoff ?? null,
-    previousMeritAt: organizationMeritAt == null ? null : Number(organizationMeritAt),
+    previousMeritAt,
     now,
     injuryOnly,
+    cooldownComplete,
+    ...clubDecisionPreferences(db, root, seasonForTeam(db, root, farmYear(db, now))),
     options,
   });
   if (decision) {
@@ -218,17 +233,19 @@ function runOrganizationDecision(
       now,
     );
   }
-  const updateCutoff = shouldAdvanceCutoff(cutoff, state, decision?.kind, now);
+  const updateCutoff = shouldAdvanceCutoff(cutoff, state, decision?.kind, cooldownComplete);
   db.prepare(
-    `INSERT INTO farm_decision_state(parent_team_id,farm_team_id,last_cutoff,last_merit_at,revision)
-     VALUES(?,?,?,?,1) ON CONFLICT(parent_team_id,farm_team_id) DO UPDATE SET
+    `INSERT INTO farm_decision_state(parent_team_id,farm_team_id,last_cutoff,last_merit_at,last_merit_game_count,revision)
+     VALUES(?,?,?,?,?,1) ON CONFLICT(parent_team_id,farm_team_id) DO UPDATE SET
        last_cutoff=coalesce(excluded.last_cutoff,last_cutoff),
-       last_merit_at=coalesce(excluded.last_merit_at,last_merit_at),revision=revision+1`,
+       last_merit_at=coalesce(excluded.last_merit_at,last_merit_at),
+       last_merit_game_count=coalesce(excluded.last_merit_game_count,last_merit_game_count),revision=revision+1`,
   ).run(
     parentTeamId,
     farmTeamId,
     updateCutoff ? cutoff : null,
     decision?.kind === 'merit' || decision?.kind === 'opportunity' ? now : null,
+    decision?.kind === 'merit' || decision?.kind === 'opportunity' ? clock.games : null,
   );
   const outcome = decision ? 'moved' : 'unchanged';
   db.prepare(
@@ -267,28 +284,19 @@ function readDecisionReceipt(
 }
 
 function hasLiveOrganizationGame(db: DatabaseSync, teamIds: readonly string[]) {
-  const placeholders = teamIds.map(() => '?').join(',');
-  return Boolean(
-    db
-      .prepare(
-        `SELECT 1 FROM scheduled_games g JOIN league_game_runs r ON r.game_id=g.id
-         WHERE r.status='live' AND (g.home_team_id IN (${placeholders})
-         OR g.away_team_id IN (${placeholders})) LIMIT 1`,
-      )
-      .get(...teamIds, ...teamIds),
-  );
+  return hasFrozenRoster(db, teamIds);
 }
 
 function shouldAdvanceCutoff(
   cutoff: string | null,
-  state: { cutoff: string | null; meritAt: number | null } | undefined,
+  state: { cutoff: string | null } | undefined,
   kind: FarmDecision['kind'] | undefined,
-  now: number,
+  cooldownComplete: boolean,
 ) {
   return Boolean(
     cutoff &&
     (!state?.cutoff || cutoff !== state.cutoff) &&
-    (kind === 'callup' || meritCooldownComplete(state?.meritAt ?? null, now)),
+    (kind === 'callup' || cooldownComplete),
   );
 }
 
@@ -317,10 +325,19 @@ function decisionOptions(
   const year = farmYear(db, now);
   const parentSeason = seasonForTeam(db, parentTeamId, year);
   const farmSeason = seasonForTeam(db, farmTeamId, year);
-  const parentAverage = parentSeason ? leagueAverage(db, parentSeason) : undefined;
-  const farmAverage = farmSeason ? leagueAverage(db, farmSeason) : undefined;
+  const parentAverage = leagueAverage(db, parentSeason);
+  const farmAverage = leagueAverage(db, farmSeason);
   const parentStats = performanceMap(db, parentTeamId, parentSeason, parentAverage);
   const farmStats = performanceMap(db, farmTeamId, farmSeason, farmAverage);
+  const { sustained, blocked } = optionSignals(db, {
+    parentTeam: parentTeamId,
+    farmTeam: farmTeamId,
+    now,
+    season: parentSeason,
+    parent,
+    farm,
+    stats: parentStats,
+  });
   const parentGameHistory = completedTeamGames(db, parentTeamId, parentSeason);
   const parentRecoveryGames = readOpportunityBoundaries(db, parentTeamId);
   const rotationTuning = pitchingTuning(db, parentSeason);
@@ -423,6 +440,8 @@ function decisionOptions(
         parentTwoWayValueAboveAverage: parentStatsForPlayer.twoWayValueAboveAverage,
         parentSample: parentStatsForPlayer.sample,
         parentValueAboveAverage: parentStatsForPlayer.valueAboveAverage,
+        parentSustainedUnderperformance: sustained.get(parentPlayer.id) ?? false,
+        reversalBlocked: blocked.has(parentPlayer.id) || blocked.has(farmPlayer.id),
         parentRevision: parentPlayer.revision,
         parentTeamRevision,
         farmRevision: farmPlayer.revision,
@@ -522,7 +541,8 @@ function seasonForTeam(db: DatabaseSync, teamId: string, year: number): string |
     .get(league.id)?.id as string | undefined;
 }
 
-function leagueAverage(db: DatabaseSync, seasonId: string) {
+function leagueAverage(db: DatabaseSync, seasonId: string | undefined) {
+  if (!seasonId) return undefined;
   const rows = db
     .prepare(
       `SELECT batting,pitching,batting_missing,pitching_missing FROM stats_player_totals WHERE season_id=? AND phase='regular'`,
@@ -723,8 +743,4 @@ function findPlayer<T extends FarmDecisionOption>(
   id: string,
 ) {
   return options.find((option) => option[key] === id)!;
-}
-
-function meritCooldownComplete(previous: number | null, now: number) {
-  return previous === null || now - previous >= farmDecisionPolicy.cooldownDays * 86_400_000;
 }

@@ -208,6 +208,7 @@ it('swaps a healthy catcher into an injured catcher slot without changing contra
      VALUES(?,?,NULL,0,12)`,
   ).run(farm.parent, injured);
   db.prepare("UPDATE league_game_runs SET status='final'").run();
+  db.prepare("UPDATE farm_days SET status='final' WHERE status='playing'").run();
   const source = db
     .prepare(
       `SELECT id FROM scheduled_games WHERE id LIKE 'farm-game:earth:%'
@@ -310,6 +311,7 @@ it('stops an organization chain retry after its root edge already moved', () => 
        VALUES(?,?,NULL,0,12)`,
     ).run(teamId, playerId);
   db.prepare("UPDATE league_game_runs SET status='final'").run();
+  db.prepare("UPDATE farm_days SET status='final' WHERE status='playing'").run();
   const source = db
     .prepare(
       `SELECT id FROM scheduled_games WHERE id LIKE 'farm-game:earth:%'
@@ -397,6 +399,7 @@ it('continues to a lower chain edge when the root edge has no decision', () => {
      VALUES(?,?,NULL,0,12)`,
   ).run(root.farm, injured);
   db.prepare("UPDATE league_game_runs SET status='final'").run();
+  db.prepare("UPDATE farm_days SET status='final' WHERE status='playing'").run();
   const source = db
     .prepare(
       `SELECT id FROM scheduled_games WHERE id LIKE 'farm-game:earth:%'

@@ -14,12 +14,6 @@ export interface PrivateFarmPerformance {
   readonly valueAboveAverage: number | null;
 }
 
-/** Private farm summaries contain totals only; they expose no opponent or game identifiers. */
-export function readFarmPlayerPeriods(db: DatabaseSync, playerId: string): FarmPeriodSummary[] {
-  if (!db.prepare('SELECT 1 FROM players WHERE id=? AND public_known=1').get(playerId)) return [];
-  return readFarmPeriods(db, [playerId]).get(playerId) ?? [];
-}
-
 /** Server decision code may read compact summaries for a bounded, preselected shortlist. */
 export function readPrivateFarmExperience(
   db: DatabaseSync,

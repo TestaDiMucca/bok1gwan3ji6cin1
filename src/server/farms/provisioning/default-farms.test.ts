@@ -3,7 +3,7 @@ import { initializeLeague } from '#server/league/repository';
 import { openLeagueDatabase, inTransaction } from '#server/storage/database';
 import { readWorldPlayer } from '#server/players/directory';
 import { managedLeague } from '#server/management/leagues/drafts';
-import { removeLeague } from '#server/management/leagues/clubs';
+import { applyClosureWrite } from '#server/management/closures';
 import { applyFarmDailyWrite, readFarmSettings } from '#server/farms/daily/repository';
 import {
   provisionPendingDefaultFarms,
@@ -123,12 +123,24 @@ it('retains a known demotee and the same paid farm when an affiliate is replaced
   db.prepare(
     "INSERT INTO season_playoffs(season_id,seeds,champion_team_id) VALUES('continental-1','{}',?)",
   ).run(champion);
-  expect(() => removeLeague(db, 'continental', league.revision)).toThrow(
-    'Reconcile farm affiliations before removing or archiving a club.',
+  inTransaction(db, () =>
+    applyClosureWrite(db, {
+      kind: 'schedule',
+      target: 'league',
+      id: league.id,
+      revision: league.revision,
+      now: 1,
+    }),
   );
+  inTransaction(db, () => applyClosureWrite(db, { kind: 'process', now: 2 }));
   expect(db.prepare("SELECT archived FROM leagues WHERE id='continental'").get()).toEqual({
-    archived: 0,
+    archived: 1,
   });
+  expect(
+    db
+      .prepare('SELECT active FROM club_farm_links WHERE parent_team_id=? AND farm_team_id=?')
+      .get(parentTeamId, farmTeamId)?.active,
+  ).toBe(0);
 });
 
 it('keeps farm pools and daily settings isolated by world database', () => {

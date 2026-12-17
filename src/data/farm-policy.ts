@@ -10,6 +10,9 @@ export const farmRosterPolicy: FarmRosterPolicy = {
   bootstrapSeed: 83117,
 };
 
+// Limit each automatic farm to one outside acquisition per completed market.
+export const farmMarketPolicy = { acquisitionsPerMarket: 1 } as const;
+
 export const farmDecisionPolicy = {
   minimumBattingPA: 120,
   minimumPitchingOuts: 90,
@@ -23,6 +26,16 @@ export const farmDecisionPolicy = {
   underusedStarterStarts: 2,
   underusedReliefAppearances: 3,
   cooldownDays: 7,
+  // Accelerated seasons advance by committed club games.
+  cooldownGames: 7,
+  // Require another block of exposure after a qualifying negative observation.
+  sustainedBattingPA: 20,
+  sustainedPitchingOuts: 15,
+  // Team form stores the last ten committed ordinary games.
+  minimumClubRecordGames: 10,
+  // Club preferences can shift the required projection gain by at most one point each.
+  inclinationGainAdjustment: 0.01,
+  recordGainAdjustment: 0.01,
   maximumMovesPerDecision: 1,
 } as const;
 

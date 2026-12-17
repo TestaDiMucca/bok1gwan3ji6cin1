@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { openLeagueDatabase } from '#server/storage/database';
+import { openLeagueDatabase, inTransaction } from '#server/storage/database';
 import { createWriteQueue } from '#server/storage/write-queue';
 import { initializeLeague } from '#server/league/repository';
 import { readWorldPlayer } from '#server/players/directory';
@@ -10,8 +10,8 @@ import { managedPlayers } from '#server/management/players/rosters';
 import { reseedLeagues, resetCurrentSeasons } from '#server/management/world/world-maintenance';
 import { reserveOffer, assignContractPlayer } from '../operations.ts';
 import { committedSalary } from '../ledger.ts';
-import { removeTeam } from '#server/management/leagues/clubs';
-import { readDraft } from '#server/management/leagues/drafts';
+import { managedTeam } from '#server/management/leagues/clubs';
+import { applyClosureWrite } from '#server/management/closures';
 
 it('keeps a staged club removal from emptying the current playing roster', () => {
   using db = openLeagueDatabase();
@@ -25,7 +25,15 @@ it('keeps a staged club removal from emptying the current playing roster', () =>
       "SELECT player_id FROM player_memberships WHERE team_id='north-1' AND ended_at IS NULL ORDER BY player_id",
     )
     .all();
-  removeTeam(db, 'north-1', readDraft(db, 'continental').revision);
+  inTransaction(db, () =>
+    applyClosureWrite(db, {
+      kind: 'schedule',
+      target: 'team',
+      id: 'north-1',
+      revision: managedTeam(db, 'north-1').revision,
+      now: 1,
+    }),
+  );
   expect(
     db
       .prepare(
@@ -36,7 +44,7 @@ it('keeps a staged club removal from emptying the current playing roster', () =>
   db.exec(
     "INSERT INTO season_playoffs(season_id,seeds,champion_team_id) VALUES('continental-1','[]','north-2')",
   );
-  removeTeam(db, 'north-1', readDraft(db, 'continental').revision);
+  inTransaction(db, () => applyClosureWrite(db, { kind: 'process', now: 2 }));
   expect(
     db
       .prepare(
@@ -46,7 +54,7 @@ it('keeps a staged club removal from emptying the current playing roster', () =>
   ).toBe(0);
   expect(
     db.prepare("SELECT reason FROM contract_closures WHERE team_id='north-1'").get()!.reason,
-  ).toBe('removed-from-league');
+  ).toBe('season-end-closure');
 });
 
 it('commits champion credits atomically through the writer and recovers without duplicates', async () => {

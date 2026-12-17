@@ -12,6 +12,9 @@ import {
 } from '#server/offseason/front-office/generation';
 import { composeFrontOfficePolicy } from '#server/offseason/front-office/policy';
 import { frontOfficePolicy } from '#data/offseason/front-office-policy';
+import { completeAwards } from '#server/awards/season';
+import { recordSeasonStats } from '#server/records/season';
+import { inTransaction } from '#server/storage/database';
 
 export function readOffseason(db: DatabaseSync, seasonId: string): OffseasonSummary | null {
   const row = db
@@ -49,10 +52,11 @@ export function readOffseason(db: DatabaseSync, seasonId: string): OffseasonSumm
   };
 }
 
-export function openOffseason(db: DatabaseSync, seasonId: string, now: number) {
+export function openOffseason(db: DatabaseSync, seasonId: string, now: number): void {
+  if (!db.isTransaction) return inTransaction(db, () => openOffseason(db, seasonId, now));
   const season = db
     .prepare(
-      `SELECT s.league_id,s.seed FROM seasons s JOIN leagues l ON l.id=s.league_id
+      `SELECT s.league_id,s.seed,l.competition_kind FROM seasons s JOIN leagues l ON l.id=s.league_id
     JOIN season_playoffs p ON p.season_id=s.id AND p.champion_team_id IS NOT NULL
     WHERE s.id=? AND l.archived=0 AND NOT EXISTS(SELECT 1 FROM seasons n WHERE n.league_id=s.league_id AND n.number>s.number AND n.schedule_published=1)`,
     )
@@ -60,6 +64,8 @@ export function openOffseason(db: DatabaseSync, seasonId: string, now: number) {
   if (!season || db.prepare('SELECT 1 FROM offseason_windows WHERE season_id=?').get(seasonId))
     return;
   creditCompletedContracts(db, seasonId);
+  recordSeasonStats(db, seasonId);
+  if (season.competition_kind === 'ordinary' && !completeAwards(db, seasonId, now)) return;
   freezeSeasonFunding(db, seasonId, (teamId) => frontOfficePolicyRecord(db, teamId).quirks);
   const clock = db.prepare('SELECT next_due FROM offseason_clock WHERE id=1').get()!;
   const hasActive = db
@@ -79,7 +85,9 @@ export function missingWindows(db: DatabaseSync): string[] {
     .prepare(
       `SELECT s.id FROM seasons s JOIN leagues l ON l.id=s.league_id
     JOIN season_playoffs p ON p.season_id=s.id AND p.champion_team_id IS NOT NULL
-    LEFT JOIN offseason_windows w ON w.season_id=s.id WHERE w.season_id IS NULL AND l.archived=0
+    LEFT JOIN offseason_windows w ON w.season_id=s.id
+    LEFT JOIN award_runs a ON a.season_id=s.id
+    WHERE w.season_id IS NULL AND l.archived=0 AND coalesce(a.status,'pending')<>'blocked'
     AND NOT EXISTS(SELECT 1 FROM seasons n WHERE n.league_id=s.league_id AND n.number>s.number AND n.schedule_published=1)
     ORDER BY s.id LIMIT 4`,
     )

@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { frozenAwardEffect } from '#server/awards/modifiers';
 import type { Position, LineupPlayer } from '#models/exhibition';
 import {
   canCover,
@@ -164,6 +165,7 @@ function evaluateCandidate(
       value: city ? cityAffinity(base, city) : { hometown: false, scene: 0 },
     },
     evidence,
+    awardEffect: frozenAwardEffect(row.award_effect),
   };
   const lowerClassExperience = policy.requiresLowerClassExperience
     ? hasLowerClassExperience(snapshot, data)
@@ -289,9 +291,9 @@ function marketRole(role: 'batter' | 'pitcher', slot: number): RoleNeed['role'] 
   return role === 'batter' ? (slot <= 9 ? 'lineup' : 'bench') : slot <= 5 ? 'rotation' : 'bullpen';
 }
 
-function acquisitionNeeds(
+export function acquisitionNeeds(
   data: ClubData,
-  player: TickPlayer,
+  player: Pick<TickPlayer, 'role'>,
   context: Pick<RoleNeed, 'classification' | 'clubPolicy' | 'style'>,
 ): RoleNeed[] {
   const batters = data.roster.filter((p) => p.role === 'batter'),
@@ -330,7 +332,7 @@ function missingMarketPosition(roster: ClubData['roster']): Position | undefined
   );
 }
 
-function playerPreferences(db: DatabaseSync, id: string): Candidate['preferences'] {
+export function playerPreferences(db: DatabaseSync, id: string): Candidate['preferences'] {
   const existing = db
     .prepare('SELECT policy_version,preferences FROM player_market_preferences WHERE player_id=?')
     .get(id);
@@ -503,6 +505,7 @@ function rankValue(candidate: Candidate, data: ClubData) {
   const efficiency = Math.min(1, valuation.value / Math.max(1, valuation.salaryAnchor));
   return (
     contribution * (1 - policy.valueEfficiencyWeight + policy.valueEfficiencyWeight * efficiency) +
+    (snapshot.awardEffect?.desirability ?? 0) * marketPolicy.abilityUnits +
     policy.organizationPreference *
       Number(hasLowerClassExperience(snapshot, data) || snapshot.affinity.value.hometown)
   );
@@ -517,7 +520,7 @@ function hasLowerClassExperience(snapshot: Candidate['snapshot'], data: ClubData
   );
 }
 
-function effectiveFrontOffice(data: ClubData) {
+export function effectiveFrontOffice(data: ClubData) {
   return (
     data.effectiveFrontOffice ??
     composeFrontOfficePolicy(data.policy, data.frontOffice?.quirks ?? [])
@@ -529,7 +532,7 @@ function classRank(classification: ClubData['classification']) {
 }
 
 /** Try shorter guarantees before abandoning a candidate; player acceptance still decides the offer. */
-function affordableCandidateTerms(
+export function affordableCandidateTerms(
   db: DatabaseSync,
   teamId: string,
   ordinal: number,

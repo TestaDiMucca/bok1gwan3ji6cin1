@@ -79,6 +79,11 @@ export function initializeTeamFinance(db: DatabaseSync, teamId: string, migratio
     policy,
     influences,
   );
+  if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name='player_unsigned_streaks'").get())
+    db.prepare(
+      `DELETE FROM player_unsigned_streaks WHERE player_id IN
+      (SELECT player_id FROM player_memberships WHERE team_id=? AND ended_at IS NULL)`,
+    ).run(teamId);
   if (allocation.migrationException && !migration)
     conflict('The initial roster exceeds the club budget at minimum salaries.');
   const transactionVisibility = db

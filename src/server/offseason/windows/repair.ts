@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { recordMarketActivity } from '#server/offseason/pool/report';
 import type { LeagueClass } from '#models/league/classification';
 import type { FarmMoveInput } from '#models/farms';
 import type { Position } from '#models/exhibition';
@@ -58,7 +59,10 @@ export function repairNextRoster(db: DatabaseSync, now: number): boolean {
   if (!windows.length) return false;
   const clubs = windows.flatMap((season) =>
     db
-      .prepare('SELECT team_id AS teamId FROM season_clubs WHERE season_id=? ORDER BY team_id')
+      .prepare(
+        `SELECT sc.team_id AS teamId FROM season_clubs sc JOIN club_budgets b ON b.team_id=sc.team_id
+        WHERE sc.season_id=? AND b.closed_reason IS NULL ORDER BY sc.team_id`,
+      )
       .all(season.seasonId)
       .flatMap(({ teamId }) => {
         const employerTeamId = String(teamId);
@@ -473,36 +477,40 @@ function writeRepairReceipt(
   slot?: number,
   policyExceptions: readonly RepairPolicyException[] = [],
 ) {
-  db.prepare(
-    `INSERT OR IGNORE INTO offseason_repair_receipts
+  const result = db
+    .prepare(
+      `INSERT OR IGNORE INTO offseason_repair_receipts
      (operation_key,need_key,season_id,team_id,employer_team_id,role,outcome,player_id,actor,reason,salary,budget_overrun,payload,completed_at)
      VALUES(?,?,?,?,?,?,?,?,'offseason-runner',?,?,?,?,?)`,
-  ).run(
-    key,
-    needKey,
-    seasonId,
-    teamId,
-    employerTeamId,
-    deficit.role,
-    outcome,
-    playerId,
-    reasonOverride ??
-      (deficit.injuredPlayerId
-        ? `Medical replacement for injured player ${deficit.injuredPlayerId}.`
-        : 'Restore legal roster coverage.'),
-    outcome === 'generated' ? initialFinancialPolicy.minimumSalary : 0,
-    overrun,
-    JSON.stringify({
-      assignedClub: teamId,
+    )
+    .run(
+      key,
+      needKey,
+      seasonId,
+      teamId,
       employerTeamId,
-      injuredPlayerId: deficit.injuredPlayerId ?? null,
-      slot: slot ?? null,
-      obligationSeasons: outcome === 'generated' ? 1 : 0,
-      budgetBuckets: outcome === 'generated' ? [signingOrdinal(db, employerTeamId)] : [],
-      ...(policyExceptions.length ? { emergencyMinimumRepair: true, policyExceptions } : {}),
-    }),
-    now,
-  );
+      deficit.role,
+      outcome,
+      playerId,
+      reasonOverride ??
+        (deficit.injuredPlayerId
+          ? `Medical replacement for injured player ${deficit.injuredPlayerId}.`
+          : 'Restore legal roster coverage.'),
+      outcome === 'generated' ? initialFinancialPolicy.minimumSalary : 0,
+      overrun,
+      JSON.stringify({
+        assignedClub: teamId,
+        employerTeamId,
+        injuredPlayerId: deficit.injuredPlayerId ?? null,
+        slot: slot ?? null,
+        obligationSeasons: outcome === 'generated' ? 1 : 0,
+        budgetBuckets: outcome === 'generated' ? [signingOrdinal(db, employerTeamId)] : [],
+        ...(policyExceptions.length ? { emergencyMinimumRepair: true, policyExceptions } : {}),
+      }),
+      now,
+    );
+  if (result.changes && outcome === 'generated')
+    recordMarketActivity(db, seasonId, key, 'generated');
 }
 
 function injuredPosition(db: DatabaseSync, playerId: string): Position | undefined {

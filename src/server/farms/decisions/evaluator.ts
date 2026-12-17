@@ -28,6 +28,8 @@ export interface FarmDecisionOption {
   readonly parentTwoWayValueAboveAverage: number | null;
   readonly parentSample: number;
   readonly parentValueAboveAverage: number | null;
+  readonly parentSustainedUnderperformance: boolean;
+  readonly reversalBlocked?: boolean;
 }
 
 export interface FarmDecisionInput {
@@ -36,6 +38,10 @@ export interface FarmDecisionInput {
   readonly previousMeritAt: number | null;
   readonly now: number;
   readonly injuryOnly?: boolean;
+  readonly cooldownComplete?: boolean;
+  readonly willingness?: number;
+  readonly continuity?: number;
+  readonly clubRecord?: { wins: number; losses: number };
   readonly options: readonly FarmDecisionOption[];
 }
 
@@ -81,9 +87,11 @@ export function evaluateFarmDecision(input: FarmDecisionInput): FarmDecision | u
   if (input.injuryOnly || !cutoff) return undefined;
   const newEvidence = input.previousCutoff === null || cutoff !== input.previousCutoff;
   const cooldownComplete =
-    input.previousMeritAt === null ||
-    input.now - input.previousMeritAt >= farmDecisionPolicy.cooldownDays * 86_400_000;
+    input.cooldownComplete ??
+    (input.previousMeritAt === null ||
+      input.now - input.previousMeritAt >= farmDecisionPolicy.cooldownDays * 86_400_000);
   if (!newEvidence || !cooldownComplete) return undefined;
+  const minimumGain = requiredGain(input);
 
   const merit = eligible
     .filter(
@@ -94,7 +102,14 @@ export function evaluateFarmDecision(input: FarmDecisionInput): FarmDecision | u
         parentRole,
         parentSample,
         parentValueAboveAverage,
+        parentSustainedUnderperformance,
+        reversalBlocked,
+        farmProjection,
+        parentProjection,
       }) =>
+        !reversalBlocked &&
+        parentSustainedUnderperformance &&
+        farmProjection - parentProjection >= minimumGain &&
         farmSample >= minimumSample(farmRole) &&
         parentSample >= minimumSample(farmRole) &&
         (normalizedPerformance(farmRole, farmValueAboveAverage) ?? -1) >=
@@ -115,10 +130,11 @@ export function evaluateFarmDecision(input: FarmDecisionInput): FarmDecision | u
   const opportunity = eligible
     .filter(
       (option) =>
+        !option.reversalBlocked &&
         isUnderused(option) &&
         option.farmSample >= minimumSample(option.farmRole) &&
         (normalizedPerformance(option.farmRole, option.farmValueAboveAverage) ?? -1) > 0 &&
-        option.farmProjection - option.parentProjection >= farmDecisionPolicy.minimumProjectionGain,
+        option.farmProjection - option.parentProjection >= minimumGain,
     )
     .sort(
       (a, b) =>
@@ -130,6 +146,23 @@ export function evaluateFarmDecision(input: FarmDecisionInput): FarmDecision | u
         a.farmPlayerId.localeCompare(b.farmPlayerId),
     )[0];
   return opportunity ? decision('opportunity', opportunity, cutoff) : undefined;
+}
+
+function requiredGain(input: FarmDecisionInput) {
+  const willingness = input.willingness ?? 0.5;
+  const continuity = input.continuity ?? 0.5;
+  const inclination = Math.max(-1, Math.min(1, willingness - continuity));
+  const record = input.clubRecord;
+  const games = record ? record.wins + record.losses : 0;
+  const urgency =
+    record && games >= farmDecisionPolicy.minimumClubRecordGames
+      ? Math.max(-1, Math.min(1, 1 - (2 * record.wins) / games))
+      : 0;
+  return (
+    farmDecisionPolicy.minimumProjectionGain -
+    inclination * farmDecisionPolicy.inclinationGainAdjustment -
+    urgency * farmDecisionPolicy.recordGainAdjustment
+  );
 }
 
 function decision(kind: FarmDecision['kind'], option: FarmDecisionOption, cutoff: string) {

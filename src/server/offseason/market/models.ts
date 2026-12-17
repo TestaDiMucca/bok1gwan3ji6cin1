@@ -14,6 +14,7 @@ import type { PrivateFarmPerformance } from '#server/farms/evidence/summaries';
 
 export type OffseasonWrite =
   | { readonly kind: 'open'; readonly seasonId: string; readonly now: number }
+  | { readonly kind: 'award-retry'; readonly seasonId: string; readonly now: number }
   | {
       readonly kind: 'step';
       readonly now: number;
@@ -119,6 +120,7 @@ export interface TickClub {
   collected: number;
 }
 export interface TickPlayer {
+  award_effect?: string | null;
   player_id: string;
   player_revision: number;
   role: 'batter' | 'pitcher';

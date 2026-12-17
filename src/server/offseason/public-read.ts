@@ -8,6 +8,7 @@ import type {
 } from '#models/offseason';
 import { displayPlayerName } from '#server/players/display-name';
 import { readOffseason } from '#server/offseason/windows/repository';
+import { tradeActivity } from '#server/offseason/trades/public-activity';
 
 type Cursor = { occurredAt: number; id: string };
 type TransactionRow = Record<string, unknown>;
@@ -88,8 +89,11 @@ export function readPublicTransactions(
        ORDER BY tx.occurred_at DESC,tx.id DESC LIMIT ?`,
     )
     .all(...values, limit + 1) as TransactionRow[];
-  const hasMore = rows.length > limit;
-  const entries = rows.slice(0, limit).map(mapTransaction);
+  const combined = [...rows.map(mapTransaction), ...tradeActivity(db, options, limit + 1)].sort(
+    (a, b) => b.occurredAt - a.occurredAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+  );
+  const hasMore = combined.length > limit;
+  const entries = combined.slice(0, limit);
   const last = entries.at(-1);
   return {
     entries,

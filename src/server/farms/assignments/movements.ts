@@ -1,3 +1,4 @@
+import { callupHeadline } from '#server/news/roster-headlines';
 import type { FarmAssignmentReason, FarmMoveInput } from '#models/farms';
 import type { DatabaseSync } from 'node:sqlite';
 import { conflict, missing } from '#server/management/errors';
@@ -5,10 +6,13 @@ import { inTransaction } from '#server/storage/database';
 import { rebasePlayerInjuries } from '#server/players/injury-membership';
 import { rebasePlayerWorkload } from '#server/league/workload/history/player-history';
 import { recordTemporaryEvent } from '#server/temporary-events/repository';
-import { sharesFarmOrganization } from '#server/farms/affiliations/policy';
+import { farmOrganizationRoot, sharesFarmOrganization } from '#server/farms/affiliations/policy';
+import { clubRosterGames } from '#server/league/game/roster-clock';
 import { farmRosterPolicy } from '#data/farm-policy';
 import { deactivateMedicalReserve, medicalReserveCount } from '#server/players/medical-reserves';
 import { farmRosterMoveProblem } from './legality.ts';
+import { hasFrozenRoster } from '#server/league/game/roster-lock';
+import { applyCallupForm } from './manager-form.ts';
 
 interface Move {
   readonly playerId: string;
@@ -51,7 +55,7 @@ function applyMoves(db: DatabaseSync, operationKey: string, moves: readonly Move
     if (hasMoveReceipt(db, operationKey, moves)) return;
     const links = farmLinks(db);
     validateMoves(db, moves, links, now);
-    recordMoves(db, operationKey, moves, now);
+    recordMoves(db, operationKey, moves, now, links);
   };
   return db.isTransaction ? work() : inTransaction(db, work);
 }
@@ -97,14 +101,7 @@ function validateMoves(
 ) {
   const teamIds = [...new Set(moves.flatMap(({ fromTeamId, toTeamId }) => [fromTeamId, toTeamId]))];
   for (const move of moves) validateMove(db, move, links);
-  if (
-    db
-      .prepare(
-        `SELECT 1 FROM scheduled_games g JOIN league_game_runs r ON r.game_id=g.id
-       WHERE r.status='live' AND (${teamIds.map(() => '(g.home_team_id=? OR g.away_team_id=?)').join(' OR ')}) LIMIT 1`,
-      )
-      .get(...teamIds.flatMap((teamId) => [teamId, teamId]))
-  )
+  if (hasFrozenRoster(db, teamIds))
     conflict('Finish frozen games before changing player assignments.');
   validateResultingCounts(db, moves);
   if (hasOccupiedDestination(db, moves)) conflict('The selected roster slot is already occupied.');
@@ -176,7 +173,13 @@ function hasOccupiedDestination(db: DatabaseSync, moves: readonly Move[]) {
   });
 }
 
-function recordMoves(db: DatabaseSync, operationKey: string, moves: readonly Move[], now: number) {
+function recordMoves(
+  db: DatabaseSync,
+  operationKey: string,
+  moves: readonly Move[],
+  now: number,
+  links: ReturnType<typeof farmLinks>,
+) {
   for (const move of moves) {
     const reserve = db
       .prepare('SELECT team_id AS teamId FROM medical_roster_reserves WHERE player_id=?')
@@ -191,13 +194,23 @@ function recordMoves(db: DatabaseSync, operationKey: string, moves: readonly Mov
     db.prepare(
       'UPDATE player_memberships SET ended_at=? WHERE player_id=? AND ended_at IS NULL',
     ).run(now, move.playerId);
-  for (const move of moves) recordMove(db, operationKey, move, now);
+  for (const move of moves) {
+    const root = farmOrganizationRoot(move.fromTeamId, links)!;
+    recordMove(db, operationKey, move, now, clubRosterGames(db, root));
+  }
 }
 
-function recordMove(db: DatabaseSync, operationKey: string, move: Move, now: number) {
+function recordMove(
+  db: DatabaseSync,
+  operationKey: string,
+  move: Move,
+  now: number,
+  games: number,
+) {
   const player = db.prepare('SELECT role FROM players WHERE id=?').get(move.playerId);
   if (!player) missing('Player not found.');
   const role = String(player.role);
+  applyCallupForm(db, operationKey, move.playerId, move.fromTeamId, move.toTeamId);
   db.prepare(
     `INSERT INTO player_memberships(player_id,team_id,role,slot,started_at) VALUES(?,?,?,?,?)`,
   ).run(move.playerId, move.toTeamId, role, move.slot, now);
@@ -211,6 +224,8 @@ function recordMove(db: DatabaseSync, operationKey: string, move: Move, now: num
     move.fromTeamId,
     move.toTeamId,
   );
+  if (move.reason === 'callup' || move.reason === 'repair')
+    callupHeadline(db, operationKey, move.toTeamId, move.playerId, now);
   recordTemporaryEvent(
     db,
     {
@@ -224,8 +239,8 @@ function recordMove(db: DatabaseSync, operationKey: string, move: Move, now: num
     now,
   );
   db.prepare(
-    `INSERT INTO farm_move_receipts(operation_key,player_id,from_team_id,to_team_id,slot,reason,completed_at,payload)
-     VALUES(?,?,?,?,?,?,?,?)`,
+    `INSERT INTO farm_move_receipts(operation_key,player_id,from_team_id,to_team_id,slot,reason,completed_at,payload,organization_game_count)
+     VALUES(?,?,?,?,?,?,?,?,?)`,
   ).run(
     operationKey,
     move.playerId,
@@ -235,6 +250,7 @@ function recordMove(db: DatabaseSync, operationKey: string, move: Move, now: num
     move.reason,
     now,
     JSON.stringify(move),
+    games,
   );
 }
 

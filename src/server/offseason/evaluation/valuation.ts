@@ -32,7 +32,7 @@ export function shouldRenew(
 
 /** One person-owned money reference across clubs; destination roles and policies are offer benefits. */
 export function reservationSalary(snapshot: PlayerSnapshot, policy: MarketPolicy = marketPolicy) {
-  return evaluatePlayer(
+  const anchor = evaluatePlayer(
     snapshot,
     {
       role: snapshot.role === 'pitcher' ? 'bullpen' : 'bench',
@@ -41,6 +41,7 @@ export function reservationSalary(snapshot: PlayerSnapshot, policy: MarketPolicy
     },
     policy,
   ).salaryAnchor;
+  return Math.round(anchor * (1 + (snapshot.awardEffect?.salaryShare ?? 0)));
 }
 
 /** The snapshot already contains one readiness projection. Destination class never changes ratings. */
@@ -160,7 +161,10 @@ function styleTrait(selected: RoleProfile | undefined, style: RoleNeed['style'])
   return 0;
 }
 
-function pitchingStrength(profile: PitcherProfile | undefined, policy: MarketPolicy) {
+export function pitchingStrength(
+  profile: PitcherProfile | undefined,
+  policy: MarketPolicy = marketPolicy,
+) {
   const weights = policy.pitchingAbilityWeights;
   return bounded(
     weights.command * (profile?.command ?? 0) +

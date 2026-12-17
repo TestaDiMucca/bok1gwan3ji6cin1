@@ -1,3 +1,4 @@
+import { signingHeadline } from '#server/news/roster-headlines';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Contract } from './models.ts';
 import { initialFinancialPolicy as policy } from '#data/offseason/financial-policy';
@@ -10,6 +11,7 @@ import {
   readOfferBudgetProjection,
 } from './funding.ts';
 import { readInjuredList } from '#server/league/workload/injured-list';
+import { recordClubMarketActivity } from '#server/offseason/pool/report';
 
 export interface ContractTerms {
   readonly salary: number;
@@ -39,12 +41,14 @@ export function committedSalaryBreakdown(db: DatabaseSync, teamId: string, ordin
     coalesce((SELECT sum(salary) FROM player_contracts c WHERE c.team_id=? AND c.status='active'
       AND ? BETWEEN c.start_club_season_ordinal AND c.start_club_season_ordinal+c.seasons-1
       AND NOT EXISTS(SELECT 1 FROM contract_season_credits x WHERE x.contract_id=c.id AND x.club_season_ordinal=?)),0)
+      +coalesce((SELECT sum(x.salary) FROM contract_transfer_salary x JOIN player_contracts c ON c.id=x.contract_id
+      WHERE c.team_id=? AND x.club_season_ordinal=? AND (c.status='active' OR x.credited_season_id IS NOT NULL)),0)
     AS activeSalary,coalesce((SELECT sum(r.salary) FROM released_salary_obligations r JOIN player_contracts c ON c.id=r.contract_id
       WHERE c.team_id=? AND r.club_season_ordinal=? AND r.credited_season_id IS NULL),0)
     AS releasedSalary,coalesce((SELECT sum(salary) FROM offseason_offers WHERE team_id=? AND status='live'
       AND ? BETWEEN start_club_season_ordinal AND start_club_season_ordinal+seasons-1),0) AS reservedSalary`,
     )
-    .get(teamId, ordinal, ordinal, teamId, ordinal, teamId, ordinal)!;
+    .get(teamId, ordinal, ordinal, teamId, ordinal, teamId, ordinal, teamId, ordinal)!;
   const activeSalary = Number(row.activeSalary),
     releasedSalary = Number(row.releasedSalary),
     reservedSalary = Number(row.reservedSalary);
@@ -198,6 +202,9 @@ function recordTransaction(
     Number(publicVisible),
     contract.teamId,
   );
+  recordClubMarketActivity(db, contract.teamId, key, kind);
+  if (kind === 'signing' && publicVisible)
+    signingHeadline(db, key, contract.teamId, contract.playerId, now);
 }
 
 export function releaseContract(
@@ -206,6 +213,7 @@ export function releaseContract(
   key: string,
   now: number,
   source = 'commissioner',
+  publicVisible?: boolean,
 ) {
   const contract = activeContract(db, playerId);
   if (!contract) return;
@@ -230,10 +238,18 @@ export function releaseContract(
     ),
     contract.id,
   );
+  db.prepare(
+    `INSERT OR IGNORE INTO released_salary_obligations(contract_id,club_season_ordinal,salary)
+    SELECT contract_id,club_season_ordinal,salary FROM contract_transfer_salary
+    WHERE contract_id=? AND credited_season_id IS NULL`,
+  ).run(contract.id);
+  db.prepare(
+    'DELETE FROM contract_transfer_salary WHERE contract_id=? AND credited_season_id IS NULL',
+  ).run(contract.id);
   db.prepare("UPDATE player_contracts SET status='released',revision=revision+1 WHERE id=?").run(
     contract.id,
   );
-  recordTransaction(db, contract, 'release', key, source, now);
+  recordTransaction(db, contract, 'release', key, source, now, publicVisible);
   db.prepare('UPDATE club_budgets SET revision=revision+1 WHERE team_id=?').run(contract.teamId);
 }
 
@@ -292,6 +308,7 @@ export function signContract(
     policy.version,
     terms.source ?? 'commissioner',
   );
+  db.prepare('DELETE FROM player_unsigned_streaks WHERE player_id=?').run(playerId);
   recordTransaction(
     db,
     activeContract(db, playerId)!,

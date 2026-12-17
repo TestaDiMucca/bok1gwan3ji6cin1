@@ -29,6 +29,7 @@ function option(overrides: Partial<FarmDecisionOption> = {}): FarmDecisionOption
     parentTwoWayValueAboveAverage: null,
     parentSample: 130,
     parentValueAboveAverage: -0.12,
+    parentSustainedUnderperformance: true,
     ...overrides,
   };
 }
@@ -94,6 +95,47 @@ it('requires new evidence, a full sample, and a seven-day cooldown for merit mov
       options: [option()],
     }),
   ).toMatchObject({ kind: 'merit' });
+});
+
+it('requires sustained underperformance and a meaningful gain with bounded club preferences', () => {
+  const marginal = option({ farmProjection: 0.535 });
+  expect(
+    evaluateFarmDecision({
+      ...base,
+      options: [option({ parentSustainedUnderperformance: false })],
+    }),
+  ).toBeUndefined();
+  expect(evaluateFarmDecision({ ...base, options: [marginal] })).toBeUndefined();
+  expect(
+    evaluateFarmDecision({ ...base, willingness: 1, continuity: 0, options: [marginal] })?.kind,
+  ).toBe('merit');
+  expect(
+    evaluateFarmDecision({ ...base, clubRecord: { wins: 0, losses: 9 }, options: [marginal] }),
+  ).toBeUndefined();
+  expect(
+    evaluateFarmDecision({ ...base, clubRecord: { wins: 0, losses: 10 }, options: [marginal] })
+      ?.kind,
+  ).toBe('merit');
+  expect(
+    evaluateFarmDecision({
+      ...base,
+      clubRecord: { wins: 10, losses: 0 },
+      options: [option({ farmProjection: 0.545 })],
+    }),
+  ).toBeUndefined();
+  expect(
+    evaluateFarmDecision({ ...base, cooldownComplete: false, options: [option()] }),
+  ).toBeUndefined();
+  expect(
+    evaluateFarmDecision({ ...base, options: [option({ reversalBlocked: true })] }),
+  ).toBeUndefined();
+  expect(
+    evaluateFarmDecision({
+      ...base,
+      cooldownComplete: false,
+      options: [option({ parentGamesInjured: 2, reversalBlocked: true })],
+    })?.kind,
+  ).toBe('callup');
 });
 
 it('allows reciprocal secondary-position fit and prefers stronger two-way evidence after qualification', () => {

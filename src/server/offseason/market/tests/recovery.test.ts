@@ -11,7 +11,7 @@ import { applyOffseasonWrite } from '../repository.ts';
 import { associatePlayer } from '#server/players/memberships';
 import { marketPolicy } from '#data/offseason/market-policy';
 import { resetCurrentSeasons } from '#server/management/world/world-maintenance';
-import { removeLeague } from '#server/management/leagues/clubs';
+import { applyClosureWrite } from '#server/management/closures';
 import { managedLeague } from '#server/management/leagues/drafts';
 
 it('resumes a collected tick after restart with the same offers, outcomes and unique receipts', () => {
@@ -214,14 +214,23 @@ it('clears pending reservations and captured rounds when a season is reset', () 
   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 });
 
-it('closes an archived league window while retaining affiliate contracts', () => {
+it('closes a league window while retaining released contract records', () => {
   using db = fixture();
   complete(db);
   step(db, 30000);
   db.exec(
     "DELETE FROM club_farm_links WHERE parent_team_id IN (SELECT team_id FROM season_clubs WHERE season_id='continental-1') OR farm_team_id IN (SELECT team_id FROM season_clubs WHERE season_id='continental-1')",
   );
-  removeLeague(db, 'continental', managedLeague(db, 'continental').revision);
+  inTransaction(db, () =>
+    applyClosureWrite(db, {
+      kind: 'schedule',
+      target: 'league',
+      id: 'continental',
+      revision: managedLeague(db, 'continental').revision,
+      now: 30000,
+    }),
+  );
+  inTransaction(db, () => applyClosureWrite(db, { kind: 'process', now: 30000 }));
   round(db, 30000);
   expect(readOffseason(db, 'continental-1')).toMatchObject({ phase: 'published', paused: true });
   expect(
@@ -232,7 +241,15 @@ it('closes an archived league window while retaining affiliate contracts', () =>
         WHERE l.id='continental' AND c.status='active'`,
       )
       .get()!.n,
-  ).toBe(250);
+  ).toBe(0);
+  expect(
+    db
+      .prepare(
+        `SELECT count(*) AS n FROM player_contracts c JOIN teams t ON t.id=c.team_id
+    JOIN divisions d ON d.id=t.division_id WHERE d.league_id='continental' AND c.status='released'`,
+      )
+      .get()?.n,
+  ).toBeGreaterThan(0);
   expect(db.prepare('SELECT count(*) AS n FROM contract_closures').get()!.n).toBe(10);
   expect(db.prepare('SELECT count(*) AS n FROM seasons').get()!.n).toBe(1);
   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);

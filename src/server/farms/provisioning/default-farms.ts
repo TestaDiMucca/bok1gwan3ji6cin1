@@ -46,6 +46,7 @@ export function runDefaultFarmProvisioningBatch(db: DatabaseSync, now = Date.now
     .prepare(
       `SELECT t.id FROM teams t JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id
        WHERE l.competition_kind='ordinary' AND l.archived=0 AND l.classification IN ('sun','earth')
+       AND NOT EXISTS(SELECT 1 FROM club_budgets b WHERE b.team_id=t.id AND b.closed_reason IS NOT NULL)
        AND NOT EXISTS(SELECT 1 FROM club_farm_links f WHERE f.parent_team_id=t.id AND f.kind='automatic')
        AND NOT EXISTS(SELECT 1 FROM club_farm_links f WHERE f.parent_team_id=t.id AND f.kind='explicit' AND f.active=1)
        ORDER BY t.id LIMIT 1`,
@@ -64,6 +65,7 @@ export function hasDefaultFarmProvisioningWork(db: DatabaseSync) {
          UNION ALL
          SELECT 1 FROM teams t JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id
          WHERE l.competition_kind='ordinary' AND l.archived=0 AND l.classification IN ('sun','earth')
+         AND NOT EXISTS(SELECT 1 FROM club_budgets b WHERE b.team_id=t.id AND b.closed_reason IS NOT NULL)
          AND NOT EXISTS(SELECT 1 FROM club_farm_links f WHERE f.parent_team_id=t.id AND f.kind='automatic')
          AND NOT EXISTS(SELECT 1 FROM club_farm_links f WHERE f.parent_team_id=t.id AND f.kind='explicit' AND f.active=1)
          LIMIT 1`,
@@ -88,6 +90,12 @@ export function ensureDefaultFarm(
     )
     .get(parentTeamId);
   if (!parent) missing('Parent club not found.');
+  if (
+    db
+      .prepare('SELECT 1 FROM club_budgets WHERE team_id=? AND closed_reason IS NOT NULL')
+      .get(parentTeamId)
+  )
+    conflict('A closed club cannot have a farm.');
   const classification = String(parent.classification) as LeagueClass;
   const farmClass = farmClassBelow[classification];
   if (parent.competition_kind !== 'ordinary' || parent.archived || !farmClass)

@@ -15,6 +15,7 @@ import { finishNextWindow } from './rounds.ts';
 import { resolveProposal } from './settlement.ts';
 import { marketPolicy } from '#data/offseason/market-policy';
 import { repairNextRoster } from '#server/offseason/windows/repair';
+import { advanceTrades } from '#server/offseason/trades/round';
 
 /** All automatic state changes run inside a SQLite writer request. */
 export function applyOffseasonWrite(
@@ -23,6 +24,22 @@ export function applyOffseasonWrite(
   observer?: MarketDecisionObserver,
 ) {
   switch (command.kind) {
+    case 'award-retry':
+      if (
+        !db
+          .prepare(
+            `SELECT 1 FROM award_runs a JOIN seasons s ON s.id=a.season_id
+        JOIN leagues l ON l.id=s.league_id WHERE a.season_id=? AND l.archived=0
+        AND a.status='blocked' AND NOT EXISTS(SELECT 1 FROM seasons n WHERE n.league_id=s.league_id
+          AND n.number>s.number AND n.schedule_published=1)`,
+          )
+          .get(command.seasonId)
+      )
+        return;
+      db.prepare(
+        "UPDATE award_runs SET status='pending',reason=NULL WHERE season_id=? AND status='blocked'",
+      ).run(command.seasonId);
+      return openOffseason(db, command.seasonId, command.now);
     case 'open':
       return openOffseason(db, command.seasonId, command.now);
     case 'control':
@@ -73,6 +90,7 @@ function stepMarket(db: DatabaseSync, now: number, observer?: MarketDecisionObse
   if (clock.paused) return;
   if (clock.active_tick === null) {
     if (finishPendingExpiry(db, now)) return;
+    if (advanceTrades(db, now)) return;
     beginTick(db, now);
     if (
       db.prepare('SELECT active_tick FROM offseason_clock WHERE id=1').get()!.active_tick !== null

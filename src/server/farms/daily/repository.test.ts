@@ -13,11 +13,11 @@ import { rollupPitchingMilestones } from '#server/statistics/summaries/rollup';
 import { rollupSituational } from '#server/statistics/summaries/situational-rollup';
 import { applyGameReadiness } from '#server/players/readiness/repository';
 import { careerSummaryCredits } from '#server/league/stats/career/summary-credits';
+import { readPlayerCareer } from '#server/league/stats/career/career-repository';
 import { createStatsReader } from '#server/statistics/reader';
 import { parseStatsQuery } from '#server/statistics/query';
 import {
   privateFarmEvidenceLimit,
-  readFarmPlayerPeriods,
   readPrivateFarmExperience,
 } from '#server/farms/evidence/summaries';
 import { scheduledGameContext } from '#server/league/scheduling/schedule-repository';
@@ -189,7 +189,7 @@ it('freezes active automatic farm games and commits private summaries with readi
       )
       .get()?.player_id,
   );
-  expect(readFarmPlayerPeriods(db, known)).toEqual([]);
+  expect(readPlayerCareer(db, known)).toBeUndefined();
   expect(readPrivateFarmExperience(db, [known], 'sun', 2026).get(known)).toBe(true);
   expect(readPrivateFarmExperience(db, [known], 'earth', 2026).get(known)).toBe(false);
   expect(() =>
@@ -201,7 +201,9 @@ it('freezes active automatic farm games and commits private summaries with readi
     ),
   ).toThrow('Invalid private farm evidence request.');
   db.prepare('UPDATE players SET public_known=1 WHERE id=?').run(known);
-  expect(readFarmPlayerPeriods(db, known)).toHaveLength(1);
+  const farmCareer = readPlayerCareer(db, known)?.farm;
+  expect(farmCareer?.seasons).toHaveLength(1);
+  expect(farmCareer?.totals.fieldingAvailability).toBe('recorded');
   expect(careerSummaryCredits(db, known).size).toBe(0);
   expect(readCurrentSeasons(db).some(({ id }) => id.startsWith('farm-period:'))).toBe(false);
   syncClubSeasons(db);

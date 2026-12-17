@@ -6,6 +6,7 @@ import { projectGameSkills } from '#server/players/readiness/policy';
 import { readReadiness } from '#server/players/readiness/repository';
 import { latestCompletedEvidence } from './evidence.ts';
 import { inTransaction } from '#server/storage/database';
+import { readAwardEffect, type AwardEffect } from '#server/awards/modifiers';
 
 /** Private immutable observations for one operation and destination; no offer decision lives here. */
 export function freezePlayerSnapshot(
@@ -26,6 +27,20 @@ function freezeSnapshot(
 ): PlayerSnapshot {
   const existing = readPlayerSnapshot(db, operationKey, playerId, teamId);
   if (existing) return existing;
+  const snapshot = capturePlayerSnapshot(db, operationKey, playerId, teamId);
+  db.prepare(
+    'INSERT INTO offseason_player_snapshots(operation_key,player_id,team_id,snapshot) VALUES(?,?,?,?) ON CONFLICT DO NOTHING',
+  ).run(operationKey, playerId, teamId, JSON.stringify(snapshot));
+  return readPlayerSnapshot(db, operationKey, playerId, teamId)!;
+}
+
+/** Capture the same observations without persisting a frozen operation. */
+export function capturePlayerSnapshot(
+  db: DatabaseSync,
+  operationKey: string,
+  playerId: string,
+  teamId: string,
+): PlayerSnapshot {
   const row = db.prepare('SELECT role,player,revision FROM players WHERE id=?').get(playerId);
   const team = db.prepare('SELECT city_id,revision FROM teams WHERE id=?').get(teamId);
   if (!row || !team)
@@ -38,7 +53,7 @@ function freezeSnapshot(
     birthplace: base.birthplace,
     interests: base.interests,
   };
-  const snapshot: PlayerSnapshot = {
+  return {
     version: 1,
     operationKey,
     playerId,
@@ -55,11 +70,8 @@ function freezeSnapshot(
       value: city ? cityAffinity(affinityPlayer, city) : { hometown: false, scene: 0 },
     },
     evidence: latestCompletedEvidence(db, playerId),
+    awardEffect: readAwardEffect(db, playerId),
   };
-  db.prepare(
-    'INSERT INTO offseason_player_snapshots(operation_key,player_id,team_id,snapshot) VALUES(?,?,?,?) ON CONFLICT DO NOTHING',
-  ).run(operationKey, playerId, teamId, JSON.stringify(snapshot));
-  return readPlayerSnapshot(db, operationKey, playerId, teamId)!;
 }
 
 export interface PlayerSnapshot {
@@ -83,6 +95,7 @@ export interface PlayerSnapshot {
     readonly value: ReturnType<typeof cityAffinity>;
   };
   readonly evidence: ReturnType<typeof latestCompletedEvidence>;
+  readonly awardEffect?: AwardEffect;
 }
 
 export function readPlayerSnapshot(

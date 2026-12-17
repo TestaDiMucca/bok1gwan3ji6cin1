@@ -76,7 +76,17 @@ export function closeClubFinance(
 
 export function resetContractCredits(db: DatabaseSync, seasonIds: readonly string[]) {
   for (const id of seasonIds) {
-    db.prepare('DELETE FROM contract_season_credits WHERE season_id=?').run(id);
+    // A transferred segment has already allocated its remaining units. Keep its
+    // committed credits so a reset cannot recreate guarantees on another club.
+    for (const table of ['contract_season_credits', 'contract_unit_credits'])
+      db.prepare(
+        `DELETE FROM ${table} WHERE season_id=? AND NOT EXISTS(
+        SELECT 1 FROM trade_contract_segments t WHERE t.prior_contract_id=${table}.contract_id)`,
+      ).run(id);
+    db.prepare(
+      `UPDATE contract_transfer_salary SET credited_season_id=NULL WHERE credited_season_id=?
+       AND NOT EXISTS(SELECT 1 FROM trade_contract_segments t WHERE t.prior_contract_id=contract_transfer_salary.contract_id)`,
+    ).run(id);
     db.prepare(
       'UPDATE released_salary_obligations SET credited_season_id=NULL WHERE credited_season_id=?',
     ).run(id);

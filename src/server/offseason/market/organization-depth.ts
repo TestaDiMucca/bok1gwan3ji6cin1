@@ -21,7 +21,8 @@ export function assignOrganizationDepth(
         .flatMap(({ season_id }) =>
           db
             .prepare(
-              'SELECT team_id AS teamId FROM season_clubs WHERE season_id=? ORDER BY team_id',
+              `SELECT sc.team_id AS teamId FROM season_clubs sc JOIN club_budgets b ON b.team_id=sc.team_id
+               WHERE sc.season_id=? AND b.closed_reason IS NULL ORDER BY sc.team_id`,
             )
             .all(season_id)
             .map(({ teamId }) => String(teamId)),

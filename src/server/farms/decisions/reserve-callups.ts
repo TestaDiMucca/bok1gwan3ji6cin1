@@ -64,7 +64,12 @@ export function callupInactiveReserve(
   return false;
 }
 
-function vacantReserveSlot(db: DatabaseSync, teamId: string, role: 'batter' | 'pitcher') {
+export function vacantReserveSlot(
+  db: DatabaseSync,
+  teamId: string,
+  role: 'batter' | 'pitcher',
+  includeStarters = false,
+) {
   const occupied = new Set(
     db
       .prepare(
@@ -75,5 +80,8 @@ function vacantReserveSlot(db: DatabaseSync, teamId: string, role: 'batter' | 'p
   );
   for (let slot = role === 'batter' ? 10 : 6; slot <= farmRosterPolicy.targets[role]; slot++)
     if (!occupied.has(slot)) return slot;
+  if (includeStarters)
+    for (let slot = 1; slot <= (role === 'batter' ? 9 : 5); slot++)
+      if (!occupied.has(slot)) return slot;
   return undefined;
 }

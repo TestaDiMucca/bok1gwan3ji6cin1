@@ -6,6 +6,7 @@ import { monthlyRolloverCandidates } from './monthly-rollover.ts';
 import { publicationCandidates } from '#server/management/publication/requests';
 import { missingWindows } from './repository.ts';
 import { legacyRepairPolicyBlocks } from './repair.ts';
+import { readyClosures } from '#server/management/closures';
 
 export function startOffseasonRunner(
   db: DatabaseSync,
@@ -21,13 +22,17 @@ export function startOffseasonRunner(
   let rolloverCursor = 0;
   let nextPublicationScan = 0,
     publicationCursor = 0;
+  let nextClosureScan = 0;
   let offseasonActive = false;
   const done = run();
   async function run() {
     while (!abort.signal.aborted) {
       try {
         const missing = missingWindows(db);
-        if (missing.length) {
+        if (now() >= nextClosureScan && readyClosures(db)) {
+          nextClosureScan = now() + 1000;
+          await writer.write([{ closure: { kind: 'process', now: now() } }]);
+        } else if (missing.length) {
           await writer.write(
             missing.map((seasonId) => ({
               offseason: { kind: 'open' as const, seasonId, now: now() },

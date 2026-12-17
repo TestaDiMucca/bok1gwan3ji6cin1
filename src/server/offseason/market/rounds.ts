@@ -3,6 +3,8 @@ import type { DatabaseSync } from 'node:sqlite';
 import { marketPolicy } from '#data/offseason/market-policy';
 import type { TickWindow, WindowRow } from './models.ts';
 import { resolveProposal } from './settlement.ts';
+import { reviewNextFarm } from './farm-acquisitions.ts';
+import { finishPoolMarket } from '#server/offseason/pool/retirement';
 
 /** Expiry and the phase transition are atomic; new free agents join the next tick. */
 export function finishNextWindow(db: DatabaseSync, tick: number, now: number) {
@@ -20,6 +22,17 @@ export function finishNextWindow(db: DatabaseSync, tick: number, now: number) {
     .get(saved.season_id) as unknown as WindowRow | undefined;
   const active =
     current && current.revision === saved.revision && (!current.paused || current.force_round);
+  if (
+    active &&
+    saved.phase === 'market' &&
+    saved.round === marketPolicy.marketRounds &&
+    reviewNextFarm(db, tick, saved.season_id, now)
+  )
+    return;
+  if (active && saved.phase === 'market' && saved.round === marketPolicy.marketRounds) {
+    closeMarketOffers(db, saved.season_id);
+    if (finishPoolMarket(db, saved.season_id, now)) return;
+  }
   if (active) advanceWindow(db, saved, now);
   db.prepare('UPDATE offseason_tick_windows SET finished=1 WHERE tick_id=? AND season_id=?').run(
     tick,
@@ -37,15 +50,6 @@ function advanceWindow(db: DatabaseSync, saved: TickWindow, now: number) {
     ).run(marketPolicy.renewalRounds, saved.season_id);
     return;
   }
-  if (last && saved.phase === 'market') {
-    const live = db
-      .prepare(
-        `SELECT p.id FROM offseason_proposals p JOIN offseason_offers o ON o.id=p.id
-      WHERE p.season_id=? AND o.status='live'`,
-      )
-      .all(saved.season_id);
-    for (const { id } of live) resolveProposal(db, String(id), 'rejected');
-  }
   const phase = last ? (saved.phase === 'renewing' ? 'market' : 'repair') : saved.phase;
   db.prepare(
     `UPDATE offseason_windows SET phase=?,round=?,force_round=0,revision=revision+1,
@@ -56,6 +60,16 @@ function advanceWindow(db: DatabaseSync, saved: TickWindow, now: number) {
     phase === 'repair' ? null : now + marketPolicy.roundDelayMs,
     saved.season_id,
   );
+}
+
+function closeMarketOffers(db: DatabaseSync, seasonId: string) {
+  const live = db
+    .prepare(
+      `SELECT p.id FROM offseason_proposals p JOIN offseason_offers o ON o.id=p.id
+    WHERE p.season_id=? AND o.status='live'`,
+    )
+    .all(seasonId);
+  for (const { id } of live) resolveProposal(db, String(id), 'rejected');
 }
 
 function finishTick(db: DatabaseSync, tick: number, now: number) {

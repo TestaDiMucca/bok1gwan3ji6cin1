@@ -20,6 +20,18 @@ export interface OffseasonTransactionSummary {
 
 export type OffseasonPhase = 'renewing' | 'market' | 'repair' | 'ready' | 'published';
 
+export interface MarketReport {
+  readonly seasonId: string;
+  readonly season: number;
+  readonly generated: number;
+  readonly signings: number;
+  readonly renewals: number;
+  readonly releases: number;
+  readonly retired: number;
+  readonly closures: number;
+  readonly farmCleanups: number;
+}
+
 export interface OffseasonSummary {
   readonly seasonId: string;
   readonly leagueId: string;
@@ -61,9 +73,15 @@ export interface PublicOffseasonTransaction {
   readonly id: string;
   readonly player: { readonly id: string; readonly name: string };
   readonly team: { readonly id: string; readonly name: string };
-  readonly kind: 'signing' | 'renewal' | 'release';
+  readonly kind:
+    'signing' | 'renewal' | 'release' | 'trade' | 'designation' | 'claim' | 'return' | 'assignment';
   readonly occurredAt: number;
   readonly contract?: PublicContractTerms;
+  readonly trade?: readonly {
+    readonly player: { readonly id: string; readonly name: string };
+    readonly from: { readonly id: string; readonly name: string };
+    readonly to: { readonly id: string; readonly name: string };
+  }[];
 }
 
 export interface PublicTransactionPage {

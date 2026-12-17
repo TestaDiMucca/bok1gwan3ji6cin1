@@ -19,6 +19,8 @@ import type { FarmLink } from '#models/farms';
 import type { ClubData, TickWindow } from './models.ts';
 import { freezeCompletedEvidenceSources } from '#server/offseason/snapshots/evidence';
 import { assignOrganizationDepth } from './organization-depth.ts';
+import { awardEffectForCount } from '#server/awards/modifiers';
+import { recordPoolEligibility } from '#server/offseason/pool/eligibility';
 
 /** The pool, rosters and revision guards are captured before any offer is settled. */
 export function beginTick(db: DatabaseSync, now: number) {
@@ -40,7 +42,9 @@ export function beginTick(db: DatabaseSync, now: number) {
     `INSERT INTO offseason_tick_windows(tick_id,season_id,phase,round,revision,draft_revision)
     SELECT ?,w.season_id,w.phase,w.round+1,w.revision,coalesce(d.revision,0) FROM offseason_windows w
     JOIN leagues l ON l.id=w.league_id AND l.archived=0 LEFT JOIN league_drafts d ON d.league_id=w.league_id
-    WHERE (w.phase='market' OR (w.phase='renewing' AND w.round<3)) AND (w.force_round=1 OR (w.paused=0 AND w.next_due<=?))`,
+    WHERE (w.phase='market' OR (w.phase='renewing' AND w.round<3)) AND (w.force_round=1 OR (w.paused=0 AND w.next_due<=?))
+    AND NOT EXISTS(SELECT 1 FROM player_designations d JOIN season_clubs sc ON sc.team_id=d.team_id
+      WHERE sc.season_id=w.season_id AND d.resolved_at IS NULL)`,
   ).run(tick, now);
   if (!db.prepare('SELECT 1 FROM offseason_tick_windows WHERE tick_id=?').get(tick)) {
     db.prepare('DELETE FROM offseason_ticks WHERE id=?').run(tick);
@@ -57,6 +61,7 @@ export function beginTick(db: DatabaseSync, now: number) {
   capturePlayers(db, tick);
   captureEvidence(db, tick);
   for (const window of windows) captureClubs(db, tick, window, roots, now);
+  for (const window of windows) recordPoolEligibility(db, tick, window);
   claimOrganizationCandidates(db, tick);
   db.prepare('UPDATE offseason_clock SET sequence=?,active_tick=? WHERE id=1').run(tick, tick);
   // Keep two pool snapshots; compact offers and receipts remain for audit and retry.
@@ -84,13 +89,24 @@ function capturePlayers(db: DatabaseSync, tick: number) {
     FROM players p LEFT JOIN player_memberships m ON m.player_id=p.id AND m.ended_at IS NULL
     LEFT JOIN player_readiness r ON r.player_id=p.id
     LEFT JOIN player_contracts c ON c.player_id=p.id AND c.status='active'
-    WHERE p.retired=0 AND (
+    WHERE p.retired=0 AND (p.public_known=1 OR (c.player_id IS NOT NULL AND m.player_id IS NOT NULL)) AND (
       (m.player_id IS NULL AND c.player_id IS NULL) OR (c.player_id IS NOT NULL AND EXISTS(
         SELECT 1 FROM season_clubs sc
         JOIN offseason_tick_windows w ON w.season_id=sc.season_id AND w.tick_id=$tick AND w.phase='renewing'
         WHERE sc.team_id=c.team_id
           AND (SELECT count(*) FROM contract_season_credits x WHERE x.contract_id=c.id)>=c.seasons)))`,
   ).run({ $tick: tick });
+  const save = db.prepare(
+    'UPDATE offseason_tick_players SET award_effect=? WHERE tick_id=? AND player_id=?',
+  );
+  for (const row of db
+    .prepare(
+      `SELECT a.player_id,count(*) AS n FROM award_modifiers a
+    JOIN offseason_tick_players p ON p.player_id=a.player_id AND p.tick_id=?
+    WHERE a.remaining_innings>0 GROUP BY a.player_id`,
+    )
+    .all(tick))
+    save.run(JSON.stringify(awardEffectForCount(Number(row.n))), tick, String(row.player_id));
 }
 
 function captureClubs(
@@ -303,6 +319,15 @@ function candidateIds(
       initialFinancialPolicy.rosterTargets[role],
   );
   if (!roles.length) return [];
+  return sampleMarketCandidates(db, tick, teamId, roles);
+}
+
+export function sampleMarketCandidates(
+  db: DatabaseSync,
+  tick: number,
+  teamId: string,
+  roles: readonly ('batter' | 'pitcher')[],
+) {
   const allowed = JSON.stringify(roles);
   const count = Number(
     db

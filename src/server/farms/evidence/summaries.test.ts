@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { initializeLeague } from '#server/league/repository';
 import { openLeagueDatabase } from '#server/storage/database';
-import { readFarmPlayerPeriods, readPrivateFarmPerformance } from './summaries.ts';
+import { readPrivateFarmPerformance } from './summaries.ts';
 
 it('freezes latest bounded farm performance and respects its year cutoff', () => {
   using db = openLeagueDatabase();
@@ -55,7 +55,6 @@ it('freezes latest bounded farm performance and respects its year cutoff', () =>
     sample: 200,
   });
   expect(evidence?.valueAboveAverage).toBeGreaterThan(0);
-  expect(readFarmPlayerPeriods(db, candidate)).toHaveLength(1);
   expect(readPrivateFarmPerformance(db, [candidate], season.number - 1).get(candidate)).toBeNull();
   expect(() =>
     readPrivateFarmPerformance(
