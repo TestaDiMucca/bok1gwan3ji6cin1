@@ -45,6 +45,17 @@ export const pitchSelectionV1: PitchSelectionTuning = {
 /** Adds count-based targets and location and sequence effects to new game freezes. */
 export const standardV17 = {
   ...standardV16,
+  staff: {
+    ...standardV16.staff,
+    substitutions: {
+      ...standardV16.staff.substitutions,
+      nonDh: {
+        ...standardV16.staff.substitutions?.nonDh,
+        // Use the game's blowout margin instead of a separate score limit for double switches.
+        doubleSwitchMargin: undefined,
+      },
+    },
+  },
   v3: { ...standardV16.v3, pitchSelection: pitchSelectionV1 },
 } satisfies SimulationTuning;
 

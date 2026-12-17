@@ -2,7 +2,8 @@ node_modules/
 dist/
 
 playwright-report/
-calibration/
+/calibration/
+/docs/calibration/
 *calibration.md
 .slice-plans
 test-results/

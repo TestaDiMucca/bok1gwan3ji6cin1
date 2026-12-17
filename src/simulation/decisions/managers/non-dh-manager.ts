@@ -5,6 +5,7 @@ import { bestDepthReplacement } from './bench-depth.ts';
 import { battingValue, defenseValue } from './manager.ts';
 import { mayReplacePitcher, workloadBudget, type Outing } from '#simulation/decisions/workload';
 import { canCover } from '#simulation/rules/substitutions/position-eligibility';
+import { defaultBlowoutMargin } from '#simulation/rules/substitutions/emergency-lineup';
 
 export interface ReliefPinchHitDoubleSwitch {
   readonly slot: number;
@@ -53,6 +54,7 @@ export function doubleSwitch(
     due,
     lead,
     arm,
+    blowoutMargin,
   }: {
     readonly lineup: readonly LineupPlayer[];
     readonly bench: readonly LineupPlayer[];
@@ -60,12 +62,13 @@ export function doubleSwitch(
     readonly due: number;
     readonly lead: number;
     readonly arm: AvailablePitcher;
+    readonly blowoutMargin?: number;
   },
   policy: SubstitutionPolicy,
 ) {
   const settings = policy.nonDh;
   if (!settings || pitcherSlot < 0 || lineup[pitcherSlot].position !== 'P') return undefined;
-  if (!canSpendFielder(lead, arm, settings)) return undefined;
+  if (!canSpendFielder(lead, arm, settings, blowoutMargin)) return undefined;
   const distance = (slot: number) => (slot - due + lineup.length) % lineup.length;
   const untilPitcher = distance(pitcherSlot);
   if (untilPitcher > 2) return undefined;
@@ -113,9 +116,11 @@ function canSpendFielder(
   lead: number,
   arm: AvailablePitcher,
   settings: NonNullable<SubstitutionPolicy['nonDh']>,
+  blowoutMargin = defaultBlowoutMargin,
 ) {
-  return (
-    Math.abs(lead) <= settings.doubleSwitchMargin &&
-    (!settings.doubleSwitchBulkOnly || arm.workloadRole !== 'short')
-  );
+  const insideMargin =
+    settings.doubleSwitchMargin === undefined
+      ? Math.abs(lead) < blowoutMargin
+      : Math.abs(lead) <= settings.doubleSwitchMargin;
+  return insideMargin && (!settings.doubleSwitchBulkOnly || arm.workloadRole !== 'short');
 }

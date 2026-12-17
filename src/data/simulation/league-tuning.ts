@@ -1,4 +1,5 @@
 import { standardV14 } from '#data/simulation/profiles/slice1/standard-v14';
+import { standardV18 } from '#data/simulation/profiles/slice1/standard-v18';
 import { standardV15 } from '#data/simulation/profiles/slice1/standard-v15';
 import { standardV16 } from '#data/simulation/profiles/slice1/standard-v16';
 import {
@@ -42,6 +43,7 @@ export const leagueTuningProfiles = {
   'standard-v15': standardV15,
   'standard-v16': standardV16,
   'standard-v17': standardV17,
+  'standard-v18': standardV18,
   'pitch-study-a': pitchStudyA,
   'pitch-study-b': pitchStudyB,
   'pitch-study-c': pitchStudyC,

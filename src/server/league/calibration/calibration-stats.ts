@@ -15,7 +15,7 @@ import type {
 } from '#models/game-result';
 import { createPlayback, type FrozenGame } from '#server/games/playback';
 import { isHit } from '#simulation/rules/play-resolution';
-import { createPitchDiagnostics, type PitchDiagnostics } from './pitch-diagnostics.ts';
+import { createPitchDiagnostics } from './pitch-diagnostics.ts';
 import type { GamePosition } from '#models/game-result';
 
 const sides = ['away', 'home'] as const;
@@ -166,9 +166,18 @@ export function summarizeCalibrationRows(
     }),
     games,
     raw: {
-      countedGames, clubGames, plateAppearances: stats.pa, runs: stats.runs, hits: stats.hits,
-      atBats: stats.atBats, doubles: stats.doubles, triples: stats.triples, homeRuns: stats.homeRuns,
-      strikeouts: stats.strikeouts, walks: stats.walks, hitByPitch: stats.hitByPitch,
+      countedGames,
+      clubGames,
+      plateAppearances: stats.pa,
+      runs: stats.runs,
+      hits: stats.hits,
+      atBats: stats.atBats,
+      doubles: stats.doubles,
+      triples: stats.triples,
+      homeRuns: stats.homeRuns,
+      strikeouts: stats.strikeouts,
+      walks: stats.walks,
+      hitByPitch: stats.hitByPitch,
       ...eventCounts,
     },
     groundBallRate: average(eventCounts.groundBalls, eventCounts.fairContacts),
@@ -249,7 +258,8 @@ function recordCard(stats: Totals, club: Club, team: ExhibitionTeam) {
 function recordBox(stats: Totals, club: Club, team: ExhibitionTeam, box: TeamBoxScore) {
   stats.runs += box.runs;
   stats.hitByPitch += Object.values(box.details?.batting ?? {}).reduce(
-    (total, batter) => total + (batter.hitByPitch ?? 0), 0,
+    (total, batter) => total + (batter.hitByPitch ?? 0),
+    0,
   );
   stats.wildPitches += box.details?.pitching.wildPitches ?? 0;
   const opening = new Set(team.lineup.map(({ id }) => id));
@@ -289,7 +299,11 @@ function recordHitMix(stats: Totals, box: TeamBoxScore, playerId: string) {
 }
 
 const moveKeys = [
-  'injuries', 'pinchHits', 'reliefPinchHits', 'doubleSwitches', 'lateReliefPA',
+  'injuries',
+  'pinchHits',
+  'reliefPinchHits',
+  'doubleSwitches',
+  'lateReliefPA',
   'lateReliefPinchHits',
 ] as const;
 
@@ -317,10 +331,16 @@ export function createCalibrationGameTracker(frozen: FrozenGame, pitchDiagnostic
     recordPitcherBatting(asStarter ? stats.starterBatting : stats.reliefBatting, play.outcome);
   }
   function finish() {
-    const moves = Object.fromEntries(moveKeys.map((key) => [key, stats[key]])) as Pick<Totals, typeof moveKeys[number]>;
+    const moves = Object.fromEntries(moveKeys.map((key) => [key, stats[key]])) as Pick<
+      Totals,
+      (typeof moveKeys)[number]
+    >;
     return {
-      events: counts, moves, starterBatting: stats.starterBatting,
-      reliefBatting: stats.reliefBatting, diagnostics: diagnostics?.report(),
+      events: counts,
+      moves,
+      starterBatting: stats.starterBatting,
+      reliefBatting: stats.reliefBatting,
+      diagnostics: diagnostics?.report(),
     };
   }
   return { record, onPitchDecision: diagnostics?.record, finish };
@@ -333,13 +353,30 @@ function parseMetrics(value: string | undefined): GameMetrics {
   return JSON.parse(value) as GameMetrics;
 }
 
-export function replayCalibrationGame(frozen: FrozenGame, pitchDiagnostics: boolean) {
+export function replayCalibrationGame(
+  frozen: FrozenGame,
+  pitchDiagnostics: boolean,
+  expected?: { id: string; box: string; homers: string },
+) {
   const tracker = createCalibrationGameTracker(frozen, pitchDiagnostics);
   const replay = createPlayback(frozen, { onPitchDecision: tracker.onPitchDecision });
   while (replay.snapshot().status === 'playing') {
     const before = replay.snapshot().position;
     const event = replay.advance();
     if (event) tracker.record(event, before);
+  }
+  const final = replay.snapshot();
+  if (expected && final.status === 'final') {
+    const box = JSON.parse(expected.box) as GameBoxScore;
+    const homers: Record<string, number> = {};
+    for (const play of final.result.plays)
+      if (play.outcome === 'homeRun') homers[play.batterId] = (homers[play.batterId] ?? 0) + 1;
+    if (
+      JSON.stringify([final.result.away, final.result.home]) !==
+        JSON.stringify([box.away, box.home]) ||
+      JSON.stringify(homers) !== expected.homers
+    )
+      throw new Error(`Calibration score replay differs for ${expected.id}.`);
   }
   return tracker.finish();
 }

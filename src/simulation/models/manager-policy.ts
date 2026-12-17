@@ -97,8 +97,8 @@ export interface SubstitutionPolicy {
     readonly doubleSwitchMinimumDelay: number;
     /** Sets the maximum acceptable value loss when choosing a double switch. */
     readonly doubleSwitchMaximumValueDrop: number;
-    /** Sets the largest score margin where a double switch may spend a fielder. */
-    readonly doubleSwitchMargin: number;
+    /** Legacy run limit for frozen profiles; new profiles use the game's blowout margin. */
+    readonly doubleSwitchMargin?: number;
     /** Restricts double switches to non-short-relief pitchers. */
     readonly doubleSwitchBulkOnly: boolean;
   };

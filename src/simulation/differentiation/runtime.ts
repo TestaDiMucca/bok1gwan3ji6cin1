@@ -8,6 +8,18 @@ const bound = (value: number) => Math.max(-1, Math.min(1, value));
 const budget = (value: number, policy: DifferentiationPolicy) =>
   Math.max(-policy.maximumDecisionEffect, Math.min(policy.maximumDecisionEffect, value));
 
+function formPolicy(player: Player, team: ExhibitionTeam, policy: DifferentiationPolicy) {
+  const maximum = Math.max(
+    policy.maximumDecisionEffect,
+    ...[...(player.modifiers ?? []), ...(team.modifiers ?? [])]
+      .filter((m) => m.source === 'manager')
+      .map((m) => m.magnitude),
+  );
+  return maximum === policy.maximumDecisionEffect
+    ? policy
+    : { ...policy, maximumDecisionEffect: maximum };
+}
+
 export function modifierEffect(
   player: Player,
   team: ExhibitionTeam,
@@ -27,7 +39,10 @@ export function modifierEffect(
   );
   const composure = player.traits?.composure ?? 0;
   return {
-    form: budget(form < 0 ? form * (1 - Math.max(0, composure) * 0.4) : form, policy),
+    form: budget(
+      form < 0 ? form * (1 - Math.max(0, composure) * 0.4) : form,
+      formPolicy(player, team, policy),
+    ),
     awareness: budget(
       active
         .filter(({ kind }) => kind === 'awareness')
@@ -55,6 +70,7 @@ export function runtimeBatter(
   risp: boolean,
   policy: DifferentiationPolicy,
 ): LineupPlayer {
+  policy = formPolicy(player, team, policy);
   const { form, aggressive, awareness } = modifierEffect(player, team, inning, policy);
   const clutch = risp
     ? 0.07 * (quirkStrength(player, 'clutch') - quirkStrength(player, 'choker'))
@@ -95,6 +111,7 @@ export function runtimePitcher(
   policy: DifferentiationPolicy,
   risp = false,
 ): GamePitcher {
+  policy = formPolicy(player, team, policy);
   const { form, awareness } = modifierEffect(player, team, inning, policy);
   return {
     ...player,
