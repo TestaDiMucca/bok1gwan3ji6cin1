@@ -2,19 +2,20 @@ import { expect, test } from '@playwright/test';
 
 test('team tabs can be linked and restored through browser history', async ({ page }) => {
   await page.goto('/teams/north-1?league=continental&tab=performance');
-  const performance = page.getByRole('tab', { name: 'Performance' });
-  const transactions = page.getByRole('tab', { name: 'Transactions' });
-  await expect(performance).toHaveAttribute('aria-selected', 'true');
+  const navigation = page.getByRole('navigation', { name: 'Team sections' });
+  const performance = navigation.getByRole('link', { name: 'Performance' });
+  const transactions = navigation.getByRole('link', { name: 'Office' });
+  await expect(performance).toHaveAttribute('aria-current', 'page');
   await transactions.click();
-  await expect(page).toHaveURL(/league=continental&tab=transactions/);
+  await expect(page).toHaveURL(/league=continental&tab=office/);
   await page.goBack();
-  await expect(performance).toHaveAttribute('aria-selected', 'true');
+  await expect(performance).toHaveAttribute('aria-current', 'page');
   await page.goForward();
-  await expect(transactions).toHaveAttribute('aria-selected', 'true');
+  await expect(transactions).toHaveAttribute('aria-current', 'page');
   await page.reload();
-  await expect(transactions).toHaveAttribute('aria-selected', 'true');
-  await transactions.press('ArrowLeft');
-  await expect(performance).toHaveAttribute('aria-selected', 'true');
+  await expect(transactions).toHaveAttribute('aria-current', 'page');
+  await performance.press('Enter');
+  await expect(performance).toHaveAttribute('aria-current', 'page');
   await expect(page).toHaveURL(/tab=performance/);
 });
 

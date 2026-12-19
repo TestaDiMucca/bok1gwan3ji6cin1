@@ -19,6 +19,7 @@ export type GamePhase = 'regular' | 'postseason';
 export type ClubStyle = 'balanced' | 'contact' | 'power' | 'groundBall' | 'strikeout';
 
 export interface LeagueTeamSummary extends ClubUniform {
+  readonly revision?: number;
   readonly classification?: LeagueClass;
   readonly motto?: string;
   readonly parkId?: string | null;
@@ -45,6 +46,8 @@ export interface LeagueDivision {
 }
 
 export interface LeagueRules {
+  /** Enable the midseason All-Star exhibition for this season. */
+  readonly allStarGame?: boolean;
   readonly monthlyCalendar?: 'recurring-v1' | 'isle-weekly-v1' | 'isle-full-v1';
   readonly playoffSeeding?: 'wins';
   readonly playoffFormat?: 'single-division-final-three';
@@ -88,6 +91,10 @@ export interface LeagueOverview {
     readonly interleague?: boolean;
     readonly interleagueCompanions?: readonly { readonly id: string; readonly name: string }[];
     readonly rules: LeagueRules;
+    readonly allStar?: {
+      readonly id: string;
+      readonly status: 'playing' | 'final' | 'skipped' | 'pending';
+    };
     readonly schedulePublished: boolean;
     readonly offseason?: boolean;
     readonly format: LeagueSeasonFormat;
@@ -159,6 +166,14 @@ export interface LeaguePitcher extends NamedPlayer {
 }
 
 export interface LeagueTeamDetail {
+  readonly frontOfficeQuirks?: readonly import('../front-office.ts').FrontOfficeQuirkKey[];
+  readonly cohesion?: import('../cohesion.ts').CohesionBand;
+  readonly leagueName?: string;
+  readonly seasonStanding?: TeamSeasonStanding;
+  readonly farmAssignments?: readonly (
+    | { readonly role: 'batter'; readonly player: LeagueBatter }
+    | { readonly role: 'pitcher'; readonly player: LeaguePitcher }
+  )[];
   readonly continuousBattingOrder?: boolean;
   readonly leagueLogo?: {
     readonly logoId?: string | null;
@@ -177,6 +192,15 @@ export interface LeagueTeamDetail {
   readonly injuredList?: readonly ClubInjury[];
   readonly nextGames: readonly LeagueScheduledGame[];
   readonly recentResults: readonly LeagueScheduledGame[];
+}
+
+export interface TeamSeasonStanding {
+  readonly seasonName: string;
+  readonly wins: number;
+  readonly losses: number;
+  readonly divisionName: string;
+  readonly place: number;
+  readonly tied: boolean;
 }
 
 export interface ClubInjury extends NamedPlayer {

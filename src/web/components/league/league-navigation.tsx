@@ -1,4 +1,5 @@
-import { Link, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
+import { PageNavigation } from '#components/layout/page-navigation';
 import { leaguePath } from '#api/league-path';
 import { leagueCopy as copy } from '#copy/en/league';
 import { useLeagueId } from '#hooks/use-league-scope';
@@ -22,21 +23,16 @@ export function LeagueNavigation({
   const [query] = useSearchParams();
   const season = query.get('season');
   return (
-    <nav className="league-nav" aria-label={copy.leagueNavigation}>
-      {links
+    <PageNavigation
+      label={copy.leagueNavigation}
+      links={links
         .filter(([id]) => id !== 'schedule' || hasSchedule)
-        .map(([id, path, label]) => (
-          <Link
-            key={id}
-            to={leaguePath(
-              leagueId,
-              season ? `${path}?season=${encodeURIComponent(season)}` : path,
-            )}
-            aria-current={active === id ? 'page' : undefined}
-          >
-            {label}
-          </Link>
-        ))}
-    </nav>
+        .map(([id, path, label]) => ({
+          id,
+          label,
+          to: leaguePath(leagueId, season ? `${path}?season=${encodeURIComponent(season)}` : path),
+          active: active === id,
+        }))}
+    />
   );
 }

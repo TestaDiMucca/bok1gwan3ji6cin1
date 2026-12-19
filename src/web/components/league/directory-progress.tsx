@@ -30,11 +30,7 @@ export function DirectoryProgress({ completion }: { completion: LeagueDirectoryC
       ? copy.directoryGamesProgress(played, total)
       : copy.directoryRoundsProgress(playoffCopy.rounds[completion.round], played, total);
   return (
-    <RichTooltip
-      label={label}
-      content={label}
-      tooltipClassName="league-directory-progress-tooltip"
-    >
+    <RichTooltip label={label} content={label} tooltipClassName="league-directory-progress-tooltip">
       <span
         className="league-directory-progress"
         tabIndex={0}

@@ -5,11 +5,13 @@ import type { NotableGameTracking } from '#models/game-result';
 import { gameLink, playerLink, publishHeadline, publicHeadlinePlayerName } from './headlines.ts';
 import { standardInjuries } from '#data/simulation/standard-injuries';
 import { publishGameMilestones, type GameHeadlineBase } from './game-milestones.ts';
+import { clinchHeadlines, halfwayHeadline } from './season-headlines.ts';
+import { clubhouseHeadlines } from './clubhouse-headlines.ts';
 
 export function gameHeadlines(db: DatabaseSync, gameId: string, tracking?: NotableGameTracking) {
   const row = db
     .prepare(
-      `SELECT g.*,s.league_id,r.completed_at,r.box_score,r.forfeiting_side,run.snapshot
+      `SELECT g.*,s.league_id,r.completed_at,r.box_score,r.forfeiting_side,run.snapshot,run.inputs
     FROM scheduled_games g JOIN seasons s ON s.id=g.season_id JOIN league_game_results r ON r.game_id=g.id
     JOIN league_game_runs run ON run.game_id=g.id WHERE g.id=?`,
     )
@@ -32,6 +34,7 @@ export function gameHeadlines(db: DatabaseSync, gameId: string, tracking?: Notab
     links: [gameLink(String(row.league_id), gameId)],
   });
   const bases = { away: base('away'), home: base('home') };
+  clubhouseHeadlines(db, gameId, result, String(row.inputs ?? ''), bases);
   if (!result.forfeit) {
     if (Math.max(result.home.innings.length, result.away.innings.length) >= 14) {
       const opponent = String(
@@ -108,7 +111,10 @@ function resultHeadlines(
       values: { score, opponent },
     });
   if (phase === 'regular') {
-    for (const id of new Set(sides.map(season))) clinchHeadlines(db, id, now);
+    for (const id of new Set(sides.map(season))) {
+      clinchHeadlines(db, id, now);
+      halfwayHeadline(db, id, now);
+    }
     for (const side of sides) {
       const form = db
         .prepare('SELECT winning,streak FROM stats_team_form WHERE season_id=? AND team_id=?')
@@ -261,48 +267,5 @@ export function postseasonHeadlines(
       seasonId,
       now,
     });
-  }
-}
-
-/** Count remaining games conservatively so a berth is announced only when no rival can catch it. */
-function clinchHeadlines(db: DatabaseSync, seasonId: string, now: number) {
-  const teams = db
-    .prepare(
-      `SELECT t.id,sc.division_id,coalesce(f.wins,0) wins,coalesce(f.losses,0) losses,
-    (SELECT count(*) FROM season_schedule g LEFT JOIN league_game_results r ON r.game_id=g.id
-     WHERE g.calendar_season_id=? AND g.phase='regular' AND (g.home_team_id=t.id OR g.away_team_id=t.id)
-       AND r.game_id IS NULL) remaining
-    FROM season_clubs sc JOIN teams t ON t.id=sc.team_id
-    LEFT JOIN stats_team_form f ON f.season_id=sc.season_id AND f.team_id=t.id
-    WHERE sc.season_id=?`,
-    )
-    .all(seasonId, seasonId);
-  const divisions = new Set(teams.map((t) => String(t.division_id)));
-  const outranks = (a: Record<string, unknown>, b: Record<string, unknown>) => {
-    const playedA = Number(a.wins) + Number(a.losses) + Number(a.remaining);
-    const playedB = Number(b.wins) + Number(b.losses) + Number(b.remaining);
-    return Number(a.wins) * playedB > (Number(b.wins) + Number(b.remaining)) * playedA;
-  };
-  for (const t of teams) {
-    const rivals = teams.filter((x) => x.id !== t.id);
-    if (!Number(t.wins) || !divisions.size) continue;
-    const divisionWon = rivals
-      .filter((x) => x.division_id === t.division_id)
-      .every((x) => outranks(t, x));
-    // Each other division removes at least one club from the wild card race.
-    const possibleAhead = [...divisions].reduce((count, division) => {
-      const candidates = rivals.filter((x) => x.division_id === division && !outranks(t, x)).length;
-      return count + (division === t.division_id ? candidates : Math.max(0, candidates - 1));
-    }, 0);
-    const wildCard = !divisionWon && divisions.size < 4 && possibleAhead < 4 - divisions.size;
-    if (divisionWon || wildCard)
-      publishHeadline(db, {
-        milestone: true,
-        id: seasonId + ':berth:' + t.id,
-        kind: divisionWon ? 'division' : 'wildCard',
-        teamId: String(t.id),
-        seasonId,
-        now,
-      });
   }
 }

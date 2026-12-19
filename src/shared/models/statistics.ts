@@ -37,6 +37,7 @@ export const hittingStats = [
   'lob',
   'rispAvg',
   'gidp',
+  'ph',
   'sh',
   'sf',
   'tb',

@@ -2,6 +2,9 @@ import type { SchedulingMode } from '#models/league/league';
 import { siteTitle } from '#models/site-title';
 
 export const leagueCopy = {
+  allStarGame: 'All-Star game',
+  allStarSkipped: 'All-Star game unavailable',
+  allStarPending: 'All-Star selection pending',
   directoryGamesProgress: (played: number, total: number) => `${played}/${total} games`,
   directoryRoundsProgress: (round: string, completed: number, total: number) =>
     `${round} · ${completed}/${total} rounds`,
@@ -40,6 +43,11 @@ export const leagueCopy = {
   schedule: 'Schedule',
   roster: 'Roster',
   teamTabs: 'Team sections',
+  teamBio: 'Team information',
+  teamMotto: 'Motto',
+  teamTier: 'League tier',
+  teamLeague: 'League',
+  teamCohesion: 'Roster cohesion',
   scheduleLayout: 'Schedule layout',
   scheduleLayouts: { gameday: 'Gameday', calendar: 'Calendar', list: 'List' },
   scheduleList: 'Schedule list',
@@ -144,6 +152,9 @@ export const leagueCopy = {
   offseasonProcessing: 'Processing',
   offseasonNextRound: (time: string) => `Next round: ${time}`,
   transactionFeed: 'Transactions',
+  office: 'Office',
+  frontOffice: 'Front office',
+  neutralOffice: 'Neutral',
   transactionLoading: 'Loading transactions…',
   transactionFailed: 'Transactions could not be loaded.',
   transactionEmpty: 'No public transactions yet.',
@@ -151,6 +162,7 @@ export const leagueCopy = {
   noTransactionContract: 'No contract details',
   initialRoster: 'Initial roster',
   transactionKinds: {
+    initial: 'Initial roster',
     signing: 'Signed',
     renewal: 'Renewed',
     release: 'Released',
@@ -210,6 +222,7 @@ export const leagueCopy = {
   primaryLineup: 'Primary lineup',
   primaryFielders: 'Primary fielders',
   extraHitters: 'Extra hitters',
+  farmAssignments: 'Farm assignments',
   primaryRotation: 'Primary rotation',
   rosterMoves: {
     orderUp: 'Moved up order',
@@ -338,6 +351,7 @@ export const leagueCopy = {
     strikeoutsPerNine: ['K/9', 'Strikeouts per nine innings'],
     walksPerNine: ['BB/9', 'Walks per nine innings'],
     groundedIntoDoublePlay: ['GIDP', 'Grounded into double play'],
+    pinchHits: ['PH', 'Plate appearances as a pinch hitter'],
     stolenBases: ['SB', 'Stolen bases'],
     caughtStealing: ['CS', 'Caught stealing'],
     inningsPitched: ['IP', 'Innings pitched'],

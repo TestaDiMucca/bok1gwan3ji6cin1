@@ -52,6 +52,7 @@ const rawMetrics = [
   'sf',
   'sh',
   'gidp',
+  'ph',
   'pitches',
   'strikes',
   'bf',
@@ -195,7 +196,7 @@ function statsSql(query: StatsQuery, seasons: readonly string[]) {
   }
   const expressions = rawMetrics.map(
     (metric) =>
-      `CASE WHEN ${['lob', 'rispHits', 'rispAb', 'gf'].includes(metric) ? `count(json_extract(${query.discipline === 'hitting' ? 'batting' : 'pitching'},'$.${metric}'))=0 OR ` : ''}sum(coalesce(json_extract(${query.discipline === 'hitting' ? 'batting' : 'pitching'}_missing,'$.${metric}'),0))>0 THEN NULL ELSE sum(coalesce(json_extract(${query.discipline === 'hitting' ? 'batting' : 'pitching'},'$.${metric}'),0)) END AS ${metric}`,
+      `CASE WHEN ${['lob', 'rispHits', 'rispAb', 'gf', 'ph'].includes(metric) ? `count(json_extract(${query.discipline === 'hitting' ? 'batting' : 'pitching'},'$.${metric}'))=0 OR ` : ''}sum(coalesce(json_extract(${query.discipline === 'hitting' ? 'batting' : 'pitching'}_missing,'$.${metric}'),0))>0 THEN NULL ELSE sum(coalesce(json_extract(${query.discipline === 'hitting' ? 'batting' : 'pitching'},'$.${metric}'),0)) END AS ${metric}`,
   );
   let eligibility = '';
   if (query.view === 'players') eligibility = playerEligibility(query, values);

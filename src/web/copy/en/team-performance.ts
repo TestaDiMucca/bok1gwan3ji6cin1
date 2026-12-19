@@ -5,6 +5,7 @@ export const teamPerformanceCopy = {
   empty: 'No season performance is available.',
   current: 'Current season',
   history: 'Season performance',
+  rankings: 'League rankings',
   leaders: 'Qualified team leaders',
   streaks: 'Current hitting streaks',
   streak: 'Streak',
@@ -20,11 +21,11 @@ export const teamPerformanceCopy = {
   division: 'Division standing',
   games: (games: number) => `${games} games`,
   metrics: {
-    homeRuns: 'Most home runs',
-    hits: 'Most hits',
+    homeRuns: 'Most HR',
+    hits: 'Most H',
     ops: 'Highest OPS',
     era: 'Lowest ERA',
     whip: 'Lowest WHIP',
-    wins: 'Most wins',
+    wins: 'Most W',
   },
 } as const;

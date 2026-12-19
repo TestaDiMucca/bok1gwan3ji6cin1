@@ -101,6 +101,7 @@ export const statsCopy = {
     lob: ['LOB', 'Left on base'],
     rispAvg: ['AVG w/ RISP', 'Batting average with runners in scoring position'],
     gidp: ['GIDP', 'Grounded into double play'],
+    ph: ['PH', 'Plate appearances as a pinch hitter'],
     sh: ['SAC', 'Sacrifice bunts'],
     sf: ['SF', 'Sacrifice flies'],
     tb: ['TB', 'Total bases'],

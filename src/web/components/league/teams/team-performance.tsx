@@ -47,7 +47,6 @@ function PerformanceSections({
   identity: LeagueTeamSummary;
 }) {
   const {
-    current,
     seasons,
     leaders,
     hittingStreaks,
@@ -93,24 +92,6 @@ function PerformanceSections({
       {(!performance.statsReady || !performance.hittingReady || !performance.extraStreaksReady) && (
         <LoadingStatus>{statsCopy.preparing}</LoadingStatus>
       )}
-      {current && (
-        <section className="league-panel">
-          <h2>{copy.current}</h2>
-          <p className="team-performance-subtitle">{current.seasonName}</p>
-          <dl className="team-performance-facts">
-            <div>
-              <dt>{copy.record}</dt>
-              <dd>{leagueCopy.recordLabel(current.wins, current.losses)}</dd>
-            </div>
-            <div>
-              <dt>{copy.division}</dt>
-              <dd>
-                {leagueCopy.place(current.place, current.tied)} · {current.divisionName}
-              </dd>
-            </div>
-          </dl>
-        </section>
-      )}
       <section className="league-panel">
         <h2>{copy.history}</h2>
         {seasons.length ? (
@@ -124,6 +105,30 @@ function PerformanceSections({
           </StatTable>
         ) : (
           <p>{copy.empty}</p>
+        )}
+        {seasons.length > 0 && (
+          <section>
+            <h3>{copy.rankings}</h3>
+            <StatTable
+              label={copy.rankings}
+              name={copy.season}
+              columns={teamStatColumns.filter(
+                (column) => column !== 'lastTen' && column !== 'streak',
+              )}
+            >
+              {seasons.map((season) => (
+                <tr key={season.number}>
+                  <th scope="row">{season.name}</th>
+                  <TeamStatCells
+                    form={season.form}
+                    stats={season}
+                    ranks={season.ranks}
+                    rankingsOnly
+                  />
+                </tr>
+              ))}
+            </StatTable>
+          </section>
         )}
       </section>
       {performance.statsReady && leaders.length > 0 && (
@@ -195,27 +200,27 @@ function PerformanceSections({
           ) : (
             <dl className="team-performance-facts">
               <div>
-                <dt>{copy.record}</dt>
+                <dt>{statLabel(leagueCopy.statsColumns.record)}</dt>
                 <dd>{leagueCopy.recordLabel(farm.wins, farm.losses)}</dd>
               </div>
               <div>
-                <dt>{leagueCopy.statsColumns.homeRuns[1]}</dt>
+                <dt>{statLabel(leagueCopy.statsColumns.homeRuns)}</dt>
                 <dd>{farm.homeRuns}</dd>
               </div>
               <div>
-                <dt>{leagueCopy.statsColumns.average[1]}</dt>
+                <dt>{statLabel(leagueCopy.statsColumns.average)}</dt>
                 <dd>{formatRate(farm.average)}</dd>
               </div>
               <div>
-                <dt>{leagueCopy.statsColumns.ops[1]}</dt>
+                <dt>{statLabel(leagueCopy.statsColumns.ops)}</dt>
                 <dd>{formatRate(farm.ops)}</dd>
               </div>
               <div>
-                <dt>{leagueCopy.statsColumns.era[1]}</dt>
+                <dt>{statLabel(leagueCopy.statsColumns.era)}</dt>
                 <dd>{farm.era?.toFixed(2) ?? '–'}</dd>
               </div>
               <div>
-                <dt>{leagueCopy.statsColumns.whip[1]}</dt>
+                <dt>{statLabel(leagueCopy.statsColumns.whip)}</dt>
                 <dd>{farm.whip?.toFixed(2) ?? '–'}</dd>
               </div>
             </dl>
@@ -256,4 +261,8 @@ function leaderValue(metric: TeamLeaderMetric, value: number) {
   if (metric === 'ops') return formatRate(value);
   if (metric === 'era' || metric === 'whip') return value.toFixed(2);
   return value.toLocaleString();
+}
+
+function statLabel([short, long]: readonly [string, string]) {
+  return <abbr title={long}>{short}</abbr>;
 }

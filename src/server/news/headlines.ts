@@ -36,7 +36,17 @@ export type HeadlineTemplateKind =
   | 'trade'
   | 'award'
   | 'awardGroup'
-  | 'callup';
+  | 'allStarSelection'
+  | 'callup'
+  | 'ejection'
+  | 'performanceBench'
+  | 'regrouping'
+  | 'playoffClinch'
+  | 'halfway'
+  | 'halfwayTie'
+  | 'leagueClosure'
+  | 'teamClosure'
+  | 'seasonPublished';
 
 export type HeadlineKind = HeadlineTemplateKind | 'newsOnline' | 'openingSlate' | 'closure';
 
@@ -64,16 +74,16 @@ const headlineScopeByKind: Record<HeadlineKind, HeadlineLevel> = {
   series: 'world',
   // The season playoff record names a champion.
   champion: 'world',
-  // A home run scores four runs for the batter's team.
-  grandSlam: 'league',
+  // A home run scores four runs for the batter's club.
+  grandSlam: 'team',
   // A non-forfeit game reaches the 14th inning.
   marathonGame: 'league',
   // The home team wins on a final plate appearance with RBI credit.
-  walkoffRbi: 'league',
+  walkoffRbi: 'team',
   // A player fields at a position outside their listed training.
   offPosition: 'league',
-  // A reserve enters the lineup or rotation as a starter leaves it.
-  rosterPromotion: 'league',
+  // A reserve replaces a starter in the lineup or rotation.
+  rosterPromotion: 'team',
   // A batter reaches base on every plate appearance in one game.
   allPaReached: 'league',
   // A game moves a team into first place in its division.
@@ -96,6 +106,8 @@ const headlineScopeByKind: Record<HeadlineKind, HeadlineLevel> = {
   award: 'world',
   // A team award or championship ring is assigned.
   awardGroup: 'world',
+  // The league announces its All-Star selections.
+  allStarSelection: 'league',
   // A player makes their first Sun-tier callup.
   callup: 'league',
   // The baseball news feed becomes available.
@@ -104,6 +116,15 @@ const headlineScopeByKind: Record<HeadlineKind, HeadlineLevel> = {
   openingSlate: 'world',
   // A scheduled club or league closure commits after its season.
   closure: 'world',
+  leagueClosure: 'world',
+  teamClosure: 'world',
+  ejection: 'team',
+  performanceBench: 'team',
+  regrouping: 'team',
+  playoffClinch: 'world',
+  halfway: 'world',
+  halfwayTie: 'world',
+  seasonPublished: 'world',
 };
 
 const templates: Record<HeadlineTemplateKind, readonly string[]> = {
@@ -221,10 +242,59 @@ const templates: Record<HeadlineTemplateKind, readonly string[]> = {
   trade: ['{team} acquire {player} from {other}', '{player} joins {team} in a trade with {other}'],
   award: ['{award} goes to {recipient}', '{recipient} wins {award}'],
   awardGroup: ['{team} receive {award}', '{award} for {team}'],
+  allStarSelection: [
+    '{league} announces its All-Star rosters',
+    'The All-Star selections are in for {league}',
+  ],
   callup: [
     '{team} call up {player} for the first time in the Sun tier',
     'First Sun callup for {player} with {team}',
     '{player} gets a Sun tier call from {team}',
+  ],
+  ejection: [
+    '{person} gets the hook for {team}',
+    '{team} lose {person} to an ejection',
+    '{person} is tossed from the {team} game',
+  ],
+  performanceBench: [
+    '{team} sit {player} after a rough stretch',
+    '{player} loses the {role} spot for {team}',
+    '{team} turn to {replacement} as {player} moves out of the {role}',
+  ],
+  regrouping: [
+    '{manager} calls a clubhouse meeting to steady {team}',
+    '{team} get a stern talk from {manager} after a cold spell',
+    '{manager} rallies {team} in the clubhouse',
+  ],
+  playoffClinch: [
+    '{team} punch their postseason ticket',
+    'Playoff berth secured for {team}',
+    '{team} are bound for the postseason',
+  ],
+  halfway: [
+    '{league} reach halfway with {team} leading the wins column',
+    'At the midpoint, {team} have the most wins in {league}',
+    '{team} set the pace in wins as {league} reach halfway',
+  ],
+  halfwayTie: [
+    '{league} reach halfway with {leaders} tied in wins',
+    '{leaders} share the wins lead at the {league} midpoint',
+    'The {league} midpoint finds {leaders} level on wins',
+  ],
+  seasonPublished: [
+    '{league} unveil the new season schedule',
+    'A new season is on the calendar for {league}',
+    '{league} release their next season slate',
+  ],
+  leagueClosure: [
+    '{league} close their doors after the season',
+    'The final chapter for {league} as the league shuts down',
+    '{league} wind up operations after the season',
+  ],
+  teamClosure: [
+    '{team} call it a day after the season',
+    'The curtain falls on {team} as the club folds',
+    '{team} close the books on their final season',
   ],
 };
 
@@ -254,6 +324,20 @@ interface HeadlineWrite {
   readonly now: number;
   readonly title: string;
   readonly links: readonly HeadlineLink[];
+}
+
+export function headlineTitle(
+  kind: HeadlineTemplateKind,
+  id: string,
+  values: Record<string, string>,
+) {
+  let hash = 2166136261;
+  for (const char of id) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;
+  const variants = templates[kind];
+  return variants[hash % variants.length].replace(
+    /\{(\w+)\}/g,
+    (_, key: string) => values[key] ?? '',
+  );
 }
 
 export function writeHeadline(db: DatabaseSync, input: HeadlineWrite) {
@@ -293,17 +377,14 @@ export function publishHeadline(db: DatabaseSync, input: Input) {
       .run(input.id, input.seasonId).changes
   )
     return;
-  let hash = 2166136261;
-  for (const char of input.id) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;
-  const variants =
+  const values = {
+    ...input.values,
+    team: String(team.name),
+  } as Record<string, string>;
+  const title =
     input.subject && (input.kind === 'noHitter' || input.kind === 'perfectGame')
-      ? individualPitchingTemplates[input.kind]
-      : templates[input.kind];
-  const values = { ...input.values, team: String(team.name) } as Record<string, string>;
-  const title = variants[hash % variants.length].replace(
-    /\{(\w+)\}/g,
-    (_, key: string) => values[key] ?? '',
-  );
+      ? individualPitchingTitle(input.kind, input.id, values)
+      : headlineTitle(input.kind, input.id, values);
   writeHeadline(db, {
     id: input.id,
     kind: input.kind,
@@ -314,6 +395,20 @@ export function publishHeadline(db: DatabaseSync, input: Input) {
     title,
     links: [input.subject ?? teamLink(input.teamId, String(team.name)), ...(input.links ?? [])],
   });
+}
+
+function individualPitchingTitle(
+  kind: 'noHitter' | 'perfectGame',
+  id: string,
+  values: Record<string, string>,
+) {
+  const variants = individualPitchingTemplates[kind];
+  let hash = 2166136261;
+  for (const char of id) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;
+  return variants[hash % variants.length].replace(
+    /\{(\w+)\}/g,
+    (_, key: string) => values[key] ?? '',
+  );
 }
 
 export function readHeadlines(
@@ -333,7 +428,7 @@ export function readHeadlines(
       `SELECT id,title,created_at,details,team_id FROM headlines
     WHERE expires_at>? AND (
       (?='world' AND level='world') OR
-      (?='league' AND level='league' AND (? IS NULL OR league_id=?)) OR
+      (?='league' AND (level='league' OR (? IS NOT NULL AND level='team')) AND (? IS NULL OR league_id=?)) OR
       (?='all' AND (? IS NULL OR (level IN ('team','league') AND league_id=?)))
     )
       AND (? IS NULL OR team_id=? OR EXISTS(
@@ -346,6 +441,7 @@ export function readHeadlines(
       now,
       scope,
       scope,
+      teamId ?? null,
       leagueId ?? null,
       leagueId ?? null,
       scope,

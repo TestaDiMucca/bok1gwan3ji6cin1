@@ -6,6 +6,7 @@ import { leaguePath, teamPath } from '#api/league-path';
 import { LeagueStatus, TeamRecord } from './league-labels.tsx';
 import { baseballCopy } from '#copy/en/baseball/baseball';
 import { LiveScorebug, ScheduleOuts } from './schedule/live-scorebug.tsx';
+import { CardGameModifier, GameModifierList } from './schedule/game-modifiers.tsx';
 import { LineScore } from '#components/exhibition/line-score';
 import { scoreCopy } from '#copy/en/exhibition';
 import { leagueCopy as copy } from '#copy/en/league';
@@ -25,11 +26,15 @@ export function SlateGames({
   paused?: boolean;
 }) {
   return (
-    <ul className="league-list slate-games">
-      {games.map((game) => (
-        <Matchup key={game.id} game={game} paused={paused} />
-      ))}
-    </ul>
+    <GameModifierList
+      ids={games.filter(({ status }) => status?.state === 'live').map(({ id }) => id)}
+    >
+      <ul className="league-list slate-games">
+        {games.map((game) => (
+          <Matchup key={game.id} game={game} paused={paused} />
+        ))}
+      </ul>
+    </GameModifierList>
   );
 }
 
@@ -97,6 +102,7 @@ function Matchup({ game, paused }: { game: LeagueScheduledGame; paused: boolean 
         dismiss={dismiss}
         pin={() => setPinned(true)}
       />
+      {status?.state === 'live' && <CardGameModifier id={id} />}
     </li>
   );
 }

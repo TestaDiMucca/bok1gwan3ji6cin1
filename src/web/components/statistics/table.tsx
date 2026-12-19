@@ -45,7 +45,7 @@ export function StatisticsTable({
       : copy.team;
   const columns: readonly StatsMetric[] = extra
     ? query.discipline === 'hitting'
-      ? ['g', 'pa', 'ab', 'ops', 'lob', 'rispAvg', 'gidp', 'sh', 'sf', 'tb']
+      ? ['g', 'pa', 'ab', 'ops', 'lob', 'rispAvg', 'gidp', 'ph', 'sh', 'sf', 'tb']
       : [
           'g',
           'outs',
@@ -63,7 +63,7 @@ export function StatisticsTable({
           'pg',
         ]
     : query.discipline === 'hitting'
-      ? hittingStats.slice(0, -6)
+      ? hittingStats.slice(0, -7)
       : pitchingStats.filter((key) => !(extraPitchingStats as readonly string[]).includes(key));
   return (
     <div

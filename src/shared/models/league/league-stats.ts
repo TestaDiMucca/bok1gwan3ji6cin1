@@ -18,6 +18,8 @@ export interface PitcherRecord {
 export interface BoxSeasonPlayer {
   readonly batting: CareerBatting | null;
   readonly pitching: CareerPitching | null;
+  readonly pitchingRecord?: PitcherRecord;
+  readonly pitchingRecordPartial?: boolean;
 }
 
 export type BoxSeasonTotals = Readonly<Record<string, BoxSeasonPlayer>>;
@@ -44,6 +46,7 @@ export interface DivisionStandings {
 }
 
 export interface SeasonBatting extends Omit<BattingLine, 'playerId'> {
+  readonly pinchHits?: number | null;
   readonly intentionalWalks?: number | null;
   readonly games: number;
   readonly homeRuns: number;

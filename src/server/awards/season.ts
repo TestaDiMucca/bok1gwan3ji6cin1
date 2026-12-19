@@ -267,7 +267,7 @@ function publishAwardNews(db: DatabaseSync, season: string, champion: string, no
     .all(season);
   for (const row of rows) {
     const category = row.category as AwardCategory;
-    if (category === 'championshipRing') continue;
+    if (category === 'championshipRing' || category === 'allStar') continue;
     if (row.recipient_type === 'player' && !row.public_known) continue;
     const context = JSON.parse(String(row.context)) as { teamId?: string };
     const team =

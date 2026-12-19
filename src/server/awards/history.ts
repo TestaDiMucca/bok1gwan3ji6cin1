@@ -44,9 +44,10 @@ export function awardGroups(
     .prepare(
       `WITH ranked AS (
     SELECT a.*,count(*) OVER(PARTITION BY a.recipient_id,a.category) AS total,
-      row_number() OVER(PARTITION BY a.recipient_id,a.category ORDER BY r.cutoff DESC,a.season_id DESC,a.slot) AS rank
-    FROM season_awards a JOIN award_runs r ON r.season_id=a.season_id AND r.status='complete'
+      row_number() OVER(PARTITION BY a.recipient_id,a.category ORDER BY coalesce(r.cutoff,a.evidence ->> '$.selectedAt',0) DESC,a.season_id DESC,a.slot) AS rank
+    FROM season_awards a LEFT JOIN award_runs r ON r.season_id=a.season_id AND r.status='complete'
     WHERE a.recipient_type=? AND a.recipient_id IN (SELECT value FROM json_each(?))
+      AND (a.category='allStar' OR r.status='complete')
       AND (?<>'player' OR EXISTS(SELECT 1 FROM players p WHERE p.id=a.recipient_id AND p.public_known=1))
   ) SELECT * FROM ranked WHERE rank<=? ORDER BY recipient_id,category,rank`,
     )
@@ -75,9 +76,10 @@ export function awardHistory(
   const rows = db
     .prepare(
       `SELECT a.*,count(*) OVER() AS total FROM season_awards a
-    JOIN award_runs r ON r.season_id=a.season_id AND r.status='complete'
+    LEFT JOIN award_runs r ON r.season_id=a.season_id AND r.status='complete'
     WHERE a.recipient_type=? AND a.recipient_id=? AND a.category=?
-    ORDER BY r.cutoff DESC,a.season_id DESC,a.slot LIMIT ? OFFSET ?`,
+      AND (a.category='allStar' OR r.status='complete')
+    ORDER BY coalesce(r.cutoff,a.evidence ->> '$.selectedAt',0) DESC,a.season_id DESC,a.slot LIMIT ? OFFSET ?`,
     )
     .all(type, id, category, pageSize, (page - 1) * pageSize);
   return { instances: rows.map(instance), total: Number(rows[0]?.total ?? 0), pageSize };

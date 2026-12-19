@@ -60,12 +60,12 @@ test('constant schedule lists nearby rounds inline and preserves the team filter
     });
   });
   await page.goto('/league/schedule?team=north-1');
-  const layout = page.getByRole('tablist', { name: 'Schedule layout' });
-  await expect(layout.getByRole('tab', { name: 'Gameday' })).toHaveAttribute(
-    'aria-selected',
+  const layout = page.getByRole('radiogroup', { name: 'Schedule layout' });
+  await expect(layout.getByRole('radio', { name: 'Gameday' })).toHaveAttribute(
+    'aria-checked',
     'true',
   );
-  await layout.getByRole('tab', { name: 'List' }).click();
+  await layout.getByRole('radio', { name: 'List' }).click();
   await expect(page).toHaveURL(/layout=list/);
   await expect(page).toHaveURL(/team=north-1/);
   const list = page.locator('.schedule-list');
@@ -91,9 +91,9 @@ test('constant schedule lists nearby rounds inline and preserves the team filter
   await expect(page.getByRole('tab', { name: 'Upcoming', exact: true })).toBeDisabled();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await layout.getByRole('tab', { name: 'List' }).press('ArrowLeft');
-  await expect(layout.getByRole('tab', { name: 'Gameday' })).toHaveAttribute(
-    'aria-selected',
+  await layout.getByRole('radio', { name: 'List' }).press('ArrowLeft');
+  await expect(layout.getByRole('radio', { name: 'Gameday' })).toHaveAttribute(
+    'aria-checked',
     'true',
   );
   await expect(page).toHaveURL(/team=north-1/);
@@ -110,9 +110,9 @@ test('dated leagues retain the calendar layout toggle', async ({ page }) => {
     });
   });
   await page.goto('/league/schedule');
-  const layout = page.getByRole('tablist', { name: 'Schedule layout' });
-  await expect(layout.getByRole('tab', { name: 'Calendar' })).toBeVisible();
-  await layout.getByRole('tab', { name: 'Calendar' }).click();
+  const layout = page.getByRole('radiogroup', { name: 'Schedule layout' });
+  await expect(layout.getByRole('radio', { name: 'Calendar' })).toBeVisible();
+  await layout.getByRole('radio', { name: 'Calendar' }).click();
   await expect(page).toHaveURL(/layout=calendar/);
   await expect(page.getByRole('tab', { name: 'Past', exact: true })).toBeDisabled();
   await expect(page.locator('.schedule-calendar')).toBeVisible();
@@ -629,24 +629,24 @@ test('league rules, standings, leaders, player pages, and club schedules are rea
     'rgb(160, 50, 61)',
   );
   await table.getByRole('link').first().click();
-  const batter = page.getByRole('region', { name: 'Batting order' }).getByRole('link').first();
+  const batter = page.getByRole('table', { name: 'Primary lineup' }).getByRole('link').first();
   const player = await batter.innerText();
   await batter.click();
   await expect(page.getByRole('heading', { name: player, exact: true })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Batting' })).toBeVisible();
   const viewport = page.viewportSize()!;
   await page.setViewportSize({ width: 390, height: 844 });
-  const career = page.getByRole('tablist', { name: 'Career statistics' });
-  await career.getByRole('tab', { name: 'Batting' }).focus();
-  await career.getByRole('tab', { name: 'Batting' }).press('ArrowRight');
-  await expect(career.getByRole('tab', { name: 'Fielding' })).toBeFocused();
+  const career = page.getByRole('radiogroup', { name: 'Career statistics' });
+  await career.getByRole('radio', { name: 'Batting' }).focus();
+  await career.getByRole('radio', { name: 'Batting' }).press('ArrowRight');
+  await expect(career.getByRole('radio', { name: 'Fielding' })).toBeFocused();
   await expect(
     page.getByRole('table', { name: 'Fielding' }).getByRole('columnheader', { name: 'FPCT' }),
   ).toBeVisible();
   const postseason = page.getByRole('button', { name: 'Postseason', exact: true });
   await expect(postseason).toBeDisabled();
   await expect(postseason).toHaveAttribute('aria-pressed', 'false');
-  await expect(career.getByRole('tab', { name: 'Pitching' })).toBeDisabled();
+  await expect(career.getByRole('radio', { name: 'Pitching' })).toBeDisabled();
   await page.setViewportSize(viewport);
   await expect(page.getByLabel('Player bio')).toContainText(/Position.*Bats.*Throws/);
   const scouting = page.getByRole('region', { name: 'Scouting report' });
@@ -743,10 +743,14 @@ test('career tabs disable unavailable categories and skip them with the keyboard
   page,
 }) => {
   await page.goto('/league/teams/north-1');
-  const batter = page.getByRole('region', { name: 'Batting order' }).getByRole('link').first();
-  await page.route('**/api/**/career*', async (route) => {
+  const batter = page.getByRole('table', { name: 'Primary lineup' }).getByRole('link').first();
+  const playerPath = await batter.getAttribute('href');
+  if (!playerPath) throw new Error('The lineup player has no profile link.');
+  const playerId = playerPath.split('/').pop();
+  await page.route(`**/api/players/${playerId}`, async (route) => {
     const response = await route.fetch();
     const player = await response.json();
+    if (!player.career) throw new Error('The lineup player has no career profile.');
     const batting = {
       games: 1,
       plateAppearances: 4,
@@ -776,44 +780,58 @@ test('career tabs disable unavailable categories and skip them with the keyboard
       response,
       json: {
         ...player,
-        seasons: [],
-        totals: {
-          regular: {
-            ...player.totals.regular,
-            batting,
-            pitching,
-            fielding: [],
-            fieldingAvailability: 'unavailable',
-          },
-          postseason: {
-            ...player.totals.postseason,
-            batting: null,
-            pitching: null,
-            fielding: [],
-            fieldingAvailability: 'unavailable',
+        career: {
+          ...player.career,
+          seasons: [
+            {
+              seasonId: 'continental-1',
+              season: { number: 1, name: 'First season', abbreviation: 'S1' },
+              team: player.career.team,
+              phase: 'regular',
+              batting,
+              pitching,
+              fielding: [],
+              fieldingAvailability: 'unavailable',
+            },
+          ],
+          totals: {
+            regular: {
+              ...player.career.totals.regular,
+              batting,
+              pitching,
+              fielding: [],
+              fieldingAvailability: 'unavailable',
+            },
+            postseason: {
+              ...player.career.totals.postseason,
+              batting: null,
+              pitching: null,
+              fielding: [],
+              fieldingAvailability: 'unavailable',
+            },
           },
         },
       },
     });
   });
   await batter.click();
-  const tabs = page.getByRole('tablist', { name: 'Career statistics' });
-  const batting = tabs.getByRole('tab', { name: 'Batting' });
-  const fielding = tabs.getByRole('tab', { name: 'Fielding' });
-  const pitching = tabs.getByRole('tab', { name: 'Pitching' });
+  const tabs = page.getByRole('radiogroup', { name: 'Career statistics' });
+  const batting = tabs.getByRole('radio', { name: 'Batting' });
+  const fielding = tabs.getByRole('radio', { name: 'Fielding' });
+  const pitching = tabs.getByRole('radio', { name: 'Pitching' });
   await expect(fielding).toBeDisabled();
-  await expect(batting).toHaveAttribute('aria-selected', 'true');
+  await expect(batting).toHaveAttribute('aria-checked', 'true');
   const postseason = page.getByRole('button', { name: 'Postseason', exact: true });
   await expect(postseason).toBeDisabled();
   await batting.focus();
   await batting.press('ArrowRight');
   await expect(pitching).toBeFocused();
-  await expect(pitching).toHaveAttribute('aria-selected', 'true');
+  await expect(pitching).toHaveAttribute('aria-checked', 'true');
   await pitching.press('ArrowRight');
   await expect(batting).toBeFocused();
   await page.getByRole('button', { name: 'Regular season', exact: true }).click();
   await expect(batting).toBeEnabled();
-  await expect(batting).toHaveAttribute('aria-selected', 'true');
+  await expect(batting).toHaveAttribute('aria-checked', 'true');
 });
 
 test('changing the season keeps the team leaders view and selector focus', async ({

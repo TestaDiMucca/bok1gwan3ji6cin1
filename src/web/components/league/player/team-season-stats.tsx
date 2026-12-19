@@ -56,11 +56,7 @@ function TeamStatsRow({ team, form, lines }: RankedTeam & { lines?: TeamSeasonTo
   return (
     <tr>
       <th scope="row">
-        <Link
-          to={teamPath(team, leagueId)}
-          title={team.name}
-          className="schedule-club-mark"
-        >
+        <Link to={teamPath(team, leagueId)} title={team.name} className="schedule-club-mark">
           <TeamMark team={team} />
           {team.abbreviation}
         </Link>

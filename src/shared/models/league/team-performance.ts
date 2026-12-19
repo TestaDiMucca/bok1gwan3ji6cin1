@@ -1,5 +1,6 @@
 import type { SeasonBatting, SeasonPitching, TeamSeasonForm } from './league-stats.ts';
 import type { Player } from '../exhibition.ts';
+import type { TeamSeasonStanding } from './league.ts';
 
 export interface TeamSeasonTotals {
   readonly teamId: string;
@@ -24,7 +25,22 @@ export interface TeamPerformanceSeason extends TeamPerformanceStats {
   readonly number: number;
   readonly name: string;
   readonly form: TeamSeasonForm | null;
+  readonly ranks: Readonly<
+    Partial<Record<TeamPerformanceMetric, { place: number; tied: boolean }>>
+  >;
 }
+
+export type TeamPerformanceMetric =
+  | 'record'
+  | 'percentage'
+  | 'lastTen'
+  | 'streak'
+  | 'runDifferential'
+  | 'homeRuns'
+  | 'average'
+  | 'ops'
+  | 'era'
+  | 'whip';
 
 export type TeamLeaderMetric = 'homeRuns' | 'hits' | 'ops' | 'era' | 'whip' | 'wins';
 
@@ -43,14 +59,7 @@ export interface TeamPerformance {
   readonly hittingReady: boolean;
   readonly extraStreaksReady: boolean;
   readonly seasons: readonly TeamPerformanceSeason[];
-  readonly current: {
-    readonly seasonName: string;
-    readonly wins: number;
-    readonly losses: number;
-    readonly divisionName: string;
-    readonly place: number;
-    readonly tied: boolean;
-  } | null;
+  readonly current: TeamSeasonStanding | null;
   readonly leaders: readonly {
     readonly metric: TeamLeaderMetric;
     readonly value: number;

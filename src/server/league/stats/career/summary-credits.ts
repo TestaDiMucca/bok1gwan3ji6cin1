@@ -50,6 +50,7 @@ export function careerSummaryCredits(
           sacrificeFlies: known(b, bm, 'sf'),
           sacrificeBunts: known(b, bm, 'sh'),
           groundedIntoDoublePlay: known(b, bm, 'gidp'),
+          pinchHits: b.ph === undefined ? null : known(b, bm, 'ph'),
           stolenBases: known(b, bm, 'sb'),
           caughtStealing: known(b, bm, 'cs'),
           intentionalWalks: known(b, bm, 'ibb'),

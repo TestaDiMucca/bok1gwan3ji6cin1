@@ -2,9 +2,13 @@ import { expect, test } from '@playwright/test';
 
 test('team performance and transactions are available from the team tabs', async ({ page }) => {
   await page.goto('/teams/north-1?league=continental');
-  await page.getByRole('tab', { name: 'Performance' }).click();
-  await expect(page.getByRole('heading', { name: 'Current season' })).toBeVisible();
+  await page
+    .getByRole('navigation', { name: 'Team sections' })
+    .getByRole('link', { name: 'Performance' })
+    .click();
   const history = page.getByRole('table', { name: 'Season performance' });
+  await expect(history).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Current season' })).toHaveCount(0);
   await expect(history.getByRole('columnheader')).toHaveText([
     'Season',
     'W–L',
@@ -19,11 +23,38 @@ test('team performance and transactions are available from the team tabs', async
     'WHIP',
   ]);
   await expect(page.getByRole('heading', { name: 'Farm performance' })).toBeVisible();
-  await page.getByRole('tab', { name: 'Transactions' }).click();
-  const previous = page.getByRole('button', { name: 'Previous page' });
+  await page.route('**/teams/north-1/transactions*', (route) =>
+    route.fulfill({
+      json: {
+        entries: [
+          {
+            id: 'test-transaction',
+            player: { id: 'test-player', name: 'Test Player' },
+            team: { id: 'north-1', name: 'North' },
+            kind: 'signing',
+            occurredAt: Date.UTC(2026, 0, 1),
+            contract: {
+              salary: 100,
+              seasons: 2,
+              totalGuarantee: 200,
+              status: 'active',
+              employer: { id: 'north-1', name: 'North' },
+            },
+          },
+        ],
+        nextCursor: null,
+      },
+    }),
+  );
+  await page
+    .getByRole('navigation', { name: 'Team sections' })
+    .getByRole('link', { name: 'Office' })
+    .click();
+  await expect(page.getByRole('heading', { name: 'Front office' })).toBeVisible();
+  const previous = page.getByRole('button', { name: 'Previous', exact: true });
   await expect(previous).toBeDisabled();
   await expect(previous).toHaveCSS('cursor', 'not-allowed');
-  const entry = page.locator('.transaction-entry').first();
+  const entry = page.locator('.transaction-table tbody tr').first();
   await expect(entry).toBeVisible();
   await expect(entry).toContainText('credits');
   await expect(entry.locator('time')).not.toContainText('1969');
@@ -33,8 +64,11 @@ test('team performance and transactions are available from the team tabs', async
     route.fulfill({ json: { entries: [], nextCursor: null } }),
   );
   await page.reload();
-  await page.getByRole('tab', { name: 'Transactions' }).click();
-  const next = page.getByRole('button', { name: 'Next page' });
+  await page
+    .getByRole('navigation', { name: 'Team sections' })
+    .getByRole('link', { name: 'Office' })
+    .click();
+  const next = page.getByRole('button', { name: 'Next', exact: true });
   await expect(next).toBeDisabled();
   await expect(next).toHaveCSS('cursor', 'not-allowed');
 });

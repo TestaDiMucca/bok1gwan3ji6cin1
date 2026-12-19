@@ -11,6 +11,7 @@ type Source = {
   starter?: string;
   engine: number;
   homers: Record<string, number>;
+  decisions?: PitchingDecisions;
 };
 type SeasonSoFar = { key: string; totals: BoxSeasonTotals };
 type BoxGame = Extract<ExhibitionSnapshot, { status: 'playing' | 'final' }>;
@@ -18,7 +19,7 @@ type BoxGame = Extract<ExhibitionSnapshot, { status: 'playing' | 'final' }>;
 const earlierGames = `
   SELECT r.box_score -> ('$.' || $side) AS box, r.home_runs_by_batter AS homers,
          run.inputs ->> ('$.fixture.' || $side || '.startingPitcher.id') AS starter,
-         coalesce(run.inputs ->> '$.engine', 1) AS engine
+         coalesce(run.inputs ->> '$.engine', 1) AS engine,r.pitching_decisions AS decisions
   FROM scheduled_games g JOIN league_game_results r ON r.game_id=g.id
   JOIN league_game_runs run ON run.game_id=g.id
   WHERE r.counts_stats=1 AND g.phase=$phase AND g.id<>$game AND g.slate<$slate AND r.completed_at<=$cutoff AND
@@ -53,13 +54,19 @@ export function createBoxSeasonReader(db: DatabaseSync) {
     const homers = game.homers
       ? (JSON.parse(String(game.homers)) as Record<string, number>)
       : gameHomers(box);
-    const current = buildCurrent(snapshot, box, { engine: Number(game.engine), homers }, baseline);
+    const decisions = game.decisions
+      ? (JSON.parse(String(game.decisions)) as PitchingDecisions)
+      : undefined;
+    const current = buildCurrent(
+      snapshot,
+      box,
+      { engine: Number(game.engine), homers, decisions },
+      baseline,
+    );
     return {
       seasonBox: current,
       seasonBoxPhase: game.phase === 'postseason' ? ('postseason' as const) : ('regular' as const),
-      pitchingDecisions: game.decisions
-        ? (JSON.parse(String(game.decisions)) as PitchingDecisions)
-        : undefined,
+      pitchingDecisions: decisions,
     };
   };
 
@@ -90,6 +97,7 @@ export function createBoxSeasonReader(db: DatabaseSync) {
             starter: String(row.starter ?? ''),
             engine: Number(row.engine),
             homers: JSON.parse(String(row.homers)),
+            decisions: row.decisions ? JSON.parse(String(row.decisions)) : undefined,
           });
         }
       }
@@ -101,7 +109,7 @@ export function createBoxSeasonReader(db: DatabaseSync) {
 function buildCurrent(
   snapshot: BoxGame,
   box: GameBoxScore,
-  facts: Pick<Source, 'engine' | 'homers'>,
+  facts: Pick<Source, 'engine' | 'homers' | 'decisions'>,
   baseline: BoxSeasonTotals,
 ) {
   const totals = new Map<string, Totals>();
@@ -134,20 +142,33 @@ function pitcherIds(box: TeamBoxScore, starter = ''): string[] {
   return box.pitchingAppearances?.map(({ playerId }) => playerId) ?? (starter ? [starter] : []);
 }
 
-function addLines(totals: Map<string, Totals>, { box, starter, engine, homers }: Source) {
+function addLines(
+  totals: Map<string, Totals>,
+  { box, starter, engine, homers, decisions }: Source,
+) {
   const players = new Set([
     ...box.batting.map(({ playerId }) => playerId),
     ...pitcherIds(box, starter),
   ]);
   for (const player of players) {
     const total = totals.get(player) ?? careerTotals();
-    total.add(
-      gameCredits(box, player, starter, {
-        engine,
-        homers: homers[player] ?? 0,
-        homeRunsAllowed: box.details?.pitching.homeRunsAllowed ?? null,
-      }),
-    );
+    const credits = gameCredits(box, player, starter, {
+      engine,
+      homers: homers[player] ?? 0,
+      homeRunsAllowed: box.details?.pitching.homeRunsAllowed ?? null,
+    });
+    total.add({
+      ...credits,
+      ...(credits.pitching &&
+        decisions && {
+          pitchingRecord: {
+            wins: Number(decisions.winningPitcherId === player),
+            losses: Number(decisions.losingPitcherId === player),
+            saves: Number(decisions.savePitcherId === player),
+            holds: Number(decisions.holdPitcherIds.includes(player)),
+          },
+        }),
+    });
     totals.set(player, total);
   }
 }

@@ -51,11 +51,12 @@ export function StatTable({
   );
 }
 
-export function RunDifferentialCell({ value }: { value?: number }) {
+export function RunDifferentialCell({ value, suffix }: { value?: number; suffix?: ReactNode }) {
   const sign = value === undefined || value === 0 ? undefined : value > 0 ? 'positive' : 'negative';
   return (
     <td className="run-differential" data-sign={sign}>
       {value === undefined ? '–' : copy.runDifferential(value)}
+      {suffix}
     </td>
   );
 }

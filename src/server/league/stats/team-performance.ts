@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import type { LeagueDivision, TeamSeasonStanding } from '#models/league/league';
 import type {
   PerformancePlayer,
   TeamLeaderMetric,
@@ -16,6 +17,7 @@ import { displayPlayerName } from '#server/players/display-name';
 import { storedSummary, summarySeasonLines } from './roster-summary.ts';
 import { readTeamForm, teamFormRow } from './team-form.ts';
 import { divisionStandings } from './stats-repository.ts';
+import { readTeamPerformanceRanks } from './team-performance-ranks.ts';
 
 export function readTeamPerformance(
   db: DatabaseSync,
@@ -34,12 +36,14 @@ export function readTeamPerformance(
     )
     .all(teamId, leagueId);
   if (!rows.length) return null;
+  const ranks = readTeamPerformanceRanks(db, teamId, leagueId);
   const seasons: TeamPerformanceSeason[] = rows.map((row) => {
     const lines = row.batting == null ? undefined : summarySeasonLines(storedSummary(row));
     return {
       number: Number(row.number),
       name: String(row.name),
       form: row.team_id == null ? null : teamFormRow(row),
+      ranks: ranks.get(String(row.id)) ?? {},
       ...teamPerformanceStats(lines?.batting, lines?.pitching),
     };
   });
@@ -124,10 +128,33 @@ function currentStanding(
       },
     ]),
   );
-  const clubs = divisionStandings(
-    [{ id: divisionId, name: String(division.name), teams }],
-    records,
-  )[0].clubs;
+  return standingForDivision(
+    {
+      id: divisionId,
+      name: String(division.name),
+      teams: teams.map((team) => ({
+        ...team,
+        record: records.get(team.id),
+      })),
+    },
+    teamId,
+    seasonName,
+  );
+}
+
+export function standingForDivision(
+  division: LeagueDivision,
+  teamId: string,
+  seasonName: string,
+): TeamSeasonStanding | null {
+  const records = new Map(
+    division.teams.flatMap((team) =>
+      team.record
+        ? [[team.id, { teamId: team.id, ...team.record, runsFor: 0, runsAgainst: 0 }] as const]
+        : [],
+    ),
+  );
+  const clubs = divisionStandings([division], records)[0].clubs;
   const club = clubs.find(({ team }) => team.id === teamId);
   if (!club) return null;
   const rank = clubs.findIndex(
@@ -141,7 +168,7 @@ function currentStanding(
     seasonName,
     wins: club.wins,
     losses: club.losses,
-    divisionName: String(division.name),
+    divisionName: division.name,
     place: rank + 1,
     tied,
   };

@@ -33,6 +33,7 @@ export const metrics = [
   'sh',
   'ibb',
   'gidp',
+  'ph',
   'bf',
   'strikes',
   'go',

@@ -2,19 +2,20 @@ import { TeamModifierBadges } from '#components/league/teams/team-modifier-badge
 import { ClassBadge } from '#components/league/class-badge';
 import { BreadcrumbPageHeader, PageLayout, PageHeader } from '#components/layout/page';
 import { IdentityMark } from '#components/portraits/appearance';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { leaguePath, seasonSuffix } from '#api/league-path';
 import { LeagueSwitcher } from '#components/league/league-directory';
 import { LeagueNavigation } from '#components/league/league-navigation';
-import { TeamRecord } from '#components/league/league-labels';
 import { LeagueHome } from '#components/league/league-overview';
 import { LeagueRoster } from '#components/league/teams/league-roster';
 import { TeamManagerSection } from '#components/league/teams/team-manager-section';
+import { TeamCohesion } from '#components/league/teams/team-cohesion';
 import { TeamGames } from '#components/league/league-schedule';
 import { LeagueTeams } from '#components/league/teams/league-teams';
 import { TeamStatsSection } from '#components/league/teams/team-stats-section';
 import { OffseasonActivity } from '#components/league/offseason-activity';
+import { frontOfficeCopy } from '#copy/en/front-office';
 import { TeamPerformance } from '#components/league/teams/team-performance';
 import { teamPerformanceCopy } from '#copy/en/team-performance';
 import { ReadError } from '#components/league/read-error';
@@ -28,13 +29,17 @@ import { EmptyLeagueDirectory } from './league-directory.tsx';
 import '#styles/league.css';
 import { LoadingStatus } from '#components/ui/loading-status';
 import { EntityAdminTitle } from '#components/management/entity-admin-menu';
+import type { EntityAdminAction } from '#components/management/entity-admin-menu';
 import { useManagementWrite } from '#hooks/use-management';
 import { managementCopy } from '#copy/en/management';
 import { Notify } from '#components/ui/notify';
-import { TabBlock } from '#components/layout/tab-block';
+import { PageNavigation } from '#components/layout/page-navigation';
+import { useUrlTab } from '#hooks/use-url-tab';
+import { ProfileBio } from '#components/layout/profile-bio';
 import { AwardHistory } from '#components/league/award-history';
 import { Headlines } from '#components/news/headlines';
 import { headlinesCopy } from '#copy/en/headlines';
+import { useTeamQuirksAction } from '#components/management/player/team-quirks-action';
 
 export type LeagueRoute =
   | { kind: 'overview' }
@@ -350,37 +355,73 @@ export function TeamContent({
       )}
     </div>
   );
+  const tabs = [
+    { id: 'roster', label: copy.roster, content: roster },
+    { id: 'schedule', label: copy.schedule, content: schedule },
+    {
+      id: 'performance',
+      label: teamPerformanceCopy.tab,
+      content: (
+        <>
+          <TeamPerformance teamId={teamId} identity={detail.team} />
+          <AwardHistory type="team" id={teamId} />
+        </>
+      ),
+    },
+    {
+      id: 'office',
+      label: copy.office,
+      content: (
+        <div className="league-sections">
+          <OffseasonActivity teamId={teamId} />
+          <section className="league-panel">
+            <h2>{copy.frontOffice}</h2>
+            {detail.frontOfficeQuirks?.length ? (
+              <ul className="quirk-badges">
+                {detail.frontOfficeQuirks.map((key) => (
+                  <li key={key}>{frontOfficeCopy[key]}</li>
+                ))}
+              </ul>
+            ) : (
+              <p>{copy.neutralOffice}</p>
+            )}
+          </section>
+        </div>
+      ),
+    },
+    {
+      id: 'headlines',
+      label: headlinesCopy.teamTab,
+      content: <Headlines leagueId={detail.team.leagueId} teamId={teamId} />,
+    },
+  ];
   return (
     <>
       {header}
-      <TabBlock
+      <TeamNavigation tabs={tabs} />
+    </>
+  );
+}
+
+function TeamNavigation({
+  tabs,
+}: {
+  tabs: readonly { id: string; label: string; content: React.ReactNode }[];
+}) {
+  const [query] = useSearchParams();
+  const [selected] = useUrlTab('tab', 'roster', tabs);
+  const active = query.get('tab') === 'transactions' ? 'office' : selected;
+  return (
+    <>
+      <PageNavigation
         label={copy.teamTabs}
-        selected="roster"
-        tabs={[
-          { id: 'roster', label: copy.roster, content: roster },
-          { id: 'schedule', label: copy.schedule, content: schedule },
-          {
-            id: 'performance',
-            label: teamPerformanceCopy.tab,
-            content: (
-              <>
-                <TeamPerformance teamId={teamId} identity={detail.team} />
-                <AwardHistory type="team" id={teamId} />
-              </>
-            ),
-          },
-          {
-            id: 'transactions',
-            label: copy.transactionFeed,
-            content: <OffseasonActivity teamId={teamId} />,
-          },
-          {
-            id: 'headlines',
-            label: headlinesCopy.teamTab,
-            content: <Headlines leagueId={detail.team.leagueId} teamId={teamId} />,
-          },
-        ]}
+        links={tabs.map(({ id, label }) => {
+          const next = new URLSearchParams(query);
+          next.set('tab', id);
+          return { id, label, to: `?${next}`, active: id === active };
+        })}
       />
+      {tabs.find(({ id }) => id === active)?.content}
     </>
   );
 }
@@ -397,7 +438,8 @@ function TeamPageHeader({
   const Heading = standalone ? 'h1' : 'h2';
   const shuffle = useManagementWrite();
   const [shuffled, setShuffled] = useState(false);
-  const actions = detail
+  const quirks = useTeamQuirksAction(detail?.team.id ?? '', detail?.team.revision ?? 0);
+  const actions: EntityAdminAction[] = detail
     ? [
         {
           id: 'manager-shuffle',
@@ -417,8 +459,10 @@ function TeamPageHeader({
         },
       ]
     : [];
+  if (detail) actions.push(quirks.action);
   return (
     <PageHeader detail>
+      {quirks.notice}
       {detail ? (
         <>
           <div className="team-heading-row">
@@ -437,9 +481,7 @@ function TeamPageHeader({
                 }
               >
                 <IdentityMark kind="club" identity={detail.team} />
-                {detail.team.name} <ClassBadge classification={detail.team.classification} />{' '}
-                <TeamRecord record={detail.team.record} />
-                <TeamModifierBadges id={detail.team.id} />
+                {detail.team.name} <TeamModifierBadges id={detail.team.id} />
               </Heading>
             </EntityAdminTitle>
             <p className="team-venue">
@@ -457,7 +499,38 @@ function TeamPageHeader({
               </span>
             </p>
           </div>
-          {detail.team.motto && <p className="entity-motto">{detail.team.motto}</p>}
+          <ProfileBio
+            label={copy.teamBio}
+            affiliation={[]}
+            fields={[
+              [
+                copy.teamTier,
+                detail.team.classification && (
+                  <ClassBadge classification={detail.team.classification} />
+                ),
+              ],
+              [
+                copy.teamLeague,
+                detail.leagueName && detail.team.leagueId && (
+                  <Link to={leaguePath(detail.team.leagueId)}>{detail.leagueName}</Link>
+                ),
+              ],
+              [copy.teamMotto, detail.team.motto],
+              [
+                teamPerformanceCopy.record,
+                detail.seasonStanding &&
+                  copy.recordLabel(detail.seasonStanding.wins, detail.seasonStanding.losses),
+              ],
+              [
+                teamPerformanceCopy.division,
+                detail.seasonStanding &&
+                  `${copy.place(detail.seasonStanding.place, detail.seasonStanding.tied)} · ${detail.seasonStanding.divisionName}`,
+              ],
+              ...(detail.cohesion
+                ? [[copy.teamCohesion, <TeamCohesion band={detail.cohesion} />] as const]
+                : []),
+            ]}
+          />
           <Notify
             message={
               shuffle.error ||

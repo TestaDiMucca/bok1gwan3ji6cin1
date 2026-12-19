@@ -4,7 +4,7 @@ import { worldFetch } from '#api/world-scope';
 import { leaguePath, teamPath } from '#api/league-path';
 import { boxScoreTeamLink } from '#helpers/game-box-score-link';
 import { usePollingRead } from '#hooks/use-polling-read';
-import { SelectField, ControlRow } from '#components/ui/controls';
+import { SelectField, FilterBar } from '#components/ui/controls';
 import { LoadingStatus } from '#components/ui/loading-status';
 import { statsCopy as copy } from '#copy/en/statistics';
 import {
@@ -72,29 +72,27 @@ export function Records() {
   );
   return (
     <div className="league-sections">
-      <div className="league-panel">
-        <ControlRow>
-          <SelectField
-            label={copy.recordTier}
-            value={tier}
-            onChange={(e) => select('tier', e.target.value)}
-          >
-            {(['sun', 'earth', 'moon'] as const).map((t) => (
-              <option key={t} value={t}>
-                {copy.recordTiers[t]}
-              </option>
-            ))}
-          </SelectField>
-          <SelectField
-            label={copy.phase}
-            value={phase}
-            onChange={(e) => select('recordPhase', e.target.value)}
-          >
-            <option value="regular">{copy.regular}</option>
-            <option value="postseason">{copy.postseason}</option>
-          </SelectField>
-        </ControlRow>
-      </div>
+      <FilterBar>
+        <SelectField
+          label={copy.recordTier}
+          value={tier}
+          onChange={(e) => select('tier', e.target.value)}
+        >
+          {(['sun', 'earth', 'moon'] as const).map((t) => (
+            <option key={t} value={t}>
+              {copy.recordTiers[t]}
+            </option>
+          ))}
+        </SelectField>
+        <SelectField
+          label={copy.phase}
+          value={phase}
+          onChange={(e) => select('recordPhase', e.target.value)}
+        >
+          <option value="regular">{copy.regular}</option>
+          <option value="postseason">{copy.postseason}</option>
+        </SelectField>
+      </FilterBar>
       {result.status === 'loading' ? (
         <LoadingStatus>{copy.loading}</LoadingStatus>
       ) : result.status === 'error' ? (

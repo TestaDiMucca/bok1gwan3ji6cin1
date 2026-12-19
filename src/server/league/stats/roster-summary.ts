@@ -53,6 +53,7 @@ export function summarySeasonLines(data: SummaryPayload) {
         sacrificeFlies: known(b, data.battingMissing, 'sf'),
         sacrificeBunts: known(b, data.battingMissing, 'sh'),
         groundedIntoDoublePlay: known(b, data.battingMissing, 'gidp'),
+        pinchHits: b.ph === undefined ? null : known(b, data.battingMissing, 'ph'),
         stolenBases: known(b, data.battingMissing, 'sb'),
         caughtStealing: known(b, data.battingMissing, 'cs'),
         intentionalWalks: known(b, data.battingMissing, 'ibb'),

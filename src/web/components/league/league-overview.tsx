@@ -43,6 +43,19 @@ export function LeagueHome({ league }: { league: LeagueOverview }) {
         )}
       </section>
 
+      {season.allStar && (
+        <section className="league-panel">
+          {season.allStar.status === 'playing' || season.allStar.status === 'final' ? (
+            <Link to={leaguePath(leagueId, `/games/${encodeURIComponent(season.allStar.id)}`)}>
+              {copy.allStarGame}
+            </Link>
+          ) : (
+            <p role="status">
+              {season.allStar.status === 'skipped' ? copy.allStarSkipped : copy.allStarPending}
+            </p>
+          )}
+        </section>
+      )}
       {season.phase === 'postseason' && (
         <section className="league-panel" aria-labelledby="league-playoff-title">
           <div className="league-panel-heading">

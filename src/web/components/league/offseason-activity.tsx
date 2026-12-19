@@ -81,7 +81,7 @@ function ActivityTable({ entries }: { entries: readonly PublicOffseasonTransacti
                 )}
               </th>
               <td>
-                <TransactionBadge kind={entry.kind} occurredAt={entry.occurredAt} />
+                <TransactionBadge kind={entry.kind} />
               </td>
               <td>
                 <TransactionDate occurredAt={entry.occurredAt} />

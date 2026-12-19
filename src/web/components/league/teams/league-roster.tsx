@@ -25,6 +25,7 @@ export function LeagueRoster({ detail }: { detail: LeagueTeamDetail }) {
         ...detail.rotation,
         ...detail.bench,
         ...detail.bullpen,
+        ...(detail.farmAssignments ?? []).map(({ player }) => player),
         ...(detail.injuredList ?? []),
       ].map((player) => player.id)}
     >
@@ -92,9 +93,64 @@ export function LeagueRoster({ detail }: { detail: LeagueTeamDetail }) {
               </table>
             </section>
           )}
+          {!!detail.farmAssignments?.length && <FarmAssignments players={detail.farmAssignments} />}
         </div>
       </TooltipScope>
     </RosterModifiers>
+  );
+}
+
+function FarmAssignments({
+  players,
+}: {
+  players: NonNullable<LeagueTeamDetail['farmAssignments']>;
+}) {
+  return (
+    <section className="league-panel league-roster" aria-labelledby="farm-assignments">
+      <h3 id="farm-assignments">{copy.farmAssignments}</h3>
+      <table aria-labelledby="farm-assignments">
+        <thead>
+          <tr>
+            <th scope="col">{copy.player}</th>
+            <th scope="col">{copy.position}</th>
+            <th scope="col">
+              <abbr title={copy.batsThrows}>{copy.batsThrowsShort}</abbr>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {players.map(({ role, player }) => (
+            <tr key={player.id}>
+              <th scope="row">
+                <span className="portrait-identity roster-portrait">
+                  <PlayerThumbnail player={player} />
+                  <span className="league-roster-name">
+                    <PlayerLink player={player} showNickname={false} />
+                    <RosterModifierBadge id={player.id} />
+                  </span>
+                </span>
+              </th>
+              <td>
+                {role === 'pitcher'
+                  ? 'P'
+                  : displayPositions([player.position, ...(player.secondaryPositions ?? [])]).join(
+                      ' / ',
+                    )}
+              </td>
+              <td>
+                {player.bats ? (
+                  <>
+                    <abbr title={copy.handedness[player.bats]}>{copy.handCode[player.bats]}</abbr>{' '}
+                    /{' '}
+                  </>
+                ) : null}
+                <abbr title={copy.handedness[player.throws]}>{copy.handCode[player.throws]}</abbr>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
 

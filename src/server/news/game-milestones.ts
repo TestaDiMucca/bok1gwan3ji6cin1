@@ -152,6 +152,12 @@ function offPositionHeadlines(
   result: GameResult,
   bases: GameHeadlines,
 ) {
+  const rules = db
+    .prepare(
+      "SELECT json_extract(inputs,'$.fixture.rules.continuousBattingOrder') AS continuous FROM league_game_runs WHERE game_id=?",
+    )
+    .get(gameId);
+  if (rules?.continuous) return;
   for (const side of ['away', 'home'] as const)
     for (const [playerId, positions] of offPositionAppearances(db, result[side].fielding ?? [])) {
       const player = publicHeadlinePlayerName(db, playerId);
@@ -191,7 +197,11 @@ function isTrainedPosition(role: unknown, playerJson: string, position: Fielding
   if (player.twoWay?.role === 'pitcher') trained.add('P');
   if (role === 'pitcher' && player.twoWay?.role === 'batter' && player.twoWay.position)
     trained.add(player.twoWay.position);
-  return trained.has(position);
+  return (
+    trained.has(position) ||
+    (outfieldLabel(position) === 'OF' &&
+      [...trained].some((p) => outfieldLabel(p) === 'OF' || p === 'OF'))
+  );
 }
 
 function outfieldLabel(position: string) {
