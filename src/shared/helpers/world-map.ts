@@ -1,5 +1,18 @@
 import type { MapPolygon } from '#models/world-map';
 
+export function distanceToPolygon(polygon: MapPolygon, x: number, y: number) {
+  let distance = Infinity;
+  for (let i = 0; i < polygon.length; i++) {
+    const [ax, ay] = polygon[i],
+      [bx, by] = polygon[(i + 1) % polygon.length];
+    const dx = bx - ax,
+      dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    distance = Math.min(distance, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+  }
+  return distance;
+}
+
 export const mapWidth = 960;
 export const mapHeight = 480;
 export const cityGenerationEdgeBuffer = 5;

@@ -1,3 +1,5 @@
+import { cityLightPalettes, type CityLightPeriod } from '#data/city-economy/lighting';
+import type { CSSProperties } from 'react';
 import { useId, useMemo } from 'react';
 import { randomFor, pick } from '#helpers/generation/selection';
 import { cityLandscapes, landscapeVariants } from '#data/generation/city-landscapes';
@@ -16,29 +18,41 @@ export function CitySkyline({
   cityId,
   tier,
   skyline,
+  lighting = 'daylight',
 }: {
   cityId: string;
   tier: CityTier;
   skyline?: CityLandscape | null;
+  lighting?: CityLightPeriod;
 }) {
   const gradient = useId();
+  const palette = cityLightPalettes[lighting];
+  const colors = {
+    '--city-landscape-back': palette.land[0],
+    '--city-landscape-mid': palette.land[1],
+    '--city-landscape-front': palette.land[2],
+    '--city-landscape-furrow': palette.land[1],
+    '--city-landscape-water': palette.land[0],
+    '--city-landscape-wave': palette.clouds,
+  } as CSSProperties;
   const layout = useMemo(() => skyline ?? automaticSkyline(cityId, tier), [cityId, tier, skyline]);
   return (
     <svg
       className="city-skyline"
+      style={colors}
       viewBox="0 0 1440 400"
       preserveAspectRatio="xMidYMax slice"
       aria-hidden="true"
     >
       <defs>
         <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#53b5e2" />
-          <stop offset=".7" stopColor="#d9f1f5" />
-          <stop offset="1" stopColor="#f2f9f7" />
+          <stop offset="0" stopColor={palette.sky[0]} />
+          <stop offset=".7" stopColor={palette.sky[1]} />
+          <stop offset="1" stopColor={palette.sky[2]} />
         </linearGradient>
       </defs>
       <rect width="1440" height="400" fill={`url(#${gradient})`} />
-      <g fill="#fff" opacity=".7">
+      <g fill={palette.clouds} opacity={lighting === 'night' ? 0.25 : 0.7}>
         {[70, 270, 510, 750, 1050, 1290].map((x, index) => (
           <g key={x} transform={`translate(${x} ${105 + (index % 3) * 25})`}>
             <ellipse rx="55" ry="8" />

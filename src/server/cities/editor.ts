@@ -1,3 +1,5 @@
+import { refreshRailNetwork } from '#server/rail/repository';
+import { ensureCityBusinesses } from '#server/city-economy/businesses';
 import { rebaseCityBudget } from '#server/offseason/finance/city-budget';
 import type { LeagueClass } from '#models/league/classification';
 import { readWorldMap } from '#server/worlds/world-map';
@@ -11,11 +13,7 @@ import {
   type WeightedInterest,
   type CityTier,
 } from '#models/world-enrichment';
-import {
-  regionForCoordinates,
-  defaultLocaleWeights,
-  populationTier,
-} from '#data/generation/city-regions';
+import { regionAtPoint, defaultLocaleWeights, populationTier } from '#data/generation/city-regions';
 import { conflict, invalid, object, validateText } from '#server/management/errors';
 import { inTransaction } from '#server/storage/database';
 import { generateCityPopulation } from './population/population.ts';
@@ -94,9 +92,10 @@ function cityInput(db: DatabaseSync, id: string, input: unknown) {
   )
     invalid('Choose a location on land.');
   const population = cityPopulation(row, previous, id);
-  const defaults = previous ?? cityDefaults(id, row.x, row.y, population);
-  const region = regionForCoordinates(row.x, row.y);
-  const regionalWeights = readRegions(db).find((item) => item.id === region)!.localeWeights;
+  const regions = readRegions(db);
+  const defaults = previous ?? cityDefaults(id, row.x, row.y, population, regions);
+  const region = regionAtPoint(row.x, row.y, regions);
+  const regionalWeights = regions.find((item) => item.id === region)!.localeWeights;
   const hostOverride = validOverride(row.hostOverride, defaults.hostOverride);
   const inherited = row.localeInherited ?? defaults.localeInherited;
   if (typeof inherited !== 'boolean') invalid('Specify whether locale weights are inherited.');
@@ -173,12 +172,14 @@ export function saveEnrichedCity(db: DatabaseSync, id: string | undefined, input
           key,
         );
     }
+    ensureCityBusinesses(db, key);
     refreshMixedCities(db);
+    refreshRailNetwork(db);
     return readCity(db, key)!;
   });
 }
 export function initializeCity(db: DatabaseSync, id: string, x: number, y: number) {
-  const value = cityDefaults(id, x, y);
+  const value = cityDefaults(id, x, y, 100000, readRegions(db));
   const weights = readRegions(db).find((region) => region.id === value.region)!.localeWeights;
   db.prepare('UPDATE world_cities SET region=?,locale_weights=?,scene=? WHERE id=?').run(
     value.region,
@@ -186,5 +187,7 @@ export function initializeCity(db: DatabaseSync, id: string, x: number, y: numbe
     JSON.stringify(value.scene),
     id,
   );
+  ensureCityBusinesses(db, id);
   refreshMixedCities(db);
+  refreshRailNetwork(db);
 }

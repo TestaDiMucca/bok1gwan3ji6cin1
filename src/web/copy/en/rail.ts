@@ -1,0 +1,16 @@
+export const railCopy = {
+  title: 'Rail network',
+  showTransit: 'Show transit',
+  retry: 'Retry transit',
+  connections: 'Connections',
+  noConnections: 'No transit connections.',
+  lines: 'Rail lines and stops',
+  noLines: 'There are no rail lines in this world.',
+  services: { heavy: 'Heavy rail', metro: 'Metro' },
+  transfer: 'Interchange',
+  noService: (city: string) => `${city} has no rail service.`,
+  noNearby: 'There is no nearby city in range.',
+  noRoute: 'There is no route within the crossing and bend limits.',
+  offLand: 'The city location is outside the current land area.',
+  station: (city: string, interchange: boolean) => (interchange ? `${city} interchange` : city),
+} as const;

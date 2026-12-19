@@ -1,5 +1,11 @@
-import { onLand } from '#helpers/world-map';
-import type { CityTier, LocaleWeights, RegionId } from '#models/world-enrichment';
+import { distanceToPolygon, inside, onLand } from '#helpers/world-map';
+import type {
+  CityTier,
+  LegacyRegionId,
+  LocaleWeights,
+  RegionId,
+  WorldRegion,
+} from '#models/world-enrichment';
 import { generationLocales, type GenerationLocale } from '#models/generation-locales';
 // Controls generated city counts, population tiers, and cultural mixing.
 export const cityGeneration = {
@@ -14,7 +20,7 @@ export const cityGeneration = {
 } as const;
 // Controls which name-generation locales are common in each region.
 export const regionDefaults: Record<
-  RegionId,
+  LegacyRegionId,
   { locales: Partial<Record<GenerationLocale, number>> }
 > = {
   northWest: { locales: { fi: 6, de: 4, fr: 2, ru: 2, 'en-US': 1 } },
@@ -29,7 +35,7 @@ export const regionDefaults: Record<
   },
   island: { locales: { 'yue-MO': 6, 'yue-HK': 3, 'pt-BR': 2, 'en-US': 1 } },
 };
-export const regionNames: Record<RegionId, string> = {
+export const regionNames: Record<LegacyRegionId, string> = {
   northWest: 'North-west',
   southWest: 'South-west',
   northEast: 'North-east',
@@ -41,10 +47,26 @@ export function cityRegion(x: number, y: number): RegionId {
   if (!onLand(x, y)) throw new Error('Choose a point on land.');
   return regionForCoordinates(x, y);
 }
-export function regionForCoordinates(x: number, y: number): RegionId {
+export function regionForCoordinates(x: number, y: number): LegacyRegionId {
   if (y >= 350 && x >= 375 && x <= 465) return 'island';
   if (x < 470) return y < 200 ? 'northWest' : 'southWest';
   return y < 260 ? 'northEast' : 'southEast';
+}
+
+export function regionAtPoint(x: number, y: number, regions: readonly WorldRegion[]): RegionId {
+  const match = regions.find((region) => region.polygons?.some((polygon) => inside(polygon, x, y)));
+  if (match) return match.id;
+  let nearest: RegionId | undefined;
+  let distance = Infinity;
+  for (const region of regions)
+    for (const polygon of region.polygons ?? []) {
+      const candidate = distanceToPolygon(polygon, x, y);
+      if (candidate < distance) {
+        distance = candidate;
+        nearest = region.id;
+      }
+    }
+  return nearest ?? regionForCoordinates(x, y);
 }
 export function populationTier(population: number): CityTier {
   return population >= cityGeneration.topPopulation
@@ -60,7 +82,10 @@ export function defaultLocaleWeights(
   mixed = false,
   override?: LocaleWeights,
 ): LocaleWeights {
-  const regional = override?.weights ?? regionDefaults[region].locales;
+  const regional =
+    override?.weights ??
+    regionDefaults[region as LegacyRegionId]?.locales ??
+    regionDefaults.northWest.locales;
   const total = Object.values(regional).reduce((sum, weight) => sum + weight, 0);
   return {
     version: 1,

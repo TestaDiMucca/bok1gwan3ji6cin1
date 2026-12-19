@@ -21,6 +21,22 @@ const training = {
   RF: [0.62, ['LF', 7], ['CF', 2], ['1B', 1]],
 } satisfies Record<Exclude<Position, 'DH'>, PositionTraining>;
 
+const dhWeights = [
+  ['1B', 5],
+  ['LF', 2],
+  ['RF', 2],
+  ['3B', 1],
+] as const;
+
+/** Return related positions without applying the generation chance. */
+export function relatedPositionWeights(
+  position: Position,
+): readonly (readonly [Position, number])[] {
+  if (position === 'DH') return dhWeights;
+  const [, ...options] = training[position] as PositionTraining;
+  return options;
+}
+
 export function supportsGeneratedPosition(position: Position, throws: ThrowingHand): boolean {
   return (
     throws === 'right' ||
@@ -45,10 +61,13 @@ export function generateDhTraining(
   return [
     weightedChoice<Exclude<Position, 'DH'>>(
       [
-        ['1B', 5],
-        ['LF', 2],
-        ['RF', 2],
-        ['3B', throws === 'right' ? 1 : 0],
+        dhWeights[0],
+        ...dhWeights
+          .slice(1)
+          .map(
+            ([position, weight]) =>
+              [position, position === '3B' && throws !== 'right' ? 0 : weight] as const,
+          ),
       ],
       draw(),
     ),

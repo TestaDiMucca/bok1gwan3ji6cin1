@@ -11,7 +11,19 @@ import { conflict, invalid, object, validateText } from '#server/management/erro
 import { inTransaction } from '#server/storage/database';
 
 export function readRegions(db: DatabaseSync): WorldRegion[] {
-  const rows = db.prepare('SELECT id,name,locale_weights,revision FROM world_regions').all();
+  const rows = db.prepare('SELECT * FROM world_regions ORDER BY rowid').all();
+  if (rows.some((row) => row.polygons != null)) {
+    return rows.map((row) => ({
+      id: String(row.id) as RegionId,
+      name: String(row.name),
+      localeWeights: validateLocaleWeights(
+        JSON.parse(String(row.locale_weights)),
+        defaultLocaleWeights(String(row.id) as RegionId),
+      ),
+      revision: Number(row.revision),
+      polygons: JSON.parse(String(row.polygons)),
+    }));
+  }
   return regionIds.map((id) => {
     const row = rows.find((item) => item.id === id);
     return {
@@ -35,7 +47,7 @@ export function validateLocaleWeights(input: unknown, defaults: LocaleWeights): 
     invalid('Choose supported city locales.');
   const result = Object.fromEntries(
     generationLocales.map((id) => {
-      const value = weights[id] ?? defaults.weights[id];
+      const value = weights[id] ?? defaults.weights[id] ?? 0;
       if (typeof value !== 'number' || !Number.isFinite(value) || value < 0)
         invalid('Locale weights must be finite and nonnegative.');
       return [id, value];
@@ -48,8 +60,8 @@ export function validateLocaleWeights(input: unknown, defaults: LocaleWeights): 
 }
 
 export function saveRegion(db: DatabaseSync, id: string, input: unknown) {
-  if (!regionIds.includes(id as RegionId)) invalid('Choose a valid region.');
   const regionId = id as RegionId;
+  if (!readRegions(db).some((region) => region.id === regionId)) invalid('Choose a valid region.');
   const body = object(input);
   const name = validateText(body.name, 'region name');
   const weights = validateLocaleWeights(body.localeWeights, defaultLocaleWeights(regionId));

@@ -4,7 +4,7 @@ import type { WorldDraftCity } from '#models/world';
 import type { DatabaseSync } from 'node:sqlite';
 import { randomFor, pick } from '#helpers/generation/selection';
 import { pointOnLand } from '#helpers/world-map';
-import { regionIds, type RegionId } from '#models/world-enrichment';
+import type { RegionId } from '#models/world-enrichment';
 import { cityGeneration, regionForCoordinates } from '#data/generation/city-regions';
 import { settlementNames } from '#data/generation/settlement-names';
 import { inTransaction } from '#server/storage/database';
@@ -19,10 +19,18 @@ function settlementPoint(
   region: RegionId,
   others: readonly { x: number; y: number }[],
   polygons?: readonly MapPolygon[],
+  worldLand?: readonly MapPolygon[],
 ) {
   const random = randomFor(seed, `${id}/coordinates`);
   for (let attempt = 0; attempt < (polygons ? 8 : 2048); attempt++) {
-    const point = pointOnLand(random, polygons);
+    let point: { x: number; y: number };
+    try {
+      point = pointOnLand(random, polygons);
+    } catch (error) {
+      if (!polygons) throw error;
+      // A clipped region can have no whole-number point inside the map buffer.
+      return pointOnLand(random, worldLand);
+    }
     if (
       (polygons || regionForCoordinates(point.x, point.y) === region) &&
       others.every(({ x, y }) => Math.hypot(point.x - x, point.y - y) > 12)
@@ -65,7 +73,13 @@ function seedDraftCities(db: DatabaseSync, seed: number, cities: readonly WorldD
   );
   cities.forEach((city, index) => {
     const id = `custom-city-${index + 1}`;
-    const value = cityDefaults(id, city.x, city.y, generateCityPopulation(city.tier, seed, id));
+    const value = cityDefaults(
+      id,
+      city.x,
+      city.y,
+      generateCityPopulation(city.tier, seed, id),
+      regions,
+    );
     insert.run(
       id,
       city.name,
@@ -102,9 +116,15 @@ function seedSettlements(db: DatabaseSync, seed: number, custom: readonly WorldD
   for (let index = 0; index < hostCount + townCount; index++) {
     const id = `settlement-${seed}-${index + 1}`;
     const random = randomFor(seed, `${id}/profile`);
-    const targetRegion = regionIds[index % regionIds.length];
-    const point = settlementPoint(seed, id, targetRegion, placed, polygons);
-    const region = regionForCoordinates(point.x, point.y);
+    const targetRegion = regions[index % regions.length];
+    const point = settlementPoint(
+      seed,
+      id,
+      targetRegion.id,
+      placed,
+      targetRegion.polygons ?? polygons,
+      polygons,
+    );
     placed.push(point);
     const population =
       index < hostCount
@@ -113,7 +133,8 @@ function seedSettlements(db: DatabaseSync, seed: number, custom: readonly WorldD
     let name = `${pick(settlementNames.starts, random)}${pick(settlementNames.ends, random)}`;
     while (names.has(name.toLocaleLowerCase('en'))) name += ` ${index + 1}`;
     names.add(name.toLocaleLowerCase('en'));
-    const value = cityDefaults(id, point.x, point.y, population);
+    const value = cityDefaults(id, point.x, point.y, population, regions);
+    const region = value.region;
     db.prepare(
       'INSERT INTO world_cities(id,name,x,y,population,region,locale_weights,scene) VALUES(?,?,?,?,?,?,?,?)',
     ).run(

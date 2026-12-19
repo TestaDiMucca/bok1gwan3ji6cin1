@@ -141,6 +141,7 @@ const cantoneseClubNames = [
 
 export const localizedClubNames: Record<GenerationLocale, readonly string[]> = {
   'en-US': clubNicknames,
+  'en-US-intl': clubNicknames,
   'en-IN': clubNicknames,
   'en-NG': clubNicknames,
   ru: [

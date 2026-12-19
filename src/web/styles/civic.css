@@ -1,0 +1,59 @@
+.city-civic-panel {
+  display: grid;
+  gap: var(--space-md);
+}
+.city-civic-panel > :is(h2, p) {
+  margin-block: 0;
+}
+.city-civic-list .civic-card {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  align-content: start;
+  gap: var(--space-md);
+}
+.civic-card .player-portrait {
+  inline-size: 4.5rem;
+  block-size: auto;
+}
+.civic-card-details {
+  display: grid;
+  gap: var(--space-xs);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.civic-card-details p {
+  margin-block: 0;
+  color: var(--muted-foreground);
+  font-size: var(--font-size-xs);
+}
+.civic-influence {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: var(--space-xs);
+  color: var(--muted-foreground);
+  vertical-align: middle;
+}
+.world-civic-portraits,
+.world-civic-portraits * {
+  pointer-events: none;
+}
+.world-civic-portraits rect {
+  fill: var(--card);
+  stroke: var(--border-strong);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+.civic-profile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-lg);
+}
+.civic-profile .player-portrait {
+  flex: none;
+  inline-size: 6rem;
+  block-size: auto;
+}
+.civic-visit-history :is(th, td):first-child {
+  text-align: start;
+}

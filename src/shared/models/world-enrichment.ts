@@ -1,8 +1,11 @@
+import type { CityCivicEconomy } from './world/civic-economy.ts';
+import type { PublicCivicFigure } from './world/civic.ts';
 import type { GenerationLocale } from './generation-locales.ts';
 import type { PlayerCardData, PlayerClub } from './player-directory.ts';
 import type { WorldPark } from './park.ts';
 export const regionIds = ['northWest', 'southWest', 'northEast', 'southEast', 'island'] as const;
-export type RegionId = (typeof regionIds)[number];
+export type LegacyRegionId = (typeof regionIds)[number];
+export type RegionId = LegacyRegionId | `region-${number}`;
 export const cityTiers = ['topLevel', 'lowerLevel', 'moonLevel', 'hometownOnly'] as const;
 export type CityTier = (typeof cityTiers)[number];
 export interface WeightedInterest {
@@ -23,6 +26,7 @@ export interface WorldRegion {
   readonly name: string;
   readonly localeWeights: LocaleWeights;
   readonly revision: number;
+  readonly polygons?: readonly import('./world-map.ts').MapPolygon[];
 }
 export const landscapeKinds = [
   'towers',
@@ -91,6 +95,16 @@ export interface CityAffinity {
   readonly scene: number;
 }
 export interface CityDetail {
+  readonly connections: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly kind: import('./world/rail.ts').RailKind;
+  }[];
+  readonly civicEconomy: CityCivicEconomy;
+  readonly civicFigures: readonly PublicCivicFigure[];
+  readonly timeZone: string;
+  readonly businessCount: number;
+  readonly businesses: readonly import('./city-economy.ts').PublicCityBusiness[];
   readonly city: WorldCity;
   readonly teams: readonly PlayerClub[];
   readonly parks: readonly WorldPark[];

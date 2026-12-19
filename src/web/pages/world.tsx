@@ -1,3 +1,12 @@
+import { worldFetch } from '#api/world-scope';
+import { usePollingRead } from '#hooks/use-polling-read';
+import { TransitLegend, TransitOverlay } from '#components/cities/transit-overlay';
+import { CivicMapOverlay } from '#components/civic/civic-map-overlay';
+import type { CivicMapFigure } from '#models/world/civic';
+import { civicCopy } from '#copy/en/civic';
+import type { RailMapData } from '#models/world/rail';
+import { railCopy } from '#copy/en/rail';
+import { WorldManagementNavigation } from '#components/management/worlds/world-management-navigation';
 import { MapCityPopover } from '#components/management/worlds/map-city-popover';
 import { WorldPlaybackSettings } from '#components/management/worlds/playback-settings';
 import { RegionSettings } from '#components/management/worlds/region-settings';
@@ -5,8 +14,8 @@ import { WorldSaveProvider, useWorldSaveSection } from '#components/management/w
 import { AccordionGroup, AccordionSection } from '#components/ui/accordion';
 import { InstallationPanel } from '#components/management/worlds/world-admin';
 import { worldCopy } from '#copy/en/worlds';
-import { useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { WorldMap } from '#components/cities/world-map';
 import { IdentityMark } from '#components/portraits/appearance';
 import { cityCopy } from '#copy/en/cities';
@@ -18,26 +27,29 @@ import {
   ReadStatus,
   SaveStatus,
 } from '#components/management/forms';
-import { SelectField } from '#components/ui/controls';
+import { FilterBar, SelectField, SwitchField } from '#components/ui/controls';
 import { managementCopy as copy } from '#copy/en/management';
 import { useManagementRead, useManagementWrite, useUnsavedEdits } from '#hooks/use-management';
 import type { WorldCity, WorldSettings } from '#models/management';
 import { regionIds, type RegionId, type WorldRegion } from '#models/world-enrichment';
+import { RegionOverlay } from '#components/cities/region-overlay';
 import { EntityAdminMenu } from '#components/management/entity-admin-menu';
 import { CityHostBadge } from '#components/cities/city-host-badge';
 
-type WorldData = WorldSettings & {
-  cities: WorldCity[];
-  clubs: {
-    id: string;
-    name: string;
-    cityId: string;
-    leagueId: string;
-    color: string;
-    logoId: string | null;
-    secondaryColor: string;
-  }[];
-};
+type WorldData = Pick<WorldSettings, 'name' | 'timeZone'> &
+  Partial<WorldSettings> & {
+    cities: WorldCity[];
+    businessCounts?: Record<string, number>;
+    clubs: {
+      id: string;
+      name: string;
+      cityId: string;
+      leagueId: string;
+      color: string;
+      logoId: string | null;
+      secondaryColor: string;
+    }[];
+  };
 
 export function WorldPage({ editing = false }: { editing?: boolean }) {
   const read = useManagementRead<WorldData>(editing ? '/api/manage/world' : '/api/world');
@@ -50,6 +62,7 @@ export function WorldPage({ editing = false }: { editing?: boolean }) {
         !editing ? <EntityAdminMenu editTo="/manage/world" entity={copy.world} /> : null
       }
     >
+      {editing && <WorldManagementNavigation active="settings" />}
       {!read.data ? (
         <ReadStatus error={read.error} retry={read.refresh} />
       ) : editing ? (
@@ -64,6 +77,31 @@ export function WorldPage({ editing = false }: { editing?: boolean }) {
 function WorldView({ world }: { world: WorldData }) {
   const [region, setRegion] = useState<RegionId | ''>('');
   const [hasClubs, setHasClubs] = useState(false);
+  const [query] = useSearchParams();
+  const [showTransit, setShowTransit] = useState(query.get('transit') === '1');
+  const [showCivic, setShowCivic] = useState(false);
+  const readTransit = useCallback(
+    async (signal: AbortSignal) => {
+      if (!showTransit) return null;
+      const response = await worldFetch('/api/world/rail', { signal });
+      if (!response.ok) throw new Error(railCopy.title);
+      return (await response.json()) as RailMapData;
+    },
+    [showTransit],
+  );
+  const { result: transit, retry: retryTransit } = usePollingRead(readTransit, 30000, true);
+  const rail = showTransit && transit.status === 'ready' ? transit.value : null;
+  const readCivic = useCallback(
+    async (signal: AbortSignal) => {
+      if (!showCivic) return null;
+      const response = await worldFetch('/api/world/civic', { signal });
+      if (!response.ok) throw new Error(civicCopy.title);
+      return (await response.json()) as CivicMapFigure[];
+    },
+    [showCivic],
+  );
+  const { result: civic, retry: retryCivic } = usePollingRead(readCivic, 30000, true);
+  const figures = showCivic && civic.status === 'ready' ? civic.value : null;
   const navigate = useNavigate();
   const cityIdsWithClubs = new Set(world.clubs.map(({ cityId }) => cityId));
   const clubsByCity = new Map<string, WorldData['clubs']>();
@@ -83,10 +121,26 @@ function WorldView({ world }: { world: WorldData }) {
         change={setRegion}
         hasClubs={hasClubs}
         changeHasClubs={setHasClubs}
-      />
+      >
+        <SwitchField checked={showTransit} label={railCopy.showTransit} onChange={setShowTransit} />
+        <SwitchField checked={showCivic} label={civicCopy.showOnMap} onChange={setShowCivic} />
+      </RegionFilter>
+      {showTransit && transit.status === 'error' && (
+        <button type="button" onClick={retryTransit}>
+          {railCopy.retry}
+        </button>
+      )}
+      {showCivic && civic.status === 'error' && (
+        <button type="button" onClick={retryCivic}>
+          {civicCopy.retryMap}
+        </button>
+      )}
       <WorldMap
         cities={cities}
         map={world.map}
+        zoomable
+        overlay={rail && <TransitOverlay data={rail} />}
+        foreground={figures && <CivicMapOverlay figures={figures} cities={cities} />}
         select={({ id }) => void navigate(`/cities/${encodeURIComponent(id)}`)}
         tooltip={(city) => {
           const clubs = clubsByCity.get(city.id);
@@ -109,7 +163,9 @@ function WorldView({ world }: { world: WorldData }) {
             </ul>
           );
         }}
-      />
+      >
+        {rail && <TransitLegend />}
+      </WorldMap>
       <AccordionGroup>
         <AccordionSection title={cityCopy.cityList}>
           <ul className="world-city-list">
@@ -117,6 +173,7 @@ function WorldView({ world }: { world: WorldData }) {
               <li key={city.id}>
                 <Link to={`/cities/${encodeURIComponent(city.id)}`}>{city.name}</Link>
                 <span>{city.population.toLocaleString('en')}</span>
+                <span>{cityCopy.businessCount(world.businessCounts?.[city.id] ?? 0)}</span>
                 <span>
                   <CityHostBadge tier={city.hostTier} />
                 </span>
@@ -136,6 +193,7 @@ function WorldView({ world }: { world: WorldData }) {
 
 function WorldEditor({ world, refresh }: { world: WorldData; refresh: () => void }) {
   const [region, setRegion] = useState<RegionId | ''>('');
+  const [showRegions, setShowRegions] = useState(false);
   const cities = region ? world.cities.filter((city) => city.region === region) : world.cities;
   const [mapAction, setMapAction] = useState<{
     x: number;
@@ -178,7 +236,15 @@ function WorldEditor({ world, refresh }: { world: WorldData; refresh: () => void
       />
       <section className="league-panel management-panel">
         <h2>{copy.geography}</h2>
-        <RegionFilter regions={world.regions} value={region} change={setRegion} />
+        <RegionFilter regions={world.regions} value={region} change={setRegion}>
+          {world.regions?.some((item) => item.polygons?.length) && (
+            <SwitchField
+              checked={showRegions}
+              label={cityCopy.showRegions}
+              onChange={setShowRegions}
+            />
+          )}
+        </RegionFilter>
         <WorldMap
           cities={cities}
           map={world.map}
@@ -186,6 +252,7 @@ function WorldEditor({ world, refresh }: { world: WorldData; refresh: () => void
           invalid={() => setPlacementInvalid(true)}
           place={chooseMapPoint}
           previewPoint={mapAction}
+          overlay={showRegions && <RegionOverlay regions={world.regions ?? []} />}
         >
           {mapAction && (
             <MapCityPopover
@@ -205,7 +272,7 @@ function WorldEditor({ world, refresh }: { world: WorldData; refresh: () => void
         </WorldMap>
         <AccordionGroup>
           <AccordionSection title={cityCopy.cityList}>
-            <ul className="world-city-list">
+            <ul className="world-city-list world-city-list-manage">
               {cities.map((city) => (
                 <li key={city.id}>
                   <Link to={`/manage/world/cities/${encodeURIComponent(city.id)}`}>
@@ -229,7 +296,15 @@ function WorldEditor({ world, refresh }: { world: WorldData; refresh: () => void
           </p>
         )}
       </section>
-      <RegionSettings regions={world.regions ?? []} refresh={refresh} />
+      <RegionSettings
+        regions={world.regions ?? []}
+        map={world.map}
+        refresh={() => {
+          setRegion('');
+          setMapAction(undefined);
+          refresh();
+        }}
+      />
       <WorldPlaybackSettings mark={changes.mark} />
     </WorldSaveProvider>
   );
@@ -241,38 +316,40 @@ function RegionFilter({
   change,
   hasClubs,
   changeHasClubs,
+  children,
 }: {
   regions?: readonly WorldRegion[];
   value: RegionId | '';
   change: (value: RegionId | '') => void;
   hasClubs?: boolean;
   changeHasClubs?: (value: boolean) => void;
+  children?: ReactNode;
 }) {
   return (
-    <div className="world-region-filter">
+    <FilterBar className="world-map-controls">
       <SelectField
         label={cityCopy.region}
         value={value}
         onChange={(event) => change(event.target.value as RegionId | '')}
       >
         <option value="">{cityCopy.allRegions}</option>
-        {regionIds.map((id) => (
-          <option key={id} value={id}>
-            {regions?.find((region) => region.id === id)?.name ?? cityCopy.regions[id]}
-          </option>
-        ))}
+        {(regions ?? regionIds.map((id) => ({ id, name: cityCopy.regions[id] }))).map(
+          ({ id, name }) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ),
+        )}
       </SelectField>
       {changeHasClubs && (
-        <label>
-          <input
-            type="checkbox"
-            checked={hasClubs}
-            onChange={(event) => changeHasClubs(event.target.checked)}
-          />
-          {cityCopy.hasClubs}
-        </label>
+        <SwitchField
+          checked={Boolean(hasClubs)}
+          label={cityCopy.hasClubs}
+          onChange={changeHasClubs}
+        />
       )}
-    </div>
+      {children}
+    </FilterBar>
   );
 }
 

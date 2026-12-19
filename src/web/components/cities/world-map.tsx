@@ -4,6 +4,9 @@ import { decorativeLand, land, mapHeight, mapWidth, onLand } from '#helpers/worl
 import type { WorldCity } from '#models/management';
 import { managementCopy as copy } from '#copy/en/management';
 import { cityCopy } from '#copy/en/cities';
+import { useMapViewport } from '#hooks/use-map-viewport';
+import { Minus, Plus, RotateCcw } from 'lucide-react';
+import { IconButton } from '#components/ui/icon-button';
 const markerRadius = { topLevel: 6, lowerLevel: 5, moonLevel: 4, hometownOnly: 3 } as const;
 
 export function WorldMap<
@@ -19,6 +22,9 @@ export function WorldMap<
   previewPoint,
   outlineLand,
   tooltip,
+  overlay,
+  foreground,
+  zoomable = false,
 }: {
   cities: readonly T[];
   map?: WorldMapData | null;
@@ -30,7 +36,13 @@ export function WorldMap<
   previewPoint?: { x: number; y: number };
   outlineLand?: boolean;
   tooltip?: (city: T) => ReactNode;
+  overlay?: ReactNode;
+  foreground?: ReactNode;
+  zoomable?: boolean;
 }) {
+  const viewport = useMapViewport();
+  const { zoom, x, y } = viewport.view;
+  const scale = zoomable ? zoom : 1;
   const [hoverTooltip, setHoverTooltip] = useState<{
     cityId: string;
     content: ReactNode;
@@ -81,8 +93,36 @@ export function WorldMap<
   return (
     <div className="world-map-frame">
       <svg
-        viewBox={`0 0 ${mapWidth} ${mapHeight}`}
+        viewBox={`${zoomable ? x : 0} ${zoomable ? y : 0} ${mapWidth / scale} ${mapHeight / scale}`}
         className="world-map"
+        data-zoomable={zoomable}
+        data-zoomed={scale > 1}
+        data-panning={viewport.panning}
+        tabIndex={zoomable && zoom > 1 ? 0 : undefined}
+        onPointerDown={zoomable ? viewport.down : undefined}
+        onPointerMove={
+          zoomable
+            ? (event) => {
+                viewport.move(event);
+                if (viewport.panning) setHoverTooltip(undefined);
+              }
+            : undefined
+        }
+        onPointerUp={zoomable ? viewport.up : undefined}
+        onPointerCancel={zoomable ? viewport.up : undefined}
+        onPointerLeave={
+          zoomable
+            ? (event) => {
+                if (!event.currentTarget.hasPointerCapture(event.pointerId)) viewport.up(event);
+              }
+            : undefined
+        }
+        onKeyDown={zoomable ? viewport.key : undefined}
+        onClickCapture={(event) => {
+          if (viewport.consumeClick()) {
+            event.stopPropagation();
+          }
+        }}
         data-placement={Boolean(place)}
         role={place ? 'img' : 'group'}
         aria-label={copy.geography}
@@ -121,9 +161,15 @@ export function WorldMap<
               pointerEvents="none"
             />
           ))}
+        {overlay}
         {cities.map((city) => (
           <g
             key={city.id}
+            transform={
+              scale !== 1
+                ? `translate(${city.x} ${city.y}) scale(${1 / scale}) translate(${-city.x} ${-city.y})`
+                : undefined
+            }
             className="world-map-marker"
             data-tier={city.tier}
             tabIndex={select ? 0 : undefined}
@@ -160,6 +206,7 @@ export function WorldMap<
             </text>
           </g>
         ))}
+        {foreground}
         {previewPoint && (
           <circle
             className="world-map-city"
@@ -170,6 +217,28 @@ export function WorldMap<
           />
         )}
       </svg>
+      {zoomable && (
+        <div className="world-map-tools">
+          <IconButton
+            label={cityCopy.zoomIn}
+            icon={<Plus size={18} aria-hidden="true" />}
+            disabled={zoom >= viewport.maxZoom}
+            onClick={() => viewport.zoomBy(1)}
+          />
+          <IconButton
+            label={cityCopy.zoomOut}
+            icon={<Minus size={18} aria-hidden="true" />}
+            disabled={zoom <= 1}
+            onClick={() => viewport.zoomBy(-1)}
+          />
+          <IconButton
+            label={cityCopy.resetMap}
+            icon={<RotateCcw size={18} aria-hidden="true" />}
+            disabled={zoom <= 1}
+            onClick={viewport.reset}
+          />
+        </div>
+      )}
       {children}
       {hoverTooltip && (
         <div

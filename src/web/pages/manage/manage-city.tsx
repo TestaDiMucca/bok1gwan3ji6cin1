@@ -1,3 +1,5 @@
+import { CityEventEditor } from '#components/civic/city-event-editor';
+import { CityEconomyManager } from '#components/cities/city-economy-manager';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { CityForm } from '#components/cities/city-form';
@@ -133,6 +135,8 @@ function CityEditor({
         }}
         refresh={refresh}
       />
+      {city && <CityEconomyManager cityId={city.id} />}
+      {city && <CityEventEditor cityId={city.id} />}
     </>
   );
 }

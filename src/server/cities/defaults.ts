@@ -1,13 +1,21 @@
 import { randomFor } from '#helpers/generation/selection';
 import {
   regionForCoordinates,
+  regionAtPoint,
   defaultLocaleWeights,
   populationTier,
 } from '#data/generation/city-regions';
 import { interestPool } from '#data/generation/interests';
 import { sampleWeighted } from '#helpers/generation/weighted-pool';
-export function cityDefaults(id: string, x: number, y: number, population = 100000) {
-  const region = regionForCoordinates(x, y);
+import type { WorldRegion } from '#models/world-enrichment';
+export function cityDefaults(
+  id: string,
+  x: number,
+  y: number,
+  population = 100000,
+  regions?: readonly WorldRegion[],
+) {
+  const region = regions ? regionAtPoint(x, y, regions) : regionForCoordinates(x, y);
   const random = randomFor(91241, `${id}/scene`);
   const count = 1 + Math.floor(random() * 3);
   const scene = sampleWeighted(

@@ -1,0 +1,47 @@
+.world-transit-lines {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rail-heavy {
+  color: #ba4d39;
+  stroke: currentColor;
+  stroke-width: 4;
+}
+.rail-metro {
+  color: #32817f;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-dasharray: 5 3;
+}
+.world-transit-legend {
+  position: absolute;
+  inset-block-start: var(--space-sm);
+  inset-inline-end: var(--space-sm);
+  padding: var(--space-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  pointer-events: none;
+}
+.rail-legend {
+  display: grid;
+  gap: var(--space-xs);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: var(--font-size-sm);
+}
+.rail-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.rail-legend span {
+  display: inline-block;
+  width: 1.25em;
+  border-block-start: 0.2em solid currentColor;
+}
+.rail-legend .rail-metro {
+  border-block-start-style: dashed;
+}

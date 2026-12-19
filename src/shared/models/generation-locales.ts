@@ -17,12 +17,14 @@ export const generationLocales = [
   'yue-MO',
   'es-VE',
   'es-CO',
+  'en-US-intl',
 ] as const;
 
 export type GenerationLocale = (typeof generationLocales)[number];
 
 export const generationLocaleGroups = [
   { id: 'en-US', locales: ['en-US'] },
+  { id: 'en-US-intl', locales: ['en-US-intl'] },
   { id: 'es', locales: ['es-MX', 'es-VE', 'es-CO'] },
   { id: 'pt-BR', locales: ['pt-BR'] },
   { id: 'fr', locales: ['fr'] },

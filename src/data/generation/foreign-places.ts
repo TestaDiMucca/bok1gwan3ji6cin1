@@ -1,6 +1,7 @@
 import type { GenerationLocale } from '#models/generation-locales';
 export const foreignPlaces: Record<GenerationLocale, readonly string[]> = {
   'en-US': ['Willow Falls', 'Cedar Lake', 'Northbridge', 'Redwater'],
+  'en-US-intl': ['Willow Falls', 'Cedar Lake', 'Northbridge', 'Redwater'],
   'es-MX': ['Valle Azul', 'Puerto Claro', 'Santa Lucía', 'Río Verde'],
   'pt-BR': ['Vila Serena', 'Porto Verde', 'Lago Claro', 'Boa Vista'],
   fr: ['Belle-Rive', 'Montclair', 'Val-des-Pins', 'Saint-Aubin'],

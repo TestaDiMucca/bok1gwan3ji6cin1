@@ -24,7 +24,7 @@ export function groupLocaleWeights(weights: LocaleWeights['weights']) {
   return generationLocaleGroups.map(({ id, locales }) => ({
     id,
     locales,
-    weight: locales.reduce((sum, locale) => sum + weights[locale], 0),
+    weight: locales.reduce((sum, locale) => sum + (weights[locale] ?? 0), 0),
   }));
 }
 

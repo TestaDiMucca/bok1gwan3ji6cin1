@@ -2,11 +2,7 @@ import { useState } from 'react';
 import { SelectField } from '#components/ui/controls';
 import { InterestSelect } from './interest-select.tsx';
 import { cityCopy as copy } from '#copy/en/cities';
-import {
-  regionForCoordinates,
-  defaultLocaleWeights,
-  populationTier,
-} from '#data/generation/city-regions';
+import { regionAtPoint, defaultLocaleWeights, populationTier } from '#data/generation/city-regions';
 import {
   cityTiers,
   type WorldCity,
@@ -19,12 +15,16 @@ import { DemographicSliders } from './demographics/demographic-sliders.tsx';
 import { FieldTooltip, TooltipScope } from '#components/ui/menu-controls';
 import { Star } from 'lucide-react';
 
-function cityFieldDefaults(city?: WorldCity, point?: { x: number; y: number }) {
+function cityFieldDefaults(
+  regions: readonly WorldRegion[],
+  city?: WorldCity,
+  point?: { x: number; y: number },
+) {
   const coordinates = point ?? city;
   return {
     region: coordinates
-      ? regionForCoordinates(coordinates.x, coordinates.y)
-      : ('northWest' as const),
+      ? regionAtPoint(coordinates.x, coordinates.y, regions)
+      : (regions[0]?.id ?? 'northWest'),
     initialPopulation: city?.population ?? 100000,
   };
 }
@@ -44,7 +44,7 @@ export function CityFields({
 }) {
   const catalog = useManagementRead<InterestOption[]>('/api/interests');
   const names = new Map(catalog.data?.map(({ id, name }) => [id, name]));
-  const { region, initialPopulation } = cityFieldDefaults(city, point);
+  const { region, initialPopulation } = cityFieldDefaults(regions, city, point);
   const [population, setPopulation] = useState(initialPopulation);
   const [inherited, setInherited] = useState(city?.localeInherited ?? true);
   const regional = regions.find((item) => item.id === region)!;
@@ -60,7 +60,9 @@ export function CityFields({
   return (
     <>
       <label>
-        {copy.population}
+        <TooltipScope>
+          <FieldTooltip label={copy.population} text={copy.populationHelp} />
+        </TooltipScope>
         <input
           name="population"
           type="number"

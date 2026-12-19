@@ -459,25 +459,156 @@ test('world region names and demographics can be edited', async ({ page }) => {
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await page.getByLabel('New password').fill('region editor test password');
     await page.getByRole('button', { name: 'Save changes', exact: true }).click();
-    await page.getByRole('button', { name: 'Edit North-west' }).click();
-    const dialog = page.getByRole('dialog', { name: 'North-west' });
+    await page.getByRole('button', { name: 'Edit regions' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Regions' });
+    await expect(dialog.getByRole('group', { name: 'Region map' })).toBeVisible();
+    const point = await dialog.locator('svg.world-map').evaluate((svg: SVGSVGElement) => {
+      const point = new DOMPoint(250, 260).matrixTransform(svg.getScreenCTM()!);
+      return { x: point.x, y: point.y };
+    });
+    await page.mouse.click(point.x, point.y);
+    await expect(dialog.getByRole('heading', { name: 'South-west' })).toBeVisible();
+    await dialog.getByLabel('Select region').selectOption('southWest');
+    await expect(dialog.getByRole('heading', { name: 'South-west' })).toBeVisible();
+    await dialog.getByLabel('Select region').selectOption('northWest');
+    await expect(dialog.getByRole('heading', { name: 'North-west' })).toBeVisible();
     await dialog.getByLabel('Region name').fill('Northern Coast');
     await dialog.getByLabel('Finnish', { exact: true }).fill('0.9');
+    await expect(dialog.getByLabel('Finnish', { exact: true })).toHaveValue('0.9');
+    const response = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/regions/northWest') && response.request().method() === 'PUT',
+    );
     await dialog.getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.getByRole('button', { name: 'Edit Northern Coast' })).toBeVisible();
+    const savedResponse = await response;
+    expect(await savedResponse.json()).toMatchObject({ localeWeights: { weights: { fi: 0.9 } } });
+    await expect(dialog.getByRole('heading', { name: 'Northern Coast' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close editor' }).click();
     await page.reload();
-    await page.getByRole('button', { name: 'Edit Northern Coast' }).click();
-    const saved = page.getByRole('dialog', { name: 'Northern Coast' });
+    await page.getByRole('button', { name: 'Edit regions' }).click();
+    const saved = page.getByRole('dialog', { name: 'Regions' });
     await expect(saved.getByLabel('Finnish', { exact: true })).toHaveValue('0.9');
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       390,
     );
-    await page.goto(`${world.url}/worlds/default/manage/world/cities/${world.landscapes[0].id}`);
-    const star = page.getByLabel('Mixed-locale city', { exact: true });
-    await expect(star).toBeVisible();
-    await star.hover();
-    await expect(page.getByRole('tooltip')).toContainText('largest cities');
+    await saved.getByRole('button', { name: 'Close editor' }).click();
+  } finally {
+    await world.close();
+  }
+});
+
+test('reprocessing regions confirms before replacing settings and shows map regions', async ({
+  page,
+}) => {
+  const world = await fixture();
+  try {
+    await page.goto(`${world.url}/worlds/default/manage/world`);
+    await page.getByLabel('Username').fill('admin');
+    await page.getByLabel('Password', { exact: true }).fill('beisbol');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByLabel('New password').fill('region reset test password');
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    const reset = page.getByRole('button', { name: 'Reprocess regions' });
+    page.once('dialog', (dialog) => void dialog.dismiss());
+    await reset.click();
+    await expect(
+      page.locator('.management-list').getByText('North-west', { exact: true }),
+    ).toBeVisible();
+    page.once('dialog', (dialog) => void dialog.accept());
+    await reset.click();
+    await expect(
+      page.locator('.management-list').getByText('Region 1', { exact: true }),
+    ).toBeVisible();
+    await page.getByRole('switch', { name: 'Show regions' }).click();
+    await expect(page.locator('.world-map polygon').first()).toBeAttached();
+    await page.getByRole('button', { name: 'Edit regions' }).click();
+    const editor = page.getByRole('dialog', { name: 'Regions' });
+    await editor.getByLabel('Region name').fill('Edited region');
+    page.once('dialog', (dialog) => void dialog.dismiss());
+    await editor.getByLabel('Select region').selectOption('region-2');
+    await expect(editor.getByLabel('Region name')).toHaveValue('Edited region');
+    page.once('dialog', (dialog) => void dialog.accept());
+    await editor.getByLabel('Select region').selectOption('region-2');
+    await expect(editor.getByRole('heading', { name: 'Region 2' })).toBeVisible();
+    await editor.getByRole('button', { name: 'Close editor' }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+    await page.reload();
+    await expect(
+      page.locator('.management-list').getByText('Region 1', { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await world.close();
+  }
+});
+
+test('region preview labels hover and combines regions', async ({ page }) => {
+  const world = await fixture();
+  try {
+    await page.goto(`${world.url}/worlds/default/manage/world`);
+    await page.getByLabel('Username').fill('admin');
+    await page.getByLabel('Password', { exact: true }).fill('beisbol');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByLabel('New password').fill('region merge test password');
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit regions' }).click();
+    const editor = page.getByRole('dialog', { name: 'Regions' });
+    const point = await editor.locator('svg.world-map').evaluate((svg: SVGSVGElement) => {
+      const point = new DOMPoint(250, 260).matrixTransform(svg.getScreenCTM()!);
+      return { x: point.x, y: point.y };
+    });
+    await page.mouse.move(point.x, point.y);
+    await expect(editor.locator('svg text').getByText('South-west')).toBeVisible();
+    await page.mouse.click(point.x, point.y);
+    await expect(editor.getByRole('heading', { name: 'South-west' })).toBeVisible();
+    await editor.getByLabel('Combine selected region into').selectOption('northWest');
+    page.once('dialog', (dialog) => void dialog.accept());
+    await editor.getByRole('button', { name: 'Combine regions' }).click();
+    await expect(editor.getByRole('heading', { name: 'North-west' })).toBeVisible();
+    await editor.getByRole('button', { name: 'Close editor' }).click();
+    await expect(
+      page.locator('.management-list').getByText('South-west', { exact: true }),
+    ).toHaveCount(0);
+  } finally {
+    await world.close();
+  }
+});
+
+test('spectator map zooms and pans while city list shows business counts', async ({ page }) => {
+  const world = await fixture();
+  try {
+    await page.goto(`${world.url}/worlds/default/world`);
+    const map = page.locator('svg.world-map');
+    await expect(map).toBeVisible();
+    const tools = page.locator('.world-map-tools');
+    await expect(tools.getByRole('button')).toHaveCount(3);
+    const mapBounds = await map.boundingBox();
+    const toolsBounds = await tools.boundingBox();
+    if (!mapBounds || !toolsBounds) throw new Error('Map controls are not visible');
+    expect(toolsBounds.x).toBeGreaterThan(mapBounds.x + mapBounds.width / 2);
+    expect(toolsBounds.y).toBeGreaterThan(mapBounds.y);
+    expect(toolsBounds.y + toolsBounds.height).toBeLessThan(mapBounds.y + mapBounds.height);
+    const label = map.locator('.world-map-label').first();
+    await expect(label).toBeAttached();
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await expect(page.getByRole('button', { name: 'Zoom in' })).toBeDisabled();
+    await expect(map).toHaveAttribute('viewBox', '160 80 640 320');
+    const bounds = await map.boundingBox();
+    if (!bounds) throw new Error('Map is not visible');
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width / 2 + 40, bounds.y + bounds.height / 2 + 20);
+    await page.mouse.up();
+    await expect(map).not.toHaveAttribute('viewBox', '160 80 640 320');
+    await page.getByRole('button', { name: 'Reset map view' }).click();
+    await expect(map).toHaveAttribute('viewBox', '0 0 960 480');
+    await page.getByRole('button', { name: 'Cities', exact: true }).click();
+    const row = page.locator('.world-city-list li').filter({ hasText: world.city.name });
+    await expect(row).toContainText(/\d+ businesses/);
   } finally {
     await world.close();
   }

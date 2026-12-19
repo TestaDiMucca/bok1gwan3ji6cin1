@@ -1,3 +1,13 @@
+import { readCityAttendance } from '#server/civic-economy/attendance';
+import { regionalAudience } from '#server/civic-economy/audience';
+import { readCityEvents } from '#server/civic-economy/events';
+import { civicDay } from '#server/civic/calendar';
+import { readCivicFigures, readCivicMap } from '#server/civic/repository';
+import { civicInfluenceLevel } from '#server/civic/influence';
+import { readCityConnections, readRailMap } from '#server/rail/repository';
+import type { CivicFigure, PublicCivicFigure } from '#models/world/civic';
+import { readPublicBusinesses } from '#server/city-economy/businesses';
+import { hostTimeZone } from '#server/worlds/host-time-zone';
 import type { FastifyInstance } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import { readCity } from '#server/cities/repository';
@@ -5,11 +15,27 @@ import { readInterests } from '#server/players/interests';
 import { readParks } from '#server/cities/parks/repository';
 import { readCityPlayers } from '#server/players/directory';
 import type { PlayerClub } from '#models/player-directory';
-export function registerCities(app: FastifyInstance, db: DatabaseSync) {
+export function registerCities(
+  app: FastifyInstance,
+  db: DatabaseSync,
+  ensureRail?: () => Promise<void>,
+) {
+  app.get<{ Params: { id: string } }>('/api/cities/:id/economy', (request, reply) => {
+    const city = readCity(db, request.params.id);
+    if (!city) return reply.code(404).send({ error: 'city-not-found' });
+    const businesses = readPublicBusinesses(db, city.id);
+    if (!businesses.length) return reply.code(404).send({ error: 'no-active-businesses' });
+    return { city, businesses, timeZone: hostTimeZone() };
+  });
+  app.get('/api/world/rail', async () => {
+    await ensureRail?.();
+    return readRailMap(db);
+  });
+  app.get('/api/world/civic', () => readCivicMap(db));
   app.get('/api/interests', () => readInterests(db));
   app.get<{ Params: { id: string }; Querystring: { page?: string } }>(
     '/api/cities/:id',
-    (request, reply) => {
+    async (request, reply) => {
       const city = readCity(db, request.params.id);
       if (!city) return reply.code(404).send({ error: 'city-not-found' });
       const page = Number(request.query.page ?? 1);
@@ -44,8 +70,26 @@ export function registerCities(app: FastifyInstance, db: DatabaseSync) {
           .prepare('SELECT count(*) AS total FROM players WHERE public_known=1 AND hometown_id=?')
           .get(city.id)?.total ?? 0,
       );
+      const audience = regionalAudience(db);
+      await ensureRail?.();
       return {
         city,
+        connections: readCityConnections(db, city.id),
+        civicEconomy: {
+          audience: Object.fromEntries(teams.map(({ id }) => [id, audience[id] ?? 0])),
+          events: readCityEvents(db, city.id, civicDay(Date.now())),
+          attendance: readCityAttendance(db, city.id),
+        },
+        timeZone: hostTimeZone(),
+        businessCount: Number(
+          db
+            .prepare(
+              "SELECT count(*) AS count FROM city_businesses WHERE city_id=? AND status='active'",
+            )
+            .get(city.id)?.count ?? 0,
+        ),
+        businesses: readPublicBusinesses(db, city.id, 5),
+        civicFigures: readCivicFigures(db, city.id).map(publicCivicFigure),
         teams,
         parks: readParks(db, city.id, false),
         players: players.slice(0, 48),
@@ -55,4 +99,28 @@ export function registerCities(app: FastifyInstance, db: DatabaseSync) {
       };
     },
   );
+}
+
+function publicCivicFigure({
+  id,
+  name,
+  gender,
+  hometown,
+  arrival,
+  interests,
+  portrait,
+  influence,
+  favorites,
+}: CivicFigure): PublicCivicFigure {
+  return {
+    id,
+    name,
+    gender,
+    hometown,
+    arrival,
+    interests,
+    portrait,
+    favorites,
+    influenceLevel: civicInfluenceLevel(influence),
+  };
 }
