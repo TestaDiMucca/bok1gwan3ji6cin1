@@ -23,3 +23,7 @@ npm run dev
 ```
 
 Open the [league directory](http://127.0.0.1:5173/leagues) to view them. League setup is not required for exhibitions.
+
+## Tests
+
+Run `npm test` for unit tests. Run `npm run test:integration` for tests that use full games, storage or application workflows. Run `npm run test:all` for both groups. The full `npm run check` includes both groups.

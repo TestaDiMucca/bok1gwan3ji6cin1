@@ -53,6 +53,10 @@ Accounts and sessions belong to the installation. Admin access applies to all re
 
 Each world has its own database, runtime, artwork cleanup, maintenance lock, exhibition sessions, and write worker. The default world keeps its existing `world.sqlite` path. Other registered worlds use `worlds/<opaque-id>/world.sqlite`. Scoped pages and API requests keep the world ID in the URL, so two browser tabs can view different worlds without changing a global selection.
 
+World and artwork reads use a reusable read worker for persistent worlds. Management previews use the same worker. Admin maintenance and SVG map validation run in task workers. The write queue retains its single SQLite writer. Region edits, city demographics and rail refreshes run through that queue.
+
+Prepared reads that take at least four seconds write their duration, query fingerprint and caller to `long-queries.log` in the world directory. The file is ignored by Git. Change `longQueryThresholdMs` in the storage module to adjust the threshold. The log excludes bound values.
+
 See the [database model](database-model.md) for the main storage relationships and ownership boundaries.
 
 On first startup, the app registers an existing `world.sqlite` as the default world and creates `installation.sqlite` beside it. The installation catalog stores shared accounts, sessions, and editor grants. League data, players, managers, artwork, and game checkpoints stay in each world's database.
