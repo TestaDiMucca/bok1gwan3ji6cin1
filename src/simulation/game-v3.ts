@@ -1,5 +1,9 @@
 import { loosePitchFailure } from '#simulation/decisions/runners/incidents/loose-pitch';
 import {
+  uncaughtThirdRace,
+  uncaughtThirdRecovery,
+} from '#simulation/decisions/runners/incidents/uncaught-third-race';
+import {
   resolveLooseRaces,
   loosePitchCharge,
 } from '#simulation/decisions/runners/incidents/loose-races';
@@ -23,6 +27,7 @@ import {
 import { homeParkModifierEffects } from '#simulation/differentiation/park-effects';
 import { quirkStrength } from '#simulation/differentiation/quirks';
 import { hotheadEjection } from '#simulation/differentiation/hothead';
+import { volatileEjection } from '#simulation/differentiation/volatile';
 import {
   managerHotheadEjection,
   mediatorPreventsPlayerEjection,
@@ -1033,7 +1038,7 @@ function previewBalkWalkLoose(
   const movement = looseRaces(
     { bases: play.bases, outs: state.outs },
     tuning,
-    pitch.draw,
+    pitch,
     intent ? [intent.from] : [],
   );
   const scored = movement.actions.flatMap((action) =>
@@ -1082,10 +1087,7 @@ function previewBalkThirdStrike(
       .mayAttemptFirst
   )
     return undefined;
-  const advances = looseAdvances(state.bases, tuning, pitch.draw);
-  const safe =
-    (!state.bases[0] || advances.includes(1)) &&
-    pitch.draw('uncaught-third-race')() < (tuning.uncaughtThirdSafe ?? 0.45);
+  const { advances, safe } = decideUncaughtThird(pitch, state.bases, true, failure, tuning);
   const result = resolveUncaughtThirdStrike(
     { bases: state.bases, outs: state.outs as 0 | 1 | 2 },
     pitch.batter.id,
@@ -1134,7 +1136,7 @@ function settleWalkLoosePitch(
         pitch.defense,
         scorecard,
         incidents,
-        looseRaces(settled.state, tuning, pitch.draw, intent ? [intent.from] : []),
+        looseRaces(settled.state, tuning, pitch, intent ? [intent.from] : []),
         runnerPlays,
         intent,
       );
@@ -1164,6 +1166,7 @@ function walkStealIntent(
     pitch.defense,
     pitch.contactTuning.v3,
     pitch.draw('steal-intent'),
+    pitch.quirksEnabled,
   );
   return intent && after[intent.from - 1] === intent.runnerId ? intent : undefined;
 }
@@ -1324,8 +1327,8 @@ function requireEjectionSubstitutions(
   tuning: ReturnType<typeof requiredV3Tuning>['v3'],
   clubs: ReturnType<typeof createActiveClubs> | undefined,
 ) {
-  if (tuning.hothead && fixture.differentiation?.quirks && !clubs)
-    throw new Error('Hothead ejections require active roster substitutions.');
+  if ((tuning.hothead || tuning.newQuirks) && fixture.differentiation?.quirks && !clubs)
+    throw new Error('Player ejections require active roster substitutions.');
 }
 
 function recordForfeitChanges(
@@ -1364,14 +1367,25 @@ function recordEjection(
   ejections: GameEjectionEvent[],
   managerEjections: GameManagerEjectionEvent[],
 ): GamePitchEvent {
-  const ejection = hotheadEjection({
-    event,
-    batter: pitch.batter,
-    pitcher: pitch.defense.startingPitcher,
-    quirksEnabled: Boolean(fixture.differentiation?.quirks),
-    seed: fixture.seed,
-    tuning: tuning.hothead,
-  });
+  const ejection =
+    volatileEjection({
+      event,
+      batter: pitch.batter,
+      pitcher: pitch.defense.startingPitcher,
+      enabled: Boolean(fixture.differentiation?.quirks),
+      seed: fixture.seed,
+      tuning: tuning.newQuirks,
+      offense: pitch.offense,
+      defense: pitch.defense,
+    }) ??
+    hotheadEjection({
+      event,
+      batter: pitch.batter,
+      pitcher: pitch.defense.startingPitcher,
+      quirksEnabled: Boolean(fixture.differentiation?.quirks),
+      seed: fixture.seed,
+      tuning: tuning.hothead,
+    });
   if (!ejection) return event;
   const manager = fixture[ejection.side];
   const managerInput = {
@@ -1638,7 +1652,7 @@ function settleBeforeContact(input: PitchResolution, foulCatch: ReturnType<typeo
   if ('count' in next && !foulCatch) {
     const intent =
       !bunt && isTaken(event.pitch)
-        ? chooseSteal(state, offense, defense, tuning, draw('steal-intent'))
+        ? chooseSteal(state, offense, defense, tuning, draw('steal-intent'), pitch.quirksEnabled)
         : undefined;
     const loose =
       incidentEnabled &&
@@ -1781,7 +1795,7 @@ function settleLooseDuringCount(
   const movement = looseRaces(
     state,
     input.tuning.incidents!,
-    pitch.draw,
+    pitch,
     intents.map(({ from }) => from),
   );
   const detail: IncidentDetail = {
@@ -1910,11 +1924,16 @@ function settleUncaughtThird(
     bases: state.bases,
     outs: state.outs as 0 | 1 | 2,
   }).mayAttemptFirst;
-  const advances = looseAdvances(state.bases, tuning, pitch.draw);
-  const safe =
-    eligible &&
-    (!state.bases[0] || advances.includes(1)) &&
-    pitch.draw('uncaught-third-race')() < (tuning.uncaughtThirdSafe ?? 0.45);
+  const { advances, safe, timing } = decideUncaughtThird(
+    pitch,
+    state.bases,
+    eligible,
+    failure,
+    tuning,
+  );
+  const timed = Boolean(
+    pitch.contactTuning.v3.uncaughtThirdRace && pitch.contactTuning.v3.catcherRace,
+  );
   const raw = resolveUncaughtThirdStrike(
     { bases: state.bases, outs: state.outs as 0 | 1 | 2 },
     event.batterId,
@@ -1930,14 +1949,27 @@ function settleUncaughtThird(
   };
   const moved = applyPlay(state, resolved, active);
   const defense: import('#models/game-result').DefensiveTouch[] = safe
-    ? []
+    ? timing
+      ? [
+          { fielder: 'C', at: { kind: 'position' } },
+          { fielder: '1B', at: { kind: 'base', base: 1 } },
+        ]
+      : []
     : eligible
       ? [
           { fielder: 'C', at: { kind: 'position' } },
           { fielder: '1B', at: { kind: 'base', base: 1 }, retires: event.batterId },
         ]
       : [{ fielder: 'C', at: { kind: 'position' }, retires: event.batterId }];
-  const charge = safe ? failure : undefined;
+  const charge = safe
+    ? failure
+    : timed && !eligible
+      ? loosePitchCharge(
+          failure,
+          raw.actions.filter(({ from }) => from !== 0),
+          false,
+        )
+      : undefined;
   const play: PlateAppearanceEvent = {
     ...appearance(event, pitches, state, moved.credited, undefined),
     defense,
@@ -1951,13 +1983,22 @@ function settleUncaughtThird(
       outsBefore: state.outs,
       basesAfter: moved.credited.bases,
       reconstruct: (bases, outs) => {
-        if (failure === 'passedBall' && safe)
+        if (failure === 'passedBall' && (safe || (timed && !eligible)))
           return resolvePlay('strikeout', { batterId: event.batterId, bases });
-        const cleanAdvances = looseAdvances(bases, tuning, pitch.draw);
+        const cleanEligible = uncaughtThirdStrikeEligibility({
+          bases,
+          outs: Math.min(outs, 2) as 0 | 1 | 2,
+        }).mayAttemptFirst;
+        const cleanAdvances = looseAdvances(
+          bases,
+          tuning,
+          pitch.draw,
+          timing && safe && cleanEligible ? forcedThirdAdvances(bases) : [],
+        );
         const clean = resolveUncaughtThirdStrike(
           { bases, outs: Math.min(outs, 2) as 0 | 1 | 2 },
           event.batterId,
-          safe && (!bases[0] || cleanAdvances.includes(1)),
+          safe && cleanEligible && (!bases[0] || cleanAdvances.includes(1)),
           cleanAdvances,
         );
         return {
@@ -1980,6 +2021,8 @@ function settleUncaughtThird(
     catcherId: fielderAt(pitch.defense, 'C')?.id,
     batterId: event.batterId,
     batterReached: safe,
+    ...(timing && { uncaughtThirdTiming: timing }),
+    ...(timed && { uncaughtThirdFailure: failure }),
     ...(charge && { charge }),
     actions: safe
       ? [...raw.actions, { type: 'advance', runnerId: event.batterId, from: 0, to: 1 }]
@@ -2048,17 +2091,21 @@ function applyLooseMovement(
 function looseRaces(
   state: Pick<GameState, 'bases' | 'outs'>,
   tuning: NonNullable<V3Tuning['incidents']>,
-  draw: (stage: string) => () => number,
+  pitch: Pick<ReturnType<typeof playPitch>, 'draw' | 'defense' | 'quirksEnabled' | 'contactTuning'>,
   forced: readonly (1 | 2 | 3)[] = [],
 ) {
+  const windup = pitch.quirksEnabled
+    ? quirkStrength(pitch.defense.startingPitcher, 'longWindup') *
+      (pitch.contactTuning.v3.newQuirks?.windupSafe ?? 0)
+    : 0;
   return resolveLooseRaces(
     state,
     {
       attempt: tuning.looseAdvance ?? 1,
       extraBase: tuning.looseExtraBase ?? 0,
-      thrownOut: tuning.looseThrownOut ?? 0,
+      thrownOut: (tuning.looseThrownOut ?? 0) * (1 - windup),
     },
-    (base, decision) => draw(`loose-race/${base}/${decision}`)(),
+    (base, decision) => pitch.draw(`loose-race/${base}/${decision}`)(),
     forced,
   );
 }
@@ -2067,14 +2114,71 @@ function looseAdvances(
   bases: GameState['bases'],
   tuning: NonNullable<V3Tuning['incidents']>,
   draw: (stage: string) => () => number,
+  forced: readonly (1 | 2 | 3)[] = [],
 ) {
   return resolveLooseRaces(
     { bases, outs: 0 },
     { attempt: tuning.looseAdvance ?? 1, extraBase: 0, thrownOut: 0 },
     (base, decision) => draw(`loose-race/${base}/${decision}`)(),
+    forced,
   ).actions.flatMap((action) =>
     action.type === 'advance' && action.from > 0 ? [action.from] : [],
   ) as (1 | 2 | 3)[];
+}
+
+function forcedThirdAdvances(bases: GameState['bases']): (1 | 2 | 3)[] {
+  const forced: (1 | 2 | 3)[] = [];
+  if (bases[0]) {
+    forced.push(1);
+    if (bases[1]) {
+      forced.push(2);
+      if (bases[2]) forced.push(3);
+    }
+  }
+  return forced;
+}
+
+function decideUncaughtThird(
+  pitch: ReturnType<typeof playPitch>,
+  bases: GameState['bases'],
+  eligible: boolean,
+  failure: 'wildPitch' | 'passedBall',
+  tuning: NonNullable<V3Tuning['incidents']>,
+) {
+  const { uncaughtThirdRace: race, catcherRace: throwRace } = pitch.contactTuning.v3;
+  if (race && throwRace) {
+    const catcher = fielderAt(pitch.defense, 'C');
+    const result = eligible
+      ? uncaughtThirdRace(
+          failure,
+          catcher,
+          fielderAt(pitch.defense, '1B'),
+          pitch.batter,
+          race,
+          throwRace,
+          pitch.draw('uncaught-third-timing'),
+        )
+      : undefined;
+    const safe = result?.safe ?? false;
+    return {
+      safe,
+      timing: result?.timing ?? {
+        recoveryMs: uncaughtThirdRecovery(
+          failure,
+          catcher,
+          race,
+          pitch.draw('uncaught-third-timing'),
+        ),
+      },
+      advances: looseAdvances(bases, tuning, pitch.draw, safe ? forcedThirdAdvances(bases) : []),
+    };
+  }
+  const advances = looseAdvances(bases, tuning, pitch.draw);
+  const safe =
+    eligible &&
+    (!bases[0] || advances.includes(1)) &&
+    pitch.draw('uncaught-third-race')() < (tuning.uncaughtThirdSafe ?? 0.45);
+  return { advances, safe, timing: undefined };
 }
 
 function pitchContactDecision(
@@ -2361,8 +2465,13 @@ function playPitch(
     draw,
     contactTuning,
     errorQuirks: quirks.enabled,
+    quirksEnabled: expandedQuirksEnabled(fixture),
     normalizedMiss,
   };
+}
+
+function expandedQuirksEnabled(fixture: ExhibitionFixture) {
+  return Boolean(fixture.differentiation?.quirks && fixture.differentiationPolicy?.newQuirks);
 }
 
 function pitchQuirkEffects(
@@ -2383,7 +2492,15 @@ function pitchQuirkEffects(
     quirkStrength(batter, 'helplessFlailing');
   return {
     enabled,
-    effects: { ...matchup, power: matchup.power - finesse },
+    effects: {
+      ...matchup,
+      contactAdjustment:
+        matchup.contactAdjustment -
+        (enabled && tuning.newQuirks && batter.position !== 'P'
+          ? quirkStrength(batter, 'goBig') * tuning.newQuirks.goBigContact * 0.4
+          : 0),
+      power: matchup.power - finesse,
+    },
     velocity: (speed: number) => (flame ? Math.min(ext!.velocityCap, speed) : speed),
     battingEffects: flailing
       ? { ...gameEffects, finalContactScale: (gameEffects?.finalContactScale ?? 1) * 0.5 }

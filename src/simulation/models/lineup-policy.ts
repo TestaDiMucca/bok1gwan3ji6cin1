@@ -36,6 +36,8 @@ export interface LineupPolicy {
   readonly minimumSeasonPA: number;
   readonly maximumSeasonWeight: number;
   readonly experimentalPositionChance?: number;
+  /** Sets the chance of moving the weakest non-DH hitter to ninth. */
+  readonly weakestNonDhNinthChance?: number;
   readonly regulars?: {
     readonly performanceThreshold: number;
     readonly preferredStarterEdge: number;

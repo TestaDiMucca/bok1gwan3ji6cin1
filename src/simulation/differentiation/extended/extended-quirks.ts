@@ -2,6 +2,27 @@ import { randomFor } from '#helpers/generation/selection';
 import type { ExhibitionTeam, LineupPlayer, Player } from '#models/exhibition';
 import type { PitchRepertoire } from '#models/player-profile';
 import { quirkStrength } from '#simulation/differentiation/quirks';
+import type { NewQuirkTuning } from '#data/differentiation/new-quirk-tuning';
+
+export function fieldingQuirks<T extends Player>(player: T, tuning?: NewQuirkTuning): T {
+  if (!tuning) return player;
+  const lazy = quirkStrength(player, 'lazyGlove');
+  const star =
+    quirkStrength(player, 'starGlove') *
+    Math.max(0, Math.min(1, ((player.traits?.reads ?? 0) + 1) / 2));
+  if (!lazy && !star) return player;
+  const shift = (value: number | undefined, delta: number) =>
+    Math.max(-1, Math.min(1, (value ?? 0) + delta));
+  return {
+    ...player,
+    traits: {
+      ...player.traits,
+      speed: shift(player.traits?.speed, -tuning.lazySpeed * lazy),
+      reads: shift(player.traits?.reads, tuning.starRange * star),
+    },
+    fieldingErrorScale: (1 + tuning.lazyError * lazy) * (1 - tuning.starError * star),
+  };
+}
 
 export interface ExtendedQuirkTuning {
   readonly momentum?: import('#simulation/differentiation/momentum').MomentumTuning;
@@ -43,14 +64,16 @@ export function extendedBatter(
   againstStarter: boolean,
   postseason: boolean,
   tuning: ExtendedQuirkTuning,
+  newQuirks?: NewQuirkTuning,
 ): LineupPlayer {
   const hermit =
     quirkStrength(player, 'videoRoomHermit') * tuning.hermitMatchup * (againstStarter ? 1 : -1);
   const hero = quirkStrength(player, 'postseasonHero') * tuning.heroBoost * (postseason ? 3 : 1);
-  const shift = (value: number | undefined) =>
-    Math.max(-1, Math.min(1, (value ?? 0) + hermit + hero));
+  const goBig = newQuirks && player.position !== 'P' ? quirkStrength(player, 'goBig') : 0;
+  const shift = (value: number | undefined, delta = 0) =>
+    Math.max(-1, Math.min(1, (value ?? 0) + hermit + hero + delta));
   const heroShift = (value: number | undefined) => Math.max(-1, Math.min(1, (value ?? 0) + hero));
-  if (!hermit && !hero) return player;
+  if (!hermit && !hero && !goBig) return player;
   return {
     ...player,
     traits: {
@@ -65,8 +88,8 @@ export function extendedBatter(
     },
     battingProfile: {
       ...player.battingProfile,
-      contact: shift(player.battingProfile?.contact),
-      power: shift(player.battingProfile?.power),
+      contact: shift(player.battingProfile?.contact, -goBig * (newQuirks?.goBigContact ?? 0)),
+      power: shift(player.battingProfile?.power, goBig * (newQuirks?.goBigPower ?? 0)),
     },
   };
 }

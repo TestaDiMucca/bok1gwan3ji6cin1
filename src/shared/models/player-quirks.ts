@@ -75,12 +75,52 @@ export const playerQuirkCatalog: readonly QuirkDefinition[] = [
   entry('journeyman', ['generation', 'postgame'], undefined, 'naturalTalent'),
   // Raises generated ratings and can grant a cold streak to players on losing teams.
   entry('bornNatural', ['generation', 'postgame'], undefined, 'naturalTalent'),
-  // Reserved for future contract and retention decisions.
-  entry('loyal', []),
+  // Favors offers from the player's previous club during offseason negotiations.
+  entry('loyal', ['offseason']),
   // Can change a player's fielding position in Moon and Earth leagues or trigger a Sun-tier streak.
   entry('experimental', ['lineup', 'postgame']),
   // Improves speed and contact at the cost of power.
   entry('bullet', ['generation', 'stealing', 'fielding']),
+  entry('lazyGlove', ['fielding']),
+  entry('starGlove', ['fielding']),
+  entry('overconfident', ['form']),
+  entry('social', ['postgame']),
+  entry('resilient', ['postgame']),
+  entry('goBig', ['batting'], 'batter'),
+  entry('toxic', ['cohesion', 'offseason']),
+  entry('diligence', ['readiness']),
+  entry('distracted', ['civic']),
+  entry('flaunter', ['civic']),
+  entry('overexertion', ['form', 'workload']),
+  entry('prankster', ['postgame', 'offseason']),
+  entry('inconsistent', ['form']),
+  entry('lustful', ['civic']),
+  entry('volatile', ['ejection']),
+  entry('jitters', ['risp', 'command'], 'pitcher', 'rispCommand'),
+  entry('longWindup', ['stealing'], 'pitcher'),
+  entry('shutdown', ['risp', 'command'], 'pitcher', 'rispCommand'),
+  entry('downer', ['postgame']),
   // Has no gameplay effect.
   { key: 'loveForTheGame', strength: [0, 0], hooks: [] },
 ];
+
+const conflictingPairs: readonly (readonly [PlayerQuirkKey, PlayerQuirkKey])[] = [
+  ['lazyGlove', 'bullet'],
+  ['lazyGlove', 'superUtility'],
+  ['lazyGlove', 'starGlove'],
+  ['inconsistent', 'streaky'],
+];
+
+export function playerQuirksConflict(left: PlayerQuirkKey, right: PlayerQuirkKey): boolean {
+  if (left === right) return true;
+  const a =
+    playerQuirkCatalog.find(({ key }) => key === left)?.conflict ??
+    playerQuirkCatalog.find(({ key }) => key === left)?.key;
+  const b =
+    playerQuirkCatalog.find(({ key }) => key === right)?.conflict ??
+    playerQuirkCatalog.find(({ key }) => key === right)?.key;
+  return (
+    a === b ||
+    conflictingPairs.some(([x, y]) => (x === left && y === right) || (x === right && y === left))
+  );
+}

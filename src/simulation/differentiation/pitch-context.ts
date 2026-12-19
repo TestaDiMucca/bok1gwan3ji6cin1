@@ -11,6 +11,7 @@ import {
   heroPitcher,
   heroFielding,
   superUtilityFielder,
+  fieldingQuirks,
   type ExtendedQuirkTuning,
 } from '#simulation/differentiation/extended/extended-quirks';
 import type { ExhibitionFixture, ExhibitionTeam, Player } from '#models/exhibition';
@@ -103,7 +104,8 @@ export function pitchContext(
         )
       : basePitcher;
   const momentum = momentumPolicy(fixture, extended);
-  const pitcher = momentumPitcher(adjustedPitcher, momentum);
+  const newQuirks = switches?.quirks ? policy?.newQuirks : undefined;
+  const pitcher = momentumPitcher(fieldingQuirks(adjustedPitcher, newQuirks), momentum);
   const lineup = battingOrder(offense).filter((player) => player !== null);
   const activeLineup = enabled
     ? lineup.map((player) =>
@@ -131,7 +133,9 @@ export function pitchContext(
       {
         ...defense,
         lineup: utilityDefense(
-          heroLineup(fieldersForContext(defense, enabled, switches?.quirks), fixture, extended),
+          heroLineup(fieldersForContext(defense, enabled, switches?.quirks), fixture, extended).map(
+            (player) => fieldingQuirks(player, newQuirks),
+          ),
           fixture,
           extended,
         ),
@@ -226,6 +230,7 @@ function applyExtendedBatter(
     againstStarter,
     fixture.competitionPhase === 'postseason',
     extended,
+    fixture.differentiationPolicy?.newQuirks,
   );
 }
 

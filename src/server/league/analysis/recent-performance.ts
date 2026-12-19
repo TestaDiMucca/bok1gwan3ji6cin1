@@ -36,9 +36,10 @@ export function recentPerformanceSamples(
     ORDER BY g.slate DESC,g.slot DESC LIMIT 12`,
     )
     .all(clubId, clubId, seasonId, clubId, seasonId);
-  const boxes = rows.map(
-    (row) => (JSON.parse(String(row.box)) as Record<string, TeamBoxScore>)[String(row.side)],
-  );
+  const boxes = rows.flatMap((row) => {
+    const box = (JSON.parse(String(row.box)) as Record<string, TeamBoxScore>)[String(row.side)];
+    return box?.batting ? [box] : [];
+  });
   return performanceSamples(boxes, leagueReference(db, seasonId));
 }
 

@@ -3,6 +3,8 @@ import type { ManagerTraits } from '#models/league/manager';
 import type { ManagerFormTuning } from '#models/league/manager-strategy';
 import type { LeagueClass } from '#models/league/classification';
 import { randomFor } from '#helpers/generation/selection';
+import type { ManagerQuirk } from '#models/manager-quirks';
+import type { NewQuirkTuning } from '#data/differentiation/new-quirk-tuning';
 
 const unit = (trait: number) => Math.max(0, Math.min(1, (trait + 1) / 2));
 
@@ -15,7 +17,9 @@ function replaceForm(state: SubjectForm, modifier: TemporaryModifier): SubjectFo
   return {
     ...state,
     modifiers: [
-      ...state.modifiers.filter(({ kind }) => kind !== 'hot' && kind !== 'cold'),
+      ...state.modifiers.filter(
+        ({ kind, source }) => source === 'momentum' || (kind !== 'hot' && kind !== 'cold'),
+      ),
       modifier,
     ],
   };
@@ -53,7 +57,20 @@ export function evaluateTeamCold(
   seed: number,
   key: string,
   tuning: ManagerFormTuning,
+  quirks?: readonly ManagerQuirk[],
+  expanded?: NewQuirkTuning,
 ): SubjectForm {
+  const regroup = Math.max(
+    0,
+    Math.min(1, quirks?.find((q) => q.key === 'regrouping')?.strength ?? 0),
+  );
+  if (expanded && regroup && state.modifiers.some(({ kind }) => kind === 'cold')) {
+    const chance =
+      expanded.regroupingMinimum +
+      (expanded.regroupingMaximum - expanded.regroupingMinimum) * unit(traits.adaptability);
+    if (randomFor(seed, key + '/regrouping')() < chance * regroup)
+      state = { ...state, modifiers: state.modifiers.filter(({ kind }) => kind !== 'cold') };
+  }
   if (
     !state.modifiers.some(({ kind }) => kind === 'cold') ||
     randomFor(seed, key + '/evaluation')() >= unit(traits.evaluation) * tuning.evaluationChance

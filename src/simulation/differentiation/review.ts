@@ -12,6 +12,13 @@ export interface PerformanceSample {
   readonly expected: number;
 }
 
+/** Center each role on its reference and reduce the weight of small samples. */
+export function centeredPerformance(sample: PerformanceSample) {
+  return (
+    ((sample.production - sample.expected) * sample.opportunities) / (sample.opportunities + 40)
+  );
+}
+
 export function pregameForm(
   seed: number,
   key: string,
@@ -23,9 +30,7 @@ export function pregameForm(
   const state = previous ?? { modifiers: [], cooldown: 0, appearances: 0 };
   if (state.cooldown > 0 || state.modifiers.some(({ kind }) => kind !== 'aggressive')) return state;
   const eligible = sample && sample.opportunities >= policy.minimumOpportunities;
-  const difference = eligible
-    ? ((sample.production - sample.expected) * sample.opportunities) / (sample.opportunities + 40)
-    : 0;
+  const difference = eligible ? centeredPerformance(sample) : 0;
   const streaky = player ? quirkStrength(player, 'streaky') : 0;
   const random = randomFor(seed, `${key}/form-v1`);
   const chance =
@@ -56,9 +61,7 @@ export function jealousyModifiers(
     (player) => (samples[player.id]?.opportunities ?? 0) >= policy.minimumOpportunities,
   );
   if (group.length < policy.minimumComparisonGroup) return {};
-  const composite = (id: string) =>
-    ((samples[id].production - samples[id].expected) * samples[id].opportunities) /
-    (samples[id].opportunities + 40);
+  const composite = (id: string) => centeredPerformance(samples[id]);
   group.sort(
     (left, right) => composite(right.id) - composite(left.id) || left.id.localeCompare(right.id),
   );
@@ -82,9 +85,10 @@ export function postgameForm(
   innings: number,
   appeared: boolean,
   leader = 0,
+  coldRecovery = 0,
 ): SubjectForm {
   return {
-    modifiers: progressModifiers(state.modifiers, innings, leader),
+    modifiers: progressModifiers(state.modifiers, innings, leader, coldRecovery),
     cooldown: Math.max(0, state.cooldown - innings),
     appearances: state.appearances + Number(appeared),
   };

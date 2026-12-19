@@ -14,6 +14,8 @@ import {
   managerStealAttemptMultiplier,
 } from '#simulation/decisions/managers/personalities/policy';
 import { fielderAt } from '#simulation/rules/assignments';
+import { quirkStrength } from '#simulation/differentiation/quirks';
+import { catcherRace, type StealRaceInputs } from './runners/incidents/catcher-race.ts';
 
 interface StealIntent {
   readonly runnerId: string;
@@ -21,6 +23,10 @@ interface StealIntent {
   readonly to: 2 | 3;
   readonly baseline: number;
   readonly ratingDelta: number;
+  readonly windup?: number;
+  readonly race?: Omit<StealRaceInputs, 'receiver'> & {
+    readonly receivers: Readonly<Record<'3B' | 'SS' | '2B', number>>;
+  };
 }
 
 export function chooseSteal(
@@ -29,8 +35,9 @@ export function chooseSteal(
   defense: ExhibitionTeam,
   tuning: V3Tuning,
   random: Random,
+  quirksEnabled = false,
 ): StealIntent | undefined {
-  const opportunity = eligibleRunner(state.bases);
+  const opportunity = eligibleStealRunner(state.bases);
   if (!opportunity) return undefined;
   const { from, runnerId } = opportunity;
   const runner = offense.lineup.find(({ id }) => id === runnerId);
@@ -49,12 +56,35 @@ export function chooseSteal(
   const urgency = Math.abs(scoreGap) >= 4 ? 0.44 : from === 2 && state.outs === 2 ? 0.6 : 1;
   const multiplier = managerStealAttemptMultiplier(offense);
   const baseline = rates.attempt * urgency;
-  const attempt = multiplier === 1 ? baseline : Math.min(1, baseline * multiplier);
+  const windup =
+    quirksEnabled && tuning.newQuirks ? quirkStrength(defense.startingPitcher, 'longWindup') : 0;
+  const attempt = Math.min(
+    1,
+    baseline * multiplier * (1 + windup * (tuning.newQuirks?.windupAttempts ?? 0)),
+  );
   if (random() >= shiftRareOdds(attempt, ratingIntent, tuning.maxRareOdds)) return undefined;
-  return { ...opportunity, baseline: rates.safe, ratingDelta };
+  if (!tuning.catcherRace)
+    return { ...opportunity, baseline: rates.safe, ratingDelta, ...(windup && { windup }) };
+  const race = stealRaceInputs(runner, defense, windup);
+  return { ...opportunity, baseline: rates.safe, ratingDelta, ...(windup && { windup }), race };
 }
 
-function eligibleRunner([first, second, third]: Bases):
+function stealRaceInputs(runner: LineupPlayer, defense: ExhibitionTeam, windup: number) {
+  const catcher = fielderAt(defense, 'C');
+  const handling = (position: '3B' | 'SS' | '2B') =>
+    boundedRating(fielderAt(defense, position)?.fieldingProfile?.handling);
+  return {
+    speed: boundedRating(runner.traits?.speed),
+    reads: boundedRating(runner.traits?.reads),
+    delivery: boundedRating(defense.startingPitcher.pitchingProfile?.delivery),
+    windup,
+    exchange: boundedRating(catcher?.fieldingProfile?.exchange),
+    arm: boundedRating(catcher?.fieldingProfile?.arm),
+    receivers: { '3B': handling('3B'), SS: handling('SS'), '2B': handling('2B') },
+  };
+}
+
+export function eligibleStealRunner([first, second, third]: Bases):
   Pick<StealIntent, 'runnerId' | 'from' | 'to'> | undefined {
   if (second && !third) return { runnerId: second, from: 2, to: 3 };
   if (first && !second) return { runnerId: first, from: 1, to: 2 };
@@ -79,8 +109,41 @@ export function resolveSteal(
   random: Random,
 ): RunnerPlayEvent {
   const wide = Math.abs(pitch.x) > 1.45 || Math.abs(pitch.y) > 1.48;
+  const receiver = intent.to === 3 ? '3B' : hand === 'right' ? '2B' : 'SS';
+  if (tuning.catcherRace && intent.race) {
+    const race = catcherRace(
+      intent.from,
+      wide,
+      { ...intent.race, receiver: intent.race.receivers[receiver] },
+      tuning.catcherRace,
+      random,
+    );
+    const defense: DefensiveTouch[] = [{ fielder: 'C', at: { kind: 'position' } }];
+    if (race.thrown)
+      defense.push({
+        fielder: receiver,
+        at: { kind: 'base', base: intent.to },
+        ...(race.caught && { retires: intent.runnerId }),
+      });
+    return {
+      inning: state.inning,
+      batting: state.batting,
+      runnerId: intent.runnerId,
+      from: intent.from,
+      to: intent.to,
+      outcome: race.caught ? 'caughtStealing' : 'stolenBase',
+      thrown: race.thrown,
+      defense,
+      afterPlateAppearances,
+      timing: race.timing,
+    };
+  }
   const neutralSafe = Math.min(0.91, intent.baseline + (wide ? 0.045 : 0));
-  const safe = shiftProbability(neutralSafe, intent.ratingDelta, tuning.maxStealDelta);
+  const safe = Math.min(
+    1,
+    shiftProbability(neutralSafe, intent.ratingDelta, tuning.maxStealDelta) +
+      (intent.windup ?? 0) * (tuning.newQuirks?.windupSafe ?? 0),
+  );
   const draw = random();
   const caught = draw < 1 - safe;
   const noThrow = Math.min(
@@ -88,7 +151,6 @@ export function resolveSteal(
     shiftProbability(wide ? 0.18 : 0.025, intent.ratingDelta / 2, tuning.maxCommonDelta),
   );
   const thrown = draw < 1 - noThrow;
-  const receiver = intent.to === 3 ? '3B' : hand === 'right' ? '2B' : 'SS';
   const defense: DefensiveTouch[] = [{ fielder: 'C', at: { kind: 'position' } }];
   if (thrown) {
     defense.push({

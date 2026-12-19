@@ -31,12 +31,17 @@ export const managerQuirkCatalog = [
   entry('mediator', ['ejections'], 'ejection-response'),
   // Can be ejected after a player's ejection.
   entry('hothead', ['ejections'], 'ejection-response'),
-  // Takes more matchup-driven pinch-hit chances.
-  entry('tinker', ['substitutions']),
+  // Takes more matchup-driven pinch-hit chances and can bat the weakest hitter eighth.
+  entry('tinker', ['substitutions', 'lineup']),
   // Does not protect a starter's record bid from discretionary hooks.
   entry('teamFirst', ['pitching']),
   // Slightly raises the chance of a frozen game modifier.
   entry('wildcard', ['modifiers']),
+  entry('toxic', ['cohesion', 'form']),
+  entry('uniter', ['cohesion', 'form']),
+  entry('momentum', ['postgame']),
+  entry('regrouping', ['pregame']),
+  entry('enforcer', ['cohesion', 'postgame', 'ejection']),
 ] as const satisfies readonly ManagerQuirkDefinition[];
 
 export type ManagerQuirkKey = (typeof managerQuirkCatalog)[number]['key'];
@@ -51,6 +56,8 @@ export interface ManagerQuirk {
 }
 
 export interface ManagerQuirkTuning {
+  /** Prioritizes removing relief pitchers from the batting order when legal. */
+  readonly carefulReliefPriority?: boolean;
   readonly smallBaller?: {
     readonly buntAttemptMultiplier: number;
     readonly stealAttemptMultiplier: number;
@@ -62,6 +69,8 @@ export interface ManagerQuirkTuning {
     readonly pinchHitChanceMultiplier: number;
     readonly fullBenchBonus: number;
     readonly noDhMultiplier: number;
+    /** Chance to bat the weakest hitter eighth in a nine-player order. Omission disables it. */
+    readonly weakestEighthChance?: number;
   };
   readonly starterProtection?: {
     readonly penultimateInningThresholdBonus: number;

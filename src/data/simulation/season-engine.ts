@@ -4,7 +4,7 @@ import { leagueTuningProfiles, type LeagueTuningId } from './league-tuning.ts';
 export const currentSeasonEngine = {
   engine: 9,
   scorerVersion: 5,
-  tuningProfile: 'standard-v18',
+  tuningProfile: 'standard-v22',
 } as const;
 
 /** Selects an engine which determines the tuning profile for new games. */
@@ -28,7 +28,13 @@ export function tuningForNewGame(engine: number, published: string): LeagueTunin
       'standard-v16',
     ].includes(published)
   )
-    return 'standard-v18';
-  if (engine === 9 && published === 'standard-v17') return 'standard-v18';
+    return 'standard-v22';
+  if (
+    engine === 9 &&
+    ['standard-v17', 'standard-v18', 'standard-v19', 'standard-v20', 'standard-v21'].includes(
+      published,
+    )
+  )
+    return 'standard-v22';
   return published as LeagueTuningId;
 }

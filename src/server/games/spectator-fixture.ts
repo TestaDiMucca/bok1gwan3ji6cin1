@@ -18,6 +18,12 @@ function spectatorClub(team: ExhibitionTeam): ExhibitionTeam {
   delete visible.managerPitchingResearch;
   const player = <T extends Player>(original: T): T => {
     const profile = { ...original };
+    const boost = original.modifiers?.find(({ source }) => source === 'civic');
+    if (boost?.civicSupporter) {
+      Object.assign(profile, {
+        civicBoost: { supporter: boost.civicSupporter, throughInning: boost.remainingInnings },
+      });
+    }
     Object.assign(profile, {
       modifiers: undefined,
       superUtilityActive: undefined,

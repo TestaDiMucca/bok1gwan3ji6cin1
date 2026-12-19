@@ -230,7 +230,7 @@ function airRace(
     ordinaryMargin,
     player?.fieldingProfile?.handling,
     air.raceSpreadMs,
-    Math.min(0.999, air.misplay * (1 + errorIncrease * quirkStrength(player ?? {}, 'shakyHands'))),
+    Math.min(0.999, air.misplay * fieldingErrorMultiplier(player, errorIncrease)),
     Infinity,
     tuning,
   );
@@ -341,7 +341,7 @@ function groundRace(
     neutralSetup,
     player?.fieldingProfile?.handling,
     tuning,
-    1 + errorIncrease * quirkStrength(player ?? {}, 'shakyHands'),
+    fieldingErrorMultiplier(player, errorIncrease),
     lumpyScale,
   );
   const neutral = groundOdds(
@@ -382,6 +382,12 @@ function groundRace(
     ...groundMisplay(badThrow, muff, out, ordinaryMargin, tuning),
   };
   return timedContact({ ...contact, ...current.point }, timing, out ? 'groundout' : 'single');
+}
+
+function fieldingErrorMultiplier(player: Player | undefined, increase: number) {
+  return (
+    (1 + increase * quirkStrength(player ?? {}, 'shakyHands')) * (player?.fieldingErrorScale ?? 1)
+  );
 }
 
 function groundMisplay(

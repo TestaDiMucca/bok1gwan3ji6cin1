@@ -123,8 +123,9 @@ export function managerStaffTuning(
   quirks: readonly ManagerQuirk[] | undefined,
   values?: ManagerPersonalityPolicy,
   effects?: ManagerGameEffects,
+  carefulReliefPriority = false,
 ): StaffTuning {
-  const adjusted = managerQuirkStaffTuning(tuning, quirks, values);
+  const adjusted = managerQuirkStaffTuning(tuning, quirks, values, carefulReliefPriority);
   return effects ? managerGameStaffTuning(adjusted, effects) : adjusted;
 }
 
@@ -132,6 +133,7 @@ function managerQuirkStaffTuning(
   tuning: StaffTuning,
   quirks: readonly ManagerQuirk[] | undefined,
   values?: ManagerPersonalityPolicy,
+  carefulReliefPriority = false,
 ): StaffTuning {
   if (!values || !quirks?.length) return tuning;
   const passive = managerQuirkStrength(quirks, 'passive') * values.passiveThreshold;
@@ -149,7 +151,8 @@ function managerQuirkStaffTuning(
         tuning.manager.hookThreshold + passive - short * values.shortLeashThreshold,
       ),
       pinchHitThreshold: tuning.manager.pinchHitThreshold + passive + careful,
-      pinchRunThreshold: tuning.manager.pinchRunThreshold + passive + careful,
+      pinchRunThreshold:
+        tuning.manager.pinchRunThreshold + passive + (carefulReliefPriority ? 0 : careful),
       defenseThreshold: tuning.manager.defenseThreshold + passive + careful,
       benchDepth: tuning.manager.benchDepth + careful,
     },

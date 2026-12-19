@@ -98,6 +98,13 @@ export interface PlateAppearanceEvent {
 }
 
 export interface RunnerPlayEvent {
+  /** Times in milliseconds from pitch reception. Present for timed steal races. */
+  readonly timing?: {
+    readonly runnerArrivalMs: number;
+    readonly exchangeMs: number;
+    readonly flightMs: number;
+    readonly tagMs: number;
+  };
   readonly inning: number;
   readonly batting: BattingSide;
   readonly runnerId: string;
@@ -117,6 +124,18 @@ export interface RunnerRemoval {
 
 /** Ordered, recorded incident details; pitch and plate-appearance events remain separate. */
 export interface IncidentDetail {
+  /** The physical failure may have no official wild-pitch or passed-ball charge. */
+  readonly uncaughtThirdFailure?: 'wildPitch' | 'passedBall';
+  /** Times in milliseconds from pitch reception for an uncaught third strike. */
+  readonly uncaughtThirdTiming?: {
+    readonly recoveryMs: number;
+    readonly race?: {
+      readonly exchangeMs: number;
+      readonly flightMs: number;
+      readonly tagMs: number;
+      readonly runnerArrivalMs: number;
+    };
+  };
   readonly sequence?: number;
   readonly afterPlateAppearances?: number;
   readonly kind:
@@ -208,7 +227,7 @@ export interface GameEjection {
   readonly side: BattingSide;
   readonly playerId: string;
   readonly role: 'batter' | 'pitcher';
-  readonly reason: 'arguingCall';
+  readonly reason: 'arguingCall' | 'rage';
 }
 
 export interface GameEjectionEvent extends GameEjection {

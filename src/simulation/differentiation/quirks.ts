@@ -1,5 +1,5 @@
 import { playerQuirkTuning, type PlayerQuirkTuning } from '#data/differentiation/quirk-tuning';
-import { playerQuirkCatalog } from '#data/differentiation/quirks';
+import { playerQuirkCatalog, playerQuirksConflict } from '#models/player-quirks';
 import type { PlayerQuirk, PlayerQuirkKey } from '#models/differentiation';
 import type { Player } from '#models/exhibition';
 import { randomFor } from '#helpers/generation/selection';
@@ -34,14 +34,12 @@ export function generateQuirks(
   const random = randomFor(seed, `${id}/quirk-selection-v2`);
   const selected: PlayerQuirk[] = [];
   while (selected.length < count) {
-    const groups = new Set(
-      selected.map(
-        ({ key }) => playerQuirkCatalog.find((quirk) => quirk.key === key)?.conflict ?? key,
-      ),
-    );
     const eligible = playerQuirkCatalog.flatMap((quirk) => {
-      const group = quirk.conflict ?? quirk.key;
-      if ((quirk.role && quirk.role !== role) || excluded.includes(quirk.key) || groups.has(group))
+      if (
+        (quirk.role && quirk.role !== role) ||
+        excluded.includes(quirk.key) ||
+        selected.some(({ key }) => playerQuirksConflict(key, quirk.key))
+      )
         return [];
       const weight = weights[quirk.key];
       if (!Number.isFinite(weight) || weight < 0)
@@ -69,15 +67,14 @@ export function validQuirks(
   role: 'batter' | 'pitcher',
 ): value is readonly PlayerQuirk[] {
   if (!Array.isArray(value)) return false;
-  const groups = new Set<string>();
+  const selected: PlayerQuirkKey[] = [];
   return value.every((quirk: PlayerQuirk) => {
     if (!quirk || !Number.isFinite(quirk.strength) || quirk.strength < 0 || quirk.strength > 1)
       return false;
     const definition = playerQuirkCatalog.find(({ key }) => key === quirk.key);
     if (!definition || (definition.role && definition.role !== role)) return false;
-    const group = definition.conflict ?? definition.key;
-    if (groups.has(group)) return false;
-    groups.add(group);
+    if (selected.some((key) => playerQuirksConflict(key, definition.key))) return false;
+    selected.push(definition.key);
     return true;
   });
 }

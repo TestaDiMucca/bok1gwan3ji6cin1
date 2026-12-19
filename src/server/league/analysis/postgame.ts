@@ -14,6 +14,11 @@ import { quirkStrength } from '#simulation/differentiation/quirks';
 import { recoverCold } from '#simulation/differentiation/composure';
 import { clubPlayers, type ClubAnalysis } from './pregame.ts';
 import { managerStreakForm } from '#simulation/differentiation/manager-form';
+import { cohesionRecoveryLimit } from '#data/cohesion/policy';
+import { personalRecovery, managerQuirkForm } from '#simulation/differentiation/expanded-form';
+import { randomFor } from '#helpers/generation/selection';
+import { applyDowners } from '#simulation/differentiation/downer';
+import { enforcedStrength } from '#simulation/differentiation/enforcer';
 
 interface Exposure {
   readonly pitches: number;
@@ -45,6 +50,7 @@ function reviewClub(
   const players = clubPlayers(team);
   const played = wasPlayed(result);
   const appeared = clubAppearances(team.lineup, box, played);
+  const recoveryFor = cohesionRecoveryFor(frozen, input, side, result, played);
   const innings = played ? playedInnings(result) : 0;
   const opponentRuns = result[side === 'away' ? 'home' : 'away'].runs;
   const won = played && !result.forfeit && box.runs > opponentRuns;
@@ -69,6 +75,7 @@ function reviewClub(
                 (id === 'team' ? 0 : managerLeadership),
             ),
           ),
+          recoveryFor(id),
         ),
         player,
         frozen.fixture.seed,
@@ -90,9 +97,17 @@ function reviewClub(
               leagueClass: team.classification,
             })
           : progressed;
-      return [id, form];
+      return [id, reviewPersonalRecovery(form, player, players, appeared, quirksEnabled, frozen)];
     }),
   );
+  const expanded = frozen.tuning.v3?.newQuirks;
+  if (
+    played &&
+    expanded &&
+    frozen.fixture.differentiation?.quirks &&
+    frozen.fixture.differentiation.modifiers
+  )
+    applyDowners(subjects, players, frozen.fixture.seed, expanded);
   const teamStreak = reviewManagerStreak(
     gameId,
     frozen,
@@ -143,6 +158,54 @@ function reviewClub(
   ];
 }
 
+function reviewPersonalRecovery(
+  form: import('#models/differentiation').SubjectForm,
+  player: Player | undefined,
+  players: readonly Player[],
+  appeared: ReadonlySet<string>,
+  enabled: boolean,
+  frozen: FrozenGame,
+) {
+  const expanded = frozen.fixture.differentiationPolicy?.newQuirks ?? frozen.tuning.v3?.newQuirks;
+  if (!player || !appeared.has(player.id) || !enabled || !expanded) return form;
+  return personalRecovery(
+    form,
+    player,
+    players.filter((p) => appeared.has(p.id)),
+    frozen.fixture.seed,
+    expanded,
+  );
+}
+
+function cohesionRecoveryFor(
+  frozen: FrozenGame,
+  input: ClubAnalysis,
+  side: BattingSide,
+  result: GameResult,
+  played: boolean,
+) {
+  if (
+    !input.cohesion ||
+    !played ||
+    result.forfeit?.countsStats === false ||
+    !frozen.fixture.differentiation?.modifiers ||
+    !frozen.fixture.differentiation?.quirks
+  )
+    return () => 0;
+  const appeared = recordedCohesionAppearances(side, frozen.fixture[side], result[side], result);
+  return (id: string) => cohesionRecovery(input, id, appeared.has(id));
+}
+
+function cohesionRecovery(input: ClubAnalysis, id: string, enabled: boolean) {
+  const frozen = input.cohesion;
+  const fit = frozen?.individuals[id];
+  if (!enabled || !frozen || !fit || !Number.isFinite(frozen.recoveryInnings)) return 0;
+  return (
+    Math.max(0, Math.min(cohesionRecoveryLimit, frozen.recoveryInnings)) *
+    (fit.fit - fit.leadership)
+  );
+}
+
 function reviewManagerStreak(
   gameId: string,
   frozen: FrozenGame,
@@ -162,6 +225,8 @@ function reviewManagerStreak(
   };
   const manager = team.managerStrategy;
   const tuning = manager?.policy.tuning.form;
+  if (managerMomentumEnabled(frozen) && manager?.managerId && subjects.team)
+    subjects.team = managerQuirkForm(subjects.team, team.managerQuirks, streak);
   if (frozen.fixture.differentiation?.modifiers && manager?.managerId && tuning && subjects.team)
     subjects.team = managerStreakForm(
       subjects.team,
@@ -173,6 +238,14 @@ function reviewManagerStreak(
       tuning,
     );
   return streak;
+}
+
+function managerMomentumEnabled(frozen: FrozenGame) {
+  return Boolean(
+    frozen.tuning.v3?.newQuirks &&
+    frozen.fixture.differentiation?.quirks &&
+    frozen.fixture.differentiation.modifiers,
+  );
 }
 
 function afterGameLosingRecord(
@@ -227,9 +300,56 @@ function reviewWorkload(
       alreadyInjured.has(player.id) || Boolean(gamesOut),
       policy,
     );
-    if (gamesOut || extra) injuries.push({ playerId: player.id, gamesOut: (gamesOut ?? extra)! });
+    const added = expandedInjury(
+      frozen,
+      side,
+      Boolean(result.managerEjections?.some((event) => event.side === side)),
+      player,
+      players,
+      appeared,
+      didAppear,
+      !alreadyInjured.has(player.id) && !gamesOut && !extra,
+      policy,
+    );
+    if (gamesOut || extra || added)
+      injuries.push({ playerId: player.id, gamesOut: (gamesOut ?? extra ?? added)! });
   }
   return { recommendations, injuries, exposure };
+}
+
+function expandedInjury(
+  frozen: FrozenGame,
+  side: BattingSide,
+  managerEjected: boolean,
+  player: Player,
+  players: readonly Player[],
+  appeared: ReadonlySet<string>,
+  didAppear: boolean,
+  eligible: boolean,
+  policy?: DifferentiationPolicy,
+) {
+  const tuning = frozen.fixture.differentiation?.quirks ? frozen.tuning.v3?.newQuirks : undefined;
+  if (!tuning || !eligible || !policy) return undefined;
+  const prank = Math.max(
+    0,
+    ...players
+      .filter((p) => p.id !== player.id && appeared.has(p.id))
+      .map((p) =>
+        enforcedStrength(p, 'prankster', {
+          managerQuirks: frozen.fixture[side].managerQuirks,
+          managerAbsent: frozen.fixture[side].managerAbsent || managerEjected,
+        }),
+      ),
+  );
+  const risk =
+    tuning.overexertionInjury * Number(didAppear) * quirkStrength(player, 'overexertion') +
+    tuning.pranksterInjury * prank;
+  const random = randomFor(frozen.fixture.seed, `${player.id}/expanded-injury`);
+  if (!risk || random() >= Math.min(1, risk)) return undefined;
+  return (
+    policy.injuryGames[0] +
+    Math.floor(random() * (policy.injuryGames[1] - policy.injuryGames[0] + 1))
+  );
 }
 
 function reviewPartyInjury(
@@ -316,6 +436,30 @@ export function clubAppearances(
       ?.filter(({ pitches }) => pitches > 0)
       .map(({ playerId }) => playerId) ?? []),
     ...(box.fielding?.filter(({ outs }) => outs > 0).map(({ playerId }) => playerId) ?? []),
+  ]);
+}
+
+function recordedCohesionAppearances(
+  side: BattingSide,
+  team: ExhibitionTeam,
+  box: TeamBoxScore,
+  result: GameResult,
+) {
+  return new Set([
+    ...team.lineup.map(({ id }) => id),
+    ...box.batting
+      .filter(({ atBats, walks }) => atBats + walks > 0)
+      .map(({ playerId }) => playerId),
+    ...(box.pitchingAppearances
+      ?.filter(({ pitches }) => pitches > 0)
+      .map(({ playerId }) => playerId) ?? []),
+    ...(box.fielding?.filter(({ outs }) => outs > 0).map(({ playerId }) => playerId) ?? []),
+    ...(result.runnerPlays
+      ?.filter(({ batting }) => batting === side)
+      .map(({ runnerId }) => runnerId) ?? []),
+    ...(result.substitutions?.flatMap(({ changes }) =>
+      changes.filter(({ team }) => team === side).map(({ incomingId }) => incomingId),
+    ) ?? []),
   ]);
 }
 

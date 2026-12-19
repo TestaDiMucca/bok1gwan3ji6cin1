@@ -111,6 +111,7 @@ function club(
           team.managerQuirks,
           team.managerPersonalityPolicy,
           team.managerStrategy?.policy.game,
+          team.managerQuirkTuning?.carefulReliefPriority,
         )
       : staff,
     lineup: register(assignedLineup),
@@ -165,8 +166,9 @@ function reliefPitcherPinchHitDecision(
     hitterSlot === offense.pitcherSlot &&
     !vacancy(offense) &&
     offense.pitcher.id !== offense.team.startingPitcher.id;
+  const careful = carefulReliefStrength(offense);
   const preference =
-    Boolean(offense.staff.substitutions?.nonDh?.reliefPinchHitPreference) &&
+    (Boolean(offense.staff.substitutions?.nonDh?.reliefPinchHitPreference) || careful > 0) &&
     managerQuirkStrength(offense.team.managerQuirks, 'passive') === 0;
   const reliefHitter =
     reliefPitcherAtBat &&
@@ -178,10 +180,35 @@ function reliefPitcherPinchHitDecision(
     );
 
   return {
-    skip: preference && reliefPitcherAtBat && deficit === 0 && state.inning > 8,
-    consider: reliefHitter,
-    prefer: preference && reliefHitter && Math.abs(deficit) <= 3,
+    skip: preference && !careful && reliefPitcherAtBat && deficit === 0 && state.inning > 8,
+    consider:
+      reliefHitter ||
+      carefulReliefWindow(offense, state, deficit, innings, reliefPitcherAtBat, careful),
+    prefer:
+      preference && reliefPitcherAtBat && (reliefHitter || careful > 0) && Math.abs(deficit) <= 3,
   };
+}
+
+function carefulReliefStrength(offense: Club) {
+  return offense.team.managerQuirkTuning?.carefulReliefPriority
+    ? managerQuirkStrength(offense.team.managerQuirks, 'careful')
+    : 0;
+}
+
+function carefulReliefWindow(
+  offense: Club,
+  state: GameState,
+  deficit: number,
+  innings: number,
+  reliefAtBat: boolean,
+  careful: number,
+) {
+  return Boolean(
+    careful &&
+    reliefAtBat &&
+    Math.abs(deficit) <= 3 &&
+    state.inning >= innings - (offense.staff.substitutions?.nonDh?.reliefPinchHitFromEnd ?? 2),
+  );
 }
 
 function changePitcherForReliefPinchHit(
@@ -265,6 +292,23 @@ function teamProjection({
 
 export function activeFielders(team: ExhibitionTeam): ActiveFielders {
   return fieldersFor(team);
+}
+
+function considerContinuousPinchHit(
+  fixture: ExhibitionFixture,
+  policy: StaffTuning['substitutions'],
+  state: GameState,
+  side: BattingSide,
+  slot: number,
+) {
+  const scale = policy?.continuousPinchHitScale;
+  if (!fixture.rules.continuousBattingOrder || scale === undefined) return true;
+  return (
+    randomFor(
+      fixture.seed,
+      `manager/continuous-pinch-hit-v1/${state.inning}/${side}/${slot}/${state.outs}/${state.bases.join(',')}`,
+    )() < scale
+  );
 }
 
 export function createActiveClubs(
@@ -623,6 +667,7 @@ export function createActiveClubs(
         emergency,
         clubs[opposite(side)].pitcher.throws,
         reliefDecision.prefer,
+        considerContinuousPinchHit(original, policy, state, side, hitterSlot),
       );
       if (hitter) changes.push(hitter);
     }
@@ -1714,6 +1759,7 @@ function pinchHit(
   emergency: boolean,
   opponent: ThrowingHand,
   preferReliefPitcher: boolean,
+  considerRegular: boolean,
 ) {
   const batter = club.lineup[slot];
   const relief = slot === club.pitcherSlot ? availableSlotRelief(club) : [];
@@ -1721,20 +1767,22 @@ function pinchHit(
   const bench = availableSlotBench(club).filter(
     ({ id }) => slot !== club.pitcherSlot || relief.some((arm) => arm.id !== id),
   );
-  const regular = regularPinchHit(
-    side,
-    club,
-    state,
-    slot,
-    tuning,
-    score,
-    seed,
-    designatedHitter,
-    opponent,
-    batter,
-    bench,
-    preferReliefPitcher,
-  );
+  const regular =
+    considerRegular &&
+    regularPinchHit(
+      side,
+      club,
+      state,
+      slot,
+      tuning,
+      score,
+      seed,
+      designatedHitter,
+      opponent,
+      batter,
+      bench,
+      preferReliefPitcher,
+    );
   if (regular) return regular;
   return emergencyPinchHit(
     side,

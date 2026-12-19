@@ -238,15 +238,17 @@ function validateNonDhGame(fixture: ExhibitionFixture, tuning: SimulationTuning[
   if (!tuning)
     throw new Error('A game without a designated hitter requires pitcher batting tuning.');
   for (const { lineup, startingPitcher } of [fixture.away, fixture.home]) {
-    const pitcher = lineup[8];
+    const pitchers = lineup.filter(({ position }) => position === 'P');
     if (
       lineup.length !== 9 ||
-      pitcher?.position !== 'P' ||
-      pitcher.id !== startingPitcher.id ||
-      lineup.slice(0, 8).some(({ position }) => position === 'P' || position === 'DH')
+      pitchers.length !== 1 ||
+      pitchers[0].id !== startingPitcher.id ||
+      lineup.some(({ position }) => position === 'DH') ||
+      new Set(lineup.map(({ position }) => position)).size !== 9 ||
+      new Set(lineup.map(({ id }) => id)).size !== 9
     ) {
       throw new Error(
-        'A game without a designated hitter requires the starting pitcher batting ninth.',
+        'A game without a designated hitter requires the starting pitcher and eight position players.',
       );
     }
   }

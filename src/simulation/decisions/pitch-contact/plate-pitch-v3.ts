@@ -9,13 +9,7 @@ import type { V3Tuning } from '#simulation/models/v3-tuning';
 import { respondToPitch } from '#simulation/decisions/pitch-contact/batting/batting';
 import { boundedRating, shiftProbability, shiftRareOdds } from './ratings.ts';
 
-export function battingHand(batter: LineupPlayer, throws: ThrowingHand): ThrowingHand {
-  return batter.bats === 'switch'
-    ? throws === 'right'
-      ? 'left'
-      : 'right'
-    : (batter.bats ?? 'right');
-}
+export { battingHand } from '#helpers/batting-hand';
 
 export function executePitch(
   target: Pitch,

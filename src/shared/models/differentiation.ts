@@ -31,7 +31,26 @@ export type PlayerQuirkKey =
   | 'bornNatural'
   | 'loyal'
   | 'experimental'
-  | 'bullet';
+  | 'bullet'
+  | 'lazyGlove'
+  | 'starGlove'
+  | 'overconfident'
+  | 'social'
+  | 'resilient'
+  | 'goBig'
+  | 'toxic'
+  | 'diligence'
+  | 'distracted'
+  | 'flaunter'
+  | 'overexertion'
+  | 'prankster'
+  | 'inconsistent'
+  | 'lustful'
+  | 'volatile'
+  | 'jitters'
+  | 'longWindup'
+  | 'shutdown'
+  | 'downer';
 
 export interface PlayerQuirk {
   readonly key: PlayerQuirkKey;
@@ -46,7 +65,8 @@ export type QuirkGeneration =
       readonly quirks: readonly PlayerQuirk[];
     };
 export interface TemporaryModifier {
-  readonly source?: 'manager';
+  readonly source?: 'manager' | 'civic' | 'momentum' | 'quirk' | 'context';
+  readonly civicSupporter?: string;
   readonly kind: 'hot' | 'cold' | 'aggressive' | 'awareness' | 'award';
   readonly magnitude: number;
   readonly remainingInnings: number;
@@ -62,6 +82,7 @@ export interface DifferentiationSwitches {
 }
 
 export interface DifferentiationPolicy {
+  readonly newQuirks?: import('#data/differentiation/new-quirk-tuning').NewQuirkTuning;
   readonly id: string;
   readonly minimumOpportunities: number;
   readonly formChance: number;

@@ -1,4 +1,6 @@
 import { pendingExpiryPlayers } from '#server/offseason/market/expiry';
+import { freezeCivicSupport } from '#server/civic/game-support';
+import { freezeQuirkContext } from './quirk-context.ts';
 import { freezeAwardClocks } from '#server/awards/modifiers';
 import { prepareManagerStrategy } from '#server/league/managers/strategy/repository';
 import { projectRoster, type FrozenReadiness } from '#server/players/readiness/repository';
@@ -96,6 +98,7 @@ function freezeInputs(
       seed,
       tuning.managerStrategy,
       tuning.managerQuirkTuning,
+      tuning.v3?.newQuirks,
     );
   const awayInput = inputs(away, fixture.awaySeasonId ?? season.id);
   const parkContext = frozenParkContext(database, home.team.parkId);
@@ -121,16 +124,45 @@ function freezeInputs(
       engine: season.engine,
       scorerVersion: season.scorerVersion,
     };
+  const game = {
+    ...base.fixture,
+    differentiation: switches,
+    differentiationPolicy: {
+      ...differentiationPolicy,
+      ...(tuning.v3?.newQuirks && { newQuirks: tuning.v3.newQuirks }),
+    },
+  };
+  const contextual = base.pregameForfeit
+    ? game
+    : freezeGameContext(database, game, season.id, fixture.awaySeasonId, frozenAt, tuning);
   return {
     ...base,
     ...(awardClocks.length && { awardClocks }),
     readiness: { policyVersion: 1, players: readiness },
-    fixture: { ...base.fixture, differentiation: switches, differentiationPolicy },
+    fixture: contextual,
     analysis: { away: awayInput.analysis, home: homeInput.analysis },
     tuningProfile,
     engine: season.engine,
     scorerVersion: season.scorerVersion,
   };
+}
+
+function freezeGameContext(
+  database: DatabaseSync,
+  game: import('#models/exhibition').ExhibitionFixture,
+  seasonId: string,
+  awaySeasonId: string | null,
+  at: number,
+  tuning: SimulationTuning,
+) {
+  return freezeQuirkContext(
+    database,
+    freezeCivicSupport(database, game, at),
+    seasonId,
+    awaySeasonId ?? seasonId,
+    at,
+    tuning.v3?.newQuirks,
+  );
 }
 
 function rosterWithRecord(
@@ -219,6 +251,7 @@ function freezeClub(
   seed: number,
   strategyEnabled: SimulationTuning['managerStrategy'],
   managerQuirkTuning: SimulationTuning['managerQuirkTuning'],
+  expanded?: import('#data/differentiation/new-quirk-tuning').NewQuirkTuning,
 ) {
   const clubId = roster.team.id;
   const active = engine >= 5;
@@ -250,6 +283,7 @@ function freezeClub(
     seed,
     switches,
     composedPolicy,
+    expanded,
   );
   roster = frozen.roster;
   const analysis = frozen.analysis;
@@ -353,6 +387,7 @@ function freezeRoster(
   seed: number,
   switches: DifferentiationSwitches,
   composedPolicy?: StrategyPolicy,
+  expanded?: import('#data/differentiation/new-quirk-tuning').NewQuirkTuning,
 ) {
   const pool: ExhibitionTeam = {
     ...roster.team,
@@ -375,6 +410,8 @@ function freezeRoster(
     seed,
     switches,
     composedPolicy,
+    new Set((roster.injuredList ?? []).map(({ id }) => id)),
+    expanded,
   );
   const profiles = new Map(clubPlayers(frozen.club).map((player) => [player.id, player]));
   const project = <T extends Player>(player: T): T => ({ ...player, ...profiles.get(player.id) });

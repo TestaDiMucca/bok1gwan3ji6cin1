@@ -66,6 +66,8 @@ export interface FatigueConsequences {
 }
 
 export interface SubstitutionPolicy {
+  /** Scales voluntary pinch-hit decisions in continuous batting orders. */
+  readonly continuousPinchHitScale?: number;
   /** Adds value to hitters with a favorable handedness matchup. */
   readonly battingPlatoon: number;
   /** Weights handedness matchups when managers choose a relief pitcher. */

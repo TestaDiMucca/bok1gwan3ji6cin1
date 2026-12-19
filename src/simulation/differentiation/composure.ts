@@ -19,7 +19,10 @@ export function shakenPitcher(pitcher: GamePitcher, magnitude?: number): GamePit
   if (!magnitude) return pitcher;
   return {
     ...pitcher,
-    modifiers: [...(pitcher.modifiers ?? []), { kind: 'cold', magnitude, remainingInnings: 10000 }],
+    modifiers: [
+      ...(pitcher.modifiers ?? []),
+      { source: 'context', kind: 'cold', magnitude, remainingInnings: 10000 },
+    ],
   };
 }
 

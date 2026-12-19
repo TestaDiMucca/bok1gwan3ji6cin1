@@ -1,5 +1,9 @@
 import { readSeasonAppearanceForms } from './season-appearances.ts';
 import { evaluateTeamCold } from '#simulation/differentiation/manager-form';
+import { managerCohesionFit } from '#simulation/differentiation/expanded-form';
+import { enforcedStrength } from '#simulation/differentiation/enforcer';
+import type { NewQuirkTuning } from '#data/differentiation/new-quirk-tuning';
+import type { ManagerQuirk } from '#models/manager-quirks';
 import { neutralManagerTraits } from '#models/league/manager';
 import type { DatabaseSync } from 'node:sqlite';
 import type {
@@ -22,8 +26,17 @@ import { differentiationPolicy } from '#data/differentiation/policy';
 import { managerPepTalk } from '#simulation/decisions/managers/personalities/policy';
 import type { StrategyPolicy } from '#models/league/manager-strategy';
 import { recentPerformanceSamples, teamPerformanceSample } from './recent-performance.ts';
+import { rosterCohesion } from '#server/cohesion/compatibility';
+import { cohesionPolicy } from '#data/cohesion/policy';
+import type { CohesionFit } from '#models/cohesion';
 
 export interface ClubAnalysis {
+  readonly regrouped?: boolean;
+  readonly cohesion?: {
+    readonly version: string;
+    readonly recoveryInnings: number;
+    readonly individuals: Readonly<Record<string, CohesionFit>>;
+  };
   readonly teamStreak?: { readonly winning: boolean; readonly games: number };
   readonly callupForms?: Readonly<
     Record<string, { readonly key: string; readonly modifier: TemporaryModifier }>
@@ -95,10 +108,22 @@ export function freezeClubAnalysis(
   seed: number,
   switches: DifferentiationSwitches,
   managerPolicy?: StrategyPolicy,
+  excludedFromCohesion?: ReadonlySet<string>,
+  expanded?: NewQuirkTuning,
 ) {
   const manager = readSeasonManager(db, input.seasonId, team.id);
   const managerQuirks = switches.quirks ? manager?.quirks : undefined;
   const unique = clubPlayers(team);
+  const cohesionPlayers = enforceCohesion(unique, managerQuirks, Boolean(expanded));
+  const rawCohesion = freezeCohesion(
+    db,
+    input,
+    cohesionPlayers,
+    switches,
+    excludedFromCohesion,
+    expanded,
+  );
+  const cohesion = adjustCohesion(rawCohesion, managerQuirks, expanded);
   const jealousy = switches.quirks
     ? jealousyModifiers(unique, input.samples, differentiationPolicy)
     : {};
@@ -145,6 +170,7 @@ export function freezeClubAnalysis(
         differentiationPolicy,
       )
     : { modifiers: [], cooldown: 0, appearances: 0 };
+  const beforeManagerForm = subjects.team;
   subjects.team = evaluateManagerForm(
     subjects.team,
     manager,
@@ -152,15 +178,36 @@ export function freezeClubAnalysis(
     switches,
     seed,
     team.id,
+    switches.quirks ? manager?.quirks : undefined,
+    expanded,
   );
-  const apply = <T extends Player>(player: T): T =>
-    freezePlayer(
+  const apply = <T extends Player>(player: T): T => {
+    const frozen = freezePlayer(
       player,
       input,
       subjects,
       switches,
       talk.find(({ playerId }) => playerId === player.id)?.magnitude,
     );
+    const delta =
+      expanded && rawCohesion?.individuals[player.id]
+        ? (cohesion?.individuals[player.id]?.fit ?? 0) - rawCohesion.individuals[player.id].fit
+        : 0;
+    return delta
+      ? {
+          ...frozen,
+          modifiers: [
+            ...(frozen.modifiers ?? []),
+            {
+              source: 'manager',
+              kind: delta > 0 ? 'hot' : 'cold',
+              magnitude: Math.abs(delta) * 0.08,
+              remainingInnings: 100,
+            },
+          ],
+        }
+      : frozen;
+  };
   const club: ExhibitionTeam = {
     ...team,
     managerQuirks,
@@ -179,10 +226,75 @@ export function freezeClubAnalysis(
     club,
     analysis: {
       ...input,
+      regrouped:
+        beforeManagerForm.modifiers.some(({ kind }) => kind === 'cold') &&
+        !subjects.team.modifiers.some(({ kind }) => kind === 'cold'),
+      cohesion,
       subjects,
       callupForms,
       pepTalkCooldown: talk.length ? 45 : input.pepTalkCooldown,
     },
+  };
+}
+
+function enforceCohesion(
+  players: Player[],
+  managerQuirks: readonly ManagerQuirk[] | undefined,
+  enabled: boolean,
+) {
+  if (!enabled || !managerQuirks?.some((q) => q.key === 'enforcer' && q.strength > 0))
+    return players;
+  return players.map((player) => ({
+    ...player,
+    quirks: player.quirks?.filter(
+      (q) => q.key !== 'toxic' || enforcedStrength(player, 'toxic', { managerQuirks }) > 0,
+    ),
+  }));
+}
+
+function adjustCohesion(
+  raw: ClubAnalysis['cohesion'],
+  quirks: readonly ManagerQuirk[] | undefined,
+  expanded?: NewQuirkTuning,
+): ClubAnalysis['cohesion'] {
+  if (!raw || !expanded) return raw;
+  return {
+    ...raw,
+    individuals: Object.fromEntries(
+      Object.entries(raw.individuals).map(([id, fit]) => [
+        id,
+        { ...fit, fit: managerCohesionFit(fit.fit, quirks, expanded) },
+      ]),
+    ),
+  };
+}
+
+function freezeCohesion(
+  db: DatabaseSync,
+  input: ClubAnalysis,
+  players: readonly Player[],
+  switches: DifferentiationSwitches,
+  excluded?: ReadonlySet<string>,
+  expanded?: NewQuirkTuning,
+): ClubAnalysis['cohesion'] {
+  if (!switches.modifiers || !switches.quirks) return undefined;
+  const ordinary = db
+    .prepare(
+      `SELECT 1 FROM seasons s JOIN leagues l ON l.id=s.league_id
+     WHERE s.id=? AND l.competition_kind='ordinary'`,
+    )
+    .get(input.seasonId);
+  if (!ordinary) return undefined;
+  const estimate = rosterCohesion(
+    players
+      .filter(({ id }) => !excluded?.has(id))
+      .map((player) => ({ ...player, sample: input.samples[player.id] })),
+    expanded,
+  );
+  return {
+    version: estimate.version,
+    individuals: estimate.individuals,
+    recoveryInnings: cohesionPolicy.recoveryInnings,
   };
 }
 
@@ -193,6 +305,10 @@ function evaluateManagerForm(
   switches: DifferentiationSwitches,
   seed: number,
   teamId: string,
+  quirks?:
+    | import('#models/manager-quirks').ManagerQuirk[]
+    | readonly import('#models/manager-quirks').ManagerQuirk[],
+  expanded?: NewQuirkTuning,
 ): SubjectForm {
   if (!switches.modifiers || !manager || !policy?.tuning.form) return state;
   return evaluateTeamCold(
@@ -201,6 +317,8 @@ function evaluateManagerForm(
     seed,
     teamId,
     policy.tuning.form,
+    quirks,
+    expanded,
   );
 }
 

@@ -34,7 +34,16 @@ export interface PlayerMomentum {
   readonly pitchingShutout?: boolean;
 }
 
+export interface CivicBoostDisplay {
+  readonly supporter: string;
+  readonly throughInning: number;
+}
+
 export interface Player {
+  /** Recorded player gender for interactions that depend on it. */
+  readonly gender?: 'F' | 'M';
+  /** Game-only fielding adjustment derived from the active player's quirks. */
+  readonly fieldingErrorScale?: number;
   readonly momentum?: PlayerMomentum;
   readonly throws?: ThrowingHand;
   readonly superUtilityActive?: boolean;
@@ -44,6 +53,7 @@ export interface Player {
   readonly pepTalk?: { readonly magnitude: number; readonly remainingInnings: number };
   readonly quirks?: readonly PlayerQuirk[];
   readonly modifiers?: readonly TemporaryModifier[];
+  readonly civicBoost?: CivicBoostDisplay;
   readonly seasonAppearances?: number;
   readonly recentProduction?: number;
   readonly twoWay?: TwoWaySkill;
