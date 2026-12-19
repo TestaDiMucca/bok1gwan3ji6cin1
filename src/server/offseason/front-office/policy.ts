@@ -40,6 +40,7 @@ export function composeFrontOfficePolicy(
     upsideWeight: bounded(1 - frontOfficePolicy.effects.contenderUpsideReduction * contender),
     organizationPreference: homegrown,
     depthPreference: depthFirst,
+    cohesionPreference: strength('cohesion'),
     valueCeilingMultiplier: bounded(
       1 - frontOfficePolicy.effects.bargainCeilingReduction * bargainHunter,
     ),

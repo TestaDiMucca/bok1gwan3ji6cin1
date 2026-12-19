@@ -17,9 +17,7 @@ export function farmCallupCandidates(
   now: number,
   canDonate: (teamId: string) => boolean = () => true,
 ): FarmCallupCandidate[] {
-  const sourceTeams = organizationTeams(db, parentTeamId).filter(
-    (teamId) => teamId !== parentTeamId,
-  );
+  const sourceTeams = descendantFarms(db, parentTeamId);
   if (!sourceTeams.length) return [];
   const assigned = db
     .prepare(
@@ -63,18 +61,15 @@ export function farmCallupCandidates(
     .filter((candidate) => !farmRosterMoveProblem(db, [candidate], now));
 }
 
-function organizationTeams(db: DatabaseSync, parentTeamId: string) {
+function descendantFarms(db: DatabaseSync, parentTeamId: string) {
   return db
     .prepare(
       `WITH RECURSIVE organization(teamId) AS (
          SELECT ? UNION
          SELECT f.farm_team_id FROM club_farm_links f JOIN organization o ON f.parent_team_id=o.teamId
-           WHERE f.active=1 OR f.kind='automatic'
-         UNION
-         SELECT f.parent_team_id FROM club_farm_links f JOIN organization o ON f.farm_team_id=o.teamId
-           WHERE f.active=1 OR f.kind='automatic'
-       ) SELECT teamId FROM organization ORDER BY teamId`,
+           WHERE f.active=1
+       ) SELECT teamId FROM organization WHERE teamId<>? ORDER BY teamId`,
     )
-    .all(parentTeamId)
+    .all(parentTeamId, parentTeamId)
     .map(({ teamId }) => String(teamId));
 }

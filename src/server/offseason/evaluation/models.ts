@@ -7,6 +7,7 @@ export type { ClubPolicy } from '#data/offseason/market-policy';
 
 export type MarketRole = 'lineup' | 'bench' | 'rotation' | 'bullpen';
 export interface RoleNeed {
+  readonly enforcer?: boolean;
   readonly role: MarketRole;
   readonly position?: Position;
   readonly classification: LeagueClass;
@@ -39,6 +40,8 @@ export interface PlayerPreferences {
   readonly hometown: number;
   readonly scene: number;
   readonly continuity: number;
+  /** Frozen Loyal strength for this offer, with missing values treated as zero. */
+  readonly loyalty?: number;
   readonly minimumSalaryFactor: number;
 }
 export interface PlayerOffer {

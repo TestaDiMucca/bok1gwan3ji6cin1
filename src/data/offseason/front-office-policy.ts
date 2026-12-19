@@ -17,6 +17,7 @@ export const frontOfficePolicy = {
     contender: 1,
     depthFirst: 1,
     secondChances: 0.5,
+    cohesion: 1,
   } satisfies Record<FrontOfficeQuirkKey, number>,
   effects: {
     spendingShift: 0.2,

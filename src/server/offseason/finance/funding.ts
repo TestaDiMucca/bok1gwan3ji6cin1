@@ -5,6 +5,7 @@ import { initialFinancialPolicy } from '#data/offseason/financial-policy';
 import { readCity } from '#server/cities/repository';
 import { conflict, invalid } from '#server/management/errors';
 import { inTransaction } from '#server/storage/database';
+import { reserveSponsorships } from '#server/city-economy/sponsorships';
 import { initialBudget } from './allocation.ts';
 import { signingOrdinal } from './ordinals.ts';
 import { farmRosterPolicy } from '#data/farm-policy';
@@ -21,6 +22,7 @@ export interface ClubSeasonAllocation {
   readonly sourceParkRevision: number | null;
   readonly policyVersion: string;
   readonly farmAllowance: number;
+  readonly sponsorshipBonus: number;
 }
 
 export interface OfferBudgetProjection {
@@ -43,13 +45,18 @@ export function readClubSeasonAllocation(
   ordinal: number,
 ): ClubSeasonAllocation | undefined {
   if (!hasFundingSnapshots(db)) return undefined;
+  const bonusColumn = db
+    .prepare("SELECT 1 FROM sqlite_schema WHERE name='city_economy_state'")
+    .get()
+    ? 'sponsorship_bonus'
+    : '0';
   const row = db
     .prepare(
       `SELECT team_id AS teamId,club_season_ordinal AS clubSeasonOrdinal,
         annual_budget AS annualBudget,source,source_city_id AS sourceCityId,
         source_city_revision AS sourceCityRevision,source_park_id AS sourceParkId,
         source_park_revision AS sourceParkRevision,policy_version AS policyVersion,
-        farm_allowance AS farmAllowance
+        farm_allowance AS farmAllowance,${bonusColumn} AS sponsorshipBonus
        FROM club_season_allocations WHERE team_id=? AND club_season_ordinal=?`,
     )
     .get(teamId, ordinal) as ClubSeasonAllocation | undefined;
@@ -61,6 +68,7 @@ export function readClubSeasonAllocation(
       sourceCityRevision: row.sourceCityRevision === null ? null : Number(row.sourceCityRevision),
       sourceParkRevision: row.sourceParkRevision === null ? null : Number(row.sourceParkRevision),
       farmAllowance: Number(row.farmAllowance ?? 0),
+      sponsorshipBonus: Number(row.sponsorshipBonus ?? 0),
     }
   );
 }
@@ -72,21 +80,47 @@ export function recordInitialAllocation(
   budget: number,
 ) {
   if (!hasFundingSnapshots(db)) return;
+  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='city_economy_state'").get()) {
+    const context = sourceContext(db, teamId);
+    db.prepare(
+      `INSERT OR IGNORE INTO club_season_allocations(team_id,club_season_ordinal,annual_budget,
+      source,source_city_id,source_city_revision,source_park_id,source_park_revision,policy_version)
+      VALUES(?,?,?,'automatic',?,?,?,?,?)`,
+    ).run(
+      teamId,
+      ordinal,
+      budget,
+      context.cityId,
+      context.cityRevision,
+      context.parkId,
+      context.parkRevision,
+      initialFinancialPolicy.fundingVersion,
+    );
+    return;
+  }
+  if (readClubSeasonAllocation(db, teamId, ordinal)) return;
   const context = sourceContext(db, teamId);
+  const sponsorshipBonus = reserveSponsorships(db, teamId, ordinal, budget, Date.now());
   db.prepare(
     `INSERT OR IGNORE INTO club_season_allocations(team_id,club_season_ordinal,annual_budget,
-      source,source_city_id,source_city_revision,source_park_id,source_park_revision,policy_version)
-     VALUES(?,?,?,'automatic',?,?,?,?,?)`,
+      source,source_city_id,source_city_revision,source_park_id,source_park_revision,policy_version,sponsorship_bonus)
+     VALUES(?,?,?,'automatic',?,?,?,?,?,?)`,
   ).run(
     teamId,
     ordinal,
-    budget,
+    budget + sponsorshipBonus,
     context.cityId,
     context.cityRevision,
     context.parkId,
     context.parkRevision,
     initialFinancialPolicy.fundingVersion,
+    sponsorshipBonus,
   );
+  if (sponsorshipBonus)
+    db.prepare('UPDATE club_budgets SET annual_budget=?,revision=revision+1 WHERE team_id=?').run(
+      budget + sponsorshipBonus,
+      teamId,
+    );
 }
 
 export function bootstrapAutomaticFarmFunding(db: DatabaseSync, teamId: string, now = Date.now()) {
@@ -143,6 +177,17 @@ export function freezeClubSeasonFunding(
   teamId: string,
   ordinal: number,
   frontOfficeQuirks: readonly FrontOfficeQuirk[] = [],
+  now = Date.now(),
+): ClubSeasonAllocation | undefined {
+  return atomic(db, () => freezeFunding(db, teamId, ordinal, frontOfficeQuirks, now));
+}
+
+function freezeFunding(
+  db: DatabaseSync,
+  teamId: string,
+  ordinal: number,
+  frontOfficeQuirks: readonly FrontOfficeQuirk[],
+  now: number,
 ): ClubSeasonAllocation | undefined {
   if (!hasFundingSnapshots(db)) return undefined;
   const frozen = readClubSeasonAllocation(db, teamId, ordinal);
@@ -169,11 +214,13 @@ export function freezeClubSeasonFunding(
           },
         );
   const farmAllowance = source === 'automatic' ? activeAutomaticFarmAllowance(db, teamId) : 0;
-  const budget = baseBudget + farmAllowance;
+  const sponsorshipBonus =
+    source === 'automatic' ? reserveSponsorships(db, teamId, ordinal, baseBudget, now) : 0;
+  const budget = baseBudget + farmAllowance + sponsorshipBonus;
   db.prepare(
     `INSERT INTO club_season_allocations(team_id,club_season_ordinal,annual_budget,source,
-      source_city_id,source_city_revision,source_park_id,source_park_revision,policy_version,farm_allowance)
-     VALUES(?,?,?,?,?,?,?,?,?,?)`,
+      source_city_id,source_city_revision,source_park_id,source_park_revision,policy_version,farm_allowance,sponsorship_bonus)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
   ).run(
     teamId,
     ordinal,
@@ -187,6 +234,7 @@ export function freezeClubSeasonFunding(
       ? `manual-${initialFinancialPolicy.fundingVersion}`
       : initialFinancialPolicy.fundingVersion,
     farmAllowance,
+    sponsorshipBonus,
   );
   db.prepare(
     'UPDATE club_budgets SET annual_budget=?,policy_version=?,revision=revision+1 WHERE team_id=?',
@@ -332,7 +380,7 @@ export function setManualClubBudget(
         source='manual',source_city_id=excluded.source_city_id,
         source_city_revision=excluded.source_city_revision,source_park_id=excluded.source_park_id,
         source_park_revision=excluded.source_park_revision,policy_version=excluded.policy_version,
-        farm_allowance=0`,
+        farm_allowance=0,sponsorship_bonus=0`,
     ).run(
       teamId,
       ordinal,

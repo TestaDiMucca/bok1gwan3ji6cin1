@@ -102,7 +102,8 @@ export function offerUtility(
     preferences.prestige * policy.prestige[offer.classification] +
     preferences.hometown * Number(offer.affinity.hometown) +
     preferences.scene * bounded(offer.affinity.scene) +
-    preferences.continuity * Number(offer.continuity);
+    (preferences.continuity + policy.loyaltyContinuityBonus * bounded(preferences.loyalty ?? 0)) *
+      Number(offer.continuity);
   return utility >= policy.minimumUtility ? utility : null;
 }
 

@@ -6,7 +6,7 @@ import { createPreferences } from '#server/offseason/evaluation/preferences';
 import { initializeReadiness } from '#server/players/readiness/repository';
 import { refreshPlayerDirectoryKeys } from '#server/players/directory-index';
 import { generatePlayerDraft } from '#server/management/players/generation/player-draft';
-import { readWorld } from '#server/management/world/world';
+import { readWorldSettings } from '#server/management/world/world';
 import { ensureDefaultFarm } from '#server/farms/provisioning/default-farms';
 import { placeOnInjuredList } from '#server/league/workload/injured-list';
 import {
@@ -69,7 +69,7 @@ export function openSimulatorFixture(directory: string, seed: number) {
 }
 
 function seedPool(db: DatabaseSync, config: OffseasonSimulatorConfig) {
-  const world = readWorld(db, true);
+  const world = readWorldSettings(db, true);
   const insert = db.prepare('INSERT INTO players(id,role,player) VALUES(?,?,?)');
   for (let index = 0; index < config.poolSize; index++) {
     const id = `sim-${config.seed.toString(16)}-${String(index + 1).padStart(3, '0')}`;

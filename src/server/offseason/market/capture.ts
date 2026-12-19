@@ -21,6 +21,8 @@ import { freezeCompletedEvidenceSources } from '#server/offseason/snapshots/evid
 import { assignOrganizationDepth } from './organization-depth.ts';
 import { awardEffectForCount } from '#server/awards/modifiers';
 import { recordPoolEligibility } from '#server/offseason/pool/eligibility';
+import { marketCohesionCapture } from './cohesion.ts';
+import { readSeasonManager } from '#server/league/managers/assignments';
 
 /** The pool, rosters and revision guards are captured before any offer is settled. */
 export function beginTick(db: DatabaseSync, now: number) {
@@ -60,7 +62,8 @@ export function beginTick(db: DatabaseSync, now: number) {
   assignOrganizationDepth(db, tick, windows, roots, now);
   capturePlayers(db, tick);
   captureEvidence(db, tick);
-  for (const window of windows) captureClubs(db, tick, window, roots, now);
+  const captureCohesion = marketCohesionCapture(db);
+  for (const window of windows) captureClubs(db, tick, window, roots, now, captureCohesion);
   for (const window of windows) recordPoolEligibility(db, tick, window);
   claimOrganizationCandidates(db, tick);
   db.prepare('UPDATE offseason_clock SET sequence=?,active_tick=? WHERE id=1').run(tick, tick);
@@ -82,13 +85,19 @@ function captureEvidence(db: DatabaseSync, tick: number) {
 
 function capturePlayers(db: DatabaseSync, tick: number) {
   db.prepare(
-    `INSERT INTO offseason_tick_players(tick_id,player_id,ordinal,player_revision,role,source_team_id,last_team_id,employer_team_id,source_slot,base,readiness)
+    `WITH last_contract AS (
+      SELECT player_id,max(rowid) AS contract_row FROM player_contracts GROUP BY player_id
+    )
+    INSERT INTO offseason_tick_players(tick_id,player_id,ordinal,player_revision,role,source_team_id,last_team_id,employer_team_id,source_slot,base,readiness)
     SELECT $tick,p.id,row_number() OVER(ORDER BY p.id),p.revision,p.role,m.team_id,
-      (SELECT old.team_id FROM player_memberships old WHERE old.player_id=p.id ORDER BY old.started_at DESC,old.rowid DESC LIMIT 1),c.team_id,m.slot,p.player,
+      coalesce(c.team_id,previous.team_id,
+        (SELECT old.team_id FROM player_memberships old WHERE old.player_id=p.id ORDER BY old.started_at DESC,old.rowid DESC LIMIT 1)),c.team_id,m.slot,p.player,
       CASE WHEN r.player_id IS NOT NULL THEN json_object('readiness',r.readiness,'potential',r.potential,'peak',r.peak,'policyVersion',r.policy_version,'revision',r.revision) END
     FROM players p LEFT JOIN player_memberships m ON m.player_id=p.id AND m.ended_at IS NULL
     LEFT JOIN player_readiness r ON r.player_id=p.id
     LEFT JOIN player_contracts c ON c.player_id=p.id AND c.status='active'
+    LEFT JOIN last_contract lc ON lc.player_id=p.id
+    LEFT JOIN player_contracts previous ON previous.rowid=lc.contract_row
     WHERE p.retired=0 AND (p.public_known=1 OR (c.player_id IS NOT NULL AND m.player_id IS NOT NULL)) AND (
       (m.player_id IS NULL AND c.player_id IS NULL) OR (c.player_id IS NOT NULL AND EXISTS(
         SELECT 1 FROM season_clubs sc
@@ -115,6 +124,7 @@ function captureClubs(
   window: TickWindow,
   roots: ReadonlyMap<string, string>,
   now: number,
+  captureCohesion: ReturnType<typeof marketCohesionCapture>,
 ) {
   const teams = db
     .prepare(
@@ -135,6 +145,9 @@ function captureClubs(
     const frontOffice = ensureFrontOfficePolicyRecord(db, id);
     const market = clubPolicy(db, id).policy;
     const data: ClubData = {
+      enforcer: readSeasonManager(db, window.season_id, id)?.quirks?.some(
+        (q) => q.key === 'enforcer' && q.strength > 0,
+      ),
       classification: team.classification as ClubData['classification'],
       style: team.style as ClubData['style'],
       organizationRootId: roots.get(id) ?? id,
@@ -150,6 +163,9 @@ function captureClubs(
       })),
     };
     const candidates = candidateIds(db, tick, id, window.phase, data);
+    if (data.effectiveFrontOffice?.cohesionPreference) {
+      data.cohesion = captureCohesion(tick, id, window.season_id, candidates, data.enforcer);
+    }
     const timeZone = String(
       db.prepare('SELECT time_zone FROM farm_settings WHERE singleton=1').get()?.time_zone ?? 'UTC',
     );

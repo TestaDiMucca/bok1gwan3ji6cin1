@@ -81,6 +81,8 @@ export interface MarketPolicy {
     readonly continuity: number;
   };
   readonly preferenceVariation: number;
+  /** Maximum utility added to a previous club's offer for a fully Loyal player. */
+  readonly loyaltyContinuityBonus: number;
   readonly neutralScoutingPotential: number;
   readonly renewalFitFloor: number;
   readonly renewalFitTurnoverRange: number;
@@ -142,6 +144,7 @@ export const marketPolicy: MarketPolicy = {
     continuity: 0.3,
   },
   preferenceVariation: 2,
+  loyaltyContinuityBonus: 0.08,
   neutralScoutingPotential: 0.5,
   renewalFitFloor: 0.2,
   renewalFitTurnoverRange: 0.3,

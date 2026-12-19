@@ -1,10 +1,10 @@
+import { hostTimeZone } from '#server/worlds/host-time-zone';
 import type { DatabaseSync } from 'node:sqlite';
 import { managedLeague, publishDraft, readDraft } from '#server/management/leagues/drafts';
 import { verifySeasonReadiness } from './monthly-readiness.ts';
 import { ManagementError } from '#errors/custom-errors';
 import { invalid } from '#server/management/errors';
 import { hasPublication } from '#server/management/publication/requests';
-import { readWorld } from '#server/management/world/world';
 import {
   requestedCalendarOpeningDate,
   resolveCalendarOpeningDate,
@@ -73,7 +73,7 @@ export function monthlyRolloverCandidates(db: DatabaseSync): string[] {
 function automaticOpeningDate(db: DatabaseSync, leagueId: string, now: number) {
   const { draft } = readDraft(db, leagueId);
   if (draft.mode === 'constant') return undefined;
-  const world = readWorld(db);
+  const world = { timeZone: hostTimeZone() };
   const ids = [leagueId, ...(draft.partner ? [draft.partner] : [])];
   if (draft.mode === 'real-time') {
     const explicit = ids.flatMap((id) => {

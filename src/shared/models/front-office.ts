@@ -7,6 +7,7 @@ export const frontOfficeQuirkKeys = [
   'contender',
   'depthFirst',
   'secondChances',
+  'cohesion',
 ] as const;
 
 export type FrontOfficeQuirkKey = (typeof frontOfficeQuirkKeys)[number];
@@ -41,6 +42,7 @@ export interface EffectiveFrontOfficePolicy {
   readonly upsideWeight: number;
   readonly organizationPreference: number;
   readonly depthPreference: number;
+  readonly cohesionPreference?: number;
   readonly valueCeilingMultiplier: number;
   readonly valueEfficiencyWeight: number;
   readonly requiresLowerClassExperience: boolean;

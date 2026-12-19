@@ -74,7 +74,15 @@ export interface PublicOffseasonTransaction {
   readonly player: { readonly id: string; readonly name: string };
   readonly team: { readonly id: string; readonly name: string };
   readonly kind:
-    'signing' | 'renewal' | 'release' | 'trade' | 'designation' | 'claim' | 'return' | 'assignment';
+    | 'signing'
+    | 'renewal'
+    | 'release'
+    | 'trade'
+    | 'designation'
+    | 'claim'
+    | 'return'
+    | 'assignment'
+    | 'initial';
   readonly occurredAt: number;
   readonly contract?: PublicContractTerms;
   readonly trade?: readonly {

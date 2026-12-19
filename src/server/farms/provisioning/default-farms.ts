@@ -15,6 +15,7 @@ import { randomFor } from '#helpers/generation/selection';
 import type { DatabaseSync } from 'node:sqlite';
 import { validateFarmLinks } from '#server/farms/affiliations/policy';
 import { refreshPlayerDirectoryKeys } from '#server/players/directory-index';
+import { initializePlayerCivicFavorites } from '#server/civic/player-favorites';
 
 const targetCount = farmRosterPolicy.targets.batter + farmRosterPolicy.targets.pitcher;
 
@@ -467,6 +468,10 @@ function provisionFarmBatch(
         contractId,
       );
     }
+    initializePlayerCivicFavorites(
+      db,
+      players.slice(start, end).map(({ player }) => player.id),
+    );
     db.prepare(
       `UPDATE farm_provisioning SET completed_players=min(required_players,completed_players+?),
        next_player=?,status=?,revision=revision+1 WHERE parent_team_id=?`,

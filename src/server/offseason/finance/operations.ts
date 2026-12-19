@@ -97,7 +97,8 @@ function validateAssignmentTeam(db: DatabaseSync, operation: MembershipOperation
   )
     conflict();
   if (assigned === operation.teamId) {
-    if (operation.minimumRosterRepair) validateRepairOverflowSlot(db, operation, assigned);
+    if (operation.minimumRosterRepair || operation.source === 'roster-repair')
+      validateRepairOverflowSlot(db, operation, assigned);
     return assigned;
   }
   if (!operation.teamId) conflict('A farm assignment needs an employer contract.');
@@ -166,13 +167,17 @@ function hasMatchingMedicalReserve(
   role: 'batter' | 'pitcher',
   slot: number,
 ) {
-  if (!operation.minimumRosterRepair || operation.source !== 'minimum-roster-repair') return false;
+  if (
+    !(operation.minimumRosterRepair && operation.source === 'minimum-roster-repair') &&
+    operation.source !== 'roster-repair'
+  )
+    return false;
   const reserve = db
     .prepare(
       `SELECT r.injured_player_id AS injuredPlayerId,x.payload FROM medical_roster_reserves r
        JOIN offseason_repair_receipts x ON x.operation_key=r.operation_key
        WHERE r.player_id=? AND r.team_id=? AND r.role=? AND r.operation_key=?
-         AND x.player_id=? AND x.team_id=? AND x.outcome='generated'`,
+         AND x.player_id=? AND x.team_id=? AND x.outcome IN ('generated','signed')`,
     )
     .get(operation.playerId, teamId, role, operation.operationKey, operation.playerId, teamId);
   if (!reserve) return false;

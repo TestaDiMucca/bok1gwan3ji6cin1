@@ -59,6 +59,7 @@ export function readPublicTransactions(
 ): PublicTransactionPage {
   const limit = Math.min(100, Math.max(1, options.limit ?? 25));
   const conditions = ['p.public_known=1', 'tx.public_visible=1'];
+  if (!options.playerId) conditions.push("tx.source<>'initial-roster'");
   const values: (string | number)[] = [];
   if (options.leagueId) {
     conditions.push('tx.league_id=?');
@@ -79,7 +80,7 @@ export function readPublicTransactions(
   const rows = db
     .prepare(
       `SELECT tx.id,tx.player_id AS playerId,p.player,tx.team_id AS teamId,t.name AS teamName,
-        tx.kind,tx.occurred_at AS occurredAt,c.id AS contractId,c.salary,c.seasons,c.status AS contractStatus,
+        tx.kind,tx.source,tx.occurred_at AS occurredAt,c.id AS contractId,c.salary,c.seasons,c.status AS contractStatus,
         employer.name AS employerName
        FROM offseason_transactions tx JOIN players p ON p.id=tx.player_id
        JOIN teams t ON t.id=tx.team_id
@@ -138,7 +139,10 @@ function mapTransaction(row: TransactionRow): PublicOffseasonTransaction {
     id: String(row.id),
     player: { id: String(row.playerId), name: player },
     team: { id: String(row.teamId), name: String(row.teamName) },
-    kind: row.kind as PublicOffseasonTransaction['kind'],
+    kind:
+      row.source === 'initial-roster'
+        ? 'initial'
+        : (row.kind as PublicOffseasonTransaction['kind']),
     occurredAt: Number(row.occurredAt),
     ...(contract && { contract }),
   };

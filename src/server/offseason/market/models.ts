@@ -11,6 +11,8 @@ import type {
 import type { ClubPolicy } from '#data/offseason/market-policy';
 import type { EffectiveFrontOfficePolicy, FrontOfficePolicyRecord } from '#models/front-office';
 import type { PrivateFarmPerformance } from '#server/farms/evidence/summaries';
+import type { CohesionFit } from '#models/cohesion';
+import type { CohesionPerson } from '#server/cohesion/compatibility';
 
 export type OffseasonWrite =
   | { readonly kind: 'open'; readonly seasonId: string; readonly now: number }
@@ -18,6 +20,17 @@ export type OffseasonWrite =
   | {
       readonly kind: 'step';
       readonly now: number;
+      readonly trigger?:
+        | { readonly kind: 'offseason' }
+        | {
+            readonly kind: 'season-repair';
+            readonly seasonId: string;
+          }
+        | {
+            readonly kind: 'game-injury';
+            readonly teamId: string;
+            readonly gameId: string | null;
+          };
       readonly diagnostics?: MarketTraceOptions;
     }
   | {
@@ -82,6 +95,13 @@ export interface TickWindow {
   draft_revision: number;
 }
 export interface ClubData {
+  enforcer?: boolean;
+  cohesion?: {
+    readonly version: string;
+    readonly roster: readonly CohesionPerson[];
+    readonly marketShare: number;
+    readonly fits: Readonly<Record<string, CohesionFit>>;
+  };
   classification: LeagueClass;
   /** Optional for tick snapshots created before club style entered the market model. */
   style?: ClubStyle;
@@ -133,6 +153,11 @@ export interface TickPlayer {
   evidence: string | null;
 }
 export interface Candidate {
+  cohesion?: {
+    readonly version: string;
+    readonly marketShare: number;
+    readonly components: CohesionFit;
+  };
   snapshot: PlayerSnapshot;
   valuation: MarketValuation;
   preferences: PlayerPreferences;

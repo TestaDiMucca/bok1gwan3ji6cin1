@@ -26,6 +26,10 @@ import { StartingCardUnavailable } from '#errors/custom-errors';
 import { canCover } from '#simulation/rules/substitutions/position-eligibility';
 import { isSecondChanceEligible } from '#server/offseason/front-office/experience';
 import { firstOpenRosterSlot } from '#server/players/roster-slots';
+import { unsignedRepairCandidates } from './unsigned-repair.ts';
+import { hasFrozenRoster } from '#server/league/game/roster-lock';
+import { withTrainedPositions } from '#simulation/rules/substitutions/position-eligibility';
+import type { LineupPlayer } from '#models/exhibition';
 
 type Role = 'batter' | 'pitcher';
 type RepairPolicyException = 'annual-salary-cap' | 'second-chances';
@@ -43,19 +47,50 @@ export const legacyRepairPolicyBlocks = [
   'Second Chances requires a Journeyman replacement.',
 ] as const;
 
+export function needsInSeasonRepair(db: DatabaseSync, teamId: string, now: number) {
+  return Boolean(rosterDeficit(db, teamId, now)?.injuredPlayerId);
+}
+
+/** Use the same deficit and signing rules after a live-season injury. */
+export function repairInSeasonRoster(
+  db: DatabaseSync,
+  teamId: string,
+  employerId: string,
+  now: number,
+) {
+  if (hasFrozenRoster(db, [teamId, employerId])) return 'unavailable';
+  const season = db
+    .prepare(
+      `SELECT s.id FROM season_clubs sc JOIN seasons s ON s.id=sc.season_id
+     WHERE sc.team_id=? AND s.schedule_published=1 ORDER BY s.number DESC LIMIT 1`,
+    )
+    .get(employerId);
+  if (!season) return 'unavailable';
+  const deficit = rosterDeficit(db, teamId, now);
+  if (!deficit?.injuredPlayerId) return 'unavailable';
+  if (callupFarmPlayer(db, teamId, deficit, String(season.id), now, employerId)) return 'signed';
+  return signUnsignedRepair(db, teamId, employerId, deficit, String(season.id), now);
+}
+
 /** Performs one retry-safe callup or replacement for one club per writer turn. */
-export function repairNextRoster(db: DatabaseSync, now: number): boolean {
+export function repairNextRoster(db: DatabaseSync, now: number, targetSeasonId?: string): boolean {
   db.prepare(
     `UPDATE offseason_windows SET blocked_reason=NULL,revision=revision+1
-     WHERE phase='repair' AND paused=0 AND blocked_reason IN (?,?)`,
-  ).run(...legacyRepairPolicyBlocks);
+     WHERE phase='repair' AND paused=0 AND blocked_reason IN (?,?) AND (? IS NULL OR season_id=?)`,
+  ).run(...legacyRepairPolicyBlocks, targetSeasonId ?? null, targetSeasonId ?? null);
   const windows = db
     .prepare(
       `SELECT w.season_id AS seasonId,w.league_id AS leagueId,w.revision,s.seed
     FROM offseason_windows w JOIN seasons s ON s.id=w.season_id
-    WHERE w.phase='repair' AND w.paused=0 AND w.blocked_reason IS NULL ORDER BY w.season_id`,
+    WHERE w.phase='repair' AND w.paused=0 AND w.blocked_reason IS NULL
+      AND (? IS NULL OR w.season_id=?) ORDER BY w.season_id`,
     )
-    .all() as Array<{ seasonId: string; leagueId: string; revision: number; seed: number }>;
+    .all(targetSeasonId ?? null, targetSeasonId ?? null) as Array<{
+    seasonId: string;
+    leagueId: string;
+    revision: number;
+    seed: number;
+  }>;
   if (!windows.length) return false;
   const clubs = windows.flatMap((season) =>
     db
@@ -111,6 +146,8 @@ export function repairNextRoster(db: DatabaseSync, now: number): boolean {
     JSON.stringify([seasonId, teamId]),
   );
   if (callupFarmPlayer(db, teamId, deficit!, seasonId, now, employerTeamId)) return true;
+  const unsigned = signUnsignedRepair(db, teamId, employerTeamId, deficit!, seasonId, now);
+  if (unsigned !== 'exhausted') return true;
   const created = createMinimumReplacement(db, teamId, employerTeamId, deficit!, selected, now);
   if (created === true) return true;
   const reason = created;
@@ -135,14 +172,7 @@ export function repairNextRoster(db: DatabaseSync, now: number): boolean {
 }
 
 function repairClubBusy(db: DatabaseSync, assigned: string, employer: string) {
-  return Boolean(
-    db
-      .prepare(
-        `SELECT 1 FROM scheduled_games g JOIN league_game_runs r ON r.game_id=g.id
-     WHERE r.status='live' AND (g.home_team_id IN (?,?) OR g.away_team_id IN (?,?)) LIMIT 1`,
-      )
-      .get(assigned, employer, assigned, employer),
-  );
+  return hasFrozenRoster(db, [assigned, employer]);
 }
 
 function rosterDeficit(db: DatabaseSync, teamId: string, now: number): RepairDeficit | undefined {
@@ -238,6 +268,19 @@ function callupFarmPlayer(
   );
   const slot = deficit.slot;
   for (const player of candidates) {
+    if (deficit.role === 'batter' && (deficit.position || slot <= 9 || deficit.injuredPlayerId)) {
+      const position =
+        deficit.position ??
+        (deficit.injuredPlayerId
+          ? injuredPosition(db, deficit.injuredPlayerId)
+          : missingPosition(db, parent));
+      const row = db.prepare('SELECT player FROM players WHERE id=?').get(player.playerId)!;
+      if (
+        position &&
+        !canCover(withTrainedPositions(JSON.parse(String(row.player)) as LineupPlayer), position)
+      )
+        continue;
+    }
     const operationKey = repairOperationKey(seasonId, parent, deficit);
     const move: FarmMoveInput = {
       operationKey: `${operationKey}/${player.playerId}`,
@@ -322,10 +365,114 @@ function canDonateRepairPlayer(db: DatabaseSync, teamId: string, role: Role, sea
     !db
       .prepare(
         `SELECT 1 FROM offseason_repair_receipts WHERE season_id=? AND team_id=? AND role=?
-     AND outcome IN ('callup','generated') LIMIT 1`,
+     AND outcome IN ('callup','signed','generated') LIMIT 1`,
       )
       .get(seasonId, teamId, role)
   );
+}
+
+function signUnsignedRepair(
+  db: DatabaseSync,
+  teamId: string,
+  employerId: string,
+  deficit: RepairDeficit,
+  seasonId: string,
+  now: number,
+) {
+  const position =
+    deficit.role === 'batter' && (deficit.slot <= 9 || deficit.injuredPlayerId)
+      ? (deficit.position ??
+        (deficit.injuredPlayerId
+          ? injuredPosition(db, deficit.injuredPlayerId)
+          : missingPosition(db, teamId)))
+      : undefined;
+  const key = repairOperationKey(seasonId, teamId, deficit);
+  const seed = Number(db.prepare('SELECT seed FROM seasons WHERE id=?').get(seasonId)?.seed);
+  const after = String(
+    db.prepare('SELECT player_id FROM unsigned_repair_cursors WHERE need_key=?').get(key)
+      ?.player_id ?? '',
+  );
+  const batch = unsignedRepairCandidates(
+    db,
+    teamId,
+    employerId,
+    deficit.role,
+    deficit.slot,
+    position,
+    seed,
+    key,
+    after,
+    now,
+  );
+  for (const candidate of batch.candidates) {
+    db.exec('SAVEPOINT unsigned_roster_repair');
+    try {
+      const { id, salary } = candidate;
+      writeRepairReceipt(
+        db,
+        key,
+        seasonId,
+        teamId,
+        deficit,
+        'signed',
+        id,
+        0,
+        now,
+        employerId,
+        key,
+        undefined,
+        deficit.slot,
+        [],
+        salary,
+      );
+      if (deficit.injuredPlayerId)
+        registerMedicalReserve(db, {
+          playerId: id,
+          teamId,
+          role: deficit.role,
+          injuredPlayerId: deficit.injuredPlayerId,
+          operationKey: key,
+          now,
+        });
+      assignContractPlayer(
+        db,
+        {
+          playerId: id,
+          teamId: employerId,
+          assignmentTeamId: teamId,
+          slot: deficit.slot,
+          playerRevision: Number(
+            db.prepare('SELECT revision FROM players WHERE id=?').get(id)!.revision,
+          ),
+          teamRevision: Number(
+            db.prepare('SELECT revision FROM teams WHERE id=?').get(employerId)!.revision,
+          ),
+          assignmentTeamRevision: Number(
+            db.prepare('SELECT revision FROM teams WHERE id=?').get(teamId)!.revision,
+          ),
+          operationKey: key,
+          salary,
+          seasons: 1,
+          source: 'roster-repair',
+        },
+        now,
+      );
+      db.exec('RELEASE unsigned_roster_repair');
+      db.prepare('DELETE FROM unsigned_repair_cursors WHERE need_key=?').run(key);
+      return 'signed';
+    } catch (error) {
+      db.exec('ROLLBACK TO unsigned_roster_repair; RELEASE unsigned_roster_repair');
+      if (!(error instanceof ManagementError)) throw error;
+    }
+  }
+  if (batch.more) {
+    db.prepare(
+      'INSERT INTO unsigned_repair_cursors(need_key,player_id) VALUES(?,?) ON CONFLICT(need_key) DO UPDATE SET player_id=excluded.player_id',
+    ).run(key, batch.cursor);
+    return 'pending';
+  }
+  db.prepare('DELETE FROM unsigned_repair_cursors WHERE need_key=?').run(key);
+  return 'exhausted';
 }
 
 function createMinimumReplacement(
@@ -467,7 +614,7 @@ function writeRepairReceipt(
   seasonId: string,
   teamId: string,
   deficit: RepairDeficit,
-  outcome: 'callup' | 'generated' | 'blocked',
+  outcome: 'callup' | 'signed' | 'generated' | 'blocked',
   playerId: string | null,
   overrun: number,
   now: number,
@@ -476,6 +623,7 @@ function writeRepairReceipt(
   reasonOverride?: string,
   slot?: number,
   policyExceptions: readonly RepairPolicyException[] = [],
+  salary = outcome === 'generated' ? initialFinancialPolicy.minimumSalary : 0,
 ) {
   const result = db
     .prepare(
@@ -496,15 +644,18 @@ function writeRepairReceipt(
         (deficit.injuredPlayerId
           ? `Medical replacement for injured player ${deficit.injuredPlayerId}.`
           : 'Restore legal roster coverage.'),
-      outcome === 'generated' ? initialFinancialPolicy.minimumSalary : 0,
+      salary,
       overrun,
       JSON.stringify({
         assignedClub: teamId,
         employerTeamId,
         injuredPlayerId: deficit.injuredPlayerId ?? null,
         slot: slot ?? null,
-        obligationSeasons: outcome === 'generated' ? 1 : 0,
-        budgetBuckets: outcome === 'generated' ? [signingOrdinal(db, employerTeamId)] : [],
+        obligationSeasons: outcome === 'generated' || outcome === 'signed' ? 1 : 0,
+        budgetBuckets:
+          outcome === 'generated' || outcome === 'signed'
+            ? [signingOrdinal(db, employerTeamId)]
+            : [],
         ...(policyExceptions.length ? { emergencyMinimumRepair: true, policyExceptions } : {}),
       }),
       now,

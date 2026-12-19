@@ -10,8 +10,15 @@ import { editorCopy } from '#copy/en/editors';
 import { EditorSection } from '#components/management/editors/editor-section';
 import { FormPanel, ReadStatus, SaveStatus } from '#components/management/forms';
 import { useManagementRead, useManagementWrite } from '#hooks/use-management';
+import type { ManagedCohesion } from '#models/cohesion';
+import type { EffectiveFrontOfficePolicy } from '#models/front-office';
 
-type FrontOfficeRead = { revision: number; quirks: readonly FrontOfficeQuirk[] };
+type FrontOfficeRead = {
+  revision: number;
+  quirks: readonly FrontOfficeQuirk[];
+  effective: EffectiveFrontOfficePolicy;
+  cohesion?: ManagedCohesion;
+};
 
 export function FrontOfficePolicySection({ teamId }: { teamId: string }) {
   const path = `/api/manage/teams/${teamId}/front-office-policy`;
@@ -35,16 +42,47 @@ export function FrontOfficePolicySection({ teamId }: { teamId: string }) {
       disabled={!read.data || read.refreshing || Boolean(read.error)}
     >
       {read.data ? (
-        <FrontOfficeEditor
-          key={read.data.revision}
-          path={path}
-          data={read.data}
-          saved={read.refresh}
-        />
+        <>
+          {read.data.cohesion && (
+            <ManagedCohesionDetails
+              data={read.data.cohesion}
+              preference={read.data.effective.cohesionPreference ?? 0}
+            />
+          )}
+          <FrontOfficeEditor
+            key={read.data.revision}
+            path={path}
+            data={read.data}
+            saved={read.refresh}
+          />
+        </>
       ) : (
         <ReadStatus error={read.error} retry={read.refresh} />
       )}
     </EditorSection>
+  );
+}
+
+function ManagedCohesionDetails({
+  data,
+  preference,
+}: {
+  data: ManagedCohesion;
+  preference: number;
+}) {
+  return (
+    <section className="management-panel">
+      <h3>{frontOfficeManagementCopy.cohesionEstimate}</h3>
+      <p>{frontOfficeManagementCopy.cohesionSummary(data.band, data.average, preference)}</p>
+      <details>
+        <summary>{frontOfficeManagementCopy.cohesionPlayers}</summary>
+        <ul>
+          {data.players.map(({ id, name, components: c }) => (
+            <li key={id}>{frontOfficeManagementCopy.cohesionPlayer(name, c)}</li>
+          ))}
+        </ul>
+      </details>
+    </section>
   );
 }
 

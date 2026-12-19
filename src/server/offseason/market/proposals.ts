@@ -29,6 +29,8 @@ import { budgetForClubSeason } from '#server/offseason/finance/funding';
 import { isSecondChanceEligible } from '#server/offseason/front-office/experience';
 import { composeFrontOfficePolicy } from '#server/offseason/front-office/policy';
 import { firstOpenRosterSlot } from '#server/players/roster-slots';
+import { quirkStrength } from '#simulation/differentiation/quirks';
+import { candidateCohesion, cohesionRankingShare, cohesionRenewalFit } from './cohesion.ts';
 import type {
   Candidate,
   ClubData,
@@ -197,17 +199,23 @@ function evaluateCandidate(
     trace(observer, club, id, 'rejected', 'no-legal-role', { needs });
     return null;
   }
-  if (window.phase === 'renewing' && !shouldRenew(best.valuation, policy.market)) {
+  const cohesion = candidateCohesion(snapshot, data);
+  const renewalValuation = {
+    ...best.valuation,
+    fit: cohesionRenewalFit(best.valuation.fit, { cohesion }, data),
+  };
+  if (window.phase === 'renewing' && !shouldRenew(renewalValuation, policy.market)) {
     trace(observer, club, id, 'rejected', 'renewal-threshold', {
       need: best.need,
       valuation: best.valuation,
     });
     return null;
   }
-  const preferences = playerPreferences(db, id);
+  const preferences = { ...playerPreferences(db, id), loyalty: quirkStrength(base, 'loyal') };
   const candidate = {
     snapshot,
     ...best,
+    cohesion,
     preferences,
     lastTeamId: row.last_team_id,
     reservationSalary: reservationSalary(snapshot),
@@ -218,6 +226,7 @@ function evaluateCandidate(
     valuation: best.valuation,
     preferences,
     effectiveFrontOffice: policy,
+    cohesion,
     farmPerformance: farmPerformance ?? null,
     snapshot,
   });
@@ -261,6 +270,7 @@ function roleNeeds(
 ): RoleNeed[] {
   const market = effectiveFrontOffice(data).market;
   const context = {
+    enforcer: data.enforcer,
     classification:
       phase === 'renewing' && player.source_team_id
         ? (data.assignmentContexts?.[player.source_team_id]?.classification ?? data.classification)
@@ -495,7 +505,7 @@ function trace(
   });
 }
 
-function rankValue(candidate: Candidate, data: ClubData) {
+export function rankValue(candidate: Candidate, data: ClubData) {
   const { valuation, snapshot } = candidate;
   const policy = effectiveFrontOffice(data);
   const contribution =
@@ -505,6 +515,7 @@ function rankValue(candidate: Candidate, data: ClubData) {
   const efficiency = Math.min(1, valuation.value / Math.max(1, valuation.salaryAnchor));
   return (
     contribution * (1 - policy.valueEfficiencyWeight + policy.valueEfficiencyWeight * efficiency) +
+    valuation.ability * cohesionRankingShare(candidate, data) +
     (snapshot.awardEffect?.desirability ?? 0) * marketPolicy.abilityUnits +
     policy.organizationPreference *
       Number(hasLowerClassExperience(snapshot, data) || snapshot.affinity.value.hometown)

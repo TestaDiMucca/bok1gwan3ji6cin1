@@ -442,7 +442,7 @@ function DecisionInspector({
             >
               {choices.map((decision) => (
                 <option key={decision.id} value={decision.id}>
-                  {decision.playerName} · {decision.outcome}
+                  {decision.playerName} · {decisionOutcome(decision.outcome)}
                   {decision.reason ? ` · ${decision.reason}` : ''}
                 </option>
               ))}
@@ -451,7 +451,7 @@ function DecisionInspector({
           {selected ? (
             <details open>
               <summary>
-                {copy.details}: {selected.playerName} · {selected.outcome}
+                {copy.details}: {selected.playerName} · {decisionOutcome(selected.outcome)}
               </summary>
               <pre data-testid="simulator-decision-details">
                 {JSON.stringify(selected.details, null, 2)}
@@ -464,6 +464,12 @@ function DecisionInspector({
       )}
     </section>
   );
+}
+
+function decisionOutcome(outcome: string) {
+  return ['rejected', 'skipped', 'not-shortlisted', 'declined', 'stale'].includes(outcome)
+    ? copy.noAction
+    : outcome;
 }
 
 function SpectatorPreview({ run }: { run: OffseasonSimulatorRun }) {

@@ -16,6 +16,7 @@ import { resolveProposal } from './settlement.ts';
 import { marketPolicy } from '#data/offseason/market-policy';
 import { repairNextRoster } from '#server/offseason/windows/repair';
 import { advanceTrades } from '#server/offseason/trades/round';
+import { processInSeasonRepair } from '#server/offseason/windows/in-season-repair';
 
 /** All automatic state changes run inside a SQLite writer request. */
 export function applyOffseasonWrite(
@@ -53,7 +54,17 @@ export function applyOffseasonWrite(
     case 'block':
       return blockWindows(db, command.seasonIds);
     case 'step':
-      return stepMarket(db, command.now, observer);
+      if (command.trigger?.kind === 'game-injury') {
+        if (!db.prepare('SELECT paused FROM offseason_clock WHERE id=1').get()?.paused)
+          processInSeasonRepair(db, command.now, command.trigger.teamId);
+        return;
+      }
+      if (command.trigger?.kind === 'season-repair') {
+        if (!db.prepare('SELECT paused FROM offseason_clock WHERE id=1').get()?.paused)
+          repairNextRoster(db, command.now, command.trigger.seasonId);
+        return;
+      }
+      return stepMarket(db, command.now, observer, command.trigger?.kind === 'offseason');
   }
 }
 
@@ -85,7 +96,12 @@ function blockWindows(
   }
 }
 
-function stepMarket(db: DatabaseSync, now: number, observer?: MarketDecisionObserver) {
+function stepMarket(
+  db: DatabaseSync,
+  now: number,
+  observer?: MarketDecisionObserver,
+  marketOnly = false,
+) {
   const clock = db.prepare('SELECT paused,active_tick FROM offseason_clock WHERE id=1').get()!;
   if (clock.paused) return;
   if (clock.active_tick === null) {
@@ -96,7 +112,7 @@ function stepMarket(db: DatabaseSync, now: number, observer?: MarketDecisionObse
       db.prepare('SELECT active_tick FROM offseason_clock WHERE id=1').get()!.active_tick !== null
     )
       return;
-    repairNextRoster(db, now);
+    if (!marketOnly) repairNextRoster(db, now);
     return;
   }
   const tick = Number(clock.active_tick);

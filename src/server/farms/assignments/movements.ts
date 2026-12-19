@@ -239,8 +239,15 @@ function recordMove(
     now,
   );
   db.prepare(
-    `INSERT INTO farm_move_receipts(operation_key,player_id,from_team_id,to_team_id,slot,reason,completed_at,payload,organization_game_count)
-     VALUES(?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO farm_move_receipts(operation_key,player_id,from_team_id,to_team_id,slot,reason,completed_at,payload,organization_game_count,source_season_id)
+     VALUES(?,?,?,?,?,?,?,?,?,CASE WHEN ?='demotion' THEN (
+       SELECT s.id FROM teams t JOIN divisions d ON d.id=t.division_id
+       JOIN leagues l ON l.id=d.league_id JOIN seasons s ON s.league_id=l.id
+       JOIN club_farm_links f ON f.parent_team_id=t.id AND f.farm_team_id=?
+       WHERE t.id=? AND l.competition_kind='ordinary' AND s.schedule_published=1
+         AND NOT EXISTS(SELECT 1 FROM season_playoffs p WHERE p.season_id=s.id AND p.champion_team_id IS NOT NULL)
+       ORDER BY s.number DESC LIMIT 1
+     ) END)`,
   ).run(
     operationKey,
     move.playerId,
@@ -251,6 +258,9 @@ function recordMove(
     now,
     JSON.stringify(move),
     games,
+    move.reason,
+    move.toTeamId,
+    move.fromTeamId,
   );
 }
 

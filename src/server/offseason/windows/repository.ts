@@ -15,6 +15,7 @@ import { frontOfficePolicy } from '#data/offseason/front-office-policy';
 import { completeAwards } from '#server/awards/season';
 import { recordSeasonStats } from '#server/records/season';
 import { inTransaction } from '#server/storage/database';
+import { developPlayers } from '#server/player-development/repository';
 
 export function readOffseason(db: DatabaseSync, seasonId: string): OffseasonSummary | null {
   const row = db
@@ -66,6 +67,7 @@ export function openOffseason(db: DatabaseSync, seasonId: string, now: number): 
   creditCompletedContracts(db, seasonId);
   recordSeasonStats(db, seasonId);
   if (season.competition_kind === 'ordinary' && !completeAwards(db, seasonId, now)) return;
+  if (season.competition_kind === 'ordinary') developPlayers(db, seasonId, now);
   freezeSeasonFunding(db, seasonId, (teamId) => frontOfficePolicyRecord(db, teamId).quirks);
   const clock = db.prepare('SELECT next_due FROM offseason_clock WHERE id=1').get()!;
   const hasActive = db

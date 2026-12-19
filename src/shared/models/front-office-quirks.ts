@@ -15,6 +15,8 @@ export const frontOfficeQuirkCatalog: readonly FrontOfficeQuirkDefinition[] = [
   definition('contender', ['candidate'], 'cashCow'),
   definition('depthFirst', ['need']),
   definition('secondChances', ['eligibility', 'renewal']),
+  // Adjust candidate and renewal rankings using roster fit.
+  definition('cohesion', ['candidate', 'renewal']),
 ];
 
 export function frontOfficeQuirksConflict(a: FrontOfficeQuirkKey, b: FrontOfficeQuirkKey) {

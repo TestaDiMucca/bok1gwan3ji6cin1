@@ -285,6 +285,7 @@ export function signContract(
       !hasRepairReceipt(db, terms.operationKey, playerId, teamId))
   )
     conflict('The minimum-roster repair exception is invalid.');
+  if (activeContract(db, playerId)) conflict('This player already has an active contract.');
   assertAffordable(
     db,
     teamId,
@@ -338,7 +339,7 @@ function hasRepairReceipt(
     !receipt ||
     receipt.teamId !== teamId ||
     receipt.playerId !== playerId ||
-    receipt.outcome !== 'generated' ||
+    !['generated', 'signed'].includes(String(receipt.outcome)) ||
     receipt.salary !== policy.minimumSalary ||
     receipt.overrun !== minimumRosterRepairOverrun(db, teamId, playerId)
   )
@@ -438,6 +439,10 @@ export function changeMembershipContract(
   )
     conflict('An archived league cannot accept players.');
   const revision = db.prepare('SELECT revision FROM players WHERE id=?').get(playerId)!.revision;
+  const existing = activeContract(db, playerId);
+  if (existing && existing.teamId === nextTeam) return;
+  if (existing && (terms?.source === 'roster-repair' || terms?.source === 'minimum-roster-repair'))
+    conflict('Roster repair cannot replace an existing contract.');
   const key = terms?.operationKey ?? `membership/${playerId}/${revision}`;
   releaseContract(db, playerId, `${key}/release`, now, terms?.source);
   if (nextTeam && db.prepare('SELECT 1 FROM club_budgets WHERE team_id=?').get(nextTeam))

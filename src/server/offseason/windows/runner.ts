@@ -7,8 +7,9 @@ import { publicationCandidates } from '#server/management/publication/requests';
 import { missingWindows } from './repository.ts';
 import { legacyRepairPolicyBlocks } from './repair.ts';
 import { readyClosures } from '#server/management/closures';
+import { nextInSeasonRepair } from './in-season-repair.ts';
 
-export function startOffseasonRunner(
+export function startRosterProcessingRunner(
   db: DatabaseSync,
   writer: Pick<ReturnType<typeof createWriteQueue>, 'write'>,
   now: () => number,
@@ -23,7 +24,7 @@ export function startOffseasonRunner(
   let nextPublicationScan = 0,
     publicationCursor = 0;
   let nextClosureScan = 0;
-  let offseasonActive = false;
+  let marketActive = false;
   const done = run();
   async function run() {
     while (!abort.signal.aborted) {
@@ -65,7 +66,7 @@ export function startOffseasonRunner(
             );
           } else await wait(250);
         } else if (needsWork(db, now())) {
-          await advanceOffseason();
+          await processRosterWork();
         } else await wait(250);
         failure = false;
       } catch (error) {
@@ -87,19 +88,75 @@ export function startOffseasonRunner(
         }
       }
     }
-    async function advanceOffseason() {
-      if (!offseasonActive) {
-        offseasonActive = true;
-        onInfo({ job: 'offseason', event: 'started' }, 'Offseason processing started.');
+    async function processRosterWork() {
+      const repair = nextInSeasonRepair(db);
+      if (repair) {
+        const trigger = {
+          kind: 'game-injury' as const,
+          teamId: String(repair.team_id),
+          gameId: repair.game_id == null ? null : String(repair.game_id),
+        };
+        const before = Number(
+          db
+            .prepare(
+              'SELECT coalesce(max(rowid),0) AS id FROM offseason_repair_receipts WHERE team_id=?',
+            )
+            .get(trigger.teamId)?.id,
+        );
+        await writer.write([{ offseason: { kind: 'step', now: now(), trigger } }]);
+        if (
+          db
+            .prepare('SELECT 1 FROM offseason_repair_receipts WHERE team_id=? AND rowid>? LIMIT 1')
+            .get(trigger.teamId, before)
+        )
+          onInfo(
+            { job: 'roster-processing', event: 'completed', trigger },
+            'Roster processing completed.',
+          );
+        return;
       }
-      await writer.write([{ offseason: { kind: 'step', now: now() } }]);
+      const seasonRepair = nextSeasonRepair(db);
+      if (seasonRepair && !marketRoundActive(db, now())) {
+        const trigger = {
+          kind: 'season-repair' as const,
+          seasonId: String(seasonRepair.season_id),
+        };
+        await writer.write([{ offseason: { kind: 'step', now: now(), trigger } }]);
+        if (
+          !db
+            .prepare(
+              "SELECT 1 FROM offseason_windows WHERE season_id=? AND phase='repair' AND paused=0 AND blocked_reason IS NULL",
+            )
+            .get(trigger.seasonId)
+        )
+          onInfo(
+            { job: 'roster-processing', event: 'completed', trigger },
+            'Roster processing completed.',
+          );
+        await wait(250);
+        return;
+      }
+      const trigger = { kind: 'offseason' };
+      if (!marketActive) {
+        marketActive = true;
+        onInfo(
+          { job: 'roster-processing', event: 'started', trigger },
+          'Roster processing started.',
+        );
+      }
+      await writer.write([
+        { offseason: { kind: 'step', now: now(), trigger: { kind: 'offseason' } } },
+      ]);
       if (
         db.prepare('SELECT active_tick FROM offseason_clock WHERE id=1').get()?.active_tick === null
       )
         await wait(250);
-      if (!needsWork(db, now())) {
-        offseasonActive = false;
-        onInfo({ job: 'offseason', event: 'completed' }, 'Offseason processing completed.');
+      if (!marketRoundActive(db, now())) {
+        onInfo(
+          { job: 'roster-processing', event: 'completed', trigger },
+          'Roster processing completed.',
+        );
+        marketActive = false;
       }
     }
   }
@@ -126,8 +183,11 @@ export function startOffseasonRunner(
     close: async () => {
       abort.abort();
       await done;
-      if (offseasonActive)
-        onInfo({ job: 'offseason', event: 'stopped' }, 'Offseason processing stopped.');
+      if (marketActive)
+        onInfo(
+          { job: 'roster-processing', event: 'stopped', trigger: { kind: 'offseason' } },
+          'Roster processing stopped.',
+        );
     },
   };
 }
@@ -163,16 +223,45 @@ function affectedWindows(db: DatabaseSync): string[] {
 }
 
 export function needsWork(db: DatabaseSync, now: number) {
+  if (db.prepare('SELECT paused FROM offseason_clock WHERE id=1').get()?.paused) return false;
+  return Boolean(nextInSeasonRepair(db)) || marketNeedsWork(db, now);
+}
+
+function marketNeedsWork(db: DatabaseSync, now: number) {
   const clock = db.prepare('SELECT * FROM offseason_clock WHERE id=1').get()!;
   if (clock.paused) return false;
   if (clock.active_tick || pendingExpirySeason(db)) return true;
   return Boolean(
     db
       .prepare(
-        `SELECT 1 FROM offseason_windows WHERE phase='repair' AND paused=0 AND (blocked_reason IS NULL OR blocked_reason IN (?,?))
-    OR (phase='market' OR (phase='renewing' AND round<3))
-    AND (force_round=1 OR (paused=0 AND next_due<=?)) LIMIT 1`,
+        `SELECT 1 FROM offseason_windows WHERE
+    (phase='repair' AND paused=0 AND (blocked_reason IS NULL OR blocked_reason IN (?,?)))
+    OR ((phase='market' OR (phase='renewing' AND round<3))
+    AND (force_round=1 OR (paused=0 AND next_due<=?))) LIMIT 1`,
       )
       .get(...legacyRepairPolicyBlocks, now),
+  );
+}
+
+function nextSeasonRepair(db: DatabaseSync) {
+  return db
+    .prepare(
+      "SELECT season_id FROM offseason_windows WHERE phase='repair' AND paused=0 AND (blocked_reason IS NULL OR blocked_reason IN (?,?)) ORDER BY season_id LIMIT 1",
+    )
+    .get(...legacyRepairPolicyBlocks);
+}
+
+function marketRoundActive(db: DatabaseSync, now: number) {
+  if (
+    db.prepare('SELECT active_tick FROM offseason_clock WHERE id=1').get()?.active_tick != null ||
+    pendingExpirySeason(db)
+  )
+    return true;
+  return Boolean(
+    db
+      .prepare(
+        "SELECT 1 FROM offseason_windows WHERE (phase='market' OR (phase='renewing' AND round<3)) AND (force_round=1 OR (paused=0 AND next_due<=?)) LIMIT 1",
+      )
+      .get(now),
   );
 }

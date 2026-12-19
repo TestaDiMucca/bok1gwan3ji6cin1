@@ -9,6 +9,8 @@ import {
   withTrainedPositions,
 } from '#simulation/rules/substitutions/position-eligibility';
 import { scoutingValuation } from '#data/scouting/valuation';
+import { newQuirkTuning } from '#data/differentiation/new-quirk-tuning';
+import { quirkStrength } from '#simulation/differentiation/quirks';
 import {
   defaultClubPolicy,
   marketPolicy,
@@ -82,7 +84,13 @@ export function evaluatePlayer(
     : 0;
   const baseValue = ability + historyAdjustment + upsideAdjustment;
   const value = baseValue + styleAdjustment;
-  const fit = strength.legal ? bounded((raw + 1) / 2) : 0;
+  const unattractive = Math.max(
+    need.enforcer ? 0 : quirkStrength(snapshot.base, 'toxic'),
+    need.enforcer ? 0 : quirkStrength(snapshot.base, 'prankster'),
+  );
+  const fit = strength.legal
+    ? bounded((raw + 1) / 2 - unattractive * newQuirkTuning.toxicMarket)
+    : 0;
   return {
     playerId: snapshot.playerId,
     teamId: snapshot.teamId,

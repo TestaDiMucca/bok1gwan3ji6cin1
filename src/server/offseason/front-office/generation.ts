@@ -15,6 +15,7 @@ export function generateFrontOfficeQuirks(seed: number, teamId: string): FrontOf
   const selected: FrontOfficeQuirk[] = [];
   while (selected.length < count) {
     const available = frontOfficeQuirkCatalog
+      .filter(({ key }) => key !== 'cohesion')
       .filter(({ key }) =>
         selected.every((quirk) => quirk.key !== key && !frontOfficeQuirksConflict(quirk.key, key)),
       )
@@ -26,6 +27,25 @@ export function generateFrontOfficeQuirks(seed: number, teamId: string): FrontOf
       key: choice.key,
       strength: Math.round((minimum + random() * (maximum - minimum)) * 100) / 100,
     });
+  }
+  // Use a separate draw so adding cohesion leaves the other quirk draws stable.
+  const cohesionRandom = randomFor(
+    seed,
+    `${teamId}/front-office-cohesion-selection/${frontOfficePolicy.version}`,
+  );
+  const totalWeight = Object.values(frontOfficePolicy.quirkWeights).reduce(
+    (sum, weight) => sum + weight,
+    0,
+  );
+  if (selected.length && cohesionRandom() < frontOfficePolicy.quirkWeights.cohesion / totalWeight) {
+    const index = Math.floor(cohesionRandom() * selected.length);
+    const [minimum, maximum] = frontOfficeQuirkCatalog.find(
+      ({ key }) => key === 'cohesion',
+    )!.strength;
+    selected[index] = {
+      key: 'cohesion',
+      strength: Math.round((minimum + cohesionRandom() * (maximum - minimum)) * 100) / 100,
+    };
   }
   return selected;
 }

@@ -1,4 +1,5 @@
 import type { FrontOfficeQuirkKey } from '#models/front-office';
+import type { CohesionBand, CohesionFit } from '#models/cohesion';
 
 export const frontOfficeCopy: Record<FrontOfficeQuirkKey, string> = {
   stingy: 'Stingy',
@@ -9,9 +10,16 @@ export const frontOfficeCopy: Record<FrontOfficeQuirkKey, string> = {
   contender: 'Contender',
   depthFirst: 'Depth first',
   secondChances: 'Second chances',
+  cohesion: 'Cohesion focused',
 };
 
 export const frontOfficeManagementCopy = {
+  cohesionEstimate: 'Roster cohesion estimate',
+  cohesionPlayers: 'Individual estimates',
+  cohesionSummary: (band: CohesionBand, average: number, preference: number) =>
+    `${band} · ${average.toFixed(2)} · Office preference ${Math.round(preference * 100)}%`,
+  cohesionPlayer: (name: string, c: CohesionFit) =>
+    `${name} · ${c.fit.toFixed(2)} (interests ${c.interests.toFixed(2)}, Hothead ${c.hothead.toFixed(2)}, Jealousy ${c.jealousy.toFixed(2)}, leadership ${c.leadership.toFixed(2)})`,
   title: 'Front-office policy',
   neutral: 'Neutral',
   budgetTitle: 'Club budget',
