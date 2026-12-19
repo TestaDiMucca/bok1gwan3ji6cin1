@@ -60,6 +60,11 @@
   background: var(--accent);
   color: var(--accent-foreground);
 }
+.player-status-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
 .player-card-portrait > .player-portrait {
   width: 4.5rem;
   height: auto;

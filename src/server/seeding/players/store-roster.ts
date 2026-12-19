@@ -8,6 +8,7 @@ import { generateReserves } from './roster.ts';
 import { ensureDefaultFarm } from '#server/farms/provisioning/default-farms';
 import { refreshPlayerDirectoryKeys } from '#server/players/directory-index';
 import { associatePlayer } from '#server/players/memberships';
+import { initializePlayerCivicFavorites } from '#server/civic/player-favorites';
 
 export function insertRosterPlayers(
   database: DatabaseSync,
@@ -64,6 +65,12 @@ export function insertRosterPlayers(
     });
   }
   if (world) {
+    initializePlayerCivicFavorites(
+      database,
+      [...lineup, ...rotation, ...bench, ...bullpen]
+        .filter(({ id }) => !existingPlayers.has(id))
+        .map(({ id }) => id),
+    );
     initializeTeamFinance(database, teamId);
     const eligible = database
       .prepare(

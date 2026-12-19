@@ -20,6 +20,7 @@ import {
 import { ManagementError } from '#errors/custom-errors';
 import { invalid, object } from '#server/management/errors';
 import { hashPassword, matchesPassword, validPassword } from '#server/management/passwords';
+import type { HostPlayback } from '#server/league/running/host-playback';
 
 export function requireSession(
   db: DatabaseSync,
@@ -96,8 +97,13 @@ export function registerEditorAuth(
   app: FastifyInstance,
   db: DatabaseSync,
   directBootstrap: boolean,
+  host?: HostPlayback,
 ) {
   const state = authenticationState(db);
+  const recordActivity = async (actor: string, action: string, subject: string) => {
+    if (host) await host.writeActivity(actor, action, subject);
+    else activity(db, actor, action, subject);
+  };
   app.get(
     '/api/manage/session',
     (req) => currentSession(db, sessionToken(req.headers.cookie)) ?? null,
@@ -113,7 +119,7 @@ export function registerEditorAuth(
     state.hashing++;
     try {
       const account = await authenticate(db, req, directBootstrap, name, password);
-      activity(db, name, 'Sign in', name);
+      await recordActivity(name, 'Sign in', name);
       return sendSession(db, reply, req, createSession(db, account));
     } finally {
       state.hashing--;
@@ -131,10 +137,10 @@ export function registerEditorAuth(
     const { account } = requireSession(db, req, false, true);
     const hash = await hashPassword(validPassword(object(req.body).password));
     const changed = updateAccount(db, account.id, account.revision, { hash });
-    activity(db, account.username, 'Changed password', account.username);
+    await recordActivity(account.username, 'Changed password', account.username);
     return sendSession(db, reply, req, createSession(db, changed));
   });
-  registerAccounts(app, db);
+  registerAccounts(app, db, recordActivity);
 }
 
 function throttle(attempted: Map<string, { count: number; expires: number }>, ip: string) {
@@ -171,7 +177,11 @@ async function authenticate(
   return latest;
 }
 
-function registerAccounts(app: FastifyInstance, db: DatabaseSync) {
+function registerAccounts(
+  app: FastifyInstance,
+  db: DatabaseSync,
+  recordActivity: (actor: string, action: string, subject: string) => Promise<void>,
+) {
   app.get('/api/manage/accounts', (req) => {
     requireSession(db, req, true);
     return {
@@ -187,7 +197,7 @@ function registerAccounts(app: FastifyInstance, db: DatabaseSync) {
     const hash = await hashPassword(validPassword(body.password));
     requireSession(db, req, true);
     addAccount(db, name, role, hash);
-    activity(db, account.username, 'Created account', name);
+    await recordActivity(account.username, 'Created account', name);
     return reply.code(201).send({ username: name });
   });
   app.put<{ Params: { id: string } }>('/api/manage/accounts/:id', async (req) => {
@@ -203,7 +213,7 @@ function registerAccounts(app: FastifyInstance, db: DatabaseSync) {
       hash,
       temporary: true,
     });
-    activity(db, account.username, 'Updated account', changed.username);
+    await recordActivity(account.username, 'Updated account', changed.username);
     return { username: changed.username };
   });
 }

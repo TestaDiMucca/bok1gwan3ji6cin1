@@ -4,7 +4,7 @@ import type { LeagueClass } from '#models/league/classification';
 import { randomFor } from '#helpers/generation/selection';
 import { originGenerator } from '#server/players/origin/origin';
 import { defaultMeasurements, fillPortraitDefaults } from '#server/management/portraits';
-import { previewNames, readWorld } from '#server/management/world/world';
+import { previewNames, readWorldSettings } from '#server/management/world/world';
 import { generateRoster } from './roster.ts';
 
 /** World name pools and origins apply to previews and permanent roster creation alike. */
@@ -33,7 +33,7 @@ export function generateWorldRoster(
 }
 
 export function worldPlayerProjector(db: DatabaseSync, seed: number, locale: string) {
-  const world = readWorld(db, true);
+  const world = readWorldSettings(db, true);
   const customized = world.pools.some(({ kind }) => kind === 'first' || kind === 'last');
   return <
     T extends { id: string; firstName: string; lastName: string; name: string; locale?: string },

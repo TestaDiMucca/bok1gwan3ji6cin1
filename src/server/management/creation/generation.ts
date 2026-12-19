@@ -19,7 +19,8 @@ import { localizedClubNamesFor } from '#data/generation/localized-club-names';
 import { pick, randomFor, sampleDistinct } from '#helpers/generation/selection';
 import { clubNicknameWithAdjective } from '#server/seeding/club-name';
 import { jerseyStyles } from '#models/artwork';
-import { previewNames, readWorld } from '#server/management/world/world';
+import { previewNames, readWorldSettings } from '#server/management/world/world';
+import { readCities } from '#server/cities/repository';
 import { clubManagerOptions } from '#server/league/managers/assignments';
 import { object, invalid, conflict } from '#server/management/errors';
 import { parseClass } from '#server/management/leagues/classification';
@@ -29,7 +30,7 @@ import { generateParkProposal } from '#data/generation/park-venues';
 import { fillSetupFromPool } from './player-pool.ts';
 
 export function creationOptions(db: DatabaseSync): CreationOptions {
-  const world = readWorld(db);
+  const world = readWorldSettings(db);
   const available = new Set(clubManagerOptions(db, '').map(({ id }) => id));
   return {
     partners: db
@@ -39,7 +40,7 @@ export function creationOptions(db: DatabaseSync): CreationOptions {
         const partner = compatibleLeagueDraft(db, String(league.id));
         return partner ? [{ ...partner, id: String(league.id), name: String(league.name) }] : [];
       }),
-    cities: world.cities,
+    cities: readCities(db),
     parks: readAllParks(db),
     worldRevision: world.revision,
     managers: db
@@ -246,7 +247,7 @@ function previewRequest(db: DatabaseSync, input: unknown) {
   const locale = typeof row.locale === 'string' ? row.locale : 'en-US';
   if (!localeGroupId(locale)) invalid('Choose a supported generation locale.');
   const classification = parseClass(row.classification);
-  const world = readWorld(db, true);
+  const world = readWorldSettings(db, true);
   const partner = row.partnerLeagueId
     ? compatibleLeagueDraft(db, String(row.partnerLeagueId))
     : null;

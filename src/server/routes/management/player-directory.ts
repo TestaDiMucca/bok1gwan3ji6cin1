@@ -1,24 +1,18 @@
 import type { FastifyInstance } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
-import { activity } from '#server/management/accounts';
-import { previewBulkPlayers, saveBulkPlayers } from '#server/management/players/bulk-player-draft';
-import {
-  backfillPlayerDefaults,
-  draftPlayer,
-  listPlayers,
-  saveUnsignedPlayer,
-  rerollUnsignedPlayer,
-  rerollUnsignedPlayerAbilities,
-  retireUnsignedPlayer,
-  unsignedPlayer,
-} from '#server/management/players/player-directory';
-import { readWorld } from '#server/management/world/world';
+import { listPlayers, unsignedPlayer } from '#server/management/players/player-directory';
+import { readCities } from '#server/cities/repository';
 import { directoryPositions } from '#models/management';
 import { requireSession } from './auth.ts';
+import type { HostPlayback } from '#server/league/running/host-playback';
 
 type PlayerParams = { id: string };
 
-export function registerPlayerDirectory(app: FastifyInstance, db: DatabaseSync) {
+export function registerPlayerDirectory(
+  app: FastifyInstance,
+  db: DatabaseSync,
+  host: HostPlayback,
+) {
   const path = '/api/manage/players';
   app.get<{
     Querystring: {
@@ -56,53 +50,82 @@ export function registerPlayerDirectory(app: FastifyInstance, db: DatabaseSync) 
         .all(),
     };
   });
-  app.post(path, (req, reply) => {
+  app.post(path, async (req, reply) => {
     const { account } = requireSession(db, req);
-    const player = draftPlayer(db, req.body);
-    activity(db, account.username, 'Drafted unsigned player', player.id);
+    const player = await host.writeEntityCrud({
+      kind: 'unsigned-create',
+      actor: account.username,
+      id: '',
+      input: req.body,
+    });
     return reply.code(201).send(player);
   });
-  app.get<{ Querystring: { count?: string } }>(`${path}/bulk`, (req, reply) => {
+  app.get<{ Querystring: { count?: string } }>(`${path}/bulk`, async (req, reply) => {
     requireSession(db, req);
-    return reply.header('cache-control', 'no-store').send(previewBulkPlayers(db, req.query.count));
+    return reply
+      .header('cache-control', 'no-store')
+      .send(await host.preview({ kind: 'bulk', count: req.query.count }));
   });
-  app.post(`${path}/bulk`, (req, reply) => {
+  app.post(`${path}/bulk`, async (req, reply) => {
     const { account } = requireSession(db, req);
-    return reply.code(201).send(saveBulkPlayers(db, req.body, account.username));
+    return reply.code(201).send(
+      await host.writeEntityCrud({
+        kind: 'bulk',
+        actor: account.username,
+        id: '',
+        input: req.body,
+      }),
+    );
   });
-  app.post(`${path}/defaults`, (req) => {
+  app.post(`${path}/defaults`, async (req) => {
     const { account } = requireSession(db, req);
-    const updated = backfillPlayerDefaults(db);
-    activity(db, account.username, 'Filled blank player fields', String(updated));
-    return { updated };
+    return host.writeEntityCrud({
+      kind: 'player-defaults',
+      actor: account.username,
+      id: '',
+      input: null,
+    });
   });
   app.get<{ Params: PlayerParams }>(`${path}/:id`, (req) => {
     requireSession(db, req);
     const player = unsignedPlayer(db, req.params.id);
-    return { player, cities: readWorld(db).cities };
+    return { player, cities: readCities(db) };
   });
-  app.post<{ Params: PlayerParams }>(`${path}/:id/reroll`, (req) => {
+  app.post<{ Params: PlayerParams }>(`${path}/:id/reroll`, async (req) => {
     const { account } = requireSession(db, req);
-    const player = rerollUnsignedPlayer(db, req.params.id, req.body);
-    activity(db, account.username, 'Re-rolled player', player.id);
-    return player;
+    return host.writeEntityCrud({
+      kind: 'unsigned-reroll',
+      actor: account.username,
+      id: req.params.id,
+      input: req.body,
+    });
   });
-  app.post<{ Params: PlayerParams }>(`${path}/:id/retire`, (req) => {
+  app.post<{ Params: PlayerParams }>(`${path}/:id/retire`, async (req) => {
     const { account } = requireSession(db, req);
-    retireUnsignedPlayer(db, req.params.id, req.body);
-    activity(db, account.username, 'Retired player', req.params.id);
+    await host.writeEntityCrud({
+      kind: 'unsigned-retire',
+      actor: account.username,
+      id: req.params.id,
+      input: req.body,
+    });
     return { retirementPending: false };
   });
-  app.post<{ Params: PlayerParams }>(`${path}/:id/reroll-abilities`, (req) => {
+  app.post<{ Params: PlayerParams }>(`${path}/:id/reroll-abilities`, async (req) => {
     const { account } = requireSession(db, req);
-    const player = rerollUnsignedPlayerAbilities(db, req.params.id, req.body);
-    activity(db, account.username, 'Re-rolled player abilities', player.id);
-    return player;
+    return host.writeEntityCrud({
+      kind: 'unsigned-abilities',
+      actor: account.username,
+      id: req.params.id,
+      input: req.body,
+    });
   });
-  app.put<{ Params: PlayerParams }>(`${path}/:id`, (req) => {
+  app.put<{ Params: PlayerParams }>(`${path}/:id`, async (req) => {
     const { account } = requireSession(db, req);
-    const player = saveUnsignedPlayer(db, req.params.id, req.body);
-    activity(db, account.username, 'Updated unsigned player', player.id);
-    return player;
+    return host.writeEntityCrud({
+      kind: 'unsigned',
+      actor: account.username,
+      id: req.params.id,
+      input: req.body,
+    });
   });
 }

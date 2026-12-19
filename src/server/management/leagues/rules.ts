@@ -37,13 +37,12 @@ export function parseLeagueRules(value: unknown, classification: LeagueClass): L
     'Continuous batting order is available only in Moon leagues.',
   );
   const designatedHitter = flag(rules.designatedHitter);
-  if (generalDesignatedHitter && !designatedHitter)
-    invalid('General DH rules require the designated hitter.');
-  if (continuousBattingOrder && designatedHitter)
-    invalid('Continuous batting order cannot be combined with a designated hitter.');
+  const allStarGame = flag(rules.allStarGame ?? false);
+  validateHitterRules(designatedHitter, generalDesignatedHitter, continuousBattingOrder);
   return {
     regulationInnings,
     designatedHitter,
+    ...(allStarGame && { allStarGame: true }),
     regularSeasonAutomaticRunner: flag(rules.regularSeasonAutomaticRunner),
     postseasonAutomaticRunner: flag(rules.postseasonAutomaticRunner),
     emergencyPitchingMargin,
@@ -51,6 +50,12 @@ export function parseLeagueRules(value: unknown, classification: LeagueClass): L
     ...(generalDesignatedHitter && { generalDesignatedHitter: true }),
     ...(continuousBattingOrder && { continuousBattingOrder: true }),
   };
+}
+
+function validateHitterRules(designated: boolean, general: boolean, continuous: boolean) {
+  if (general && !designated) invalid('General DH rules require the designated hitter.');
+  if (continuous && designated)
+    invalid('Continuous batting order cannot be combined with a designated hitter.');
 }
 
 function optionalMoonFlag(value: unknown, classification: LeagueClass, message: string) {

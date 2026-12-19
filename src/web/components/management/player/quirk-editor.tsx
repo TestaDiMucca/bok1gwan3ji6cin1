@@ -1,7 +1,7 @@
 import { MultiSelectDropdown } from '#components/ui/menu-controls';
 import { quirkCopy as copy } from '#copy/en/quirks';
 import type { PlayerQuirk, PlayerQuirkKey } from '#models/differentiation';
-import { playerQuirkCatalog } from '#models/player-quirks';
+import { playerQuirkCatalog, playerQuirksConflict } from '#models/player-quirks';
 
 export function QuirkEditor({
   role,
@@ -31,14 +31,7 @@ export function QuirkEditor({
           disabledOption={(key) =>
             !selected.includes(key as PlayerQuirkKey) &&
             ((key === 'fullTwp' && !twoWay) ||
-              choices.some(
-                (item) =>
-                  item.key === key &&
-                  item.conflict &&
-                  choices.some(
-                    (other) => other.conflict === item.conflict && selected.includes(other.key),
-                  ),
-              ))
+              selected.some((other) => playerQuirksConflict(key as PlayerQuirkKey, other)))
           }
           change={(keys) =>
             change(

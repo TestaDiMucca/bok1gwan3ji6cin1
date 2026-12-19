@@ -1,3 +1,6 @@
+import { preventReferencedCivicCityDeletion } from '#server/civic/repository';
+import { refreshRailNetwork } from '#server/rail/repository';
+import { removeCityBusinesses } from '#server/city-economy/businesses';
 import { generateCityPopulation } from '#server/cities/population/population';
 import { readWorldMap } from '#server/worlds/world-map';
 import { readRegions } from '#server/cities/regions/regions';
@@ -18,21 +21,43 @@ import { conflict, invalid, missing, object, validateText } from '#server/manage
 
 const poolKinds = ['city', 'league', 'first', 'last'] as const;
 
-export function readWorld(db: DatabaseSync, includePools = false) {
+export function readWorldSettings(db: DatabaseSync, includePools = false) {
   const world = db
-    .prepare('SELECT name,pools,revision,abroad_share,origin_backfill FROM world_settings')
+    .prepare(
+      `SELECT name,revision,abroad_share,origin_backfill${includePools ? ',pools' : ''} FROM world_settings`,
+    )
     .get()!;
   return {
     name: String(world.name),
-    regions: readRegions(db),
-    map: readWorldMap(db),
     timeZone: hostTimeZone(),
     abroadShare: Number(world.abroad_share),
     originBackfill: JSON.parse(String(world.origin_backfill)),
     revision: Number(world.revision),
     pools: (includePools ? JSON.parse(String(world.pools)) : []) as NamePool[],
+  };
+}
+
+export function readWorldView(db: DatabaseSync, management = false) {
+  const settings = management
+    ? readWorldSettings(db, true)
+    : {
+        name: String(db.prepare('SELECT name FROM world_settings WHERE id=1').get()?.name),
+        timeZone: hostTimeZone(),
+      };
+  return {
+    ...(management ? settings : { name: settings.name, timeZone: settings.timeZone }),
+    regions: readRegions(db),
+    map: readWorldMap(db),
     cities: readCities(db),
-    interests: readInterests(db),
+    businessCounts: Object.fromEntries(
+      db
+        .prepare(
+          "SELECT city_id,count(*) AS total FROM city_businesses WHERE status='active' GROUP BY city_id",
+        )
+        .all()
+        .map((row) => [String(row.city_id), Number(row.total)]),
+    ) as Record<string, number>,
+    ...(management ? { interests: readInterests(db) } : {}),
     clubs: db
       .prepare(
         `SELECT t.id,t.name,t.city_id AS cityId,d.league_id AS leagueId,
@@ -46,8 +71,14 @@ export function readWorld(db: DatabaseSync, includePools = false) {
       LEFT JOIN season_club_branding b ON b.season_id=sc.season_id AND b.team_id=sc.team_id
       WHERE t.city_id IS NOT NULL ORDER BY t.name`,
       )
-      .all(Number(includePools), Number(includePools), Number(includePools)),
+      .all(Number(management), Number(management), Number(management)),
   };
+}
+
+/** Read the complete management view for callers that need its map and cities. */
+export function readWorld(db: DatabaseSync, includePools = false) {
+  const view = readWorldView(db, includePools);
+  return includePools ? view : { ...view, ...readWorldSettings(db), interests: readInterests(db) };
 }
 
 function parsePool(value: unknown): NamePool {
@@ -80,8 +111,9 @@ export function namePools(input: unknown): NamePool[] {
 
 export function saveWorld(db: DatabaseSync, value: unknown) {
   const row = object(value);
-  const pools = row.pools === undefined ? readWorld(db, true).pools : namePools(row.pools);
-  const abroadShare = row.abroadShare ?? readWorld(db).abroadShare;
+  const settings = readWorldSettings(db, true);
+  const pools = row.pools === undefined ? settings.pools : namePools(row.pools);
+  const abroadShare = row.abroadShare ?? settings.abroadShare;
   if (
     typeof abroadShare !== 'number' ||
     !Number.isFinite(abroadShare) ||
@@ -100,7 +132,7 @@ export function saveWorld(db: DatabaseSync, value: unknown) {
       Number(row.revision),
     );
   if (!changed.changes) conflict();
-  return readWorld(db, true);
+  return readWorldView(db, true);
 }
 
 export function saveCity(db: DatabaseSync, id: string | undefined, value: unknown) {
@@ -123,9 +155,14 @@ export function deleteCity(db: DatabaseSync, id: string, revision: number) {
         .get(id, id, id)
     )
       conflict('Move clubs, players, and season drafts to another city first.');
+    preventReferencedCivicCityDeletion(db, id);
+    if (db.prepare('SELECT 1 FROM city_events WHERE city_id=? LIMIT 1').get(id))
+      conflict('Keep this city to preserve its event calendar.');
+    removeCityBusinesses(db, id);
     if (!db.prepare('DELETE FROM world_cities WHERE id=? AND revision=?').run(id, revision).changes)
       conflict();
     refreshMixedCities(db);
+    refreshRailNetwork(db);
   });
 }
 

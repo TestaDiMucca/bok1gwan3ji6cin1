@@ -233,6 +233,18 @@ export function CreationFormat({
       </fieldset>
       <fieldset className="management-fields">
         <legend>{create.playingRules}</legend>
+        <label>
+          <span>
+            <input
+              type="checkbox"
+              checked={Boolean(season.rules.allStarGame)}
+              onChange={(event) =>
+                update({ rules: { ...season.rules, allStarGame: event.target.checked } })
+              }
+            />{' '}
+            {copy.allStarGame}
+          </span>
+        </label>
         {(
           ['designatedHitter', 'regularSeasonAutomaticRunner', 'postseasonAutomaticRunner'] as const
         ).map((field) => (

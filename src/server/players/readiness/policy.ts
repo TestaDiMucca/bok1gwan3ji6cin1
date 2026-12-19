@@ -1,6 +1,7 @@
 import type { LeagueClass } from '#models/league/classification';
 import type { PlayerTraits } from '#models/player-profile';
 import type { Player } from '#models/exhibition';
+import type { NewQuirkTuning } from '#data/differentiation/new-quirk-tuning';
 
 export type CompetitionClass = LeagueClass | 'scrub';
 export interface ReadinessState {
@@ -32,6 +33,8 @@ export function advanceReadiness(
   competition: CompetitionClass,
   traits: Pick<PlayerTraits, 'reads' | 'composure'>,
   policy: typeof readinessPolicy = readinessPolicy,
+  diligence = 0,
+  expanded?: NewQuirkTuning,
 ): ReadinessState {
   const potential = clamp(state.potential, 0, 1);
   const ceiling = policy.ceiling * potential;
@@ -51,7 +54,13 @@ export function advanceReadiness(
       (0.5 + 0.5 * a + 0.5 * b) *
       (recovering ? policy.recovery : 1)
     : policy.downwardRate * (1.5 - 0.5 * a - 0.5 * b);
-  const next = readiness + (target - readiness) * clamp(rate * clamp(exposure, 0, 1), 0, 1);
+  const adjustment = expanded
+    ? positive
+      ? 1 + diligence * expanded.diligenceRate
+      : 1 / (1 + diligence * expanded.diligenceRate)
+    : 1;
+  const next =
+    readiness + (target - readiness) * clamp(rate * adjustment * clamp(exposure, 0, 1), 0, 1);
   const value = recovering ? Math.min(next, peak, target) : next;
   return { ...state, potential, readiness: value, peak: Math.max(peak, value) };
 }

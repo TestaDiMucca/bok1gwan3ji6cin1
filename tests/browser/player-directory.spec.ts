@@ -390,7 +390,7 @@ test('shows farm pitching in the career scope without adding it to the game log'
   const career = page.getByRole('region', { name: 'Career statistics' });
   await expect(career.getByText('NOR-F')).toHaveCount(0);
   await career.getByRole('button', { name: 'Farm', exact: true }).click();
-  await career.getByRole('tab', { name: 'Pitching' }).click();
+  await career.getByRole('radio', { name: 'Pitching' }).click();
   await expect(career.getByText('2026: Earth farm')).toBeVisible();
   await expect(career.getByText('NOR-F')).toBeVisible();
   await expect(career.getByRole('cell', { name: '5.2', exact: true }).first()).toBeVisible();

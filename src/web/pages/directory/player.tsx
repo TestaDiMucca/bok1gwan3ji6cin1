@@ -16,7 +16,7 @@ import {
 } from '#components/league/player/player-profile';
 import { PortraitAppearance } from '#components/portraits/appearance';
 import { TeamIdentity } from '#components/players/team-identity';
-import { InjuryStatus } from '#components/players/player-status';
+import { PlayerStatusIcons } from '#components/players/player-status';
 import { usePollingRead } from '#hooks/use-polling-read';
 import { playerCopy as copy } from '#copy/en/players';
 import { leagueCopy } from '#copy/en/league';
@@ -69,6 +69,16 @@ function PlayerContent({ player }: { player: WorldPlayer }) {
           report={player.career?.scouting}
         />
         <PlayerQuirks quirks={player.quirks} />
+        {Boolean(player.favoriteCivicFigures?.length) && (
+          <section className="league-panel" aria-labelledby="player-civic-favorites">
+            <h2 id="player-civic-favorites">{copy.favoriteCivicFigures}</h2>
+            <ul>
+              {player.favoriteCivicFigures?.map(({ id, name }) => (
+                <li key={id}>{name}</li>
+              ))}
+            </ul>
+          </section>
+        )}
         <section className="league-panel" aria-labelledby="player-contract-history">
           <h2 id="player-contract-history">{copy.contracts}</h2>
           {contractRead.result.status === 'loading' && (
@@ -121,7 +131,12 @@ function WorldPlayerHeading({ player }: { player: WorldPlayer }) {
           {playerDisplayName(player)}
           {admin && <PlayerHeadingModifiers id={player.id} />}
           <PlayerAwardBadge id={player.id} />
-          {(player.onInjuredList || player.career?.onInjuredList) && <InjuryStatus />}
+          <PlayerStatusIcons
+            player={{
+              ...player,
+              onInjuredList: player.onInjuredList || player.career?.onInjuredList,
+            }}
+          />
         </h1>
       </EntityAdminTitle>
       <div className="player-profile-summary-row">
@@ -211,7 +226,7 @@ function TransactionList({ entries }: { entries: readonly PublicOffseasonTransac
               {entries.map((entry) => (
                 <tr key={entry.id}>
                   <th scope="row">
-                    <TransactionBadge kind={entry.kind} occurredAt={entry.occurredAt} />
+                    <TransactionBadge kind={entry.kind} />
                   </th>
                   <td>
                     <TransactionDate occurredAt={entry.occurredAt} />

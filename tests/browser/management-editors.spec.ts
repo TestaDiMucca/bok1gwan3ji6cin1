@@ -76,6 +76,26 @@ test('manage teams lists editable clubs and opens the team editor', async ({ pag
   }
 });
 
+test('team quirk re-roll is available in management and the admin menu', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.goto(`${world.url}/manage/teams/north-1`);
+    await expect(page.getByRole('button', { name: 'Re-roll team quirks' })).toBeVisible();
+    await page.goto(`${world.url}/teams/north-1`);
+    await page.getByRole('button', { name: /actions for/i }).click();
+    const action = page.getByRole('menuitem', { name: 'Re-roll team quirks' });
+    await expect(action).toBeVisible();
+    page.once('dialog', (dialog) => void dialog.accept());
+    const saved = page.waitForResponse((response) =>
+      response.url().endsWith('/players/reroll-quirks'),
+    );
+    await action.click();
+    expect((await saved).status()).toBe(200);
+  } finally {
+    await world.close();
+  }
+});
+
 test('front-office policy editor persists quirks and prevents conflicting choices', async ({
   page,
 }) => {

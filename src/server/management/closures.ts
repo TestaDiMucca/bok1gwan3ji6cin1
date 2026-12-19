@@ -9,7 +9,7 @@ import {
   assignContractedPlayer,
   detachPrivatePlayer,
 } from '#server/players/memberships';
-import { teamLink, writeHeadline } from '#server/news/headlines';
+import { headlineTitle, teamLink, writeHeadline } from '#server/news/headlines';
 import type { ManagedClosure } from '#models/management';
 import { hasFrozenRoster } from '#server/league/game/roster-lock';
 import { recordMarketActivity } from '#server/offseason/pool/report';
@@ -213,7 +213,9 @@ function commitClosure(db: DatabaseSync, row: Record<string, unknown>, now: numb
     leagueId,
     seasonId: String(row.season_id),
     now,
-    title: `${name} closes after the season`,
+    title: league
+      ? headlineTitle('leagueClosure', String(row.id), { league: name })
+      : headlineTitle('teamClosure', String(row.id), { team: name }),
     links: [teamLink(ids[0], String(teams[0].name))],
   });
 }

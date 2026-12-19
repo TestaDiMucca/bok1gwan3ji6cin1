@@ -42,6 +42,14 @@ export function PlayerCoreFields({
         {copy.age}
         <input name={`${prefix}age`} type="number" min="16" max="65" defaultValue={text('age')} />
       </label>
+      <SelectField
+        label={copy.gender}
+        name={`${prefix}gender`}
+        defaultValue={text('gender') || 'M'}
+      >
+        <option value="F">{copy.female}</option>
+        <option value="M">{copy.male}</option>
+      </SelectField>
       <SelectField label={copy.bats} name={`${prefix}bats`} defaultValue={text('bats') || 'right'}>
         <option value="left">{copy.left}</option>
         <option value="right">{copy.right}</option>

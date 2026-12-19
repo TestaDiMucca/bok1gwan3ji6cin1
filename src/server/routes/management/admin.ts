@@ -1,30 +1,19 @@
-import { regenerateClubColors } from '#server/management/artwork/club-colors';
 import { uploadSettings } from '#server/management/artwork/artwork';
-import { basename, join } from 'node:path';
+import { basename } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
 import { defaultLeagueSeed } from '#data/generation/league-defaults';
 import type { HostPlayback } from '#server/league/running/host-playback';
-import { catchUpLeagues, finishCatchUp, prepareCatchUp } from '#server/league/catch-up';
+import { catchUpLeagues } from '#server/league/catch-up';
 import { simulatableRounds } from '#server/league/current-round';
-import { fastForwardLeague } from '#server/league/running/slate-runner';
-import { activity } from '#server/management/accounts';
+import { runAdminTask } from '#server/workers/admin-runner';
 import { conflict, invalid, object } from '#server/management/errors';
 import {
-  effectiveLeaguePlayback,
   listLeaguePlaybackSettings,
   parseLeaguePlaybackSettings,
   parsePlaybackSettings,
-  saveLeaguePlaybackSettings,
-  savePlaybackSettings,
 } from '#server/management/playback-settings';
-import { regenerateNeutralPlayerTraits } from '#server/management/players/player-traits';
-import { backfillSecondaryPositions } from '#server/management/players/secondary-positions';
-import {
-  readReseedSelection,
-  reseedLeagues,
-  resetCurrentSeasonsAndReplay,
-} from '#server/management/world/world-maintenance';
+import { readReseedSelection } from '#server/management/world/world-maintenance';
 import { backUpDatabase } from '#server/storage/world/world-backup';
 import { acquireWorldLease } from '#server/storage/world/world-lease';
 import { requireSession } from './auth.ts';
@@ -52,45 +41,60 @@ export function registerWorldAdministration(
     const { account } = requireSession(db, req, true);
     if (host.busy()) conflict('World maintenance is already in progress.');
     const settings = parseLeaguePlaybackSettings(req.body);
-    return host.exclusive(() => {
-      const saved = saveLeaguePlaybackSettings(db, req.params.id, settings);
-      activity(db, account.username, 'Updated playback settings', saved.name);
-      return saved;
-    });
+    return host.exclusive(() =>
+      host.writeEntityCrud({
+        kind: 'league-playback-settings',
+        actor: account.username,
+        id: req.params.id,
+        input: settings,
+      }),
+    );
   });
 
   app.put(`${route}/playback`, (req) => {
     requireSession(db, req, true);
     const settings = parsePlaybackSettings(req.body);
     if (settings.revision !== host.settings().revision) conflict();
-    return host.exclusive(() => {
+    return host.exclusive(async () => {
       const { account } = requireSession(db, req, true);
-      const saved = savePlaybackSettings(db, settings);
-      activity(db, account.username, 'Updated playback settings', 'World');
-      return saved;
+      return host.writeEntityCrud({
+        kind: 'world-playback-settings',
+        actor: account.username,
+        id: '',
+        input: settings,
+      });
     });
   });
 
-  app.post(`${route}/club-colors`, (req) => {
+  app.post(`${route}/club-colors`, async (req) => {
     const { account } = requireSession(db, req, true);
-    const updated = regenerateClubColors(db);
-    activity(db, account.username, 'Regenerated club colors', String(updated));
-    return { updated };
+    return host.writeEntityCrud({
+      kind: 'club-colors',
+      actor: account.username,
+      id: '',
+      input: null,
+    });
   });
 
-  app.post(`${route}/traits`, (req) => {
+  app.post(`${route}/traits`, async (req) => {
     const { account } = requireSession(db, req, true);
-    const updated = regenerateNeutralPlayerTraits(db);
-    activity(db, account.username, 'Regenerated neutral player traits', String(updated));
-    return { updated };
+    return host.writeEntityCrud({
+      kind: 'player-traits',
+      actor: account.username,
+      id: '',
+      input: null,
+    });
   });
 
-  app.post(`${route}/secondary-positions`, (req) => {
+  app.post(`${route}/secondary-positions`, async (req) => {
     const { account } = requireSession(db, req, true);
     if (host.busy()) conflict('World maintenance is already in progress.');
-    const updated = backfillSecondaryPositions(db);
-    activity(db, account.username, 'Backfilled secondary positions', String(updated));
-    return { updated };
+    return host.writeEntityCrud({
+      kind: 'secondary-positions',
+      actor: account.username,
+      id: '',
+      input: null,
+    });
   });
 
   app.post(`${route}/maintenance`, (req) => {
@@ -118,15 +122,11 @@ export function registerWorldAdministration(
       using publication = acquireWorldLease(directory, 'publication');
       const backup = skipBackup ? null : basename(await backUpDatabase(db, publication.directory));
       const { account } = requireSession(db, req, true);
-      const now = Date.now();
+      const common = { directory: publication.directory, settings: host.settings() };
       const leagues = selection
-        ? reseedLeagues(db, selection.seed, selection.preset)
-        : await resetCurrentSeasonsAndReplay(db, join(directory, 'world.sqlite'), now, {
-            slatePauseMs: host.settings().roundPauseMs,
-            leaguePacing: (id) => effectiveLeaguePlayback(db, id, host.settings()),
-          });
-      activity(
-        db,
+        ? await runAdminTask({ ...common, kind: 'reseed', ...selection })
+        : await runAdminTask({ ...common, kind: 'reset', now: Date.now() });
+      await host.writeActivity(
         account.username,
         selection ? 'Reseeded leagues' : 'Reset current seasons',
         backup ?? 'Backup skipped',
@@ -164,31 +164,21 @@ export function registerWorldAdministration(
       );
       const { account } = requireSession(db, req, true);
       using publication = acquireWorldLease(directory, 'publication');
-      if (
-        !catchUpLeagues(db, cutoff).some(
-          (league) => league.leagueId === leagueId && league.seasonId === seasonId,
-        )
-      )
-        conflict('That monthly season is no longer available for catch-up.');
-      const operation = prepareCatchUp(db, leagueId, seasonId, cutoff);
-      let finalized = 0;
-      for (const id of operation.leagueIds) {
-        finalized += await fastForwardLeague(db, join(publication.directory, 'world.sqlite'), {
-          leagueId: id,
-          limit: { kind: 'through-now', instant: operation.cutoff },
-          signal: new AbortController().signal,
-          slatePauseMs: host.settings().roundPauseMs,
-          leaguePacing: (league) => effectiveLeaguePlayback(db, league, host.settings()),
-        });
-      }
-      finishCatchUp(db, operation.seasonIds);
-      activity(db, account.username, 'Caught up league', leagueId);
+      const { finalized, seasonIds } = await runAdminTask({
+        kind: 'catch-up',
+        directory: publication.directory,
+        settings: host.settings(),
+        leagueId,
+        seasonId,
+        cutoff,
+      });
+      await host.writeActivity(account.username, 'Caught up league', leagueId);
       app.log.debug(
         {
           operation: 'league-catch-up',
           event: 'completed',
           leagueId,
-          seasonIds: operation.seasonIds,
+          seasonIds,
           finalized,
           durationMs: Date.now() - startedAt,
         },
@@ -220,18 +210,16 @@ export function registerWorldAdministration(
         'League round simulation started.',
       );
       const { account } = requireSession(db, req, true);
-      const round = simulatableRounds(db).find((candidate) => candidate.leagueId === leagueId);
-      if (!round || round.seasonId !== seasonId || round.slate !== slate)
-        conflict('That round is no longer available. Select the current round.');
       using publication = acquireWorldLease(directory, 'publication');
-      const finalized = await fastForwardLeague(db, join(publication.directory, 'world.sqlite'), {
+      const { finalized, leagueName } = await runAdminTask({
+        kind: 'round',
+        directory: publication.directory,
+        settings: host.settings(),
         leagueId,
-        limit: { kind: 'single-round', slate },
-        signal: new AbortController().signal,
-        slatePauseMs: host.settings().roundPauseMs,
-        leaguePacing: (id) => effectiveLeaguePlayback(db, id, host.settings()),
+        seasonId,
+        slate,
       });
-      activity(db, account.username, 'Simulated round', `${round.leagueName} · ${slate}`);
+      await host.writeActivity(account.username, 'Simulated round', `${leagueName} · ${slate}`);
       app.log.debug(
         {
           operation: 'league-round-simulation',

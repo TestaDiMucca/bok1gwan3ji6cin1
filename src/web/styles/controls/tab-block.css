@@ -30,7 +30,7 @@
 .tab-block-options button:focus-visible {
   color: var(--primary);
 }
-.tab-block-options button:is([aria-selected='true'], [aria-pressed='true']) {
+.tab-block-options button:is([aria-selected='true'], [aria-pressed='true'], [aria-checked='true']) {
   border-color: var(--accent-border);
   background: var(--card);
   color: var(--primary);

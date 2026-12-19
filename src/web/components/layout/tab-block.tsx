@@ -70,19 +70,20 @@ export function TabBlock<Key extends string>({
   }
 
   const buttonsView = (
-    <div className="tab-block-options" role="tablist" aria-label={label}>
+    <div className="tab-block-options" role={bare ? 'radiogroup' : 'tablist'} aria-label={label}>
       {tabs.map(({ id, label: text }, index) => (
         <button
           key={id}
           type="button"
-          role="tab"
+          role={bare ? 'radio' : 'tab'}
           id={`${prefix}-${id}-tab`}
           ref={(node) => {
             if (node) buttons.current.set(id, node);
             else buttons.current.delete(id);
           }}
-          aria-controls={`${prefix}-${id}-panel`}
-          aria-selected={active === id}
+          aria-controls={bare ? undefined : `${prefix}-${id}-panel`}
+          aria-selected={bare ? undefined : active === id}
+          aria-checked={bare ? active === id : undefined}
           tabIndex={active === id ? 0 : -1}
           disabled={tabs[index].disabled}
           onClick={() => select(id)}

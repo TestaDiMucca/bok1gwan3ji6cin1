@@ -9,6 +9,7 @@ import type { ManagedPlayer } from '#models/management';
 import { inTransaction } from '#server/storage/database';
 import {
   writeRerolledAbilities,
+  writeRerolledQuirks,
   writeRerolledPlayer,
 } from '#server/management/players/generation/player-draft';
 import { managedTeam } from '#server/management/leagues/clubs';
@@ -97,6 +98,7 @@ function playerIdentity(
   return {
     firstName,
     lastName,
+    gender: playerGender(input.gender === undefined ? previous.gender : input.gender),
     name: familyFirst ? `${lastName} ${firstName}` : `${firstName} ${lastName}`,
     hometown,
     birthplace,
@@ -111,6 +113,10 @@ function playerIdentity(
         : option(input.bats, ['left', 'right', 'switch'], 'batting hand'),
     throws: option(input.throws, ['left', 'right'], 'throwing hand'),
   };
+}
+
+function playerGender(value: unknown) {
+  return value == null || value === '' ? 'M' : option(value, ['F', 'M'], 'gender');
 }
 
 function ratings(input: Record<string, unknown>) {
@@ -444,6 +450,17 @@ export function rerollManagedTeamAbilities(db: DatabaseSync, team: string, input
     const players = managedPlayers(db, team).filter(({ retired }) => !retired);
     if (players.length === 0) conflict('This club has no active players to update.');
     for (const player of players) writeRerolledAbilities(db, player);
+    return managedPlayers(db, team);
+  });
+}
+
+export function rerollManagedTeamQuirks(db: DatabaseSync, team: string, input: unknown) {
+  const row = object(input);
+  return inTransaction(db, () => {
+    if (managedTeam(db, team).revision !== row.revision) conflict();
+    const players = managedPlayers(db, team).filter(({ retired }) => !retired);
+    if (!players.length) conflict('This club has no active players to update.');
+    for (const player of players) writeRerolledQuirks(db, player);
     return managedPlayers(db, team);
   });
 }

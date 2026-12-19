@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { env } from 'node:process';
 import { DatabaseSync } from 'node:sqlite';
 import { migrations } from './migrations.ts';
+import { trackLongReads } from './long-queries.ts';
 
 export function leagueDataDirectory(): string {
   return resolve(env.BASEBALL_DATA_DIR ?? '.baseball-data');
@@ -17,7 +18,7 @@ export function openLeagueDatabase(directory?: string): DatabaseSync {
   try {
     if (directory !== undefined) database.exec('PRAGMA journal_mode = WAL');
     applyMigrations(database);
-    return database;
+    return trackLongReads(database, directory);
   } catch (error) {
     database.close();
     throw error;
@@ -42,6 +43,17 @@ export function applyMigrations(
 }
 
 export function inTransaction<T>(database: DatabaseSync, work: () => T): T {
+  if (database.isTransaction) {
+    database.exec('SAVEPOINT nested_work');
+    try {
+      const value = work();
+      database.exec('RELEASE nested_work');
+      return value;
+    } catch (error) {
+      database.exec('ROLLBACK TO nested_work; RELEASE nested_work');
+      throw error;
+    }
+  }
   database.exec('BEGIN IMMEDIATE');
   try {
     const value = work();

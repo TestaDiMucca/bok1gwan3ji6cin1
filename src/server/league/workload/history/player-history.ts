@@ -115,6 +115,15 @@ function readCarry(db: DatabaseSync, playerId: string): Carry | undefined {
     .get(playerId) as unknown as Carry | undefined;
 }
 
+/** Unsigned players retain their last workload when their membership ends. */
+export function unsignedPlayerWorkload(
+  db: DatabaseSync,
+  playerId: string,
+): readonly PlayerWorkloadGame[] {
+  const carry = readCarry(db, playerId);
+  return carry ? (JSON.parse(carry.history) as PlayerWorkloadGame[]) : [];
+}
+
 function readGames(
   db: DatabaseSync,
   playerId: string,

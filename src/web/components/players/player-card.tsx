@@ -5,7 +5,7 @@ import type { PlayerCardData } from '#models/player-directory';
 import { TeamIdentity } from './team-identity.tsx';
 import { displayPositions } from './position-display.tsx';
 import '#styles/players.css';
-import { InjuryStatus } from './player-status.tsx';
+import { PlayerStatusIcons } from './player-status.tsx';
 import type { ReactNode } from 'react';
 import { playerDisplayName } from '#helpers/player-display-name';
 
@@ -33,9 +33,9 @@ export function PlayerCard({
     <div className="player-summary-card">
       <div className="player-card-portrait">
         <PortraitAppearance player={player} identity={player.team ?? { portraitCaps: false }} />
-        {!compact && player.onInjuredList && (
+        {!compact && (
           <div className="player-card-status">
-            <InjuryStatus />
+            <PlayerStatusIcons player={player} />
           </div>
         )}
         {!compact && positionBadge}
@@ -45,14 +45,9 @@ export function PlayerCard({
           <strong className="player-summary-name">{playerDisplayName(player)}</strong>
           {modifierBadges}
           {compact && positionBadge}
-          {compact && player.onInjuredList && <InjuryStatus />}
+          {compact && <PlayerStatusIcons player={player} />}
         </span>
         {player.team ? <TeamIdentity team={player.team} /> : <span>{copy.unsigned}</span>}
-        {player.team?.assignmentLabel && (
-          <span className="management-subtext">
-            {copy.assignmentLabel(player.team.assignmentLabel)}
-          </span>
-        )}
         {player.retired && <span>{copy.retired}</span>}
       </div>
     </div>

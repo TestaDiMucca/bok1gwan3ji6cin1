@@ -1,6 +1,7 @@
 import { rosterSeasonSummaries } from '#server/league/stats/roster-summary';
+import { standingForDivision } from '#server/league/stats/team-performance';
 import { originGenerator } from '#server/players/origin/origin';
-import { readOffseason } from '#server/offseason/windows/repository';
+import { frontOfficePolicyRecord, readOffseason } from '#server/offseason/windows/repository';
 import { initializeWorldCities } from '#server/cities/seeding';
 import { createClubManagers, readSeasonManager } from '#server/league/managers/assignments';
 import { readManagerSeasonStats } from '#server/league/managers/profile';
@@ -30,7 +31,6 @@ import {
 } from '#models/league/league';
 import { generateLeague, type LeagueSeed, type LeagueSeedOptions } from '#server/seeding/league';
 import type { ScorerVersion } from '#simulation/scoring/score-game';
-import { readInjuredList } from '#server/league/workload/injured-list';
 import { readTemporaryEvents } from '#server/temporary-events/repository';
 import type { TemporaryEvent } from '#models/temporary-event';
 import type { RosterMoveMetadata } from '#models/temporary-event';
@@ -44,6 +44,8 @@ import { readProgress } from './clock-repository.ts';
 import { previousSeasonCompleted, readDirectoryCompletion } from './directory-completion.ts';
 import { readTeamForm } from '#server/league/stats/team-form';
 import { reconcilePlan } from '#simulation/decisions/managers/strategy/state';
+import { readTeamRosterHealth } from './farm-assignments.ts';
+import { readManagedCohesion } from '#server/cohesion/roster';
 import type { ManagerWorkingPlan } from '#models/league/manager-strategy';
 import {
   readTeamGames,
@@ -161,6 +163,10 @@ export function readLeague(
   const offseason = readOffseason(database, season.id);
   const companion = readCompanionLeague(database, season.partnerSeasonId);
   const slates = readLeagueSlates(database, season.id, season.schedulePublished, progress, now);
+  const allStar = database
+    .prepare('SELECT id,status FROM all_star_games WHERE season_id=?')
+    .get(season.id) as
+    { id: string; status: 'playing' | 'final' | 'skipped' | 'pending' } | undefined;
   return {
     id: season.leagueId,
     name: season.leagueName,
@@ -183,6 +189,7 @@ export function readLeague(
       interleague: Boolean(season.partnerSeasonId),
       ...(companion && { interleagueCompanions: [companion] }),
       rules: JSON.parse(season.rules) as LeagueRules,
+      ...(allStar && { allStar }),
       schedulePublished: Boolean(season.schedulePublished),
       offseason: Boolean(
         season.schedulePublished &&
@@ -342,7 +349,7 @@ export function readTeamRoster(
   const row = database
     .prepare(
       `
-    SELECT t.motto,(SELECT classification FROM leagues WHERE id=d.league_id) AS classification,t.id, t.name, t.abbreviation, t.location, t.time_zone AS timeZone, coalesce(p.name,'') AS park, t.park_id AS parkId, p.revision AS parkRevision, t.style,
+    SELECT t.motto,t.revision,(SELECT classification FROM leagues WHERE id=d.league_id) AS classification,t.id, t.name, t.abbreviation, t.location, t.time_zone AS timeZone, coalesce(p.name,'') AS park, t.park_id AS parkId, p.revision AS parkRevision, t.style,
            d.name AS divisionName, d.league_id AS leagueId, t.primary_color AS primaryColor, t.secondary_color AS secondaryColor
     FROM teams AS t JOIN divisions AS d ON d.id = t.division_id
     LEFT JOIN world_parks p ON p.id=t.park_id WHERE t.id = ?
@@ -387,6 +394,7 @@ export function readTeam(
   if (!division) return null;
   const { wins = 0, losses = 0 } = division.teams.find((team) => team.id === id)?.record ?? {};
   const branding = readSeasonClubBranding(database, season.id, id);
+  const seasonStanding = standingForDivision(division, id, seasonLabel(season).name);
   const historical = historicalRoster(database, season.id);
   const temporaryEvents = teamTemporaryEvents(database, id, historical, now);
   const selectedRoster = historical
@@ -407,8 +415,16 @@ export function readTeam(
   const rosterMovements = historical
     ? new Map<string, RosterMoveMetadata>()
     : primaryOrderMovements(roster, displayRoster);
+  const health = readTeamRosterHealth(database, id, historical);
   return {
     ...displayRoster,
+    frontOfficeQuirks: frontOfficePolicyRecord(database, id)
+      .quirks.filter(({ strength }) => strength > 0)
+      .map(({ key }) => key),
+    leagueName: season.leagueName,
+    ...(!historical && { cohesion: readManagedCohesion(database, id, season.id)?.band }),
+    ...(seasonStanding && { seasonStanding }),
+    farmAssignments: health.farmAssignments,
     leagueLogo: { logoId: season.logoId, accent: season.accent, color: season.color },
     ...((JSON.parse(season.rules) as LeagueRules).continuousBattingOrder && {
       continuousBattingOrder: true,
@@ -423,12 +439,10 @@ export function readTeam(
       record: { wins, losses },
     },
     manager: teamManager(database, season.id, id, manager),
-    injuredList: historical
-      ? []
-      : readInjuredList(database, id).map((player) => ({
-          ...player,
-          ...playerTemporaryEventFields(temporaryEvents, player.id),
-        })),
+    injuredList: health.injuredList.map((player) => ({
+      ...player,
+      ...playerTemporaryEventFields(temporaryEvents, player.id),
+    })),
     lineup: displayRoster.lineup.map((player) => ({
       ...displayPlayerName(player),
       ...playerTemporaryEventFields(temporaryEvents, player.id),

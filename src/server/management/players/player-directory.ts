@@ -1,4 +1,5 @@
 import type { LeagueClass } from '#models/league/classification';
+import { initializePlayerCivicFavorites } from '#server/civic/player-favorites';
 import { initializeReadiness } from '#server/players/readiness/repository';
 import { fillHometown, hometownPool } from '#server/cities/player-hometown';
 import { fillInterests } from '#server/players/interests';
@@ -21,7 +22,7 @@ import type {
 } from '#models/management';
 import { conflict, invalid, missing, object } from '#server/management/errors';
 import { validatePlayerProfile } from './rosters.ts';
-import { readWorld } from '#server/management/world/world';
+import { readWorldSettings } from '#server/management/world/world';
 
 const directory = `SELECT p.id,p.role,p.player,p.retired,t.id AS clubId,t.name AS clubName,d.league_id AS leagueId
   FROM players p LEFT JOIN player_memberships m ON m.player_id=p.id AND m.ended_at IS NULL
@@ -90,7 +91,7 @@ export function unsignedPlayer(db: DatabaseSync, id: string): ManagedPlayer {
 
 export function draftPlayer(db: DatabaseSync, input: unknown, competition?: LeagueClass) {
   const body = object(input);
-  const draft = newPlayerDraft(readWorld(db, true), playerRole(body.role), db);
+  const draft = newPlayerDraft(readWorldSettings(db, true), playerRole(body.role), db);
   const { id, role } = draft;
   const profile = validatePlayerProfile(db, id, role, {
     ...draft.profile,
@@ -103,6 +104,7 @@ export function draftPlayer(db: DatabaseSync, input: unknown, competition?: Leag
     JSON.stringify(profile),
   );
   refreshPlayerDirectoryKeys(db, id, role, profile);
+  initializePlayerCivicFavorites(db, [id]);
   initializeReadiness(db, id, competition);
   return unsignedPlayer(db, id);
 }

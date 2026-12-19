@@ -4,10 +4,12 @@ import type { Position } from '#models/exhibition';
 import type { ManagedPlayer, PlayerDraft, WorldSettings } from '#models/management';
 import { defaultMeasurements, fillPortraitDefaults } from '#server/management/portraits';
 import { playerGeneration } from '#data/generation/player-tuning';
-import { previewNames, readWorld } from '#server/management/world/world';
+import { previewNames, readWorldSettings } from '#server/management/world/world';
 import { originGenerator } from '#server/players/origin/origin';
 import { generateDraftPlayer } from '#server/seeding/players/roster';
 import { refreshPlayerDirectoryKeys } from '#server/players/directory-index';
+import { generateQuirks } from '#simulation/differentiation/quirks';
+import { hasValidTwoWay } from '../rosters.ts';
 
 export function generatePlayerDraft(
   world: WorldSettings,
@@ -84,8 +86,36 @@ export function writeRerolledAbilities(db: DatabaseSync, player: ManagedPlayer):
   );
 }
 
+export function writeRerolledQuirks(db: DatabaseSync, player: ManagedPlayer): void {
+  const seed = randomInt(0, 2 ** 32);
+  const utilityMultiplier =
+    player.role === 'batter' && player.slot > 9
+      ? playerGeneration.benchUtilityMultiplier
+      : undefined;
+  const quirks = generateQuirks(
+    seed,
+    player.id,
+    player.role,
+    undefined,
+    hasValidTwoWay(player.profile.twoWay, player.role) ? [] : ['fullTwp'],
+    undefined,
+    utilityMultiplier,
+  );
+  const quirkGeneration = {
+    source: 'generated',
+    seed,
+    quirks,
+    ...(utilityMultiplier && { utilityMultiplier }),
+  };
+  const profile = { ...player.profile, quirks, quirkGeneration };
+  db.prepare('UPDATE players SET player=?,revision=revision+1 WHERE id=?').run(
+    JSON.stringify(profile),
+    player.id,
+  );
+}
+
 function rerolledProfile(db: DatabaseSync, player: ManagedPlayer) {
-  return generatePlayerDraft(readWorld(db, true), player.role, db, {
+  return generatePlayerDraft(readWorldSettings(db, true), player.role, db, {
     id: player.id,
     ...(player.role === 'batter' &&
       typeof player.profile.position === 'string' && {

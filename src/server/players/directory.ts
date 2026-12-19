@@ -16,6 +16,7 @@ import { readInjuredList } from '#server/league/workload/injured-list';
 import { seasonLabel } from '#server/league/season-label';
 import { displayPlayerName } from './display-name.ts';
 import { playerDirectoryConditions } from './directory-filters.ts';
+import { readPlayerCivicFavorites } from '#server/civic/player-favorites';
 
 const query = `SELECT p.id,p.role,p.player,p.retired,t.id AS assignmentTeamId,
   CASE WHEN l.competition_kind='farm' THEN pt.id ELSE t.id END AS clubId,
@@ -97,7 +98,7 @@ function club(row: Row): PlayerClub | undefined {
     jerseyStyle: row.jerseyStyle as PlayerClub['jerseyStyle'],
     portraitCaps: row.portraitCaps !== 0,
     ...(row.competitionKind === 'farm' && {
-      assignmentLabel: row.farmActive ? 'Farm assignment' : 'Organization reserve',
+      assignmentStatus: row.farmActive ? ('farm' as const) : ('reserve' as const),
     }),
     league: {
       id: String(row.leagueId),
@@ -161,6 +162,7 @@ export function readWorldPlayer(db: DatabaseSync, id: string): WorldPlayer | und
     debut: readDebut(db, id),
     traits: player.traits,
     quirks: player.quirks,
+    favoriteCivicFigures: readPlayerCivicFavorites(db, id),
     biography: {
       nickname,
       age,

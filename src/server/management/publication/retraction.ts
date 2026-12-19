@@ -97,6 +97,7 @@ export function readRetractableSeason(
 }
 
 function removeSeason(db: DatabaseSync, id: string) {
+  db.prepare('DELETE FROM headline_announcements WHERE id=?').run('published:' + id);
   for (const table of [
     'league_clock',
     'season_playoffs',

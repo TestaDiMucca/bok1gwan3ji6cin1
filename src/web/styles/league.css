@@ -290,6 +290,18 @@
 .team-heading-row h2 {
   min-width: 0;
 }
+.team-cohesion {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  color: var(--muted-foreground);
+}
+.team-cohesion-strained {
+  color: var(--stat-negative);
+}
+.team-cohesion-supportive {
+  color: var(--accent-foreground);
+}
 .team-heading-row .team-venue {
   display: flex;
   align-items: center;
@@ -509,6 +521,9 @@
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
+}
+.slate-matchup > .modifier-badges {
+  margin: var(--space-xs) 0 0;
 }
 .slate-card-header {
   display: flex;

@@ -13,6 +13,7 @@ import {
   type CompetitionClass,
 } from './policy.ts';
 import { actualExposures } from './exposure.ts';
+import { quirkStrength } from '#simulation/differentiation/quirks';
 
 export interface FrozenReadiness {
   readonly policyVersion: 1;
@@ -103,6 +104,8 @@ export function applyGameReadiness(db: DatabaseSync, gameId: string) {
   const save = db.prepare(
     'UPDATE player_readiness SET readiness=?,peak=?,revision=revision+1 WHERE player_id=?',
   );
+  const players = readinessPlayers(frozen);
+  const expanded = frozen.fixture.differentiation?.quirks ? frozen.tuning.v3?.newQuirks : undefined;
   const events = function* () {
     if (
       result.away.fielding &&
@@ -120,7 +123,31 @@ export function applyGameReadiness(db: DatabaseSync, gameId: string) {
     const context = frozen.readiness.players[id];
     const state = readReadiness(db, id);
     if (!context || !state || exposure <= 0) continue;
-    const next = advanceReadiness(state, exposure, context.competition, context.traits);
+    const player = players.get(id);
+    const next = advanceReadiness(
+      state,
+      exposure,
+      context.competition,
+      context.traits,
+      readinessPolicy,
+      player ? quirkStrength(player, 'diligence') : 0,
+      expanded,
+    );
     save.run(next.readiness, next.peak, id);
   }
+}
+
+function readinessPlayers(frozen: FrozenGame) {
+  return new Map(
+    [
+      ...frozen.fixture.away.lineup,
+      ...frozen.fixture.home.lineup,
+      ...(frozen.fixture.away.available?.bench ?? []),
+      ...(frozen.fixture.home.available?.bench ?? []),
+      frozen.fixture.away.startingPitcher,
+      frozen.fixture.home.startingPitcher,
+      ...(frozen.fixture.away.available?.relief ?? []),
+      ...(frozen.fixture.home.available?.relief ?? []),
+    ].map((player) => [player.id, player]),
+  );
 }

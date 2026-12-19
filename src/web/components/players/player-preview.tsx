@@ -7,7 +7,11 @@ import { usePlayerPreview } from '#hooks/use-player-preview';
 import { PlayerCard } from './player-card.tsx';
 import { displayPositions } from './position-display.tsx';
 import { PlayerAwardBadge } from '#components/league/award-history';
-import { AdminModifierBadges } from '#components/exhibition/modifier-badges';
+import {
+  AdminModifierBadges,
+  PlayerGameModifierBadge,
+} from '#components/exhibition/modifier-badges';
+import type { AdminGameModifiers } from '#models/game-modifiers';
 import { useEditorSession } from '#components/management/session';
 import type { TemporaryModifier } from '#models/differentiation';
 import { useCallback } from 'react';
@@ -19,12 +23,16 @@ export function PlayerPreview({
   player,
   href,
   modifiers,
+  gameModifier,
+  teamModifiers,
   inning,
   showNickname = true,
 }: {
   player: PlayerCardData;
   href?: string;
   modifiers?: readonly TemporaryModifier[];
+  gameModifier?: AdminGameModifiers['game'];
+  teamModifiers?: readonly TemporaryModifier[];
   inning?: number;
   showNickname?: boolean;
 }) {
@@ -57,12 +65,17 @@ export function PlayerPreview({
           <PlayerCard
             player={card}
             modifierBadges={
-              admin &&
-              (modifiers ? (
-                <AdminModifierBadges modifiers={modifiers} level="P" inning={inning} />
-              ) : (
-                <PreviewModifierBadges id={player.id} />
-              ))
+              admin && (
+                <>
+                  {modifiers ? (
+                    <AdminModifierBadges modifiers={modifiers} level="P" inning={inning} />
+                  ) : (
+                    <PreviewModifierBadges id={player.id} />
+                  )}
+                  <PlayerGameModifierBadge game={gameModifier} playerId={player.id} />
+                  <AdminModifierBadges modifiers={teamModifiers} level="T" inning={inning} />
+                </>
+              )
             }
           />
         }

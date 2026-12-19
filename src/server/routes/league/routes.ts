@@ -27,6 +27,7 @@ import {
   seasonNumbers,
 } from '#server/league/repository';
 import { readGameUpdate, readStoredGame } from '#server/league/history/game-checkpoints';
+import { allStarContext, readAllStarGame } from '#server/all-star/playback';
 import type { FrozenGame } from '#server/games/playback';
 import type { GameEvent } from '#models/game-result';
 import { adminGameModifiers } from '#server/games/admin-modifiers';
@@ -107,6 +108,27 @@ export function registerLeague(
   });
   const leaders = createLeaderboardReader(database);
   const boxSeason = createBoxSeasonReader(database);
+  app.get<{ Querystring: { ids?: string } }>('/api/games/modifiers', (request, reply) => {
+    if (!canViewAdminGameDetails(database, request))
+      return reply.code(403).send({ error: 'Admin access required.' });
+    const ids = [...new Set((request.query.ids ?? '').split(',').filter(Boolean))];
+    if (ids.length > 100 || ids.some((id) => id.length > 200))
+      return reply.code(400).send({ error: 'Choose at most 100 games.' });
+    const rows = database
+      .prepare(
+        `SELECT game_id, inputs -> '$.fixture.gameModifier' AS modifier
+      FROM league_game_runs WHERE status='live' AND game_id IN (SELECT value FROM json_each(?))
+      AND json_type(inputs,'$.fixture.gameModifier')='object'`,
+      )
+      .all(JSON.stringify(ids));
+    return reply
+      .header('cache-control', 'no-store')
+      .send(
+        Object.fromEntries(
+          rows.map(({ game_id, modifier }) => [String(game_id), JSON.parse(String(modifier))]),
+        ),
+      );
+  });
   app.get<{ Querystring: { ids?: string } }>('/api/teams/modifiers', (request, reply) => {
     if (!canViewAdminGameDetails(database, request))
       return reply.code(403).send({ error: 'Admin access required.' });
@@ -403,7 +425,15 @@ function registerLeagueScope(
       ) {
         return reply.code(400).send({ error: 'invalid-cursor' });
       }
-      const context = scheduledGameContext(database, params.id, params.leagueId ?? 'continental');
+      const leagueId = params.leagueId ?? 'continental';
+      const starContext = allStarContext(database, params.id, leagueId);
+      if (starContext)
+        return reply.header('cache-control', 'no-store').send({
+          ...readAllStarGame(database, params.id, after),
+          ...starContext,
+          fieldInactiveDelayMs: reads.fieldDelayMs(leagueId),
+        });
+      const context = scheduledGameContext(database, params.id, leagueId);
       if (!context) return reply.code(404).send({ error: 'game-not-found' });
       const update = readGameUpdate(database, params.id, after, reads.now());
       const view = update

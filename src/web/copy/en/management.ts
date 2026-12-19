@@ -1,6 +1,7 @@
 import type { PitchKind } from '#models/pitch-types';
 
 export const managementCopy = {
+  allStarGame: 'Enable the All-Star game',
   worldAccessRequired: 'You do not have editor access to this world.',
   managers: 'Managers',
   manage: 'Manage',
@@ -51,6 +52,7 @@ export const managementCopy = {
   locale: 'Locale',
   chance: 'Chance (0–1)',
   generationLocales: {
+    'en-US-intl': 'US (international)',
     fi: 'Finnish',
     'yue-HK': 'Cantonese (Hong Kong)',
     'yue-MO': 'Cantonese (Macau)',
@@ -72,6 +74,7 @@ export const managementCopy = {
     ru: 'Russian',
   },
   generationLocaleGroups: {
+    'en-US-intl': 'US (international)',
     'en-US': 'United States',
     es: 'Spanish',
     'pt-BR': 'Portuguese (Brazil)',
@@ -308,6 +311,9 @@ export const managementCopy = {
     eephus: 'Eephus',
   } satisfies Record<PitchKind, string>,
   general: 'General',
+  gender: 'Gender',
+  female: 'Female',
+  male: 'Male',
   traitScaleHelp:
     'Traits use a 1–10 scale. A 5 is average and has no effect. Scores below and above 5 weaken or strengthen the listed tendency. For risk appetite, lower means more cautious and higher means more aggressive. Generated traits tend to cluster near 5.',
   profileGroups: {
@@ -363,6 +369,10 @@ export const managementCopy = {
   retirementScheduled: 'Retirement pending until the club can safely update its roster.',
   rerollAbilities: 'Re-roll abilities',
   rerollTeamAbilities: 'Re-roll team abilities',
+  rerollTeamQuirks: 'Re-roll team quirks',
+  confirmRerollTeamQuirks:
+    'Re-roll quirks for all active players on this team? This replaces their current quirks.',
+  teamQuirksUpdated: 'Team quirks re-rolled.',
   rerollTeamAbilitiesNote:
     'Re-roll abilities for all active roster players. Names, positions, and game history stay unchanged.',
   retire: 'Retire player',

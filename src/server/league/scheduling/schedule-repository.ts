@@ -493,11 +493,23 @@ export function scheduledGameContext(database: DatabaseSync, gameId: string, lea
   return database
     .prepare(
       `
-    SELECT g.phase,s.number AS seasonNumber FROM season_schedule g
+    SELECT g.phase,s.number AS seasonNumber,
+      CASE WHEN s.schedule_published=1 THEN b.logo_id ELSE l.logo_id END AS logoId,
+      coalesce(b.accent,l.accent) AS accent, coalesce(b.color,l.color) AS color
+    FROM season_schedule g
     JOIN seasons s ON s.id = g.calendar_season_id
+    LEFT JOIN season_league_branding b ON b.season_id=s.id
     JOIN leagues l ON l.id=s.league_id AND l.competition_kind='ordinary'
     WHERE g.id = ? AND s.league_id = ?
   `,
     )
-    .get(gameId, leagueId) as { phase: GamePhase; seasonNumber: number } | undefined;
+    .get(gameId, leagueId) as
+    | {
+        phase: GamePhase;
+        seasonNumber: number;
+        logoId: string | null;
+        accent: import('#models/league/league').LeagueAccent;
+        color: string;
+      }
+    | undefined;
 }

@@ -5,7 +5,6 @@ import { requireSession } from '#server/routes/management/auth';
 import { publicationOptions } from '#server/management/publication/options';
 import { newPublicationId, readPublication } from '#server/management/publication/requests';
 import { object, invalid, conflict } from '#server/management/errors';
-import { activity } from '#server/management/accounts';
 import { acquireWorldLease } from '#server/storage/world/world-lease';
 import { previewSelectedPublication } from '#server/management/publication/preview';
 
@@ -52,7 +51,7 @@ export function registerPublicationRoutes(
       actor: account.username,
       now: host.now(),
     });
-    activity(db, account.username, 'Queued season', req.params.id);
+    await host.writeActivity(account.username, 'Queued season', req.params.id);
     app.log.debug(
       { operation: 'season-publication', event: 'queued', leagueId: req.params.id },
       'Season publication queued.',
@@ -69,7 +68,7 @@ export function registerPublicationRoutes(
       id: String(row.id),
       revision: Number(row.revision),
     });
-    activity(db, account.username, 'Cancelled queued season', req.params.id);
+    await host.writeActivity(account.username, 'Cancelled queued season', req.params.id);
     app.log.debug(
       { operation: 'season-publication', event: 'cancelled', leagueId: req.params.id },
       'Season publication cancelled.',
@@ -89,7 +88,7 @@ export function registerPublicationRoutes(
         seasonId: String(row.seasonId),
         now: host.now(),
       });
-      activity(db, account.username, 'Retracted scheduled season', req.params.id);
+      await host.writeActivity(account.username, 'Retracted scheduled season', req.params.id);
       app.log.debug(
         {
           operation: 'season-publication',

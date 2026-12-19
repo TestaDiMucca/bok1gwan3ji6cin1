@@ -1,17 +1,19 @@
 import { generatedManagerTraits } from '#server/league/managers/strategy/traits';
-import { readManagedManager, saveManagedManager } from '#server/management/managers/editor';
+import { readManagedManager } from '#server/management/managers/editor';
+import type { HostPlayback } from '#server/league/running/host-playback';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
 import { requireSession } from './auth.ts';
-import { object, validateText } from '#server/management/errors';
-import { inTransaction } from '#server/storage/database';
 import { defaultArtwork } from '#server/management/portraits';
 import { rosterPlayerName } from '#server/seeding/players/localized-player-names';
 import { randomFor } from '#helpers/generation/selection';
-import { activity } from '#server/management/accounts';
 
-export function registerManagerManagement(app: FastifyInstance, db: DatabaseSync) {
+export function registerManagerManagement(
+  app: FastifyInstance,
+  db: DatabaseSync,
+  host: HostPlayback,
+) {
   app.get('/api/manage/managers', (req) => {
     requireSession(db, req, true);
     return {
@@ -30,35 +32,22 @@ export function registerManagerManagement(app: FastifyInstance, db: DatabaseSync
     requireSession(db, req, true);
     return readManagedManager(db, req.params.id);
   });
-  app.put<{ Params: { id: string } }>('/api/manage/managers/:id', (req) => {
+  app.put<{ Params: { id: string } }>('/api/manage/managers/:id', async (req) => {
     const { account } = requireSession(db, req, true);
-    const saved = saveManagedManager(db, req.params.id, req.body);
-    activity(db, account.username, 'Edited manager', req.params.id);
-    return saved;
+    return host.writeEntityCrud({
+      kind: 'manager',
+      actor: account.username,
+      id: req.params.id,
+      input: req.body,
+    });
   });
-  app.post('/api/manage/managers', (req) => {
+  app.post('/api/manage/managers', async (req) => {
     const { account } = requireSession(db, req, true);
-    const input = object(req.body);
-    const name =
-      input.name === undefined
-        ? validateText(input.firstName, 'first name', 60) +
-          ' ' +
-          validateText(input.lastName, 'last name', 60)
-        : validateText(input.name, 'manager name');
-    return inTransaction(db, () => {
-      const id = randomUUID();
-      const artwork = defaultArtwork(id, 'en-US');
-      db.prepare('INSERT INTO managers(id,name,portrait,age_lines,traits) VALUES(?,?,?,?,?)').run(
-        id,
-        name,
-        JSON.stringify(artwork.recipe),
-        1,
-        JSON.stringify(generatedManagerTraits(id)),
-      );
-      if (input.portrait !== undefined || input.traits !== undefined)
-        saveManagedManager(db, id, { ...readManagedManager(db, id), ...input, name, revision: 0 });
-      activity(db, account.username, 'Created manager', id);
-      return readManagedManager(db, id);
+    return host.writeEntityCrud({
+      kind: 'manager-create',
+      actor: account.username,
+      id: '',
+      input: req.body,
     });
   });
   app.get('/api/manage/managers/preview', (req) => {

@@ -21,7 +21,7 @@ export interface PlayerClub extends ClubUniform {
   readonly primaryColor?: string;
   readonly secondaryColor?: string;
   readonly portraitCaps?: boolean;
-  readonly assignmentLabel?: string;
+  readonly assignmentStatus?: 'farm' | 'reserve';
   readonly league?: {
     readonly id: string;
     readonly name: string;
@@ -42,6 +42,7 @@ export interface PlayerCardData extends PlayerAppearance {
 }
 export interface WorldPlayer extends PlayerCardData {
   readonly retirementLikelihood?: number;
+  readonly favoriteCivicFigures?: readonly { readonly id: string; readonly name: string }[];
   readonly biography: PlayerBiography;
   readonly traits?: Player['traits'];
   readonly quirks?: Player['quirks'];

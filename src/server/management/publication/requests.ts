@@ -1,3 +1,4 @@
+import { hostTimeZone } from '#server/worlds/host-time-zone';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { PublicationPeriod, PublicationSummary, DatedMode } from '#models/season-publication';
@@ -12,7 +13,6 @@ import {
   previewDraft,
 } from '#server/management/leagues/drafts';
 import { readSeason } from '#server/league/repository';
-import { readWorld } from '#server/management/world/world';
 import { ManagementError } from '#errors/custom-errors';
 import { conflict, invalid } from '#server/management/errors';
 import { retractSeason } from './retraction.ts';
@@ -122,7 +122,7 @@ function requestPublication(
     mode = first.draft.mode;
   if (mode === 'constant') invalid('Choose a dated calendar before queuing publication.');
   const ids = [command.leagueId, ...(first.draft.partner ? [first.draft.partner] : [])];
-  const zone = readWorld(db).timeZone;
+  const zone = hostTimeZone();
   let opening: string;
   try {
     opening = requestedCalendarOpeningDate(first.draft, command.period, command.now, zone);
@@ -221,7 +221,7 @@ function targetsReady(db: DatabaseSync, row: RequestRow, targets: Target[]) {
   }
   const leagues = targets.map((t) => managedLeague(db, t.league_id));
   if (leagues.some((l) => l.archived)) conflict('The league was archived. Cancel this request.');
-  if (readWorld(db).timeZone !== row.calendar_time_zone)
+  if (hostTimeZone() !== row.calendar_time_zone)
     conflict('The world time zone changed. Review the calendar and schedule again.');
   return leagues.every((l) => l.canPublish && !l.offseason?.paused && !l.offseason?.worldPaused);
 }

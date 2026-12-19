@@ -1,3 +1,4 @@
+import { hostTimeZone } from '#server/worlds/host-time-zone';
 import { defaultLetterLogo } from '#server/management/artwork/letter-logo';
 import { isLetterLogo } from '#helpers/letter-logo';
 import { cityCanHost, type LeagueClass } from '#models/league/classification';
@@ -24,7 +25,7 @@ import { insertRosterPlayers } from '#server/seeding/players/store-roster';
 import { inTransaction } from '#server/storage/database';
 import { conflict, invalid, missing, object, validateText } from '#server/management/errors';
 import { managedLeague, readDraft, writeDraft } from './drafts.ts';
-import { previewNames, readCity, readWorld } from '#server/management/world/world';
+import { previewNames, readCity, readWorldSettings } from '#server/management/world/world';
 import { leagueCities } from './league-cities.ts';
 import { compatibleLeagueDraft } from './compatible.ts';
 import { parkForTeam, readPark } from '#server/cities/parks/repository';
@@ -92,7 +93,7 @@ export function createManagedLeague(db: DatabaseSync, input: unknown) {
   const locale = typeof row.locale === 'string' ? row.locale : 'en-US';
   const classification = parseClass(row.classification);
   const motto = parseMotto(row.motto);
-  const settings = readWorld(db, true);
+  const settings = readWorldSettings(db, true);
   const generated = generateLeague({
     seed,
     preset: 'full',
@@ -429,7 +430,7 @@ function insertTeam(
     city.name,
     config.abbreviation,
     style,
-    readWorld(db).timeZone,
+    hostTimeZone(),
     city.id,
     config.primaryColor,
     config.secondaryColor,

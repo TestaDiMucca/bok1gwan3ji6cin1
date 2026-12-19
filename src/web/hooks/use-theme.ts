@@ -88,22 +88,27 @@ export const themePalettes = [
 
 export type ThemeId = (typeof themePalettes)[number]['id'];
 export type ColorMode = 'light' | 'dark';
+export type FieldPlayerDisplay = 'markers' | 'portraits';
 
 interface ThemeSettings {
   readonly theme: ThemeId;
   readonly setTheme: (theme: ThemeId) => void;
   readonly mode: ColorMode;
   readonly setMode: (mode: ColorMode) => void;
+  readonly fieldPlayerDisplay: FieldPlayerDisplay;
+  readonly setFieldPlayerDisplay: (display: FieldPlayerDisplay) => void;
 }
 
 const themeStorageKey = 'the-baseball.theme';
 const modeStorageKey = 'the-baseball.color-mode';
+const fieldDisplayStorageKey = 'the-baseball.field-player-display';
 const defaultTheme: ThemeId = 'field';
 const ThemeContext = createContext<ThemeSettings | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState(readSavedTheme);
   const [mode, setMode] = useState(readSavedMode);
+  const [fieldPlayerDisplay, setFieldPlayerDisplay] = useState(readSavedFieldDisplay);
   const updateTheme = useCallback((value: ThemeId) => setTheme(value), []);
 
   useLayoutEffect(() => {
@@ -134,14 +139,24 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     try {
       window.localStorage.setItem(themeStorageKey, theme);
       window.localStorage.setItem(modeStorageKey, mode);
+      window.localStorage.setItem(fieldDisplayStorageKey, fieldPlayerDisplay);
     } catch {
       // Keep the selected palette active when browser storage is unavailable.
     }
-  }, [theme, mode]);
+  }, [theme, mode, fieldPlayerDisplay]);
 
   return createElement(
     ThemeContext.Provider,
-    { value: { theme, setTheme: updateTheme, mode, setMode } },
+    {
+      value: {
+        theme,
+        setTheme: updateTheme,
+        mode,
+        setMode,
+        fieldPlayerDisplay,
+        setFieldPlayerDisplay,
+      },
+    },
     children,
   );
 }
@@ -166,5 +181,15 @@ function readSavedMode(): ColorMode {
     return window.localStorage.getItem(modeStorageKey) === 'dark' ? 'dark' : 'light';
   } catch {
     return 'light';
+  }
+}
+
+function readSavedFieldDisplay(): FieldPlayerDisplay {
+  try {
+    return window.localStorage.getItem(fieldDisplayStorageKey) === 'portraits'
+      ? 'portraits'
+      : 'markers';
+  } catch {
+    return 'markers';
   }
 }

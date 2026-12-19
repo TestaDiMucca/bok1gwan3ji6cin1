@@ -40,7 +40,7 @@ export function registerWorld(
       )
         return reply.code(409).send({ error: 'Simulation is paused.' });
     });
-    registerArtwork(routes, database, host.busy);
+    registerArtwork(routes, database, host.busy, host.renderArtwork);
     registerExhibition(
       routes,
       database,
@@ -64,6 +64,6 @@ export function registerWorld(
     registerStats(routes, database);
     registerScrub(routes, database, host, pacing?.now);
     registerPlayers(routes, database);
-    registerCities(routes, database);
+    registerCities(routes, database, host.ensureRail);
   });
 }

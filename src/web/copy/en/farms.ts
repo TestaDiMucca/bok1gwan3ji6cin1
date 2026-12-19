@@ -1,4 +1,7 @@
 export const farmCopy = {
+  regenerate: 'Regenerate prospects',
+  confirmRegenerate:
+    'Regenerate all hidden prospects on this farm? Their player profiles will be replaced.',
   knownPlayer: 'Known player',
   affiliation: 'Farm affiliation',
   chooseClub: 'Choose club',

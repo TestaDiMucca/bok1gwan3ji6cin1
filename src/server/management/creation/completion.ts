@@ -1,3 +1,4 @@
+import { hostTimeZone } from '#server/worlds/host-time-zone';
 import { defaultLetterLogo } from '#server/management/artwork/letter-logo';
 import { randomUUID } from 'node:crypto';
 import { initializeTeamFinance } from '#server/offseason/finance/bootstrap';
@@ -8,7 +9,7 @@ import { inTransaction } from '#server/storage/database';
 import { conflict, invalid, object, validateText } from '#server/management/errors';
 import { randomFor } from '#helpers/generation/selection';
 import { resolveGroupedLocale } from '#helpers/generation/locale-groups';
-import { readCity, readWorld } from '#server/management/world/world';
+import { readCity, readWorldSettings } from '#server/management/world/world';
 import { managedLeague } from '#server/management/leagues/drafts';
 import { readDraft, writeDraft } from '#server/management/leagues/drafts';
 import { compatibleLeagueDraft } from '#server/management/leagues/compatible';
@@ -18,6 +19,7 @@ import { validateActiveRoster, validatePlayerProfile } from '#server/management/
 import { unsignedPlayer } from '#server/management/players/player-directory';
 import { initializeReadiness } from '#server/players/readiness/repository';
 import { refreshPlayerDirectoryKeys } from '#server/players/directory-index';
+import { initializePlayerCivicFavorites } from '#server/civic/player-favorites';
 import { ensureDefaultFarm } from '#server/farms/provisioning/default-farms';
 import { associatePlayer } from '#server/players/memberships';
 import { validateCalendarOptions } from '#server/league/season-publication';
@@ -65,7 +67,7 @@ function validateSetup(db: DatabaseSync, config: LeagueCreation) {
       preset: config.season.preset,
       mode: config.season.mode,
       openingDate: config.season.openingDate || undefined,
-      calendarTimeZone: readWorld(db).timeZone,
+      calendarTimeZone: hostTimeZone(),
     });
   } catch (error) {
     invalid(error instanceof Error ? error.message : 'Choose a valid calendar.');
@@ -199,7 +201,7 @@ function storeTeam(
     city.name,
     team.abbreviation,
     team.style,
-    readWorld(db).timeZone,
+    hostTimeZone(),
     city.id,
     team.primaryColor,
     team.secondaryColor,
@@ -236,6 +238,7 @@ function storeTeam(
         JSON.stringify(profile),
       );
       refreshPlayerDirectoryKeys(db, personId, player.role, profile);
+      initializePlayerCivicFavorites(db, [personId]);
       db.prepare('INSERT INTO player_memberships(player_id,team_id,role,slot) VALUES(?,?,?,?)').run(
         personId,
         id,
@@ -312,7 +315,7 @@ export function completeCreation(db: DatabaseSync, draftId: string, input: unkno
 }
 
 function validateWorldVersion(db: DatabaseSync, config: LeagueCreation) {
-  if (config.worldRevision !== readWorld(db).revision)
+  if (config.worldRevision !== readWorldSettings(db).revision)
     conflict('World settings changed. Refresh the setup choices and try again.');
 }
 

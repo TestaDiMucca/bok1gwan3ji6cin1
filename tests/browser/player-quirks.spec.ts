@@ -24,43 +24,45 @@ test('player quirks can be explained, selected and saved', async ({ page }) => {
     await page.getByLabel('New password').fill('player quirks browser password');
     await page.getByRole('button', { name: 'Save changes' }).click();
     await page.locator('.management-list a').first().click();
-    await page.getByRole('button', { name: 'Edit Player details' }).click();
-    const identity = page.getByRole('button', { name: 'Identity', exact: true });
+    const detailsEdit = page.getByRole('button', { name: 'Edit Player details' });
+    await detailsEdit.click();
+    const details = page.getByRole('dialog', { name: 'Player details' });
+    const identity = details.getByRole('button', { name: 'Identity', exact: true });
     await identity.focus();
     await identity.press('ArrowDown');
-    await expect(page.getByRole('button', { name: 'Artwork', exact: true })).toBeFocused();
-    await page.keyboard.press('ArrowDown');
-    await expect(
-      page.getByRole('button', { name: 'Skills and traits', exact: true }),
-    ).toBeFocused();
-    await page.keyboard.press('ArrowDown');
-    const options = page.getByRole('button', { name: 'Options', exact: true });
-    await expect(options).toBeFocused();
+    await expect(details.getByRole('button', { name: 'Artwork', exact: true })).toBeFocused();
+    await details.getByRole('button', { name: 'Close editor' }).click();
+    await expect(detailsEdit).toBeFocused();
+
+    const skillsEdit = page.getByRole('button', { name: 'Edit Skills and traits' });
+    await skillsEdit.click();
+    const skills = page.getByRole('dialog', { name: 'Skills and traits' });
+    const options = skills.getByRole('button', { name: 'Options', exact: true });
     await options.press('Enter');
     await expect(options).toHaveAttribute('aria-expanded', 'true');
-    const quirks = page.getByRole('group', { name: 'Quirks' });
-    await quirks.getByRole('button', { name: 'Quirks' }).click();
-    const patient = page.getByRole('menuitemcheckbox', { name: 'Patient' });
-    await patient.focus();
-    await expect(page.getByRole('tooltip')).toContainText('Swings less often');
-    const wasChecked = (await patient.getAttribute('aria-checked')) === 'true';
-    await patient.click();
-    await expect(patient).toHaveAttribute('aria-checked', String(!wasChecked));
+    const quirks = skills.getByRole('group', { name: 'Quirks' });
+    await quirks.getByRole('button', { name: 'Quirks' }).press('Enter');
+    const homesick = page.getByRole('menuitemcheckbox', { name: 'Homesick' });
+    await expect(homesick).toBeFocused();
+    await expect(page.getByRole('tooltip')).toContainText('Gets a hot-streak boost');
+    const wasChecked = (await homesick.getAttribute('aria-checked')) === 'true';
+    await homesick.press('Enter');
+    await expect(homesick).toHaveAttribute('aria-checked', String(!wasChecked));
     await page.keyboard.press('Escape');
     const saved = page.waitForResponse(
       (response) => response.request().method() === 'PUT' && response.url().includes('/players/'),
     );
-    await page.getByRole('button', { name: 'Save changes' }).click();
+    await skills.getByRole('button', { name: 'Save changes' }).click();
     expect((await saved).ok()).toBe(true);
+    await expect(skills).toHaveCount(0);
     await page.reload();
-    await page.getByRole('button', { name: 'Edit Player details' }).click();
-    await page.getByRole('button', { name: 'Options', exact: true }).click();
+    await skillsEdit.click();
+    await options.click();
     await quirks.getByRole('button', { name: 'Quirks' }).click();
-    await expect(page.getByRole('menuitemcheckbox', { name: 'Patient' })).toHaveAttribute(
-      'aria-checked',
-      String(!wasChecked),
-    );
+    await expect(homesick).toHaveAttribute('aria-checked', String(!wasChecked));
   } finally {
+    await page.close();
+    app.server.closeAllConnections();
     await app.close();
     db.close();
     rmSync(directory, { recursive: true, force: true });
@@ -91,14 +93,26 @@ test('re-roll updates a roster player in place and refreshes the editor', async 
     await page.getByRole('button', { name: 'Sign in' }).click();
     await page.getByLabel('New password').fill('player reroll browser password');
     await page.getByRole('button', { name: 'Save changes' }).click();
-    await page.getByRole('button', { name: 'Edit Player details' }).click();
-    await expect(page.getByLabel('First name', { exact: true })).toHaveValue('Rerollsentinel');
+    const edit = page.getByRole('button', { name: 'Edit Player details' });
+    const details = page.getByRole('dialog', { name: 'Player details' });
+    const firstName = details.getByRole('textbox', { name: 'First name', exact: true });
+    await edit.click();
+    await expect(firstName).toHaveValue('Rerollsentinel');
+    await details.getByRole('button', { name: 'Close editor' }).click();
+
+    const general = page.locator('section').filter({
+      has: page.getByRole('heading', { name: 'General', exact: true }),
+    });
+    const reroll = general.getByRole('button', { name: 'Re-roll player', exact: true });
+    await expect(reroll).toBeVisible();
+    page.once('dialog', (dialog) => void dialog.accept());
     const reply = page.waitForResponse(
       (response) => response.request().method() === 'POST' && response.url().endsWith('/reroll'),
     );
-    await page.getByRole('button', { name: 'Re-roll player' }).click();
+    await reroll.click();
     expect((await reply).ok()).toBe(true);
-    await expect(page.getByLabel('First name', { exact: true })).not.toHaveValue('Rerollsentinel');
+    await edit.click();
+    await expect(firstName).not.toHaveValue('Rerollsentinel');
     await expect(page).toHaveURL(`${url}/manage/teams/north-1/players/${id}`);
     expect(db.prepare('SELECT * FROM player_memberships WHERE player_id=?').all(id)).toEqual(
       before,
@@ -108,6 +122,8 @@ test('re-roll updates a roster player in place and refreshes the editor', async 
         ?.position,
     ).toBe(position);
   } finally {
+    await page.close();
+    app.server.closeAllConnections();
     await app.close();
     db.close();
     rmSync(directory, { recursive: true, force: true });

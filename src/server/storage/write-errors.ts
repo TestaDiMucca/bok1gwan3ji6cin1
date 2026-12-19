@@ -1,4 +1,6 @@
 import { inspect } from 'node:util';
+import { ManagementError, WorldMapValidationError } from '#errors/custom-errors';
+import type { WorldMapErrorPreview } from '#models/world-map';
 
 interface WriteError {
   readonly name: string;
@@ -8,9 +10,10 @@ interface WriteError {
   readonly statusCode?: number;
   readonly errcode?: number;
   readonly errstr?: string;
+  readonly preview?: WorldMapErrorPreview;
 }
 
-export type WriteReply = { ok: true } | { ok: false; error: WriteError };
+export type WriteReply = { ok: true; value?: unknown } | { ok: false; error: WriteError };
 
 export function serializeWriteError(value: unknown): WriteError {
   const fields =
@@ -30,10 +33,13 @@ export function serializeWriteError(value: unknown): WriteError {
     statusCode: typeof fields.statusCode === 'number' ? fields.statusCode : undefined,
     errcode: typeof fields.errcode === 'number' ? fields.errcode : undefined,
     errstr: typeof fields.errstr === 'string' ? fields.errstr : undefined,
+    preview: value instanceof WorldMapValidationError ? value.preview : undefined,
   };
 }
 
 export function restoreWriteError(error: WriteError): Error {
+  if (error.preview) return new WorldMapValidationError(error.message, error.preview);
+  if (error.statusCode !== undefined) return new ManagementError(error.statusCode, error.message);
   const { stack, ...fields } = error;
   const restored = Object.assign(new Error(fields.message), fields);
   if (stack) restored.stack = stack;

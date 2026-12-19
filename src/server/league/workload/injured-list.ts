@@ -33,7 +33,11 @@ export function simulatedInjuryWrite(
   };
 }
 
-export function readInjuredList(database: DatabaseSync, clubId: string): ClubInjury[] {
+export function readInjuredList(
+  database: DatabaseSync,
+  clubId: string,
+  publicOnly = false,
+): ClubInjury[] {
   const rows = database
     .prepare(
       `
@@ -43,7 +47,7 @@ export function readInjuredList(database: DatabaseSync, clubId: string): ClubInj
     FROM player_injuries i JOIN players p ON p.id=i.player_id
     JOIN player_memberships m ON m.player_id=p.id AND m.ended_at IS NULL
     LEFT JOIN league_game_results final ON final.game_id=i.originating_game_id
-    WHERE m.team_id=? AND p.retired=0 GROUP BY p.id HAVING gamesRemaining>0 ORDER BY p.id
+    WHERE m.team_id=? AND p.retired=0 ${publicOnly ? 'AND p.public_known=1' : ''} GROUP BY p.id HAVING gamesRemaining>0 ORDER BY p.id
   `,
     )
     .all(clubId) as { player: string; gamesRemaining: number }[];

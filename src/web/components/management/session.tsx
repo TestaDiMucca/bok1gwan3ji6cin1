@@ -34,6 +34,10 @@ export function useEditorSession() {
   return context;
 }
 
+export function useOptionalEditorSession() {
+  return useContext(SessionContext)?.session;
+}
+
 export function RequireEditor({ admin = false }: { admin?: boolean }) {
   const { session } = useEditorSession();
   const location = useLocation();

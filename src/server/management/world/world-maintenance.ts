@@ -2,6 +2,7 @@ import { captureReseededBranding } from '#server/league/history/season-branding'
 import { resetContractCredits } from '#server/offseason/finance/maintenance';
 import { resetOffseason } from '#server/offseason/windows/maintenance';
 import { resetAwards } from '#server/awards/modifiers';
+import { resetPlayerDevelopment } from '#server/player-development/repository';
 import { captureBranding, restoreBranding } from '#server/management/artwork/preserve-artwork';
 import type { DatabaseSync } from 'node:sqlite';
 import { currentSeasonEngine } from '#data/simulation/season-engine';
@@ -63,6 +64,8 @@ export function resetCurrentSeasons(db: DatabaseSync, now: number) {
     );
     resetContractCredits(db, ids);
     resetAwards(db, ids);
+    resetPlayerDevelopment(db, ids);
+    db.prepare(`DELETE FROM all_star_games WHERE season_id IN (${placeholders})`).run(...ids);
     resetOffseason(db, ids, now);
     db.prepare(
       `DELETE FROM scouting_evaluations WHERE league_id IN (SELECT league_id FROM seasons WHERE id IN (${placeholders}))`,
@@ -160,6 +163,19 @@ export function reseedLeagues(db: DatabaseSync, seed: number, preset: SeasonPres
     db.exec(`
       DELETE FROM season_publication_requests;
       DELETE FROM league_publication_holds;
+      DELETE FROM player_designations;
+      DELETE FROM club_trades;
+      DELETE FROM trade_contract_segments;
+      DELETE FROM contract_unit_credits;
+      DELETE FROM contract_season_units;
+      DELETE FROM medical_roster_reserves;
+      DELETE FROM season_closures;
+      DELETE FROM farm_market_reviews;
+      DELETE FROM market_pool_candidates;
+      DELETE FROM market_pool_runs;
+      DELETE FROM player_market_exposures;
+      DELETE FROM market_activity;
+      DELETE FROM player_unsigned_streaks WHERE player_id IN (SELECT player_id FROM player_memberships);
       DELETE FROM offseason_ticks;
       DELETE FROM offseason_windows;
       DELETE FROM club_market_policies;

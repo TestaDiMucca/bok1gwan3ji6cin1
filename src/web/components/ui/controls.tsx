@@ -12,8 +12,14 @@ export function ControlRow({
   return <div className={`ui-control-row ${className}`}>{children}</div>;
 }
 
-export function FilterBar({ children }: { children: ReactNode }) {
-  return <ControlRow className="ui-filter-bar">{children}</ControlRow>;
+export function FilterBar({
+  children,
+  className = '',
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return <ControlRow className={`ui-filter-bar ${className}`}>{children}</ControlRow>;
 }
 
 export function SelectField({

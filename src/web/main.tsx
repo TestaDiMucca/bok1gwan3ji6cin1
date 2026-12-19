@@ -1,3 +1,5 @@
+import { ManageCivicPage } from '#pages/world/manage-civic';
+import { CityEconomyPage } from '#pages/directory/city-economy';
 import { StatsPage } from '#pages/statistics/stats';
 import { ScrubPage } from '#pages/scrub/scrub';
 import { ManageScrubPage } from '#pages/scrub/manage-scrub';
@@ -141,13 +143,16 @@ function App() {
           <Route path="/league/players/:id" element={<ProfileRedirect kind="player" />} />
           <Route path="/leagues/:league/players/:id" element={<ProfileRedirect kind="player" />} />
           <Route path="/cities/:id" element={<CityPage />} />
+          <Route path="/cities/:id/economy" element={<CityEconomyPage />} />
           <Route path="/exhibition/portraits" element={<PortraitPreviewPage />} />
           <Route path="/world" element={<WorldPage />} />
+          <Route path="/world/rail" element={<RailRedirect />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/sign-in" element={<SignInPage />} />
           <Route element={<RequireEditor admin />}>
             <Route path="/manage/scrub" element={<ManageScrubPage />} />
             <Route path="/manage/world" element={<WorldPage editing />} />
+            <Route path="/manage/world/civic" element={<ManageCivicPage />} />
             <Route path="/manage/farms" element={<ManageFarmsPage />} />
             <Route path="/manage/world/cities/:id" element={<ManageCityPage />} />
             <Route path="/admin" element={<InstallationAdminPage />} />
@@ -177,6 +182,14 @@ function App() {
         </Routes>
       </Suspense>
     </LeagueScope.Provider>
+  );
+}
+
+function RailRedirect() {
+  const { search } = useLocation();
+  const city = new URLSearchParams(search).get('city');
+  return (
+    <Navigate replace to={city ? `/cities/${encodeURIComponent(city)}` : '/world?transit=1'} />
   );
 }
 

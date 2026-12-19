@@ -6,7 +6,7 @@ import { themePalettes, useTheme } from '#hooks/use-theme';
 import '#styles/settings.css';
 
 export function SettingsPage() {
-  const { theme, setTheme, mode, setMode } = useTheme();
+  const { theme, setTheme, mode, setMode, fieldPlayerDisplay, setFieldPlayerDisplay } = useTheme();
   const selectedPalette = themePalettes.find(({ id }) => id === theme) ?? themePalettes[0];
 
   return (
@@ -17,6 +17,19 @@ export function SettingsPage() {
       <section className="settings-section" aria-labelledby="settings-appearance-title">
         <h2 id="settings-appearance-title">{copy.appearance}</h2>
         <div className="settings-appearance-fields">
+          <label className="settings-theme-field">
+            <span className="settings-field-label">{copy.fieldPlayerDisplay}</span>
+            <select
+              className="ui-control settings-mode-select"
+              value={fieldPlayerDisplay}
+              onChange={(event) =>
+                setFieldPlayerDisplay(event.target.value === 'portraits' ? 'portraits' : 'markers')
+              }
+            >
+              <option value="markers">{copy.fieldDisplays.markers}</option>
+              <option value="portraits">{copy.fieldDisplays.portraits}</option>
+            </select>
+          </label>
           <label className="settings-theme-field">
             <span className="settings-field-label">{copy.colorMode}</span>
             <select

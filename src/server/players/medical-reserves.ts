@@ -42,7 +42,7 @@ export function registerMedicalReserve(
   const receipt = db
     .prepare(
       `SELECT 1 FROM offseason_repair_receipts WHERE operation_key=? AND player_id=? AND team_id=?
-      AND role=? AND outcome IN ('generated','callup') AND payload ->> '$.injuredPlayerId'=?`,
+      AND role=? AND outcome IN ('generated','callup','signed') AND payload ->> '$.injuredPlayerId'=?`,
     )
     .get(input.operationKey, input.playerId, input.teamId, input.role, input.injuredPlayerId);
   const injury = readInjuredList(db, input.teamId).some(({ id }) => id === input.injuredPlayerId);

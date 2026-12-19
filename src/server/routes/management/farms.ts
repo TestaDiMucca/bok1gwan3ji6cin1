@@ -1,14 +1,9 @@
-import {
-  replaceAutomaticFarmWithAffiliate,
-  removeExplicitFarmAffiliate,
-} from '#server/farms/provisioning/default-farms';
 import type { FastifyInstance } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import type { HostPlayback } from '#server/league/running/host-playback';
-import { activity } from '#server/management/accounts';
-import { conflict, invalid, object } from '#server/management/errors';
+import { invalid, object } from '#server/management/errors';
 import { readFarmSettings } from '#server/farms/daily/repository';
-import { readTeamFarms, overrideFarmSwap } from '#server/farms/management';
+import { readTeamFarms } from '#server/farms/management';
 import { requireSession } from './auth.ts';
 
 export function registerFarmManagement(app: FastifyInstance, db: DatabaseSync, host: HostPlayback) {
@@ -50,10 +45,10 @@ export function registerFarmManagement(app: FastifyInstance, db: DatabaseSync, h
       enabled: body.enabled === true,
       dailyTime: String(body.dailyTime ?? ''),
     });
-    activity(db, account.username, 'Updated farm schedule', String(body.dailyTime));
+    await host.writeActivity(account.username, 'Updated farm schedule', String(body.dailyTime));
     return readFarmSettings(db);
   });
-  app.post('/api/manage/farms/affiliation', (req) => {
+  app.post('/api/manage/farms/affiliation', async (req) => {
     const { account } = requireSession(db, req, true);
     const body = object(req.body);
     if (
@@ -62,49 +57,39 @@ export function registerFarmManagement(app: FastifyInstance, db: DatabaseSync, h
       (body.affiliateId !== null && typeof body.affiliateId !== 'string')
     )
       invalid('Choose valid farm clubs and refresh their revisions.');
-    if (body.affiliateId === null)
-      removeExplicitFarmAffiliate(db, body.parentId, host.now(), Number(body.revision));
-    else
-      replaceAutomaticFarmWithAffiliate(
-        db,
-        body.parentId,
-        body.affiliateId as string,
-        Number(body.revision),
-      );
-    activity(db, account.username, 'Changed farm affiliation', body.parentId);
-    return readTeamFarms(db, body.parentId);
+    return host.writeEntityCrud({
+      kind: 'farm-affiliation',
+      actor: account.username,
+      id: body.parentId,
+      input: { ...body, now: host.now() },
+    });
   });
   app.get<{ Params: { id: string } }>('/api/manage/teams/:id/farms', (req) => {
     requireSession(db, req);
     return readTeamFarms(db, req.params.id);
   });
-  app.post<{ Params: { id: string } }>('/api/manage/teams/:id/farms/move', (req) => {
+  app.post<{ Params: { id: string } }>('/api/manage/teams/:id/farms/regenerate', async (req) => {
+    const { account } = requireSession(db, req, true);
+    const body = object(req.body);
+    return host.writeEntityCrud({
+      kind: 'farm-regenerate',
+      actor: account.username,
+      id: req.params.id,
+      input: body,
+    });
+  });
+  app.post<{ Params: { id: string } }>('/api/manage/teams/:id/farms/move', async (req) => {
     const { account } = requireSession(db, req);
     const body = object(req.body);
     if (typeof body.parentPlayerId !== 'string' || typeof body.farmPlayerId !== 'string')
       invalid('Choose both players for the assignment swap.');
-    const data = readTeamFarms(db, req.params.id);
-    const link = data.links.find(
-      ({ parentId, farmId, active }) =>
-        active && (parentId === req.params.id || farmId === req.params.id),
-    );
-    if (!link) conflict('This club has no active farm link.');
     if (typeof body.operationKey !== 'string' || !body.operationKey.trim())
       invalid('A move operation key is required.');
-    overrideFarmSwap(db, {
-      parentTeamId: link.parentId,
-      farmTeamId: link.farmId,
-      parentPlayerId: body.parentPlayerId,
-      farmPlayerId: body.farmPlayerId,
-      operationKey: `farm-override:${account.id}:${body.operationKey}`,
-      now: host.now(),
+    return host.writeEntityCrud({
+      kind: 'farm-swap',
+      actor: account.username,
+      id: req.params.id,
+      input: { ...body, accountId: account.id, now: host.now() },
     });
-    activity(
-      db,
-      account.username,
-      'Changed farm assignments',
-      `${link.parentName} · ${link.farmName}`,
-    );
-    return readTeamFarms(db, req.params.id);
   });
 }

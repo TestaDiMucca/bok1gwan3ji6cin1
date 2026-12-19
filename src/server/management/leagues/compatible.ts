@@ -1,7 +1,7 @@
+import { hostTimeZone } from '#server/worlds/host-time-zone';
 import type { DatabaseSync } from 'node:sqlite';
 import type { CompatibleLeagueDraft } from '#models/management';
 import { validateCalendarOptions } from '#server/league/season-publication';
-import { readWorld } from '#server/management/world/world';
 import { managedLeague, readDraft } from './drafts.ts';
 
 function supportedSizes(sizes: number[]): boolean {
@@ -21,7 +21,7 @@ export function compatibleLeagueDraft(db: DatabaseSync, id: string): CompatibleL
       preset: draft.preset,
       mode: draft.mode,
       openingDate: draft.openingDate || undefined,
-      calendarTimeZone: readWorld(db).timeZone,
+      calendarTimeZone: hostTimeZone(),
     });
   } catch {
     return null;

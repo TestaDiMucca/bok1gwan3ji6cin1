@@ -105,6 +105,16 @@ function SeasonDraftEditor({ data, changed, refresh, locked, createClub }: Seaso
                 retryPartners={leagues.refresh}
               />
               <Rule
+                name="allStarGame"
+                label={copy.allStarGame}
+                value={Boolean(rules.allStarGame)}
+                onChange={(value) => {
+                  setRules({ ...rules, allStarGame: value });
+                  setDirty(true);
+                  changed(true);
+                }}
+              />
+              <Rule
                 name="designatedHitter"
                 label={copy.dh}
                 value={rules.designatedHitter}
@@ -504,6 +514,7 @@ function draftFromForm(
     })),
     rules: {
       ...moonRules,
+      allStarGame: fields.get('allStarGame') === 'true',
       designatedHitter: fields.get('designatedHitter') === 'true',
       regularSeasonAutomaticRunner: fields.get('regularSeasonAutomaticRunner') === 'true',
       postseasonAutomaticRunner: fields.get('postseasonAutomaticRunner') === 'true',

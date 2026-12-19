@@ -10,19 +10,14 @@ import {
 } from '#server/offseason/windows/repository';
 import { object, invalid, missing } from '#server/management/errors';
 import type { ClubPolicy } from '#data/offseason/market-policy';
-import { activity } from '#server/management/accounts';
-import {
-  returnClubToAutomaticFunding,
-  setManualClubBudget,
-} from '#server/offseason/finance/funding';
 import { committedSalaryBreakdown } from '#server/offseason/finance/ledger';
 import { signingOrdinal } from '#server/offseason/finance/ordinals';
-import { inTransaction } from '#server/storage/database';
 import { registerCommissionerContracts } from '#server/routes/management/offseason/contracts';
 import { readMarketReports } from '#server/offseason/pool/report';
+import { readManagedCohesion } from '#server/cohesion/roster';
 
 export function registerOffseason(app: FastifyInstance, db: DatabaseSync, host: HostPlayback) {
-  registerCommissionerContracts(app, db);
+  registerCommissionerContracts(app, db, host);
   const path = '/api/manage/leagues/:id/offseason';
   app.get<{ Params: { id: string } }>('/api/manage/leagues/:id/market-reports', (req) => {
     requireSession(db, req, true);
@@ -47,7 +42,7 @@ export function registerOffseason(app: FastifyInstance, db: DatabaseSync, host: 
     const season = readSeason(db, req.params.id);
     if (!season || row.seasonId !== season.id) missing('Award operation not found.');
     await host.writeOffseason({ kind: 'award-retry', seasonId: season.id, now: Date.now() });
-    activity(db, account.username, 'Retried season awards', req.params.id);
+    await host.writeActivity(account.username, 'Retried season awards', req.params.id);
     return { ok: true };
   });
   app.get<{ Params: { id: string } }>(path, (req) => {
@@ -73,8 +68,7 @@ export function registerOffseason(app: FastifyInstance, db: DatabaseSync, host: 
       action,
       now: Date.now(),
     });
-    activity(
-      db,
+    await host.writeActivity(
       account.username,
       action === 'retry' ? 'Retried roster repair' : `Offseason ${action}`,
       req.params.id,
@@ -98,7 +92,7 @@ export function registerOffseason(app: FastifyInstance, db: DatabaseSync, host: 
       revision: Number(row.revision),
       policy: object(row.policy) as unknown as ClubPolicy,
     });
-    activity(db, account.username, 'Updated club market policy', req.params.id);
+    await host.writeActivity(account.username, 'Updated club market policy', req.params.id);
     return clubPolicy(db, req.params.id);
   });
   const frontOffice = '/api/manage/teams/:id/front-office-policy';
@@ -106,7 +100,10 @@ export function registerOffseason(app: FastifyInstance, db: DatabaseSync, host: 
     requireSession(db, req);
     if (!db.prepare('SELECT 1 FROM teams WHERE id=?').get(req.params.id))
       missing('Club not found.');
-    return readFrontOfficePolicy(db, req.params.id);
+    return {
+      ...readFrontOfficePolicy(db, req.params.id),
+      cohesion: readManagedCohesion(db, req.params.id),
+    };
   });
   app.put<{ Params: { id: string } }>(frontOffice, async (req) => {
     const { account } = requireSession(db, req),
@@ -118,7 +115,7 @@ export function registerOffseason(app: FastifyInstance, db: DatabaseSync, host: 
       revision: Number(row.revision),
       quirks: row.quirks,
     });
-    activity(db, account.username, 'Updated front-office policy', req.params.id);
+    await host.writeActivity(account.username, 'Updated front-office policy', req.params.id);
     return readFrontOfficePolicy(db, req.params.id);
   });
   const budget = '/api/manage/teams/:id/budget';
@@ -126,57 +123,15 @@ export function registerOffseason(app: FastifyInstance, db: DatabaseSync, host: 
     requireSession(db, req);
     return readBudget(db, req.params.id);
   });
-  app.put<{ Params: { id: string } }>(budget, (req) => {
+  app.put<{ Params: { id: string } }>(budget, async (req) => {
     const { account } = requireSession(db, req);
-    const row = object(req.body);
-    if (
-      !Number.isSafeInteger(row.revision) ||
-      typeof row.operationKey !== 'string' ||
-      !/^[a-zA-Z0-9-]{8,100}$/.test(row.operationKey) ||
-      typeof row.reason !== 'string' ||
-      row.reason.trim().length < 5 ||
-      row.reason.trim().length > 500
-    )
-      invalid('Enter a reason and current budget revision.');
-    const revision = Number(row.revision);
-    const reason = row.reason.trim();
-    if (row.action === 'manual') {
-      if (!Number.isSafeInteger(row.annualBudget) || Number(row.annualBudget) < 1)
-        invalid('Enter a positive annual budget.');
-      inTransaction(db, () => {
-        const operationKey = `admin:${account.id}:${row.operationKey}`;
-        const replayed = db
-          .prepare('SELECT 1 FROM club_budget_adjustments WHERE operation_key=?')
-          .get(operationKey);
-        setManualClubBudget(
-          db,
-          req.params.id,
-          Number(row.annualBudget),
-          operationKey,
-          Date.now(),
-          revision,
-        );
-        if (!replayed)
-          activity(db, account.username, `Set manual club budget (${reason})`, req.params.id);
-      });
-    } else if (row.action === 'automatic') {
-      inTransaction(db, () => {
-        const operationKey = `admin:${account.id}:${row.operationKey}`;
-        const replayed = db
-          .prepare('SELECT 1 FROM club_budget_adjustments WHERE operation_key=?')
-          .get(operationKey);
-        returnClubToAutomaticFunding(db, req.params.id, operationKey, Date.now(), revision);
-        if (!replayed)
-          activity(
-            db,
-            account.username,
-            `Restored automatic club funding (${reason})`,
-            req.params.id,
-          );
-      });
-    } else {
-      invalid('Choose manual or automatic funding.');
-    }
+    await host.writeEntityCrud({
+      kind: 'budget',
+      actor: account.username,
+      accountId: account.id,
+      id: req.params.id,
+      input: req.body,
+    });
     return readBudget(db, req.params.id);
   });
 }

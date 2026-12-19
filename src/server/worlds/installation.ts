@@ -1,8 +1,9 @@
+import { initializeWorldDatabase } from './initialize.ts';
+import { runAdminTask } from '#server/workers/admin-runner';
 import type { WorldMapData } from '#models/world-map';
 import type { WorldDraftCity } from '#models/world';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { initializeWorldCities } from '#server/cities/seeding';
 import type { DatabaseSync } from 'node:sqlite';
 import { openLeagueDatabase } from '#server/storage/database';
 import { acquireWorldLease } from '#server/storage/world/world-lease';
@@ -34,17 +35,15 @@ export function openInstallation(directory?: string) {
     map?: WorldMapData,
     cities?: readonly WorldDraftCity[],
     generateCities = true,
+    prepared = false,
   ) {
     const location = worldDirectory(root, world);
     const fresh = location ? !existsSync(join(location, 'world.sqlite')) : true;
-    if (!world.isDefault && location) leases.set(world.id, acquireWorldLease(location));
+    if (!world.isDefault && location && !leases.has(world.id))
+      leases.set(world.id, acquireWorldLease(location));
     const database = openLeagueDatabase(location);
     try {
-      if (fresh)
-        database
-          .prepare('UPDATE world_settings SET name=?, map_data=?')
-          .run(world.name, map ? JSON.stringify(map) : null);
-      initializeWorldCities(database, world.seed, fresh ? cities : undefined, generateCities);
+      if (!prepared) initializeWorldDatabase(database, world, fresh, map, cities, generateCities);
       importWorldAccounts(catalog, database, world.id, location);
       bindWorldAccounts(database, catalog, world.id);
       const context = { world, database, directory: location };
@@ -53,6 +52,31 @@ export function openInstallation(directory?: string) {
     } catch (error) {
       database.close();
       leases.get(world.id)?.close();
+      throw error;
+    }
+  }
+  async function openNew(
+    world: WorldSummary,
+    map?: WorldMapData,
+    cities?: readonly WorldDraftCity[],
+    generateCities = true,
+  ) {
+    const location = worldDirectory(root, world);
+    if (!location || world.isDefault) return open(world, map, cities, generateCities);
+    leases.set(world.id, acquireWorldLease(location));
+    try {
+      await runAdminTask({
+        kind: 'initialize',
+        directory: location,
+        world,
+        map,
+        cities,
+        generateCities,
+      });
+      return open(world, map, cities, generateCities, true);
+    } catch (error) {
+      leases.get(world.id)?.close();
+      leases.delete(world.id);
       throw error;
     }
   }
@@ -82,7 +106,7 @@ export function openInstallation(directory?: string) {
       }
     }
     for (const world of catalogWorlds(catalog)) if (world.status !== 'deleting') open(world);
-    return { catalog, worlds, directory: root, open, release, close };
+    return { catalog, worlds, directory: root, open, openNew, release, close };
   } catch (error) {
     close();
     throw error;

@@ -34,6 +34,8 @@ import { FrontOfficePolicySection } from '#components/management/front-office-po
 import { ClubBudgetSection } from '#components/management/club-budget';
 import { CommissionerContractSection } from '#components/management/commissioner-contracts';
 import { ClosureAction } from '#components/management/closure-action';
+import { useTeamQuirksAction } from '#components/management/player/team-quirks-action';
+import { RegenerateProspects } from '#components/management/player/regenerate-prospects';
 
 type TeamEditorData = {
   team: ManagedTeam;
@@ -104,6 +106,7 @@ export function ManageTeamPage() {
   const read = useManagementRead<TeamEditorData>(`/api/manage/teams/${id}`);
   const changes = useFormChanges();
   const data = read.data;
+  const quirks = useTeamQuirksAction(id ?? '', data?.team.revision ?? 0, read.refresh);
   const trail = [{ href: '/manage/teams', label: copy.teams }];
   return (
     <ManagementPage title={data?.team.name ?? copy.clubs} trail={trail}>
@@ -111,6 +114,16 @@ export function ManageTeamPage() {
         <>
           <section className="league-panel management-panel">
             <h2>{copy.general}</h2>
+            {quirks.notice}
+            <div className="management-actions">
+              <button
+                type="button"
+                disabled={quirks.action.disabled}
+                onClick={quirks.action.onSelect}
+              >
+                {copy.rerollTeamQuirks}
+              </button>
+            </div>
             <FrontOfficePolicySection teamId={data.team.id} />
             {data.published && !data.team.closed && (
               <div className="management-actions">
@@ -240,6 +253,7 @@ export function ManageTeamPage() {
 
 interface FarmRosterEntry {
   id: string;
+  publicKnown: boolean;
   name: string;
   role: 'batter' | 'pitcher';
   position: string;
@@ -406,6 +420,9 @@ function FarmAssignmentEditor({
         </AccordionSection>
       </AccordionGroup>
       <FarmRoster title={link.farmName} roster={link.farmRoster} />
+      {link.active && link.farmRoster.some(({ publicKnown }) => !publicKnown) && (
+        <RegenerateProspects parentId={link.parentId} farmId={link.farmId} refresh={refresh} />
+      )}
       {link.active && parentOptions.length > 0 && matchingFarm.length > 0 && (
         <div className="management-form-grid">
           <h3>{farmText.move}</h3>

@@ -201,9 +201,16 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
       );
     });
   }
+  async function openNew(
+    world: WorldStorage['world'],
+    ...args: Parameters<Installation['openNew']> extends [unknown, ...infer Rest] ? Rest : never
+  ) {
+    return exclusive(world.id, async () => open(await installation.openNew(world, ...args)));
+  }
   return {
     get: (id: string) => runtimes.get(id),
     open,
+    openNew,
     pause,
     resume,
     remove,

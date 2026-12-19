@@ -5,6 +5,7 @@ import { closeExcludedClubFinance } from '#server/offseason/finance/maintenance'
 import { markOffseasonPublished } from '#server/offseason/windows/maintenance';
 import { freezeSeasonManagers } from '#server/league/managers/assignments';
 import { freezeSeasonBranding } from '#server/league/history/season-branding';
+import { seasonPublishedHeadline } from '#server/news/season-headlines';
 import type { DatabaseSync } from 'node:sqlite';
 import type { LeagueDivision } from '#models/league/league';
 import type { LeagueSeedOptions } from '#server/seeding/league';
@@ -127,6 +128,7 @@ export function publishRegularSchedule(
   }
   freezeSeasonPublication(database, season);
   database.prepare('UPDATE seasons SET schedule_published = 1 WHERE id = ?').run(season.id);
+  seasonPublishedHeadline(database, season.id, season.publishedAt ?? Date.now());
 }
 
 export function publishInterleague(
@@ -184,6 +186,8 @@ export function publishInterleague(
   );
   for (const season of seasons) freezeSeasonPublication(database, season);
   link.run(second.id, first.id);
+  for (const season of seasons)
+    seasonPublishedHeadline(database, season.id, season.publishedAt ?? Date.now());
   link.run(first.id, second.id);
 }
 

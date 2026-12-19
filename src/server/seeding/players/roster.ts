@@ -291,6 +291,7 @@ function batter(
   return generatedQuirkEffects(
     {
       id,
+      gender: 'M',
       ...name,
       ...origin,
       position,
@@ -358,6 +359,7 @@ function pitcher(
   return generatedQuirkEffects(
     {
       id,
+      gender: 'M',
       ...rosterPlayerName(random, names, origin?.locale, Boolean(origin)),
       ...origin,
       age: playerAge(seed, id),

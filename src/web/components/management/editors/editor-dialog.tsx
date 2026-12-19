@@ -100,6 +100,7 @@ export function EditorDialog({
           className="editor-screens"
           ref={setHost}
           onChangeCapture={(event) => {
+            if ((event.target as HTMLElement).closest('[data-editor-navigation]')) return;
             const owner = (event.target as HTMLElement).closest('form');
             const screen = owner?.closest<HTMLElement>('[data-editor-screen]');
             const id = screen?.dataset.editorScreen ?? 'root';

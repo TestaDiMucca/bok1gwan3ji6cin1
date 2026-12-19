@@ -1,3 +1,4 @@
+import { hostTimeZone } from '#server/worlds/host-time-zone';
 import { interleagueSlots } from '#server/league/scheduling/fixture-slots';
 import { verifySeasonReadiness } from '#server/offseason/windows/monthly-readiness';
 import { resetClubSeasonWorkload } from '#server/league/workload/history/player-history';
@@ -38,7 +39,7 @@ import { inTransaction } from '#server/storage/database';
 import { conflict, invalid, missing, object, validateText } from '#server/management/errors';
 import { parseLeagueRules } from './rules.ts';
 import { validateActiveRoster } from '#server/management/players/rosters';
-import { readCity, readWorld } from '#server/management/world/world';
+import { readCity } from '#server/management/world/world';
 import { hasPendingClosure, readClosure } from '#server/management/closures';
 
 type DraftRecord = { revision: number; draft: SeasonDraft };
@@ -355,7 +356,7 @@ function prepare(
     rules: parseLeagueRules(storedDraft.rules, league.classification ?? 'sun'),
   };
   const number = (league.season ?? 0) + 1;
-  const calendarTimeZone = readWorld(db).timeZone;
+  const calendarTimeZone = hostTimeZone();
   const openingDate = seasonOpeningDate(db, league, draft, now, calendarTimeZone, openingOverride);
   const monthlyCalendar = monthlyCalendarFor(draft);
   try {

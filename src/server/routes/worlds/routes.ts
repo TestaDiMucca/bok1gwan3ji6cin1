@@ -1,4 +1,4 @@
-import { parseWorldMap } from '#server/worlds/world-map';
+import { runAdminTask } from '#server/workers/admin-runner';
 import { WorldMapValidationError } from '#errors/custom-errors';
 import type { FastifyInstance } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
@@ -22,7 +22,7 @@ export function registerWorldAdministration(
   const path = '/api/installation';
   const visible = () =>
     catalogWorlds(installation.catalog)
-      .filter((world) => world.status !== 'deleting')
+      .filter((world) => world.status !== 'deleting' && manager.get(world.id))
       .map((world) => ({
         ...world,
         name: String(
@@ -41,10 +41,10 @@ export function registerWorldAdministration(
         .all(),
     };
   });
-  app.post(`${path}/world-map/preview`, (req, reply) => {
+  app.post(`${path}/world-map/preview`, async (req, reply) => {
     requireSession(auth, req, true);
     try {
-      return parseWorldMap(object(req.body).svg);
+      return await runAdminTask({ kind: 'map', svg: object(req.body).svg });
     } catch (error) {
       if (error instanceof WorldMapValidationError)
         return reply.code(400).send({ error: error.message, preview: error.preview });
@@ -61,11 +61,12 @@ export function registerWorldAdministration(
     const generateCities = input.generateCities === undefined ? true : input.generateCities;
     if (typeof generateCities !== 'boolean')
       invalid('Choose whether to generate additional cities automatically.');
-    const map = input.svg === undefined ? undefined : parseWorldMap(input.svg);
+    const map =
+      input.svg === undefined ? undefined : await runAdminTask({ kind: 'map', svg: input.svg });
     const cities = worldCities(input.cities, map);
     const world = addCatalogWorld(installation.catalog, name, seed);
     try {
-      await manager.open(installation.open(world, map, cities, generateCities));
+      await manager.openNew(world, map, cities, generateCities);
     } catch (error) {
       await manager.remove(world.id);
       throw error;

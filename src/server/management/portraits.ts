@@ -1,3 +1,12 @@
+import {
+  civilianAccessories,
+  civilianPortraitOptions,
+  civicPortraitPool,
+  civicOutfitPalettes,
+  fitCivilianPortrait,
+  type CivicOutfitPalette,
+  type CivicPortraitRecipe,
+} from '#data/portraits/civilian';
 import { globSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { DatabaseSync } from 'node:sqlite';
@@ -8,19 +17,33 @@ import {
   portraitSlots,
   readPortraitCatalog,
   skinTones,
+  type PortraitCatalog,
   type PortraitRecipe,
+  type PortraitPool,
   type PortraitSlot,
 } from '#data/portraits/catalog';
 import { pick, randomFor } from '#helpers/generation/selection';
+import type { CivicGender } from '#models/world/civic';
 import type { PlayerArtwork } from '#models/artwork';
 import { generationLocales } from '#models/generation-locales';
 import { artworkSelection } from '#server/management/artwork/artwork';
 import { invalid, object } from './errors.ts';
 
-const directory = fileURLToPath(
-  new URL('../../../assets/defaults/portraits/v1/m/', import.meta.url),
-);
-const catalog = readPortraitCatalog(globSync('*/*/*.svg', { cwd: directory }));
+function readPool(pool: PortraitPool | 'shared') {
+  const cwd = fileURLToPath(
+    new URL(`../../../assets/defaults/portraits/v1/${pool}/`, import.meta.url),
+  );
+  return globSync('*/*/*.svg', { cwd });
+}
+function loadCatalog(pool: PortraitPool) {
+  return readPortraitCatalog([...readPool('shared'), ...readPool(pool)]);
+}
+
+const catalogs = {
+  m: loadCatalog('m'),
+  f: loadCatalog('f'),
+};
+
 const slots = Object.keys(portraitSlots) as PortraitSlot[];
 const skin = Object.keys(skinTones) as PortraitRecipe['skinTone'][];
 const hair = Object.keys(hairColors) as PortraitRecipe['hairColor'][];
@@ -53,12 +76,16 @@ export function portraitLocale(id: string, existing: unknown) {
   );
 }
 
-export function defaultArtwork(id: string, locale: string): PlayerArtwork {
+export function defaultArtwork(
+  id: string,
+  locale: string,
+  pool: PortraitPool = 'm',
+): PlayerArtwork {
   const rng = randomFor(2000, `portrait-palette/${id}`);
   const [skinMin, skinMax, hairMin, hairMax] = (rng() < 0.15
     ? undefined
     : paletteRanges[locale]) ?? [0, 7, 0, 7];
-  const recipe = generatePortrait(catalog, randomFor(2000, `portrait-layers/${id}`));
+  const recipe = generatePortrait(catalogs[pool], randomFor(2000, `portrait-layers/${id}`));
   return {
     recipe: {
       ...recipe,
@@ -91,11 +118,40 @@ export function validatedArtwork(
 ): PlayerArtwork | undefined {
   if (input == null) return fallback as PlayerArtwork | undefined;
   const { recipe: value, customId } = object(input);
+  const recipe = validatedPortraitRecipe(value);
+  const selected = artworkSelection(db, 'portrait', customId);
+  return { recipe, ...(selected && { customId: selected }) };
+}
+
+export function readableCivicPortrait(
+  gender: CivicGender,
+  recipe: PortraitRecipe & { outfitAccessory?: string; outfitPalette?: CivicOutfitPalette },
+) {
+  return fitCivilianPortrait(catalogForRecipe(recipe, gender).catalog, recipe);
+}
+
+export function validatedCivicPortrait(value: unknown, gender: CivicGender): CivicPortraitRecipe {
   const recipe = object(value);
-  for (const slot of slots) {
-    if (!portraitOptions(catalog, slot).some((option) => option === recipe[slot]))
-      invalid(`Choose a valid portrait ${slot}.`);
-  }
+  const selected = recipe.outfitAccessory === undefined ? 'none' : recipe.outfitAccessory;
+  const outfitAccessory = civilianAccessories.find((id) => id === selected);
+  if (!outfitAccessory) invalid('Choose a valid outfit accessory.');
+  const outfitPalette = recipe.outfitPalette;
+  if (
+    outfitPalette !== undefined &&
+    (typeof outfitPalette !== 'string' || !Object.hasOwn(civicOutfitPalettes, outfitPalette))
+  )
+    invalid('Choose a valid outfit color.');
+  return {
+    ...validatedPortraitRecipe(recipe, gender),
+    outfitAccessory,
+    ...(outfitPalette !== undefined && { outfitPalette: outfitPalette as CivicOutfitPalette }),
+  };
+}
+
+function validatedPortraitRecipe(value: unknown, gender?: CivicGender): PortraitRecipe {
+  const recipe = object(value);
+  const { invalidSlot } = catalogForRecipe(recipe, gender);
+  if (invalidSlot) invalid(`Choose a valid portrait ${invalidSlot}.`);
   if (
     typeof recipe.skinTone !== 'string' ||
     !Object.hasOwn(skinTones, recipe.skinTone) ||
@@ -103,11 +159,32 @@ export function validatedArtwork(
     !Object.hasOwn(hairColors, recipe.hairColor)
   )
     invalid('Choose an available portrait palette.');
-  const selected = artworkSelection(db, 'portrait', customId);
   const { skinTone, hairColor } = recipe;
   const layers = Object.fromEntries(slots.map((slot) => [slot, recipe[slot]]));
-  return {
-    recipe: { ...layers, skinTone, hairColor } as PortraitRecipe,
-    ...(selected && { customId: selected }),
-  };
+  return { ...layers, skinTone, hairColor } as PortraitRecipe;
+}
+
+function catalogForRecipe(recipe: Partial<Record<PortraitSlot, unknown>>, gender?: CivicGender) {
+  const pool = gender ? civicPortraitPool(gender) : 'm';
+  let catalog = catalogs[pool];
+  let invalidSlot = unavailableSlot(catalog, recipe, gender);
+  // The browser can discover artwork added after the server or writer starts.
+  if (invalidSlot) {
+    catalog = catalogs[pool] = loadCatalog(pool);
+    invalidSlot = unavailableSlot(catalog, recipe, gender);
+  }
+  return { catalog, invalidSlot };
+}
+
+function unavailableSlot(
+  catalog: PortraitCatalog,
+  recipe: Partial<Record<PortraitSlot, unknown>>,
+  gender?: CivicGender,
+) {
+  return slots.find((slot) => {
+    const options = gender
+      ? civilianPortraitOptions(catalog, slot)
+      : portraitOptions(catalog, slot);
+    return !options.some((option) => option === recipe[slot]);
+  });
 }

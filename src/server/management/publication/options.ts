@@ -1,7 +1,7 @@
+import { hostTimeZone } from '#server/worlds/host-time-zone';
 import type { DatabaseSync } from 'node:sqlite';
 import type { PublicationOptions, PublicationChoice } from '#models/season-publication';
 import { readDraft, previewDraft } from '#server/management/leagues/drafts';
-import { readWorld } from '#server/management/world/world';
 import { readPublication } from './requests.ts';
 import { readRetractableSeason } from './retraction.ts';
 import { readSeason } from '#server/league/repository';
@@ -13,7 +13,7 @@ export function publicationOptions(
   now: number,
 ): PublicationOptions {
   const { draft } = readDraft(db, leagueId),
-    timeZone = readWorld(db).timeZone;
+    timeZone = hostTimeZone();
   const choices: PublicationChoice[] =
     draft.mode === 'constant'
       ? []

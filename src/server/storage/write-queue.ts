@@ -4,7 +4,7 @@ import type { OffseasonWrite } from '#server/offseason/market/models';
 import type { PublicationWrite } from '#server/management/publication/requests';
 import type { NotableGameTracking } from '#models/game-result';
 import type { SQLInputValue } from 'node:sqlite';
-import { MessageChannel, Worker, type MessagePort } from 'node:worker_threads';
+import { openWorkerChannel } from '#server/workers/thread';
 import { restoreWriteError, serializeWriteError, type WriteReply } from './write-errors.ts';
 
 export interface WriteStatement {
@@ -41,9 +41,14 @@ export type WriteOperation =
   | { readonly contractSeasonId: string; readonly now?: number }
   | { readonly offseason: OffseasonWrite }
   | { readonly publication: PublicationWrite }
+  | { readonly worldCrud: import('#server/management/world/crud').WorldCrud }
+  | { readonly entityCrud: import('#server/management/world/entity-crud').EntityCrud }
   | { readonly closure: import('#server/management/closures').ClosureWrite }
   | { readonly monthlyRollover: { readonly leagueId: string; readonly now: number } }
   | { readonly scrub: ScrubWrite }
+  | { readonly allStarRetry: string }
+  | { readonly cityEconomy: { readonly now: number } }
+  | { readonly refreshRail: true }
   | { readonly farmProvisioning: { readonly now: number } }
   | { readonly temporaryCleanup: { readonly now: number; readonly announceOnline?: boolean } }
   | { readonly farmDaily: FarmDailyWrite }
@@ -64,26 +69,15 @@ export type WriteOperation =
 
 interface WriteRequest {
   readonly statements: readonly WriteOperation[];
-  readonly resolve: () => void;
+  readonly resolve: (value: unknown) => void;
   readonly reject: (error: Error) => void;
-}
-
-export interface WriteWorkerData {
-  readonly filename: string;
-  readonly port: MessagePort;
 }
 
 export function createWriteQueue(filename: string) {
   const source = import.meta.url.endsWith('.ts');
-  // Node's watch mode also sends dependency notifications over the default worker channel.
-  const { port1, port2 } = new MessageChannel();
-  const worker = new Worker(
+  const worker = openWorkerChannel(
     new URL(source ? './write-worker.ts' : './write-worker.js', import.meta.url),
-    {
-      workerData: { filename, port: port2 } satisfies WriteWorkerData,
-      transferList: [port2],
-      execArgv: source ? ['--conditions=source'] : [],
-    },
+    { filename },
   );
   const pending: WriteRequest[] = [];
   let active: WriteRequest[] = [];
@@ -95,7 +89,11 @@ export function createWriteQueue(filename: string) {
     timer = undefined;
     if (failure || active.length || pending.length === 0) return;
     active = pending.splice(0, 6);
-    port1.postMessage(active.map(({ statements }) => statements));
+    try {
+      worker.send(active.map(({ statements }) => statements));
+    } catch (error) {
+      fail(restoreWriteError(serializeWriteError(error)));
+    }
   }
 
   function fail(error: Error) {
@@ -105,24 +103,23 @@ export function createWriteQueue(filename: string) {
     active = [];
   }
 
-  port1.on('message', (replies: readonly WriteReply[]) => {
+  worker.onMessage((replies: readonly WriteReply[]) => {
     if (replies.length !== active.length)
       return fail(new Error('SQLite writer returned an incomplete batch.'));
     for (const [index, reply] of replies.entries()) {
-      if (reply.ok) active[index].resolve();
+      if (reply.ok) active[index].resolve(reply.value);
       else active[index].reject(restoreWriteError(reply.error));
     }
     active = [];
     flush();
   });
-  worker.on('error', (error: unknown) => fail(restoreWriteError(serializeWriteError(error))));
-  worker.on('exit', (code) => {
-    if (!closed) fail(new Error(`SQLite writer exited with code ${code}.`));
+  worker.onFailure((error) => {
+    if (!closed) fail(error);
   });
 
-  function write(statements: readonly WriteOperation[]): Promise<void> {
+  function writeResult(statements: readonly WriteOperation[]): Promise<unknown> {
     if (failure || closed) return Promise.reject(failure ?? new Error('SQLite writer is closed.'));
-    if (!statements.length) return Promise.resolve();
+    if (!statements.length) return Promise.resolve(undefined);
     if (pending.length >= 32)
       return Promise.reject(new Error('SQLite write queue exceeded its pending limit.'));
     return new Promise((resolve, reject) => {
@@ -131,12 +128,15 @@ export function createWriteQueue(filename: string) {
     });
   }
 
+  async function write(statements: readonly WriteOperation[]): Promise<void> {
+    await writeResult(statements);
+  }
+
   async function close() {
     closed = true;
     fail(new Error('SQLite writer is closed.'));
-    port1.close();
-    await worker.terminate();
+    await worker.close();
   }
 
-  return { write, close };
+  return { write, writeResult, close };
 }

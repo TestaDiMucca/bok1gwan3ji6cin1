@@ -1,4 +1,12 @@
+import { civicEconomySchema } from '#server/storage/schema/civic-economy-schema';
+import { civicRailSchema } from '#server/storage/schema/civic-rail-schema';
+import { civicProfileSchema } from '#server/storage/schema/civic-profile-schema';
 import { announcementSchema } from '#server/news/announcement-schema';
+import {
+  cityEconomySchema,
+  expandCityBusinessSectors,
+} from '#server/storage/schema/city-economy-schema';
+import { playerDevelopmentSchema } from '#server/storage/schema/player-development-schema';
 import { tradeSchema } from '#server/offseason/trades/schema';
 import { tradeSeasonSchema } from '#server/storage/schema/trade-season-schema';
 import { awardSchema, upgradeAwardSchema } from '#server/storage/schema/award-schema';
@@ -61,6 +69,7 @@ import { gameMetricSchema } from '#server/league/streaks/game-metric-schema';
 import { backfillFarmDirectoryKeys, farmSchema } from '#server/storage/schema/farm-schema';
 import { backfillTeamForm } from '#server/league/stats/team-form';
 import { recordsSchema } from '#server/storage/schema/records-schema';
+import { playerCivicFavoritesSchema } from '#server/storage/schema/player-civic-favorites-schema';
 
 export const migrations = [
   `
@@ -538,6 +547,82 @@ export const migrations = [
   `ALTER TABLE league_playback_settings ADD COLUMN rest_override INTEGER NOT NULL DEFAULT 0 CHECK(rest_override IN (0,1));
    ALTER TABLE league_playback_settings ADD COLUMN rest_start_minute INTEGER CHECK(rest_start_minute BETWEEN 0 AND 1439);
    ALTER TABLE league_playback_settings ADD COLUMN rest_end_minute INTEGER CHECK(rest_end_minute BETWEEN 0 AND 1439);`,
+  `CREATE TEMP TABLE saved_medical_reserves AS SELECT * FROM medical_roster_reserves;
+   DROP TABLE medical_roster_reserves;
+   CREATE TABLE expanded_repair_receipts (
+     operation_key TEXT PRIMARY KEY,
+     need_key TEXT NOT NULL,
+     season_id TEXT NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+     team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+     role TEXT NOT NULL CHECK(role IN ('batter','pitcher')),
+     outcome TEXT NOT NULL CHECK(outcome IN ('callup','signed','generated','blocked')),
+     player_id TEXT REFERENCES players(id),
+     actor TEXT NOT NULL,
+     reason TEXT NOT NULL,
+     salary INTEGER NOT NULL DEFAULT 0 CHECK(salary>=0),
+     budget_overrun INTEGER NOT NULL DEFAULT 0 CHECK(budget_overrun>=0),
+     payload TEXT NOT NULL CHECK(json_valid(payload)),
+     completed_at INTEGER NOT NULL,
+     employer_team_id TEXT REFERENCES teams(id) ON DELETE CASCADE
+   ) STRICT;
+   INSERT INTO expanded_repair_receipts SELECT operation_key,need_key,season_id,team_id,role,outcome,
+     player_id,actor,reason,salary,budget_overrun,payload,completed_at,employer_team_id FROM offseason_repair_receipts;
+   DROP TABLE offseason_repair_receipts;
+   ALTER TABLE expanded_repair_receipts RENAME TO offseason_repair_receipts;
+   CREATE INDEX offseason_repairs_by_team ON offseason_repair_receipts(season_id,team_id,completed_at);
+   CREATE TABLE medical_roster_reserves (
+     player_id TEXT PRIMARY KEY REFERENCES players(id),
+     team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+     role TEXT NOT NULL CHECK(role IN ('batter','pitcher')),
+     injured_player_id TEXT NOT NULL REFERENCES players(id),
+     operation_key TEXT NOT NULL UNIQUE REFERENCES offseason_repair_receipts(operation_key),
+     created_at INTEGER NOT NULL
+   ) STRICT;
+   INSERT INTO medical_roster_reserves SELECT * FROM saved_medical_reserves;
+   DROP TABLE saved_medical_reserves;`,
+  `CREATE TABLE IF NOT EXISTS unsigned_repair_cursors (
+     need_key TEXT PRIMARY KEY, player_id TEXT NOT NULL
+   ) STRICT;
+   CREATE TABLE IF NOT EXISTS in_season_roster_repairs (
+     team_id TEXT PRIMARY KEY REFERENCES teams(id) ON DELETE CASCADE,
+     employer_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE
+   ) STRICT;`,
+  `ALTER TABLE in_season_roster_repairs ADD COLUMN game_id TEXT REFERENCES scheduled_games(id) ON DELETE SET NULL;`,
+  `CREATE TABLE all_star_games (
+    season_id TEXT PRIMARY KEY REFERENCES seasons(id) ON DELETE CASCADE,
+    id TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL CHECK(status IN ('pending','skipped','playing','final')),
+    reason TEXT,
+    selections TEXT NOT NULL CHECK(json_valid(selections)),
+    frozen TEXT CHECK(frozen IS NULL OR json_valid(frozen)),
+    cursor INTEGER NOT NULL DEFAULT 0 CHECK(cursor>=0),
+    snapshot TEXT CHECK(snapshot IS NULL OR json_valid(snapshot)),
+    CHECK((status IN ('pending','skipped') AND reason IS NOT NULL) OR
+      (status IN ('playing','final') AND frozen IS NOT NULL AND snapshot IS NOT NULL))
+  ) STRICT;
+  CREATE INDEX all_star_pending ON all_star_games(status) WHERE status IN ('pending','playing');
+  CREATE TABLE all_star_events (
+    game_id TEXT NOT NULL REFERENCES all_star_games(id) ON DELETE CASCADE,
+    sequence INTEGER NOT NULL CHECK(sequence>0),
+    event TEXT NOT NULL CHECK(json_valid(event)),
+    PRIMARY KEY(game_id,sequence)
+  ) STRICT;`,
+  playerDevelopmentSchema,
+  cityEconomySchema,
+  expandCityBusinessSectors,
+  civicRailSchema,
+  civicEconomySchema,
+  civicProfileSchema,
+  `ALTER TABLE world_regions ADD COLUMN polygons TEXT CHECK(polygons IS NULL OR json_valid(polygons));`,
+  playerCivicFavoritesSchema,
+  `UPDATE players SET player=json_set(player,'$.gender','M')
+   WHERE json_extract(player,'$.gender') IS NULL;
+   ALTER TABLE players ADD COLUMN gender TEXT GENERATED ALWAYS AS
+     (coalesce(json_extract(player,'$.gender'),'M')) VIRTUAL CHECK(gender IN ('F','M'));
+   CREATE TRIGGER players_default_gender AFTER INSERT ON players
+   WHEN json_extract(NEW.player,'$.gender') IS NULL
+   BEGIN UPDATE players SET player=json_set(player,'$.gender','M') WHERE id=NEW.id; END;`,
+  `UPDATE headlines SET level='team' WHERE kind IN ('grandSlam','rosterPromotion','walkoffRbi');`,
 ] as const;
 
 function addRepairEmployerTeam(database: DatabaseSync): void {

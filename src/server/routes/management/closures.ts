@@ -4,7 +4,6 @@ import type { HostPlayback } from '#server/league/running/host-playback';
 import { invalid, object } from '#server/management/errors';
 import { readClosure } from '#server/management/closures';
 import { requireSession } from './auth.ts';
-import { activity } from '#server/management/accounts';
 
 export function registerClosures(app: FastifyInstance, db: DatabaseSync, host: HostPlayback) {
   app.get('/api/manage/closures/past-teams', (req) => {
@@ -36,7 +35,7 @@ export function registerClosures(app: FastifyInstance, db: DatabaseSync, host: H
       revision: Number(row.revision),
       now: host.now(),
     });
-    activity(db, account.username, 'Scheduled season-end closure', row.id);
+    await host.writeActivity(account.username, 'Scheduled season-end closure', row.id);
     return readClosure(db, row.target, row.id);
   });
   app.post('/api/manage/closures/cancel', async (req) => {
@@ -45,7 +44,7 @@ export function registerClosures(app: FastifyInstance, db: DatabaseSync, host: H
     if (typeof row.id !== 'string' || !Number.isSafeInteger(row.revision))
       invalid('Choose a pending closure.');
     await host.writeClosure({ kind: 'cancel', id: row.id, revision: Number(row.revision) });
-    activity(db, account.username, 'Cancelled season-end closure', row.id);
+    await host.writeActivity(account.username, 'Cancelled season-end closure', row.id);
     return { ok: true };
   });
 }

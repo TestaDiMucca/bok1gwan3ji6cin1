@@ -1,4 +1,5 @@
 import { initializeReadiness } from '#server/players/readiness/repository';
+import { initializePlayerCivicFavorites } from '#server/civic/player-favorites';
 import { refreshPlayerDirectoryKeys } from '#server/players/directory-index';
 import type { DatabaseSync } from 'node:sqlite';
 import {
@@ -12,14 +13,14 @@ import { ManagementError } from '#errors/custom-errors';
 import { conflict, invalid, object } from '#server/management/errors';
 import { newPlayerDraft, playerRole } from './player-directory.ts';
 import { validatePlayerProfile } from './rosters.ts';
-import { readWorld } from '#server/management/world/world';
+import { readWorldSettings } from '#server/management/world/world';
 
 const draftId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
 export function previewBulkPlayers(db: DatabaseSync, value: unknown): PlayerDraftPreview {
   const count = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
   validateCount(count);
-  const world = readWorld(db, true);
+  const world = readWorldSettings(db, true);
   const players = Array.from({ length: count }, (_, index) =>
     newPlayerDraft(world, index % 2 === 0 ? 'batter' : 'pitcher', db),
   );
@@ -73,6 +74,10 @@ function storeBatch(
     refreshPlayerDirectoryKeys(db, id, role, JSON.parse(profile));
     initializeReadiness(db, id);
   });
+  initializePlayerCivicFavorites(
+    db,
+    records.map(({ id }) => id),
+  );
   return true;
 }
 

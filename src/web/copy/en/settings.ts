@@ -3,6 +3,8 @@ export const settingsCopy = {
   appearance: 'Appearance',
   theme: 'Theme',
   colorMode: 'Color mode',
+  fieldPlayerDisplay: 'Field player display',
+  fieldDisplays: { markers: 'Position markers', portraits: 'Portraits' },
   modes: { light: 'Light', dark: 'Dark' },
   themes: {
     field: 'Field',

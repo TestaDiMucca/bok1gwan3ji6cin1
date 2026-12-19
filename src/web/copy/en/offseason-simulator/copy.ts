@@ -1,4 +1,5 @@
 export const offseasonSimulatorCopy = {
+  noAction: 'No action taken',
   title: 'Offseason simulator',
   setup: 'Run setup',
   configure: 'Configure run',
