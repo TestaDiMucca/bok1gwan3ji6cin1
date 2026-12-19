@@ -1,0 +1,15 @@
+{
+  "cap": {
+    "1": "Classic",
+    "2": "Contrast bill"
+  },
+  "jersey": {
+    "1": "Plain",
+    "2": "Trim",
+    "3": "Contrast sleeves",
+    "4": "Pinstripes",
+    "5": "Center Stripe",
+    "6": "Plain Secondary",
+    "7": "Collar"
+  }
+}

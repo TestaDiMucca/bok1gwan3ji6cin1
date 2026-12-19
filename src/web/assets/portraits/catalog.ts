@@ -1,19 +1,39 @@
-import { readPortraitCatalog } from '#data/portraits/catalog';
+import { readPortraitCatalog, type PortraitPool } from '#data/portraits/catalog';
 import { readSvgPiece } from './svg-piece.ts';
 
-const portraits = import.meta.glob<string>('/assets/defaults/portraits/v1/m/**/*.svg', {
+const portraits = import.meta.glob<string>('/assets/defaults/portraits/v1/{m,f,shared}/**/*.svg', {
   eager: true,
   query: '?raw',
   import: 'default',
 });
-const pieces = new Map(
-  Object.entries(portraits).map(([path, source]) => {
-    const asset = path.slice('/assets/defaults/portraits/v1/m/'.length);
-    return [asset, readSvgPiece(source, path)];
-  }),
-);
-export const portraitCatalog = readPortraitCatalog(pieces.keys());
+const portraitRoot = '/assets/defaults/portraits/v1/';
+function readPool(pool: PortraitPool | 'shared') {
+  const prefix = portraitRoot + pool + '/';
+  return new Map(
+    Object.entries(portraits)
+      .filter(([path]) => path.startsWith(prefix))
+      .map(([path, source]) => [path.slice(prefix.length), readSvgPiece(source, path)]),
+  );
+}
+const sharedPieces = readPool('shared');
+const pieces = { m: readPool('m'), f: readPool('f') };
+export const portraitCatalogs = {
+  m: readPortraitCatalog([...sharedPieces.keys(), ...pieces.m.keys()]),
+  f: readPortraitCatalog([...sharedPieces.keys(), ...pieces.f.keys()]),
+};
+export const portraitCatalog = portraitCatalogs.m;
 
-export function portraitAsset(path: string) {
-  return pieces.get(path);
+const civilianSources = import.meta.glob<string>('/assets/defaults/portraits/v1/civic/**/*.svg', {
+  eager: true,
+  query: '?raw',
+  import: 'default',
+});
+const civilianPieces = new Map(
+  Object.entries(civilianSources).map(([path, source]) => [
+    path.slice(portraitRoot.length),
+    readSvgPiece(source, path),
+  ]),
+);
+export function portraitAsset(path: string, pool: PortraitPool = 'm') {
+  return pieces[pool].get(path) ?? sharedPieces.get(path) ?? civilianPieces.get(path);
 }

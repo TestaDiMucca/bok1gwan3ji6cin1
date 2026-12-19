@@ -1,4 +1,6 @@
 import portraitOptions from './portrait-options.json' with { type: 'json' };
+import femaleOptions from './portrait-options-f.json' with { type: 'json' };
+import uniformOptions from './portrait-options-shared.json' with { type: 'json' };
 
 export const portraitCopy = {
   title: 'Portrait preview',
@@ -11,6 +13,8 @@ export const portraitCopy = {
   sampleClub: 'Sample club',
   sampleLeague: 'Sample league',
   layers: 'Portrait layers',
+  pool: 'Portrait pool',
+  pools: { m: 'M', f: 'F' },
   ageLines: 'Age overlay',
   ageOverlay: {
     0: 'None',
@@ -51,7 +55,12 @@ export const portraitCopy = {
     cap: 'Cap',
     jersey: 'Jersey',
   },
-  options: portraitOptions,
+  options: { ...portraitOptions, ...uniformOptions },
+  femaleOptions: {
+    ...femaleOptions,
+    cap: { ...uniformOptions.cap, ...femaleOptions.cap },
+    jersey: { ...uniformOptions.jersey, ...femaleOptions.jersey },
+  },
   skin: {
     porcelain: 'Porcelain',
     fair: 'Fair',

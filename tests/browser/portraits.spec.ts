@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { hairColors } from '#data/portraits/catalog';
 
 test('mixes portrait variants and palettes at all preview sizes', async ({ page }, info) => {
   await page.goto('/exhibition/portraits');
@@ -30,7 +31,9 @@ test('mixes portrait variants and palettes at all preview sizes', async ({ page 
   await page.getByRole('combobox', { name: 'Cap', exact: true }).selectOption('1');
   await page.getByRole('combobox', { name: 'Jersey', exact: true }).selectOption('3');
   await expect(page.getByRole('group', { name: 'Skin tone' }).getByRole('radio')).toHaveCount(8);
-  await expect(page.getByRole('group', { name: 'Hair color' }).getByRole('radio')).toHaveCount(8);
+  await expect(page.getByRole('group', { name: 'Hair color' }).getByRole('radio')).toHaveCount(
+    Object.keys(hairColors).length,
+  );
   await page.getByRole('radio', { name: 'Deep umber' }).check();
   await page.getByRole('radio', { name: 'Blonde' }).check();
   await page.getByLabel('Primary').fill('#763842');
@@ -98,6 +101,15 @@ test('mixes portrait variants and palettes at all preview sizes', async ({ page 
   await expect(page.getByRole('combobox', { name: 'Hairstyle', exact: true })).toHaveValue('1');
   await expect(page.getByRole('radio', { name: 'Chestnut' })).toBeChecked();
   await expect(art.locator('[data-asset="caps/1/piece.svg"]')).toHaveCount(0);
+  const pool = page.getByRole('combobox', { name: 'Portrait pool', exact: true });
+  await pool.selectOption('f');
+  await expect(art).toHaveAttribute('data-portrait-pool', 'f');
+  await page
+    .getByRole('combobox', { name: 'Hairstyle', exact: true })
+    .selectOption({ label: 'High bun' });
+  await expect(art.locator('[data-asset="hair/2/front.svg"]')).toBeVisible();
+  await pool.selectOption('m');
+  await expect(art).toHaveAttribute('data-portrait-pool', 'm');
 });
 
 test('renders every expanded facial feature and hairstyle in the preview', async ({ page }) => {
@@ -225,7 +237,9 @@ test('new portrait pieces have clear labels and recolor with the palette', async
   await eyes.selectOption({ label: 'Browless' });
   await hair.selectOption({ label: 'None (bald)' });
   await beard.selectOption({ label: 'Handlebar' });
-  await expect(art.locator('[data-asset="hair/15/front.svg"] > *')).toHaveCount(0);
+  const scalp = art.locator('[data-asset="hair/15/front.svg"]');
+  await expect(scalp.locator('[data-fill="skin"]')).toHaveCount(1);
+  await expect(scalp.locator('[data-fill="hair"], [data-fill="hairShade"]')).toHaveCount(0);
   await info.attach('New layered portrait 3', {
     body: await art.screenshot(),
     contentType: 'image/png',
@@ -360,5 +374,81 @@ test('new jersey styles use primary and secondary palette colors', async ({ page
         'fill',
         'rgb(118, 56, 66)',
       );
+  }
+});
+
+test('renders shared uniforms on F portraits', async ({ page }, info) => {
+  await page.goto('/exhibition/portraits');
+  await page.getByRole('combobox', { name: 'Portrait pool', exact: true }).selectOption('f');
+  await page.getByRole('combobox', { name: 'Hairstyle', exact: true }).selectOption('7');
+  const portrait = page.getByRole('img', { name: 'Player portrait preview' });
+  const jersey = page.getByRole('combobox', { name: 'Jersey', exact: true });
+  const cap = page.getByRole('combobox', { name: 'Cap', exact: true });
+  await expect(jersey.locator('option:checked')).toHaveText('V-neck jersey');
+  await cap.selectOption({ label: 'Classic cap' });
+  await expect(portrait.locator('[data-asset="caps/1/piece.svg"]')).toBeVisible();
+  await cap.selectOption({ label: 'Contrast bill' });
+  const bill = portrait.locator('[data-asset="caps/2/piece.svg"] [data-fill="secondary"]');
+  await page.getByLabel('Secondary', { exact: true }).fill('#d5ab51');
+  await expect(bill.first()).toHaveCSS('fill', 'rgb(213, 171, 81)');
+
+  for (const [id, label] of [
+    ['2', 'Trim'],
+    ['3', 'Contrast sleeves'],
+    ['4', 'Pinstripes'],
+    ['5', 'Center Stripe'],
+    ['6', 'Plain Secondary'],
+    ['7', 'Collar'],
+  ]) {
+    await jersey.selectOption({ label });
+    await expect(portrait.locator(`[data-asset="jerseys/${id}/piece.svg"]`)).toBeVisible();
+    await portrait.screenshot({ path: info.outputPath(`f-uniform-${id}.png`) });
+  }
+});
+
+test('fits the new F hairstyles on face 1 and renders the added portrait pieces', async ({
+  page,
+}, info) => {
+  await page.goto('/exhibition/portraits');
+  await page.getByRole('combobox', { name: 'Portrait pool', exact: true }).selectOption('f');
+  const art = page.getByRole('img', { name: 'Player portrait preview' });
+  const face = page.getByRole('combobox', { name: 'Face', exact: true });
+  await expect(face).toHaveValue('1');
+  const hair = page.getByRole('combobox', { name: 'Hairstyle', exact: true });
+  for (const id of [4, 5, 6, 7, 8, 9]) {
+    await hair.selectOption(String(id));
+    await expect(art.locator('[data-asset="faces/1/piece.svg"]')).toBeVisible();
+    await expect(art.locator(`[data-asset="hair/${id}/front.svg"]`)).toBeVisible();
+    if (id !== 7) {
+      await expect(art.locator('[data-asset]').first()).toHaveAttribute(
+        'data-asset',
+        `hair/${id}/back.svg`,
+      );
+    }
+    await art.screenshot({ path: info.outputPath(`f-face-1-hair-${id}.png`) });
+  }
+  await hair.selectOption('7');
+  const eyes = page.getByRole('combobox', { name: 'Eyes', exact: true });
+  const accessory = page.getByRole('combobox', { name: 'Accessory', exact: true });
+  for (const id of [7, 8, 9]) {
+    await eyes.selectOption(String(id));
+    await accessory.selectOption(String(id));
+    await expect(art.locator(`[data-asset="eyes/${id}/piece.svg"]`)).toBeVisible();
+    await expect(art.locator(`[data-asset="accessories/${id}/piece.svg"]`)).toBeVisible();
+    await art.screenshot({ path: info.outputPath(`f-face-1-embellishments-${id}.png`) });
+  }
+  const groups = [
+    { field: 'Eyes', folder: 'eyes', ids: [3, 4, 5, 6] },
+    { field: 'Mouth', folder: 'mouths', ids: [3, 4, 5, 6] },
+    { field: 'Nose', folder: 'noses', ids: [4, 5] },
+    { field: 'Accessory', folder: 'accessories', ids: [3, 4, 5, 6] },
+    { field: 'Face', folder: 'faces', ids: [3, 4] },
+  ];
+  for (const { field, folder, ids } of groups) {
+    const control = page.getByRole('combobox', { name: field, exact: true });
+    for (const id of ids) {
+      await control.selectOption(String(id));
+      await expect(art.locator(`[data-asset="${folder}/${id}/piece.svg"]`)).toBeVisible();
+    }
   }
 });

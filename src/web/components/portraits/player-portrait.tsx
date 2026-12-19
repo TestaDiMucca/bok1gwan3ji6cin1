@@ -6,10 +6,12 @@ import {
   neutralUniform,
   portraitPieces,
   skinTones,
+  type PortraitClothing,
   type PortraitColors,
+  type PortraitPool,
   type PortraitRecipe,
 } from '#data/portraits/catalog';
-import { portraitAsset, portraitCatalog } from '../../assets/portraits/catalog.ts';
+import { portraitAsset, portraitCatalogs } from '../../assets/portraits/catalog.ts';
 import {
   portraitHeight,
   portraitViewBox,
@@ -29,6 +31,8 @@ interface PortraitProps {
   readonly label?: string;
   readonly ageLines?: AgeOverlayStyle;
   readonly jerseyColor?: string;
+  readonly pool?: PortraitPool;
+  readonly civilian?: PortraitClothing;
 }
 
 export function PlayerPortrait({
@@ -38,6 +42,8 @@ export function PlayerPortrait({
   label,
   ageLines,
   jerseyColor,
+  pool = 'm',
+  civilian,
 }: PortraitProps) {
   const [skin, skinShade] = skinTones[recipe.skinTone];
   const [hair, hairShade] = hairColors[recipe.hairColor];
@@ -61,6 +67,7 @@ export function PlayerPortrait({
   return (
     <svg
       className="player-portrait"
+      data-portrait-pool={pool}
       viewBox={portraitViewBox}
       width={portraitWidth}
       height={portraitHeight}
@@ -70,7 +77,7 @@ export function PlayerPortrait({
       aria-hidden={label ? undefined : true}
     >
       <g transform={transform}>
-        {portraitPieces(portraitCatalog, recipe).map((asset) => (
+        {portraitPieces(portraitCatalogs[pool], recipe, civilian).map((asset) => (
           <g key={asset}>
             <g
               data-asset={asset}
@@ -90,7 +97,7 @@ export function PlayerPortrait({
                   : undefined
               }
             >
-              {portraitAsset(asset)}
+              {portraitAsset(asset, pool)}
             </g>
             {asset.startsWith('faces/') && <AgeOverlay style={ageLines} />}
           </g>

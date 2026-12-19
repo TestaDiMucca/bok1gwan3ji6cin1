@@ -1,5 +1,7 @@
 .player-portrait,
 .portrait-sample-mark {
+  -webkit-user-select: none;
+  user-select: none;
   display: block;
   block-size: auto;
   flex: none;

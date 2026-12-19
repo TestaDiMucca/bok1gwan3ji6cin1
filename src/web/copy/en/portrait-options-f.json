@@ -1,0 +1,73 @@
+{
+  "face": {
+    "1": "Neutral",
+    "2": "Rounded chin",
+    "3": "Tapered jaw",
+    "4": "Broad jaw",
+    "5": "Short",
+    "6": "Sharp",
+    "7": "Pudge"
+  },
+  "eyes": {
+    "1": "Neutral",
+    "2": "Open",
+    "3": "Hooded",
+    "4": "Almond",
+    "5": "Soft round",
+    "6": "Straight brows",
+    "7": "Plum shadow",
+    "8": "Winged liner",
+    "9": "Gold shimmer",
+    "10": "Mini brows",
+    "11": "Glam",
+    "12": "Cutesy",
+    "13": "Stern"
+  },
+  "nose": {
+    "1": "Narrow bridge",
+    "2": "Rounded tip",
+    "3": "High bridge",
+    "4": "Straight bridge",
+    "5": "Broad tip",
+    "6": "Slight"
+  },
+  "mouth": {
+    "1": "Closed lips",
+    "2": "Small smile",
+    "3": "Half smile",
+    "4": "Full lips",
+    "5": "Open smile",
+    "6": "Pursed lips",
+    "7": "Pout",
+    "8": "Smug"
+  },
+  "hair": {
+    "1": "Side-part bob",
+    "2": "High bun",
+    "3": "Long curls",
+    "4": "Blunt fringe bob",
+    "5": "Low ponytail",
+    "6": "Side braid",
+    "7": "Swept pixie",
+    "8": "Long waves",
+    "9": "Double puffs",
+    "10": "Saber"
+  },
+  "accessory": {
+    "1": "Stud earrings",
+    "2": "Soft square glasses",
+    "3": "Round glasses",
+    "4": "Hoop earrings",
+    "5": "Hair clip",
+    "6": "Nose stud",
+    "7": "Cat-eye glasses",
+    "8": "Drop earrings",
+    "9": "Freckles"
+  },
+  "cap": {
+    "1": "Classic cap"
+  },
+  "jersey": {
+    "1": "V-neck jersey"
+  }
+}

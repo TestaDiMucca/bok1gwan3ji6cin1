@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 112 128"
+   version="1.1"
+   id="svg2"
+   sodipodi:docname="piece.svg"
+   inkscape:version="1.4.3 (0d15f75, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs2" />
+  <sodipodi:namedview
+     id="namedview2"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="52.005454"
+     inkscape:cx="58.743839"
+     inkscape:cy="71.829005"
+     inkscape:current-layer="svg2" />
+  <path
+     style="fill:#402f29;stroke-width:3.77953;stroke-linejoin:bevel;paint-order:stroke markers fill"
+     d="m 51.685383,68.587375 4.203126,0.668679 4.680754,-0.382102 c 0,0 -1.235662,2.012251 -3.518333,2.342241 -1.512685,0.218678 -2.636155,-0.04477 -3.478606,-0.496222 -0.965736,-0.517513 -1.886941,-2.132596 -1.886941,-2.132596 z"
+     id="path2"
+     sodipodi:nodetypes="cccssc" />
+</svg>

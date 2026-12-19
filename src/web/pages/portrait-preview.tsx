@@ -1,6 +1,7 @@
 import { PageLayout, PageHeader } from '#components/layout/page';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Breadcrumb } from '#components/navigation/breadcrumb';
+import { SelectField } from '#components/ui/controls';
 import { LayerControls } from '#components/portraits/layer-controls';
 import { SampleMark } from '#components/portraits/sample-mark';
 import { PlayerPortrait, type PortraitProportions } from '#components/portraits/player-portrait';
@@ -14,8 +15,9 @@ import {
   portraitOptionCounts,
   type PortraitColors,
   type PortraitRecipe,
+  type PortraitPool,
 } from '#data/portraits/catalog';
-import { portraitCatalog } from '../assets/portraits/catalog.ts';
+import { portraitCatalogs } from '../assets/portraits/catalog.ts';
 import '#styles/league.css';
 
 const neutralSize = { width: 100, height: 100 };
@@ -23,13 +25,10 @@ const sizeControls = [
   { axis: 'width', min: 85, max: 115 },
   { axis: 'height', min: 90, max: 106 },
 ] as const;
-const optionCounts = portraitOptionCounts(portraitCatalog);
-const portraitSummary = copy.optionSummary(
-  optionCounts.totalAvailableOptions,
-  optionCounts.nonClothingCombinations.toLocaleString(),
-);
-
 export function PortraitPreviewPage() {
+  const [pool, setPool] = useState<PortraitPool>('m');
+  const catalog = portraitCatalogs[pool];
+  const optionCounts = portraitOptionCounts(catalog);
   const [recipe, setRecipe] = useState(neutralPortrait);
   const [colors, setColors] = useState(neutralUniform);
   const [size, setSize] = useState(neutralSize);
@@ -55,12 +54,24 @@ export function PortraitPreviewPage() {
       </PageHeader>
       <div className="portrait-preview-grid">
         <PortraitExamples
+          pool={pool}
           recipe={recipe}
           colors={colors}
           proportions={{ width: size.width / 100, height: size.height / 100 }}
         />
         <section className="league-panel portrait-controls" aria-label={copy.layers}>
-          <LayerControls recipe={recipe} change={setRecipe} />
+          <SelectField
+            label={copy.pool}
+            value={pool}
+            onChange={(event) => {
+              setPool(event.target.value as PortraitPool);
+              setRecipe(neutralPortrait);
+            }}
+          >
+            <option value="m">{copy.pools.m}</option>
+            <option value="f">{copy.pools.f}</option>
+          </SelectField>
+          <LayerControls recipe={recipe} pool={pool} change={setRecipe} />
           <fieldset className="portrait-fieldset">
             <legend>{copy.proportions}</legend>
             <div className="portrait-layer-fields">
@@ -110,7 +121,7 @@ export function PortraitPreviewPage() {
               className="ui-control portrait-reset"
               type="button"
               onClick={() =>
-                setRecipe((current) => generatePortrait(portraitCatalog, Math.random, current))
+                setRecipe((current) => generatePortrait(catalog, Math.random, current))
               }
             >
               {copy.randomize}
@@ -121,21 +132,28 @@ export function PortraitPreviewPage() {
           </div>
         </section>
       </div>
-      <p className="portrait-option-summary">{portraitSummary}</p>
+      <p className="portrait-option-summary">
+        {copy.optionSummary(
+          optionCounts.totalAvailableOptions,
+          optionCounts.nonClothingCombinations.toLocaleString(),
+        )}
+      </p>
     </PageLayout>
   );
 }
 
 function PortraitExamples({
+  pool,
   recipe,
   colors,
   proportions,
 }: {
+  pool: PortraitPool;
   recipe: PortraitRecipe;
   colors: PortraitColors;
   proportions: PortraitProportions;
 }) {
-  const portrait = { recipe, colors, proportions };
+  const portrait = { pool, recipe, colors, proportions };
   return (
     <section
       className="league-panel portrait-examples"

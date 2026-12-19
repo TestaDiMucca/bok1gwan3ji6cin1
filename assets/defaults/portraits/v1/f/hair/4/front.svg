@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   viewBox="0 0 112 128"
+   version="1.1"
+   id="svg3"
+   sodipodi:docname="front.svg"
+   inkscape:version="1.4.3 (0d15f75, 2025-12-25)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs3" />
+  <sodipodi:namedview
+     id="namedview3"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="8.7716806"
+     inkscape:cx="54.037536"
+     inkscape:cy="31.863905"
+     inkscape:current-layer="svg3" />
+  <path
+     d="M21 55 Q18 34 27 24 Q38 13 56 14 Q79 14 88 30 Q93 40 91 59 L86 75 L81 71 L82 46 Q73 49 69 45 L66 49 Q53 47 46 49 L43 45 Q36 49 31 46 L31 63 Q30 71 24 75Z"
+     fill="#65483c"
+     data-fill="hair"
+     stroke="#302a2d"
+     data-stroke="ink"
+     stroke-width="1.4"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     id="path1" />
+  <path
+     d="M26 40 Q29 24 45 20 Q63 17 74 24 Q45 21 32 40Z"
+     fill="#402f29"
+     data-fill="hairShade"
+     id="path2" />
+  <path
+     style="fill:#402f29;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round"
+     d="m 42.523208,41.725186 c 0,0 -0.684019,-2.964085 -0.912026,-4.446127 -0.228006,-1.482042 0,-3.648103 0,-3.648103 0,0 1.254036,5.358152 1.938055,6.726191 0.68402,1.368039 2.280065,4.674133 2.280065,4.674133 z"
+     id="path3" data-fill="hairShade" />
+  <path
+     style="fill:#402f29;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round"
+     d="m 68.360778,41.270178 c 0,0 0.684019,-2.964085 0.912026,-4.446127 0.228006,-1.482042 0,-3.648103 0,-3.648103 0,0 -1.254036,5.358152 -1.938055,6.726191 -0.68402,1.368039 -2.280065,4.674133 -2.280065,4.674133 z"
+     id="path3-0" data-fill="hairShade" />
+</svg>

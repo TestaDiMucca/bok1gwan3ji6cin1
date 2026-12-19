@@ -9,7 +9,7 @@ import { URL, fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 
 const rootDirectory = fileURLToPath(new URL('../', import.meta.url));
-const optionsPath = join(rootDirectory, 'src/web/copy/en/portrait-options.json');
+
 const categoryFolders = {
   face: 'faces',
   eyes: 'eyes',
@@ -24,13 +24,24 @@ const categoryFolders = {
 
 const runFile = promisify(execFile);
 
-export async function createPortraitPiece({ rootDirectory, slot, name }) {
+function optionsPath(root, pool) {
+  const suffix = pool === 'm' ? '' : `-${pool}`;
+  return join(root, `src/web/copy/en/portrait-options${suffix}.json`);
+}
+
+function piecePool(pool, slot) {
+  return slot === 'cap' || slot === 'jersey' ? 'shared' : pool;
+}
+
+export async function createPortraitPiece({ rootDirectory, slot, name, pool = 'm' }) {
+  if (pool !== 'm' && pool !== 'f') throw new Error('Choose M or F.');
   const folder = categoryFolders[slot];
   if (!folder) throw new Error(`Unknown portrait piece category: ${slot}`);
   const label = name.trim();
   if (!label) throw new Error('Enter a name for the portrait picker.');
 
-  const labelsFile = join(rootDirectory, 'src/web/copy/en/portrait-options.json');
+  const destinationPool = piecePool(pool, slot);
+  const labelsFile = optionsPath(rootDirectory, destinationPool);
   const labels = JSON.parse(await readFile(labelsFile, 'utf8'));
   const categoryLabels = labels[slot];
   if (!categoryLabels) throw new Error(`No picker labels exist for ${slot}.`);
@@ -41,7 +52,12 @@ export async function createPortraitPiece({ rootDirectory, slot, name }) {
   )
     throw new Error(`The picker already has a ${label} option for ${slot}.`);
 
-  const categoryDirectory = join(rootDirectory, 'assets/defaults/portraits/v1/m', folder);
+  const categoryDirectory = join(
+    rootDirectory,
+    'assets/defaults/portraits/v1',
+    destinationPool,
+    folder,
+  );
   const variants = (await readdir(categoryDirectory, { withFileTypes: true }))
     .filter((entry) => entry.isDirectory() && /^\d+$/.test(entry.name))
     .map(({ name }) => name)
@@ -97,15 +113,19 @@ export async function createPortraitPiece({ rootDirectory, slot, name }) {
 }
 
 async function main() {
-  const labels = JSON.parse(await readFile(optionsPath, 'utf8'));
-  const categories = Object.entries(categoryFolders).filter(([slot]) =>
-    Object.hasOwn(labels, slot),
-  );
-  if (categories.length !== Object.keys(labels).length)
-    throw new Error('Portrait picker categories and template folders do not match.');
-
   const prompt = createInterface({ input: stdin, output: stdout });
   try {
+    const pool = (await prompt.question('Portrait pool [M/F]: ')).trim().toLowerCase();
+    if (pool !== 'm' && pool !== 'f') throw new Error('Choose M or F.');
+    const labels = JSON.parse(await readFile(optionsPath(rootDirectory, pool), 'utf8'));
+    const sharedLabels = JSON.parse(await readFile(optionsPath(rootDirectory, 'shared'), 'utf8'));
+    const availableLabels = { ...labels, ...sharedLabels };
+    const categories = Object.entries(categoryFolders).filter(([slot]) =>
+      Object.hasOwn(availableLabels, slot),
+    );
+    if (categories.length !== Object.keys(availableLabels).length)
+      throw new Error('Portrait picker categories and template folders do not match.');
+
     console.log('Choose a portrait piece:');
     categories.forEach(([slot], index) => {
       const label = slot.replace(/([A-Z])/g, ' $1');
@@ -117,12 +137,13 @@ async function main() {
       throw new Error('Choose a category number from the list.');
 
     const [slot] = categories[index];
+    const categoryLabels = availableLabels[slot];
     let name = '';
     while (!name) {
       name = (await prompt.question('Name to show in the picker: ')).trim();
       if (!name) console.log('Enter a non-empty picker name.');
       else if (
-        Object.values(labels[slot]).some(
+        Object.values(categoryLabels).some(
           (existing) => existing.toLocaleLowerCase('en') === name.toLocaleLowerCase('en'),
         )
       ) {
@@ -131,7 +152,7 @@ async function main() {
       }
     }
 
-    const created = await createPortraitPiece({ rootDirectory, slot, name });
+    const created = await createPortraitPiece({ rootDirectory, slot, name, pool });
     console.log(`Created ${slot} variant ${created.id}: ${name}`);
     console.log('Generated files:');
     for (const path of created.files) console.log(`  ${path}`);

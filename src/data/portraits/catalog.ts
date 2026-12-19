@@ -37,6 +37,8 @@ export const portraitSlots = {
   jersey: 'jerseys',
 } as const;
 
+export type PortraitPool = 'm' | 'f';
+
 export type PortraitSlot = keyof typeof portraitSlots;
 
 export interface PortraitRecipe extends Record<PortraitSlot, string> {
@@ -154,11 +156,23 @@ function piece(
   return catalog.get(folder)?.get(id)?.[section];
 }
 
-export function portraitPieces(catalog: PortraitCatalog, recipe: PortraitRecipe): string[] {
+export interface PortraitClothing {
+  body: string;
+  hat?: string;
+  includesNeck?: boolean;
+  accessory?: string;
+}
+
+export function portraitPieces(
+  catalog: PortraitCatalog,
+  recipe: PortraitRecipe,
+  clothing?: PortraitClothing,
+): string[] {
   return [
-    piece(catalog, 'jerseys', recipe.jersey),
     piece(catalog, 'hair', recipe.hair, 'back'),
-    piece(catalog, 'necks', '1'),
+    clothing ? clothing.body : piece(catalog, 'jerseys', recipe.jersey),
+    clothing?.includesNeck ? undefined : piece(catalog, 'necks', '1'),
+    clothing?.accessory,
     piece(catalog, 'faces', recipe.face),
     piece(catalog, 'eyes', recipe.eyes),
     piece(catalog, 'noses', recipe.nose),
@@ -166,6 +180,6 @@ export function portraitPieces(catalog: PortraitCatalog, recipe: PortraitRecipe)
     piece(catalog, 'facial-hair', recipe.facialHair),
     piece(catalog, 'hair', recipe.hair, 'front'),
     piece(catalog, 'accessories', recipe.accessory),
-    piece(catalog, 'caps', recipe.cap),
+    clothing ? clothing.hat : piece(catalog, 'caps', recipe.cap),
   ].filter((asset): asset is string => asset !== undefined);
 }

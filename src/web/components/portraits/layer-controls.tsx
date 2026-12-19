@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ageOverlayStyles, type AgeOverlayStyle } from '#models/artwork';
 import { SelectField } from '#components/ui/controls';
 import { artworkCopy } from '#copy/en/artwork';
@@ -9,13 +10,20 @@ import {
   portraitSlots,
   skinTones,
   type PortraitRecipe,
+  type PortraitPool,
   type PortraitSlot,
 } from '#data/portraits/catalog';
-import { portraitCatalog } from '../../assets/portraits/catalog.ts';
+import { portraitCatalogs } from '../../assets/portraits/catalog.ts';
 import { PalettePicker } from './palette-picker.tsx';
 
 const slots = Object.keys(portraitSlots) as PortraitSlot[];
-const labels: Readonly<Record<PortraitSlot, Readonly<Record<string, string>>>> = copy.options;
+const labels: Record<
+  PortraitPool,
+  Partial<Record<PortraitSlot, Readonly<Record<string, string>>>>
+> = {
+  m: copy.options,
+  f: copy.femaleOptions,
+};
 
 export function LayerControls({
   recipe,
@@ -23,12 +31,20 @@ export function LayerControls({
   managed = false,
   clubJersey = false,
   ageOverlay,
+  pool = 'm',
+  alternate,
+  children,
 }: {
   recipe: PortraitRecipe;
   change: (recipe: PortraitRecipe) => void;
   managed?: boolean;
   clubJersey?: boolean;
   ageOverlay?: { value: AgeOverlayStyle; change: (value: AgeOverlayStyle) => void };
+  pool?: PortraitPool;
+  children?: ReactNode;
+  alternate?: Partial<
+    Record<PortraitSlot, { label: string; choices: Readonly<Record<string, string>> }>
+  >;
 }) {
   return (
     <>
@@ -70,29 +86,39 @@ export function LayerControls({
             </div>
           )}
           {slots
-            .filter((key) => (!managed || key !== 'cap') && (!clubJersey || key !== 'jersey'))
+            .filter(
+              (key) =>
+                (!managed || key !== 'cap' || Boolean(alternate?.cap)) &&
+                (!clubJersey || key !== 'jersey'),
+            )
             .map((key) => {
-              const options = portraitOptions(portraitCatalog, key);
+              const field = alternate?.[key];
+              const options = field
+                ? Object.keys(field.choices)
+                : portraitOptions(portraitCatalogs[pool], key);
+              if (options.length === 1 && options[0] === 'none' && key === 'facialHair')
+                return null;
               const alternatives = options.filter((option) => option !== recipe[key]);
               return (
                 <div key={key} className={managed ? 'portrait-reroll-row' : undefined}>
                   <SelectField
-                    label={copy.fields[key]}
+                    label={field?.label ?? copy.fields[key]}
                     value={recipe[key]}
                     onChange={(event) => change({ ...recipe, [key]: event.target.value })}
                   >
                     {options.map((option) => (
                       <option key={option} value={option}>
-                        {option === 'none'
-                          ? copy.none
-                          : (labels[key][option] ?? copy.variant(option))}
+                        {field?.choices[option] ??
+                          (option === 'none'
+                            ? copy.none
+                            : (labels[pool][key]?.[option] ?? copy.variant(option)))}
                       </option>
                     ))}
                   </SelectField>
                   {managed && alternatives.length > 0 && (
                     <button
                       type="button"
-                      aria-label={artworkCopy.reroll(copy.fields[key])}
+                      aria-label={artworkCopy.reroll(field?.label ?? copy.fields[key])}
                       onClick={() =>
                         change({
                           ...recipe,
@@ -106,6 +132,7 @@ export function LayerControls({
                 </div>
               );
             })}
+          {children}
         </div>
       </fieldset>
       <PalettePicker
