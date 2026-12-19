@@ -22,7 +22,7 @@ import type { ReactNode } from 'react';
 import { InningTag } from './inning-tag.tsx';
 import { Scorebug } from './scorebug.tsx';
 import { SubstitutionLog } from '#components/exhibition/play-log/substitution-log';
-import { PlayModifierBadges } from './modifier-badges.tsx';
+import { CivicBoostBadge, PlayModifierBadges } from './modifier-badges.tsx';
 import type { AdminGameModifiers } from '#models/game-modifiers';
 
 interface LiveGameProps {
@@ -50,6 +50,7 @@ export function LiveGame({ exhibition, worldPlayers }: LiveGameProps) {
             <MatchupPlayer
               worldPlayers={worldPlayers}
               player={batter}
+              inning={position.inning}
               team={exhibition[batting]}
               appearance={exhibition.playerAppearance?.[batterId]}
               stats={<BatterRosterStats stats={exhibition.seasonBox?.[batterId]?.batting} />}
@@ -62,6 +63,7 @@ export function LiveGame({ exhibition, worldPlayers }: LiveGameProps) {
             <MatchupPlayer
               worldPlayers={worldPlayers}
               player={pitcher}
+              inning={position.inning}
               team={defense}
               appearance={exhibition.playerAppearance?.[pitcher.id]}
               stats={<PitcherRosterStats stats={exhibition.seasonBox?.[pitcher.id]?.pitching} />}
@@ -81,12 +83,14 @@ export function LiveGame({ exhibition, worldPlayers }: LiveGameProps) {
 
 function MatchupPlayer({
   player,
+  inning,
   team,
   appearance,
   worldPlayers,
   stats,
 }: {
   player?: Parameters<typeof gamePlayerCard>[0];
+  inning: number;
   team: ExhibitionTeam;
   appearance?: PlayerAppearance;
   worldPlayers?: boolean;
@@ -106,6 +110,7 @@ function MatchupPlayer({
               worldPlayers || team.leagueId ? `/player/${encodeURIComponent(player.id)}` : undefined
             }
           />
+          <CivicBoostBadge boost={player.civicBoost} inning={inning} />
         </span>
         {stats}
       </span>

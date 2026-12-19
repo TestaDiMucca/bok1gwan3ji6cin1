@@ -185,8 +185,9 @@ export function summarizeCalibrationRows(
     steals: {
       opportunities: eventCounts.takenPitchStealOpportunities,
       attempts: eventCounts.stealAttempts,
+      primaryAttempts: eventCounts.stealAttempts - eventCounts.stealSecondFollowers,
       attemptsPerOpportunity: average(
-        eventCounts.stealAttempts,
+        eventCounts.stealAttempts - eventCounts.stealSecondFollowers,
         eventCounts.takenPitchStealOpportunities,
       ),
       successRate: average(eventCounts.stolenBases, eventCounts.stealAttempts),

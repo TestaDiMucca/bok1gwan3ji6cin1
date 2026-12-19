@@ -11,6 +11,7 @@ import type { PlayoffGame, PlayoffSeed } from '#models/league/playoffs';
 import { pitchDelay } from '#server/games/pacing';
 import { createPlayback } from '#server/games/playback';
 import { leagueGameInputs } from '#server/league/game/game-inputs';
+import { freezeCivicSupport } from '#server/civic/game-support';
 import { isBracketSize, type BracketSize } from '#helpers/bracket/seeded-bracket';
 import { generateTournamentClubs, type TournamentClub } from './tournament-clubs.ts';
 import { projectPlayoffs } from '#simulation/league/postseason/playoff-bracket';
@@ -160,7 +161,7 @@ export function createExhibitionTournament(
         slate,
       }));
       const slateGames = fixtures.map((fixture) =>
-        openGame(fixture, games, clubs, worldClubsFrozen, worldProfile),
+        openGame(fixture, games, clubs, worldClubsFrozen, worldProfile, database),
       );
       await Promise.all(slateGames.map((game) => playGame(game, pitchMs, abort.signal, paused)));
       projection = project();
@@ -207,6 +208,7 @@ function openGame(
   clubs: readonly TournamentClub[],
   worldClubsFrozen?: ReturnType<typeof freezeWorldTournamentClubs>,
   worldProfile?: typeof currentSeasonEngine,
+  database?: DatabaseSync,
 ): TournamentGame {
   const profile = worldProfile ?? currentSeasonEngine;
   const tuning: SimulationTuning = leagueTuningProfiles[profile.tuningProfile];
@@ -273,10 +275,14 @@ function openGame(
       differentiationPolicy,
     }),
   };
+  const opening =
+    database && !inputs.pregameForfeit
+      ? freezeCivicSupport(database, fixtureWithPolicy, Date.now())
+      : fixtureWithPolicy;
   const game = {
     fixture,
-    modifierFixture: fixtureWithPolicy,
-    playback: createPlayback({ ...inputs, fixture: fixtureWithPolicy, ...profile }),
+    modifierFixture: opening,
+    playback: createPlayback({ ...inputs, fixture: opening, ...profile }),
     events: [],
   };
   games.set(fixture.id, game);

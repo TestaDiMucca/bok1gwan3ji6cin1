@@ -1,10 +1,19 @@
 import { gamePlayers } from '#helpers/game-players';
 import type { ExhibitionTeam } from '#models/exhibition';
-import type { GameEvent, GamePitchEvent, GamePosition } from '#models/game-result';
+import type { GameEvent, GamePitchEvent, GamePosition, IncidentDetail } from '#models/game-result';
+import { eligibleStealRunner } from '#simulation/decisions/stealing';
 
 export function calibrationEventCounts() {
   return {
     takenPitchStealOpportunities: 0,
+    stealSecondOpportunities: 0,
+    stealThirdOpportunities: 0,
+    stealSecondAttempts: 0,
+    stealSecondFollowers: 0,
+    stealThirdAttempts: 0,
+    stealSecondSuccesses: 0,
+    stealThirdSuccesses: 0,
+    heldStealThrows: 0,
     stealAttempts: 0,
     stolenBases: 0,
     groundBalls: 0,
@@ -21,6 +30,13 @@ export function calibrationEventCounts() {
     wildPitches: 0,
     passedBalls: 0,
     uncaughtThirdStrikes: 0,
+    strikeThreeOpportunities: 0,
+    uncaughtThirdReaches: 0,
+    runnerOnLoosePitches: 0,
+    runnerOnWildPitches: 0,
+    runnerOnPassedBalls: 0,
+    uncaughtThirdWildFailures: 0,
+    uncaughtThirdPassedFailures: 0,
     automaticOuts: 0,
     intentionalPitches: 0,
     runnerOnBasePitches: 0,
@@ -36,25 +52,7 @@ export function recordCalibrationEvent(
   offense: ExhibitionTeam,
 ) {
   counts.automaticOuts += Number(event.type === 'automaticOut');
-  if (event.incident) {
-    const key = {
-      pickoff: 'pickoffAttempts',
-      pickoffError: 'pickoffErrors',
-      balk: 'balks',
-      wildPitch: 'wildPitches',
-      passedBall: 'passedBalls',
-      uncaughtThirdStrike: 'uncaughtThirdStrikes',
-    } as const;
-    counts[key[event.incident.kind]]++;
-    if (event.incident.kind === 'pickoff' || event.incident.kind === 'pickoffError') {
-      if (event.incident.kind === 'pickoffError') counts.pickoffAttempts++;
-      counts.pickoffOuts += event.incident.actions.filter(({ type }) => type === 'out').length;
-    }
-    if (event.incident.kind === 'uncaughtThirdStrike') {
-      counts.wildPitches += Number(event.incident.charge === 'wildPitch');
-      counts.passedBalls += Number(event.incident.charge === 'passedBall');
-    }
-  }
+  if (event.incident) recordIncidentCounts(counts, before, event.incident);
   if (!event.pitch) return;
   counts.pitches++;
   counts.intentionalPitches += Number(Boolean(event.pitch.intentional));
@@ -63,13 +61,12 @@ export function recordCalibrationEvent(
     counts.twoStrikePitches += Number(event.pitch.countBefore.strikes === 2);
   }
   counts.knuckleballs += Number(event.pitch.kind === 'knuckleball');
-  counts.takenPitchStealOpportunities += Number(stealOpportunity(before, event, offense));
-  for (const steal of [event.runnerPlay, ...(event.runnerPlays ?? [])]) {
-    if (!steal) continue;
-    counts.stealAttempts++;
-    counts.stolenBases += Number(steal.outcome === 'stolenBase');
-    counts.caughtStealing += Number(steal.outcome === 'caughtStealing');
-  }
+  const opportunity = stealOpportunity(before, event, offense);
+  counts.takenPitchStealOpportunities += Number(Boolean(opportunity));
+  counts.stealSecondOpportunities += Number(opportunity === 1);
+  counts.stealThirdOpportunities += Number(opportunity === 2);
+  counts.strikeThreeOpportunities += Number(event.play?.outcome === 'strikeout');
+  recordStealCounts(counts, event);
   if (event.contact && event.pitch.outcome === 'inPlay') {
     counts.fairContacts++;
     counts.groundBalls += Number(event.contact.kind === 'groundBall');
@@ -87,11 +84,62 @@ export function recordCalibrationEvent(
   counts.rispHits += Number(['single', 'double', 'triple', 'homeRun'].includes(play.outcome));
 }
 
+function recordIncidentCounts(
+  counts: CalibrationEventCounts,
+  before: GamePosition,
+  incident: IncidentDetail,
+) {
+  const key = {
+    pickoff: 'pickoffAttempts',
+    pickoffError: 'pickoffErrors',
+    balk: 'balks',
+    wildPitch: 'wildPitches',
+    passedBall: 'passedBalls',
+    uncaughtThirdStrike: 'uncaughtThirdStrikes',
+  } as const;
+  counts[key[incident.kind]]++;
+  if (incident.kind === 'pickoff' || incident.kind === 'pickoffError') {
+    if (incident.kind === 'pickoffError') counts.pickoffAttempts++;
+    counts.pickoffOuts += incident.actions.filter(({ type }) => type === 'out').length;
+  }
+  if (incident.kind === 'uncaughtThirdStrike') {
+    counts.wildPitches += Number(incident.charge === 'wildPitch');
+    counts.passedBalls += Number(incident.charge === 'passedBall');
+    counts.uncaughtThirdReaches += Number(Boolean(incident.batterReached));
+    const failure = incident.uncaughtThirdFailure ?? incident.charge;
+    counts.uncaughtThirdWildFailures += Number(failure === 'wildPitch');
+    counts.uncaughtThirdPassedFailures += Number(failure === 'passedBall');
+  }
+  const charge = incident.kind === 'uncaughtThirdStrike' ? incident.charge : incident.kind;
+  if (before.bases.some(Boolean)) {
+    counts.runnerOnWildPitches += Number(charge === 'wildPitch');
+    counts.runnerOnPassedBalls += Number(charge === 'passedBall');
+    counts.runnerOnLoosePitches += Number(charge === 'wildPitch' || charge === 'passedBall');
+  }
+}
+
+function recordStealCounts(counts: CalibrationEventCounts, event: GamePitchEvent) {
+  for (const [index, steal] of [event.runnerPlay, ...(event.runnerPlays ?? [])].entries()) {
+    if (!steal) continue;
+    counts.stealAttempts++;
+    counts.stolenBases += Number(steal.outcome === 'stolenBase');
+    counts.caughtStealing += Number(steal.outcome === 'caughtStealing');
+    counts.heldStealThrows += Number(!steal.thrown);
+    if (steal.from === 1) {
+      counts.stealSecondAttempts++;
+      counts.stealSecondFollowers += Number(index > 0);
+      counts.stealSecondSuccesses += Number(steal.outcome === 'stolenBase');
+    } else {
+      counts.stealThirdAttempts++;
+      counts.stealThirdSuccesses += Number(steal.outcome === 'stolenBase');
+    }
+  }
+}
+
 function stealOpportunity(before: GamePosition, event: GamePitchEvent, offense: ExhibitionTeam) {
-  const taken =
-    !event.pitch.intentional &&
-    (event.pitch.outcome === 'ball' || event.pitch.outcome === 'calledStrike');
-  const [first, second, third] = before.bases;
-  const runnerId = second && !third ? second : first && !second ? first : undefined;
-  return Boolean(taken && runnerId && gamePlayers(offense).some(({ id }) => id === runnerId));
+  const taken = event.pitch.outcome === 'ball' || event.pitch.outcome === 'calledStrike';
+  const runner = eligibleStealRunner(before.bases);
+  if (!taken || !runner || !gamePlayers(offense).some(({ id }) => id === runner.runnerId))
+    return undefined;
+  return runner.from;
 }

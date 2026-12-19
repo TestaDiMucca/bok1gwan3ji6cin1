@@ -27,22 +27,41 @@ export function displayLeagueGame(
   if (game.status === 'waiting' || game.status === 'failed') return { ...game, away, home };
   const ids =
     game.status === 'playing'
-      ? matchupPlayers(game)
+      ? visiblePlayers(game)
       : [...new Set([...gamePlayers(away), ...gamePlayers(home)].map(({ id }) => id))];
   return { ...game, away, home, playerAppearance: readAppearance(database, ids) };
 }
 
-function matchupPlayers(game: Extract<ExhibitionSnapshot, { status: 'playing' }>) {
-  const { batting, batterId, fielders } = game.position;
-  const pitcher = gamePitcher(batting === 'away' ? game.home : game.away, fielders?.P);
-  return [batterId ?? null, pitcher.id];
+function visiblePlayers(game: Extract<ExhibitionSnapshot, { status: 'playing' }>) {
+  const { batting, batterId, fielders, bases } = game.position;
+  const defending = batting === 'away' ? game.home : game.away;
+  const pitcher = gamePitcher(defending, fielders?.P);
+  const latest = game.latest;
+  const fallbackFielders = defending.lineup
+    .filter(({ position }) => position !== 'DH' && !fielders?.[position])
+    .map(({ id }) => id);
+  return [
+    ...new Set([
+      batterId,
+      pitcher.id,
+      ...bases,
+      ...Object.values(fielders ?? {}),
+      ...fallbackFielders,
+      ...Object.values(latest?.fielders ?? {}),
+      latest?.batterId ?? null,
+      latest?.pitcherId ?? null,
+      ...(latest?.play?.runners ?? []).map(({ playerId }) => playerId),
+      ...[latest?.runnerPlay, ...(latest?.runnerPlays ?? [])].map((play) => play?.runnerId ?? null),
+      ...(latest?.incident?.actions ?? []).map(({ runnerId }) => runnerId),
+    ]),
+  ];
 }
 
 function readAppearance(database: DatabaseSync, ids: readonly (string | null)[]) {
   const playerAppearance: Record<string, PlayerAppearance> = {};
   const profile =
     database.prepare(`SELECT id,player -> '$.portrait' AS art, player ->> '$.height' AS height,
-    player ->> '$.weight' AS weight FROM club_roster WHERE id IN (${ids.map(() => '?').join(',')})`);
+    player ->> '$.weight' AS weight FROM players WHERE id IN (${ids.map(() => '?').join(',')})`);
   for (const row of profile.all(...ids)) {
     playerAppearance[String(row.id)] = {
       artwork: row.art ? (JSON.parse(String(row.art)) as PlayerArtwork) : undefined,

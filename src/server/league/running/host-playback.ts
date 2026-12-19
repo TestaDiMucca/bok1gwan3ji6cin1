@@ -1,5 +1,6 @@
+import { startCityEconomyRunner } from '#server/city-economy/runner';
 import { startStatsBackfill } from '#server/statistics/backfill';
-import { startOffseasonRunner } from '#server/offseason/windows/runner';
+import { startRosterProcessingRunner } from '#server/offseason/windows/runner';
 import { applyOffseasonWrite } from '#server/offseason/market/repository';
 import type { OffseasonWrite } from '#server/offseason/market/models';
 import {
@@ -18,6 +19,8 @@ import {
   type ScrubWrite,
 } from '#server/scrub/runtime/repository';
 import { inTransaction } from '#server/storage/database';
+import { createWorldReads } from '#server/workers/world-reads';
+import { refreshRailNetwork } from '#server/rail/repository';
 import { hostTimeZone } from '#server/worlds/host-time-zone';
 import { resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
@@ -35,6 +38,17 @@ import { startFarmDailyRunner } from '#server/farms/daily/runner';
 import { applyFarmDailyWrite, type FarmDailyWrite } from '#server/farms/daily/repository';
 import { cleanupTemporaryData } from '#server/storage/temporary-cleanup';
 import { applyClosureWrite, type ClosureWrite } from '#server/management/closures';
+import { startAllStarRunner } from '#server/all-star/runner';
+import {
+  applyWorldCrud,
+  type WorldCrud,
+  type WorldCrudResult,
+} from '#server/management/world/crud';
+import {
+  applyEntityCrud,
+  type EntityCrud,
+  type EntityCrudResult,
+} from '#server/management/world/entity-crud';
 
 export function createHostPlayback(
   database: DatabaseSync,
@@ -61,6 +75,8 @@ export function createHostPlayback(
   let stopping: Promise<void> | undefined;
   let checkpointRecovery: Promise<void> | undefined;
   const writer = directory ? createWriteQueue(resolve(directory, 'world.sqlite')) : undefined;
+  const worldReads = createWorldReads(database, directory);
+  let railRefresh: Promise<void> | undefined;
   const initialize: ScrubWrite = { kind: 'initialize', now: now(), timeZone: hostTimeZone() };
   const farmTimeZone = hostTimeZone();
   const initializeFarm: FarmDailyWrite = { kind: 'initialize', now: now(), timeZone: farmTimeZone };
@@ -80,9 +96,11 @@ export function createHostPlayback(
           for (const id of completedSeasons) creditCompletedContracts(database, id);
         }),
       );
+  let economy: ReturnType<typeof startCityEconomyRunner> | undefined;
   let scrub: ReturnType<typeof startScrubRunner> | undefined;
+  let allStars: ReturnType<typeof startAllStarRunner> | undefined;
   let farm: ReturnType<typeof startFarmDailyRunner> | undefined;
-  let market: ReturnType<typeof startOffseasonRunner> | undefined;
+  let market: ReturnType<typeof startRosterProcessingRunner> | undefined;
   if (maintenanceMode)
     onInfo(
       { option: 'maintenanceMode', enabled: true },
@@ -91,8 +109,9 @@ export function createHostPlayback(
   let stats = startStatsBackfill(database, writer, onError, onInfo);
   let runner = start();
   function startScrub() {
+    startWorldServices();
     if (writer && !maintenanceMode && !closed && !busy && !market)
-      market = startOffseasonRunner(database, writer, now, onError, onInfo);
+      market = startRosterProcessingRunner(database, writer, now, onError, onInfo);
     if (writer && !maintenanceMode && !paused && !closed && !busy && !scrub) {
       onInfo({ job: 'scrub-simulation', event: 'started' }, 'Scrub simulation started.');
       scrub = startScrubRunner(
@@ -107,6 +126,18 @@ export function createHostPlayback(
         onInfo,
       );
     }
+  }
+  function startWorldServices() {
+    if (writer && !maintenanceMode && !paused && !closed && !busy && !economy)
+      economy = startCityEconomyRunner(writer, now, onError);
+    if (writer && !maintenanceMode && !paused && !closed && !busy && !allStars)
+      allStars = startAllStarRunner(
+        database,
+        writer,
+        (id) => effectiveLeaguePlayback(database, id, settings).leaguePitchMs,
+        onError,
+        pacing?.wait,
+      );
   }
   function startFarm() {
     if (!writer || maintenanceMode || paused || closed || busy || farm) return;
@@ -169,17 +200,23 @@ export function createHostPlayback(
 
   async function stop() {
     if (stopping) return stopping;
+    const currentEconomy = economy;
+    economy = undefined;
     const current = runner;
     runner = undefined;
     const currentScrub = scrub;
     scrub = undefined;
+    const currentAllStars = allStars;
+    allStars = undefined;
     const currentMarket = market;
     market = undefined;
     const currentFarm = farm;
     farm = undefined;
     stopping = Promise.all([
       current?.close(),
+      currentEconomy?.close(),
       currentScrub?.close(),
+      currentAllStars?.close(),
       currentMarket?.close(),
       currentFarm?.close(),
     ]).then(() => {});
@@ -264,10 +301,45 @@ export function createHostPlayback(
 
   return {
     directory,
+    readWorldView: worldReads.load,
+    renderArtwork: worldReads.artwork,
+    preview: worldReads.preview,
+    async ensureRail() {
+      if (database.prepare('SELECT 1 FROM world_rail WHERE singleton=1').get()) return;
+      if (!railRefresh) {
+        railRefresh = (async () => {
+          if (writer) await writer.write([{ refreshRail: true }]);
+          else inTransaction(database, () => refreshRailNetwork(database));
+        })().finally(() => {
+          railRefresh = undefined;
+        });
+      }
+      await railRefresh;
+    },
     scrubReady,
     scrubFailed: () => scrub?.failed() ?? false,
     writeOffseason,
     writeManagerPlan,
+    async writeActivity(actor: string, action: string, subject: string) {
+      await writeManagerPlan({
+        sql: 'INSERT INTO management_activity(actor,action,subject,at) VALUES(?,?,?,?)',
+        values: [actor, action, subject, now()],
+      });
+    },
+    async writeWorldCrud<T extends WorldCrud>(command: T): Promise<WorldCrudResult<T>> {
+      await scrubReady;
+      const result = writer
+        ? await writer.writeResult([{ worldCrud: command }])
+        : inTransaction(database, () => applyWorldCrud(database, command));
+      return result as WorldCrudResult<T>;
+    },
+    async writeEntityCrud<T extends EntityCrud>(command: T): Promise<EntityCrudResult<T>> {
+      await scrubReady;
+      const result = writer
+        ? await writer.writeResult([{ entityCrud: command }])
+        : inTransaction(database, () => applyEntityCrud(database, command));
+      return result as EntityCrudResult<T>;
+    },
     now,
     writeClosure: async (command: ClosureWrite) => {
       await scrubReady;
@@ -316,6 +388,7 @@ export function createHostPlayback(
       await stop();
       await checkpointRecovery;
       await stats.close();
+      await worldReads.close();
       await writer?.close();
     },
   };

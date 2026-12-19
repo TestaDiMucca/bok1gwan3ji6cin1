@@ -18,6 +18,9 @@ export type SavedGameUpdate = Omit<ExhibitionUpdate, 'snapshot'> & {
   readonly snapshot: ExhibitionUpdate['snapshot'] | null;
   readonly phase?: GamePhase;
   readonly seasonNumber?: number;
+  readonly logoId?: string | null;
+  readonly accent?: import('#models/league/league').LeagueAccent;
+  readonly color?: string;
   readonly preview?: import('#models/league/game-preview').LeagueGamePreview;
 };
 

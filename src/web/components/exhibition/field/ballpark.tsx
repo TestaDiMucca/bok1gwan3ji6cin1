@@ -8,11 +8,16 @@ import { playerDisplayName } from '#helpers/player-display-name';
 import type { ExhibitionSnapshot, ExhibitionTeam, FieldingPosition } from '#models/exhibition';
 import type { ActiveFielders, FieldPoint, GameEvent, GamePosition } from '#models/game-result';
 import '#styles/game/ballpark.css';
-import { Ball, Fielder, Runner } from './field-actors.tsx';
+import { Ball, Batter, Fielder, Runner } from './field-actors.tsx';
+import type { FieldPerson } from './field-portrait.tsx';
+import { useTheme } from '#hooks/use-theme';
+import { battingHand } from '#helpers/batting-hand';
+import { homePlate } from './field-projection.ts';
 import { fieldBases, fielders, mound, projectedFielders } from './field-projection.ts';
 import type { FrozenParkContext } from '#models/park';
 import { playTimeline, type RunnerTrack } from './play-timeline.ts';
 import { ParkSurface } from './park/surface.tsx';
+import { portraitOverlaps, runnerPortraitPoint } from './portrait-layout.ts';
 
 type FieldExhibition = Extract<ExhibitionSnapshot, { status: 'playing' | 'final' }>;
 const bases = [
@@ -47,6 +52,7 @@ export function Ballpark({
   fieldNotices,
   onFieldNoticeExpire,
 }: BallparkProps) {
+  const { fieldPlayerDisplay } = useTheme();
   const { position } = exhibition;
   const { defending, latest, assignments, animate, halfComplete } = fieldView(
     exhibition,
@@ -60,6 +66,13 @@ export function Ballpark({
     ]),
   );
   const names = fieldNames(defending, allBatters, assignments);
+  const { people, batter } = fieldParticipants(
+    exhibition,
+    latest,
+    defending,
+    assignments,
+    halfComplete,
+  );
   const warming = exhibition.lifecycle === 'warming';
   const inactive =
     exhibition.status === 'final' ||
@@ -108,11 +121,16 @@ export function Ballpark({
               animate={animate}
               animateRunners={animation?.animateRunners ?? false}
               halfComplete={halfComplete}
-              parkContext={exhibition.parkContext}
               half={`${position.inning}-${position.batting}`}
               bases={occupiedBases}
               batterNames={allBatters}
               fielderNames={names}
+              people={people}
+              portraits={fieldPlayerDisplay === 'portraits'}
+              assignments={assignments}
+              defending={defending}
+              batter={batter}
+              parkContext={exhibition.parkContext}
             />
           )}
         </svg>
@@ -180,6 +198,52 @@ function fieldView(
   };
 }
 
+function fieldParticipants(
+  exhibition: FieldExhibition,
+  latest: GameEvent | null,
+  defending: ExhibitionTeam,
+  assignments: ActiveFielders | undefined,
+  halfComplete: boolean,
+) {
+  const people = fieldPeople(exhibition);
+  const side = latest?.batting ?? exhibition.position.batting;
+  const battingTeam = side === 'away' ? exhibition.away : exhibition.home;
+  const batter = people.get(latest?.batterId ?? exhibition.position.batterId);
+  const pitcherId = latest?.pitcherId ?? assignments?.P ?? defending.startingPitcher.id;
+  const pitcher = people.get(pitcherId)?.player ?? defending.startingPitcher;
+  const point = batterLocation(batter, pitcher.throws);
+  return {
+    people,
+    batter:
+      batter && batter.team === battingTeam && !latest?.play && !latest?.contact && !halfComplete
+        ? { person: batter, point }
+        : undefined,
+  };
+}
+
+function batterLocation(
+  batter: FieldPerson | undefined,
+  throws: import('#models/exhibition').ThrowingHand | undefined,
+) {
+  return {
+    x: homePlate.x + (battingHand(batter?.player ?? {}, throws) === 'left' ? 22 : -22),
+    y: homePlate.y - 8,
+  };
+}
+
+function fieldPeople(exhibition: FieldExhibition) {
+  const people = new Map<string, FieldPerson>();
+  for (const team of [exhibition.away, exhibition.home])
+    for (const player of gamePlayers(team)) {
+      const appearance = exhibition.playerAppearance?.[player.id];
+      people.set(player.id, {
+        team,
+        player: appearance?.artwork ? { ...player, portrait: appearance.artwork } : player,
+      });
+    }
+  return people;
+}
+
 function fieldAlignment(
   position: GamePosition,
   latest: GameEvent | null,
@@ -230,6 +294,11 @@ function FieldPlayers({
   batterNames,
   fielderNames,
   parkContext,
+  people,
+  portraits,
+  assignments,
+  defending,
+  batter,
 }: {
   latest: GameEvent | null;
   animate: boolean;
@@ -240,6 +309,11 @@ function FieldPlayers({
   batterNames: ReadonlyMap<string, string>;
   fielderNames: ReadonlyMap<string, string>;
   parkContext?: FrozenParkContext;
+  people: ReadonlyMap<string, FieldPerson>;
+  portraits: boolean;
+  assignments?: ActiveFielders;
+  defending: ExhibitionTeam;
+  batter?: { person: FieldPerson; point: FieldPoint };
 }) {
   const sequence = latest?.sequence;
   const timeline = latest ? playTimeline(latest, parkContext) : undefined;
@@ -252,17 +326,21 @@ function FieldPlayers({
   return (
     <>
       {fielderCodes.map((code) => {
-        const track = timeline?.fielders.get(code);
+        const recorded = timeline?.fielders.get(code);
+        const track = recorded ?? timeline?.supporting.get(code);
         return (
           <Fielder
             key={`${code}-${track ? sequence : 'ready'}`}
             code={code}
             name={fielderNames.get(code)}
             track={track ?? { start: starts[code], steps: [] }}
-            animate={animate}
+            animate={animate && (Boolean(recorded) || animateRunners)}
             handledBall={ballHandlers.has(code)}
             backingUp={timeline?.backups?.has(code) ?? false}
             shading={timeline?.shades?.has(code) ?? false}
+            person={fielderPerson(code, people, assignments, defending)}
+            portrait={portraits}
+            portraitOffset={portraits && !fieldPortraitRoom(starts[code], bases, batter?.point)}
           />
         );
       })}
@@ -273,7 +351,17 @@ function FieldPlayers({
         bases={bases}
         motion={motion}
         names={batterNames}
+        people={people}
+        portraits={portraits}
       />
+      {batter && (
+        <Batter
+          person={batter.person}
+          point={batter.point}
+          portrait={portraits}
+          name={playerDisplayName(batter.person.player)}
+        />
+      )}
       {latest && timeline && (
         <Ball
           key={latest.sequence}
@@ -287,6 +375,26 @@ function FieldPlayers({
   );
 }
 
+function fielderPerson(
+  code: FieldingPosition,
+  people: ReadonlyMap<string, FieldPerson>,
+  assignments: ActiveFielders | undefined,
+  defending: ExhibitionTeam,
+) {
+  const fallback =
+    code === 'P'
+      ? defending.startingPitcher
+      : defending.lineup.find((player) => player.position === code);
+  return people.get(assignments?.[code] ?? fallback?.id ?? '');
+}
+
+function fieldPortraitRoom(point: FieldPoint, bases: readonly OccupiedBase[], batter?: FieldPoint) {
+  return (
+    (!batter || !portraitOverlaps(point, batter)) &&
+    !bases.some((base) => base.runnerId && portraitOverlaps(point, runnerPortraitPoint(base)))
+  );
+}
+
 function FieldRunners({
   half,
   halfComplete,
@@ -294,6 +402,8 @@ function FieldRunners({
   bases,
   motion = [],
   names,
+  people,
+  portraits,
 }: {
   half: string;
   halfComplete: boolean;
@@ -301,6 +411,8 @@ function FieldRunners({
   bases: readonly OccupiedBase[];
   motion?: readonly RunnerTrack[];
   names: ReadonlyMap<string, string>;
+  people: ReadonlyMap<string, FieldPerson>;
+  portraits: boolean;
 }) {
   const running = motion.filter(
     ({ move }) =>
@@ -318,8 +430,16 @@ function FieldRunners({
 
   return (
     <g key={runnerLayer} className="field-runners">
-      {settled.map(({ label, runner, x, y }) => (
-        <Runner key={label} name={runner ?? ''} point={{ x, y }} stays animate={false} />
+      {settled.map(({ label, runner, runnerId, x, y }) => (
+        <Runner
+          key={label}
+          name={runner ?? ''}
+          point={{ x, y }}
+          stays
+          animate={false}
+          person={people.get(runnerId ?? '')}
+          portrait={portraits}
+        />
       ))}
       {running.map(({ move, track }) => (
         <Runner
@@ -330,6 +450,8 @@ function FieldRunners({
           move={move}
           stays={move.result === 'safe'}
           animate
+          person={people.get(move.playerId)}
+          portrait={portraits}
         />
       ))}
     </g>

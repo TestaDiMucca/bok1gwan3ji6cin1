@@ -69,8 +69,11 @@ export function BoxScore({ exhibition, league, worldPlayers, adminModifiers }: B
           content: (
             <JerseyColorContext.Provider value={id === 'away' ? '#e4eeed' : undefined}>
               <TeamBoxTables
+                side={id}
+                decisions={live ? undefined : exhibition.pitchingDecisions}
                 adminModifiers={adminModifiers}
                 modifierInning={live ? position.inning : 1}
+                civicBoostInning={live ? position.inning : undefined}
                 team={exhibition[id]}
                 managerContext={
                   league || exhibition[id].leagueId

@@ -26,7 +26,7 @@ type Roster = Pick<
   LeagueTeamDetail,
   'team' | 'lineup' | 'rotation' | 'bench' | 'bullpen' | 'injuredList'
 > & { readonly team: LeagueTeamDetail['team'] & Pick<ExhibitionTeam, 'managerStrategy'> };
-const fieldingPositions = [
+export const fieldingPositions = [
   'C',
   '1B',
   '2B',

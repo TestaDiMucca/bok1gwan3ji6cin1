@@ -45,6 +45,9 @@ export const exhibitionCopy = {
   gameModifier: 'Game modifier',
   gameModifierBadge: 'Game modifier',
   activePlayModifiers: 'Active play modifiers',
+  civicBoost: 'Civic boost',
+  civicBoostDetails: (supporter: string, innings: number) =>
+    `Supported by ${supporter}. ${innings} ${innings === 1 ? 'inning' : 'innings'} remaining.`,
   playModifierKinds: {
     hot: 'Hot form',
     cold: 'Cold form',

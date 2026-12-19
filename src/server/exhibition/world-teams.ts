@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { freezeCivicSupport } from '#server/civic/game-support';
 import type { DatabaseSync } from 'node:sqlite';
 import { defaultLeagueRules } from '#data/generation/league-defaults';
 import { differentiationPolicy } from '#data/differentiation/policy';
@@ -241,7 +242,7 @@ function prepareWorldGame(db: DatabaseSync, selection: ExhibitionSelection): Fro
   if (selection.modifier !== 'none' && !gameModifier)
     conflict('The selected modifier cannot be applied.');
   const frozen = {
-    fixture: { ...fixture, gameModifier },
+    fixture: freezeCivicSupport(db, { ...fixture, gameModifier }, Date.now()),
     pitchers: base.pitchers,
     tuning: base.tuning,
     engine: currentSeasonEngine.engine,

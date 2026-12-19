@@ -1,12 +1,32 @@
 import { randomFor } from '#helpers/generation/selection';
 import { managerTraitKeys, type ManagerTraits } from '#models/league/manager';
 import { invalid } from '#server/management/errors';
+import type { ManagerQuirk } from '#models/manager-quirks';
+import { newQuirkTuning } from '#data/differentiation/new-quirk-tuning';
+import { generatedManagerQuirks } from '../quirks.ts';
 
-export function generatedManagerTraits(id: string): ManagerTraits {
+export function generatedManagerTraits(
+  id: string,
+  quirks: readonly ManagerQuirk[] = generatedManagerQuirks(id),
+): ManagerTraits {
+  const toxic = Math.max(0, Math.min(1, quirks.find((q) => q.key === 'toxic')?.strength ?? 0));
   return Object.fromEntries(
     managerTraitKeys.map((key) => [
       key,
-      Math.round((randomFor(951, `${id}/manager-trait-v1/${key}`)() * 2 - 1) * 100) / 100,
+      Math.round(
+        Math.max(
+          -1,
+          Math.min(
+            1,
+            randomFor(951, `${id}/manager-trait-v1/${key}`)() * 2 -
+              1 +
+              toxic *
+                (key === 'leadership'
+                  ? -newQuirkTuning.managerToxicLeadership
+                  : newQuirkTuning.managerToxicOther),
+          ),
+        ) * 100,
+      ) / 100,
     ]),
   ) as unknown as ManagerTraits;
 }

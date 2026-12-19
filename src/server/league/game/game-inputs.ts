@@ -26,6 +26,9 @@ import { battingValue } from '#simulation/decisions/managers/manager';
 import { assertLineupRuleCompatibility } from '#models/league/playing-rules';
 import { twoWayReserves } from './two-way.ts';
 import { workloadBudget } from '#simulation/decisions/workload';
+import { tinkerBattingOrder } from '#simulation/decisions/managers/personalities/tinker-lineup';
+import { preferWeakestNinth } from '#simulation/decisions/managers/batting-order';
+import type { SimulationTuning } from '#simulation/models/tuning';
 
 interface ClubGame {
   readonly roster: Pick<LeagueTeamDetail, 'team' | 'lineup' | 'rotation' | 'park'> &
@@ -67,7 +70,7 @@ export function leagueGameInputs({
 }: LeagueGame) {
   const { designatedHitter: dh } = rules;
   assertLineupRuleCompatibility(rules);
-  const { awayCard, homeCard } = gameCards(
+  const cards = gameCards(
     utilityClub(
       { ...away, staffTuning: leagueTuningProfiles[tuningProfile].staff },
       utilityEnabled,
@@ -85,6 +88,23 @@ export function leagueGameInputs({
     rules.generalDesignatedHitter ?? false,
     rules.continuousBattingOrder ?? false,
   );
+  const tuning: SimulationTuning = leagueTuningProfiles[tuningProfile];
+  const adjust = <T extends { club: ExhibitionTeam; legal: boolean }>(card: T): T =>
+    card.legal && engine >= 7
+      ? {
+          ...card,
+          club: tinkerBattingOrder(
+            !dh && !rules.continuousBattingOrder
+              ? preferWeakestNinth(card.club, seed, tuning.lineup?.weakestNonDhNinthChance, tuning)
+              : card.club,
+            seed,
+            rules.continuousBattingOrder ?? false,
+            dh ? undefined : tuning,
+          ),
+        }
+      : card;
+  const awayCard = adjust(cards.awayCard);
+  const homeCard = adjust(cards.homeCard);
   if (!awayCard.legal && !homeCard.legal)
     throw new Error(
       'Both clubs are short of a legal starting nine. Commissioner review is required.',
@@ -250,7 +270,7 @@ function startingFielders(team: ExhibitionTeam) {
   };
 }
 
-function continuousOrderCard(team: ExhibitionTeam): ExhibitionTeam {
+export function continuousOrderCard(team: ExhibitionTeam): ExhibitionTeam {
   const order = [...team.lineup, ...(team.available?.bench ?? [])];
   const unique = [...new Map(order.map((player) => [player.id, player])).values()];
   const battingOrder = team.managerAbsent
@@ -267,9 +287,9 @@ function continuousOrderCard(team: ExhibitionTeam): ExhibitionTeam {
   };
 }
 
-function generalDhCard(
+export function generalDhCard(
   team: ExhibitionTeam,
-  roster: ClubGame['roster'],
+  roster: Pick<ClubGame['roster'], 'bullpen'>,
   recentPitches: ReadonlyMap<string, number>,
   staff: StaffTuning,
 ): ExhibitionTeam {
@@ -331,7 +351,7 @@ function generalDhCard(
 
 function availableDhPitcher(
   team: ExhibitionTeam,
-  roster: ClubGame['roster'],
+  roster: Pick<ClubGame['roster'], 'bullpen'>,
   dh: LineupPlayer,
   recentPitches: ReadonlyMap<string, number>,
   staff: StaffTuning,
@@ -388,6 +408,18 @@ function applyOpeningPolicy(
   );
 }
 
+export function pitcherWithExperience<T extends { id: string }>(
+  pitcher: T,
+  prior: number,
+  experience: ReadonlyMap<string, number>,
+) {
+  return {
+    ...pitcher,
+    trainedPitcher: true,
+    pitcherBattingFamiliarity: Math.min(1, prior + (experience.get(pitcher.id) ?? 0) / 80),
+  };
+}
+
 export function prepareStartingCard(
   {
     roster,
@@ -403,14 +435,7 @@ export function prepareStartingCard(
   prepareTraining: boolean,
 ) {
   function profile(pitcher: LeaguePitcher, prior: number) {
-    return {
-      ...pitcher,
-      trainedPitcher: true,
-      pitcherBattingFamiliarity: Math.min(
-        1,
-        (pitcherBattingExperienceOnly ? 0 : prior) + (pitcherBatting.get(pitcher.id) ?? 0) / 80,
-      ),
-    };
+    return pitcherWithExperience(pitcher, pitcherBattingExperienceOnly ? 0 : prior, pitcherBatting);
   }
   const team = {
     ...completeRoster(roster),

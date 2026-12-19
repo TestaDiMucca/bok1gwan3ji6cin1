@@ -11,6 +11,7 @@ import type {
 } from '#models/game-result';
 import type { FrozenParkContext } from '#models/park';
 import type { ContactTrail, MotionStep, MotionTrack } from './field-motion.ts';
+import { supportingMotion } from './supporting-motion.ts';
 import {
   fieldBases,
   fielders,
@@ -83,10 +84,20 @@ function timeline(event: GameEvent, context?: FrozenParkContext) {
     for (const { track } of runners) rescaleAfterContact(track.steps);
   }
 
+  // Supporting shifts end at the original position and never replace recorded touches.
+  const endTime = Math.max(catcherTime, ...steps.map(({ at }) => at));
+  const supporting = new Map<FieldingPosition, MotionTrack>();
+  for (const position of Object.keys(starts) as FieldingPosition[]) {
+    if (tracks.has(position)) continue;
+    const motion = supportingMotion(event, position, starts[position], pitchTime, endTime);
+    if (motion.length) supporting.set(position, { start: starts[position], steps: motion });
+  }
+
   return {
     ball: { start: mound, steps },
     contactTrail,
     fielders: tracks,
+    supporting,
     backups: coverage?.backups,
     shades: coverage?.shades,
     runners,
@@ -111,10 +122,12 @@ function appendContact(
     forceRace: contact.forceRace,
     starts,
   });
+  const afterContact = trailAfterContact(flight.steps[0], steps);
   return {
     path: flight.path,
     start: pitchTime,
-    duration: (flight.pickup.at - pitchTime) / contactSpeed,
+    duration: (flight.steps[0].at - pitchTime) / contactSpeed,
+    ...(afterContact && { afterContact }),
     bounce:
       contact.kind === 'groundBall'
         ? {
@@ -122,6 +135,26 @@ function appendContact(
             at: pitchTime + (flight.steps[0].at - pitchTime) / contactSpeed,
           }
         : undefined,
+  };
+}
+
+function trailAfterContact(first: MotionStep, steps: readonly MotionStep[]) {
+  let point = first.point;
+  let path = `M${point.x} ${point.y}`;
+  let end = first.at;
+  for (const step of steps.slice(steps.indexOf(first) + 1)) {
+    if (step.point.x === point.x && step.point.y === point.y) continue;
+    path += step.control
+      ? ` Q${step.control.x} ${step.control.y} ${step.point.x} ${step.point.y}`
+      : ` L${step.point.x} ${step.point.y}`;
+    point = step.point;
+    end = step.at;
+  }
+  if (end <= first.at) return undefined;
+  return {
+    path,
+    start: pitchTime + (first.at - pitchTime) / contactSpeed,
+    duration: (end - first.at) / contactSpeed,
   };
 }
 
@@ -141,6 +174,57 @@ function appendPitchOrIncident(
   if (event.pitch.outcome === 'foul' || event.pitch.outcome === 'hitByPitch') return undefined;
   const reception = { at: catcherTime, point: fielders.C };
   steps.push(reception);
+  if (event.incident?.uncaughtThirdTiming) {
+    const timing = event.incident.uncaughtThirdTiming;
+    const [catcher, receiver] = event.incident.defense;
+    if (!catcher) return undefined;
+    const recovery = catcherTime + timing.recoveryMs * playTimeScale;
+    arrivals.push({ touch: catcher, point: starts.C, departure: 0, arrival: recovery });
+    steps.push({ at: recovery, point: reception.point });
+    if (!receiver || !timing.race) return undefined;
+    const departure = recovery + timing.race.exchangeMs * playTimeScale;
+    const arrival = departure + timing.race.flightMs * playTimeScale;
+    const tag = arrival + timing.race.tagMs * playTimeScale;
+    const point = touchPoint(receiver, reception.point, starts);
+    arrivals.push({
+      touch: receiver,
+      point,
+      departure: catcherTime,
+      movementEnd: arrival,
+      arrival: tag,
+    });
+    steps.push(
+      { at: departure, point: reception.point },
+      { at: arrival, point },
+      { at: tag, point },
+    );
+    return undefined;
+  }
+  if (event.runnerPlay?.timing) {
+    const { timing, defense } = event.runnerPlay;
+    const [catcher, receiver] = defense;
+    if (!catcher) return undefined;
+    arrivals.push({ touch: catcher, point: starts.C, departure: 0, arrival: catcherTime });
+    if (receiver && event.runnerPlay.thrown) {
+      const point = touchPoint(receiver, reception.point, starts);
+      const departure = catcherTime + timing.exchangeMs * playTimeScale;
+      const arrival = departure + timing.flightMs * playTimeScale;
+      const tag = arrival + timing.tagMs * playTimeScale;
+      steps.push(
+        { at: departure, point: reception.point },
+        { at: arrival, point },
+        { at: tag, point },
+      );
+      arrivals.push({
+        touch: receiver,
+        point,
+        departure: catcherTime,
+        movementEnd: arrival,
+        arrival: tag,
+      });
+    }
+    return undefined;
+  }
   const defense = event.incident?.defense.length
     ? event.incident.defense
     : event.runnerPlay?.defense;
@@ -160,6 +244,8 @@ function eventRunnerTracks(event: GameEvent, arrivals: readonly TouchArrival[]) 
     event.contact,
     caught,
     event.play?.heldRunnerIds,
+    event.runnerPlay,
+    event.incident?.uncaughtThirdTiming,
   );
 }
 
@@ -246,7 +332,7 @@ function contactFlight(
 
   const pickupPoint = projectField(recovery.point);
   const pickup = { point: pickupPoint, at: timedFielding(recovery.time * 1000) };
-  return { steps: [landing, pickup], pickup, path: `${path} L${pickupPoint.x} ${pickupPoint.y}` };
+  return { steps: [landing, pickup], pickup, path };
 }
 
 function rescaleAfterContact(steps: MotionStep[]) {
@@ -434,6 +520,8 @@ function runnerTracks(
   contact?: BattedBall,
   caught = false,
   heldRunnerIds: readonly string[] = [],
+  steal?: GameEvent['runnerPlay'],
+  third?: NonNullable<GameEvent['incident']>['uncaughtThirdTiming'],
 ): RunnerTrack[] {
   const tagStart =
     contact?.fielder && contact.kind !== 'groundBall'
@@ -445,7 +533,9 @@ function runnerTracks(
       return pickoffTrack(move, arrivals, startTime);
     const bases = fieldBases.slice(move.from, move.to + 1);
     const retirement = arrivals.find(({ touch }) => touch.retires === move.playerId);
-    const duration = runnerDuration(move, retirement, startTime, bases.length, contact);
+    const duration =
+      timedRunnerDuration(move, startTime, retirement, steal, third) ??
+      runnerDuration(move, retirement, startTime, bases.length, contact);
     const steps = [{ at: startTime, point: bases[0] }];
 
     for (const [index, base] of bases.slice(1).entries()) {
@@ -464,6 +554,23 @@ function runnerTracks(
     }
     return { move, track: { start: bases[0], steps } };
   });
+}
+
+function timedRunnerDuration(
+  move: RunnerMove,
+  start: number,
+  retirement: TouchArrival | undefined,
+  steal: GameEvent['runnerPlay'],
+  third: NonNullable<GameEvent['incident']>['uncaughtThirdTiming'],
+) {
+  if (third?.race && move.from === 0)
+    return Math.max(
+      0,
+      (retirement?.arrival ?? catcherTime + third.race.runnerArrivalMs * playTimeScale) - start,
+    );
+  if (steal?.timing && steal.runnerId === move.playerId && !retirement)
+    return Math.max(0, catcherTime + steal.timing.runnerArrivalMs * playTimeScale - start);
+  return undefined;
 }
 
 function pickoffTrack(

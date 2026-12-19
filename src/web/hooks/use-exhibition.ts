@@ -17,6 +17,8 @@ import type { ExhibitionSelection } from '#models/exhibition-setup';
 import type { GamePhase } from '#models/league/league';
 import type { AdminGameModifiers } from '#models/game-modifiers';
 
+type SavedGameUpdateLogo = Pick<SavedGameUpdate, 'logoId' | 'accent' | 'color'>;
+
 export interface FieldAnimation {
   readonly sequence: number;
   readonly animateRunners: boolean;
@@ -33,6 +35,7 @@ export function useExhibition(game?: SavedGameRoute) {
   const [adminModifiers, setAdminModifiers] = useState<AdminGameModifiers>();
   const [phase, setPhase] = useState<GamePhase>();
   const [seasonNumber, setSeasonNumber] = useState<number>();
+  const [leagueLogo, setLeagueLogo] = useState<SavedGameUpdateLogo>();
   const [gamePreview, setGamePreview] = useState<SavedGameUpdate['preview']>();
   const [fieldResumeInMs, setFieldResume] = useState<number>();
   const [pitchInterval, setPitchInterval] = useState<PitchIntervalSignal | null>(null);
@@ -87,6 +90,9 @@ export function useExhibition(game?: SavedGameRoute) {
       fieldResumeInMs: resumeInMs,
       phase,
       seasonNumber,
+      logoId,
+      accent,
+      color,
       adminModifiers,
       preview,
     }: SavedGameUpdate) => {
@@ -128,6 +134,7 @@ export function useExhibition(game?: SavedGameRoute) {
       setFieldInactiveDelayMs(delayMs ?? 2_000);
       setPhase(phase);
       setSeasonNumber(seasonNumber);
+      setLeagueLogo({ logoId, accent, color });
       if (preview) setGamePreview(preview);
       setHistoryAvailable(retained ?? true);
       setScheduled(snapshot === null);
@@ -211,6 +218,7 @@ export function useExhibition(game?: SavedGameRoute) {
     adminModifiers,
     phase,
     seasonNumber,
+    leagueLogo,
     gamePreview,
     pitchInterval,
     animation,

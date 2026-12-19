@@ -1,10 +1,10 @@
-import { Eye, Flame, Snowflake, Sparkles, Zap, Trophy } from 'lucide-react';
+import { Eye, Flame, Heart, Snowflake, Sparkles, Zap, Trophy } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { FieldTooltip, TooltipScope } from '#components/ui/menu-controls';
 import type { AdminGameModifiers } from '#models/game-modifiers';
 import type { TemporaryModifier } from '#models/differentiation';
 import type { BattingSide, GamePitchEvent } from '#models/game-result';
-import type { ExhibitionSnapshot } from '#models/exhibition';
+import type { CivicBoostDisplay, ExhibitionSnapshot } from '#models/exhibition';
 import { exhibitionCopy as copy } from '#copy/en/exhibition';
 import '#styles/game/modifier-badges.css';
 
@@ -27,17 +27,41 @@ export function GameModifierBadge({
   return (
     <TooltipScope>
       <span className="modifier-badges">
-        <AdminModifierBadge
-          icon={Sparkles}
-          label={gameName(game.kind)}
-          text={gameModifierText(game)}
+        <ModifierBadge icon={Sparkles} label={gameName(game.kind)} text={gameModifierText(game)} />
+      </span>
+    </TooltipScope>
+  );
+}
+
+export function PlayerGameModifierBadge({
+  game,
+  playerId,
+}: {
+  game?: AdminGameModifiers['game'];
+  playerId: string;
+}) {
+  if (!game || game.targetId !== playerId) return null;
+  return <GameModifierBadge modifiers={{ game, players: {}, teams: {} }} />;
+}
+
+export function CivicBoostBadge({ boost, inning }: { boost?: CivicBoostDisplay; inning?: number }) {
+  if (!boost || inning === undefined) return null;
+  const remaining = boost.throughInning - inning + 1;
+  if (remaining <= 0) return null;
+  return (
+    <TooltipScope>
+      <span className="modifier-badges">
+        <ModifierBadge
+          icon={Heart}
+          label={copy.civicBoost}
+          text={copy.civicBoostDetails(boost.supporter, remaining)}
         />
       </span>
     </TooltipScope>
   );
 }
 
-function AdminModifierBadge({
+function ModifierBadge({
   icon: Icon,
   label,
   text,
@@ -94,7 +118,7 @@ function TemporaryModifierBadge({
   const Icon = icons[modifier.kind];
   const label = copy.playModifierKinds[modifier.kind];
   return (
-    <AdminModifierBadge
+    <ModifierBadge
       icon={Icon}
       label={label}
       text={copy.playModifierDetails(

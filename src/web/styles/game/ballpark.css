@@ -124,7 +124,10 @@
   stroke-width: 2;
 }
 
-.fielder {
+.fielder,
+.runner,
+.field-mini-portrait {
+  -webkit-user-select: none;
   user-select: none;
 }
 .fielder circle {
@@ -137,6 +140,26 @@
   font: 650 13px var(--font-sans);
   text-anchor: middle;
 }
+
+.field-mini-portrait {
+  overflow: visible;
+}
+
+.field-mini-portrait .player-portrait {
+  width: 112px;
+  height: 128px;
+}
+
+.fielder .portrait-position,
+.runner .portrait-position {
+  fill: var(--field-fielder-text);
+  stroke: var(--field-fielder);
+  stroke-width: 3px;
+  paint-order: stroke;
+  font: 700 11px var(--font-sans);
+  text-anchor: middle;
+}
+
 .fielder-handled-ball circle {
   fill: var(--field-active-fielder);
   stroke: var(--field-ball);
@@ -162,6 +185,23 @@
 
 .ball-trail-playing {
   animation: reveal-ball-trail linear both;
+}
+
+.ball-trail-after {
+  opacity: 0.3;
+}
+
+.ball-trail-after-playing {
+  animation: reveal-ball-trail-after linear both;
+}
+
+@keyframes reveal-ball-trail-after {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.3;
+  }
 }
 
 @keyframes reveal-ball-trail {
@@ -239,6 +279,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ball-trail-playing,
+  .ball-trail-after-playing,
   .ball-bounce-playing {
     animation: none;
   }

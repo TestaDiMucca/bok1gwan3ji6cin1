@@ -26,6 +26,7 @@ import { restingUntil } from '#server/league/rest-hours';
 import type { GameEvent, GamePosition } from '#models/game-result';
 import type { GameOptions } from '#simulation/game-v3';
 import type { FrozenGame } from '#server/games/playback';
+import { setImmediate as yieldLoop } from 'node:timers/promises';
 
 export interface GameObserver {
   readonly onPitchDecision?: GameOptions['onPitchDecision'];
@@ -59,6 +60,8 @@ interface CurrentGame {
 
 const minimumStartGapMs = 60_000;
 const maximumStartGapMs = 5 * 60_000;
+// Let API requests run after this much continuous game preparation work.
+const preparationSliceMs = 16;
 
 export interface SlateRuntime {
   database: DatabaseSync;
@@ -150,11 +153,17 @@ export async function playCalendarSlate(
     pending = pending.filter((game) => !dueIds.has(game.id));
     active.push(...(await openGames(runtime, bySeason, due, slate, time, startDelays)));
 
-    const writes = active.flatMap((game) => {
-      const writes = advanceDueGame(game, now(), runtime.acceleratedBatchSize);
-      if (writes.length) writes.push(resumeTimeWrite(game));
-      return writes;
-    });
+    const writes: WriteOperation[] = [];
+    let sliceStart = performance.now();
+    for (const game of active) {
+      const changes = advanceDueGame(game, now(), runtime.acceleratedBatchSize);
+      if (changes.length) changes.push(resumeTimeWrite(game));
+      writes.push(...changes);
+      if (performance.now() - sliceStart >= preparationSliceMs) {
+        await yieldLoop();
+        sliceStart = performance.now();
+      }
+    }
     const remaining = active.filter((game) => !game.closed);
     if (remaining.length !== active.length) writes.push(...pruneHistoryWrites());
     await writer.write(writes);
@@ -230,7 +239,9 @@ async function openGames(
     .filter(({ status }) => status === null)
     .map(({ id }) => ({ farmDecision: { sourceGameId: id, now, phase: 'prepare' as const } }));
   if (decisionWrites.length) await writer.write(decisionWrites);
-  const prepared = fixtures.map((fixture) => {
+  const prepared = [];
+  let sliceStart = performance.now();
+  for (const fixture of fixtures) {
     const stored = readStoredGame(database, fixture.id);
     const inputs = stored
       ? (JSON.parse(stored.inputs) as FrozenGame)
@@ -243,13 +254,12 @@ async function openGames(
           runtime.differentiation,
           now,
         );
-    const frozen =
-      !stored && runtime.transformFrozenGame ? runtime.transformFrozenGame(inputs) : inputs;
+    const frozen = !stored ? (runtime.transformFrozenGame?.(inputs) ?? inputs) : inputs;
     if (!isSimulationEngine(frozen.engine))
       throw new Error(`Unsupported engine version for ${fixture.id}.`);
     const observer = runtime.observeGame?.(fixture.id, frozen);
     const playback = createLeaguePlayback(frozen, observer);
-    for (let cursor = 0; cursor < (stored?.cursor ?? 0); cursor++) playback.advance();
+    await restoreCursor(playback, stored?.cursor ?? 0);
     verifyRestoredPlayback(playback, stored, fixture.id);
     const { accelerated, stage, deadline, wrapupMs } = phaseTiming(
       { ...runtime, pitchMs: pitchBySeason.get(fixture.seasonId) ?? pitchMs },
@@ -258,7 +268,7 @@ async function openGames(
       now,
       startDelays.get(fixture.id) ?? 0,
     );
-    return {
+    prepared.push({
       frozen,
       stored,
       game: {
@@ -269,11 +279,29 @@ async function openGames(
         stage,
         observer,
         wrapupMs,
-        pitchMs:
-          accelerated || runtime.fastForward ? 0 : (pitchBySeason.get(fixture.seasonId) ?? pitchMs),
+        pitchMs: gamePitchMs(accelerated, runtime, pitchBySeason.get(fixture.seasonId) ?? pitchMs),
       },
-    };
-  });
+    });
+    if (performance.now() - sliceStart >= preparationSliceMs) {
+      await yieldLoop();
+      sliceStart = performance.now();
+    }
+  }
+  return saveOpenedGames(runtime, seasons, prepared, slate, now);
+}
+
+function gamePitchMs(accelerated: boolean, runtime: SlateRuntime, pitchMs: number) {
+  return accelerated || runtime.fastForward ? 0 : pitchMs;
+}
+
+async function saveOpenedGames(
+  runtime: SlateRuntime,
+  seasons: ReadonlyMap<string, StoredSeason>,
+  prepared: { frozen: FrozenGame; stored: ReturnType<typeof readStoredGame>; game: CurrentGame }[],
+  slate: number,
+  now: number,
+): Promise<CurrentGame[]> {
+  const { writer } = runtime;
   const newGames = prepared
     .filter(({ stored }) => !stored)
     .flatMap(({ game, frozen }) => {
@@ -333,6 +361,17 @@ async function openGames(
   const immediate = prepared.length - live.length;
   if (immediate) runtime.onGamesCompleted?.(immediate);
   return live.map(({ game }) => game);
+}
+
+async function restoreCursor(playback: ReturnType<typeof createLeaguePlayback>, count: number) {
+  let sliceStart = performance.now();
+  for (let cursor = 0; cursor < count; cursor++) {
+    playback.advance();
+    if (cursor % 64 === 0 && performance.now() - sliceStart >= preparationSliceMs) {
+      await yieldLoop();
+      sliceStart = performance.now();
+    }
+  }
 }
 
 function advanceDueGame(

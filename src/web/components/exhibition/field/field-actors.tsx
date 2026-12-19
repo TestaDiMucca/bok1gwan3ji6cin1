@@ -2,6 +2,8 @@ import type { CSSProperties, ReactNode } from 'react';
 import { baseballCopy } from '#copy/en/baseball/baseball';
 import type { FieldPoint, RunnerMove } from '#models/game-result';
 import { motionGeometry, type ContactTrail, type MotionTrack } from './field-motion.ts';
+import { FieldPortrait, OffensivePortrait, type FieldPerson } from './field-portrait.tsx';
+import { runnerPortraitOffset } from './portrait-layout.ts';
 
 interface ActorProps {
   kind: 'ball' | 'fielder' | 'runner';
@@ -77,6 +79,20 @@ export function Ball({
           style={{ animationDelay: `${trail.start}ms`, animationDuration: `${trail.duration}ms` }}
         />
       )}
+      {trail?.afterContact && (
+        <path
+          className={
+            animate
+              ? 'ball-trail ball-trail-after ball-trail-after-playing'
+              : 'ball-trail ball-trail-after'
+          }
+          d={trail.afterContact.path}
+          style={{
+            animationDelay: `${trail.afterContact.start}ms`,
+            animationDuration: `${trail.afterContact.duration}ms`,
+          }}
+        />
+      )}
       {trail?.bounce && (
         <circle
           className={animate ? 'ball-bounce ball-bounce-playing' : 'ball-bounce'}
@@ -101,6 +117,9 @@ export function Fielder({
   handledBall,
   backingUp,
   shading,
+  person,
+  portrait,
+  portraitOffset,
 }: {
   code: string;
   name?: string;
@@ -109,6 +128,9 @@ export function Fielder({
   handledBall: boolean;
   backingUp: boolean;
   shading: boolean;
+  person?: FieldPerson;
+  portrait?: boolean;
+  portraitOffset?: boolean;
 }) {
   const action = handledBall
     ? ' fielder-handled-ball'
@@ -125,8 +147,19 @@ export function Fielder({
           {code} · {name}
           {backingUp ? ` · ${baseballCopy.backingUp}` : ''}
         </title>
-        <circle r="13" />
-        <text y="4.5">{code}</text>
+        {portrait && person ? (
+          <g transform={portraitOffset ? 'translate(0 -36)' : undefined}>
+            <FieldPortrait person={person} />
+            <text className="portrait-position" y="17">
+              {code}
+            </text>
+          </g>
+        ) : (
+          <>
+            <circle r="13" />
+            <text y="4.5">{code}</text>
+          </>
+        )}
         {name && (
           <text className="fielder-tooltip" x="0" y="-19">
             {name}
@@ -144,6 +177,8 @@ export function Runner({
   move,
   stays,
   animate,
+  person,
+  portrait,
 }: {
   name: string;
   point: FieldPoint;
@@ -151,6 +186,8 @@ export function Runner({
   move?: RunnerMove;
   stays: boolean;
   animate: boolean;
+  person?: FieldPerson;
+  portrait?: boolean;
 }) {
   return (
     <FieldActor
@@ -159,13 +196,57 @@ export function Runner({
       animate={animate}
       transient={!stays}
     >
-      <g className="runner" data-runner={move?.playerId} data-result={move?.result}>
+      <g
+        className="runner"
+        data-portrait={Boolean(portrait && person)}
+        data-runner={move?.playerId}
+        data-result={move?.result}
+      >
         <title>{name}</title>
-        <circle r="8" />
-        <text className="runner-tooltip" x="0" y="-13">
+        {portrait && person ? (
+          <g transform={`translate(${runnerPortraitOffset.x} ${runnerPortraitOffset.y})`}>
+            <OffensivePortrait person={person} />
+          </g>
+        ) : (
+          <circle r="8" />
+        )}
+        <text
+          className="runner-tooltip"
+          x={portrait && person ? runnerPortraitOffset.x : 0}
+          y={portrait && person ? runnerPortraitOffset.y - 27 : -13}
+        >
           {move?.result === 'out' ? baseballCopy.retiredRunner(name) : name}
         </text>
       </g>
     </FieldActor>
+  );
+}
+
+export function Batter({
+  person,
+  point,
+  portrait,
+  name,
+}: {
+  person?: FieldPerson;
+  point: FieldPoint;
+  portrait: boolean;
+  name: string;
+}) {
+  return (
+    <g className="fielder field-batter" transform={`translate(${point.x} ${point.y})`}>
+      <title>{name}</title>
+      {portrait && person ? (
+        <OffensivePortrait person={person} />
+      ) : (
+        <>
+          <circle r="10" />
+          <text y="4.5">B</text>
+        </>
+      )}
+      <text className="fielder-tooltip" x="0" y={portrait && person ? -27 : -19}>
+        {name}
+      </text>
+    </g>
   );
 }

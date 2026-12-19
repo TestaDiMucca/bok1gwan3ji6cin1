@@ -31,6 +31,7 @@ import { useEditorSession } from '#components/management/session';
 import { GameModifierBadge } from '#components/exhibition/modifier-badges';
 import { LeagueGamePreview } from '#components/exhibition/league-game-preview';
 import type { ExhibitionPreview } from '#models/exhibition-setup';
+import { IdentityMark } from '#components/portraits/appearance';
 
 export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
   const {
@@ -38,6 +39,7 @@ export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
     adminModifiers,
     phase,
     seasonNumber,
+    leagueLogo,
     gamePreview,
     animation,
     pitchInterval,
@@ -65,6 +67,7 @@ export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
         game={game}
         phase={phase}
         season={seasonNumber}
+        leagueLogo={leagueLogo}
         exhibition={exhibition}
         preview={gamePreview?.projected}
         adminModifiers={admin ? adminModifiers : undefined}
@@ -257,6 +260,7 @@ function GameHeading({
   game,
   phase,
   season,
+  leagueLogo,
   exhibition,
   preview,
   adminModifiers,
@@ -264,6 +268,7 @@ function GameHeading({
   game?: SavedGameRoute;
   phase?: GamePhase;
   season?: number;
+  leagueLogo?: Pick<import('#api/exhibition').SavedGameUpdate, 'logoId' | 'accent' | 'color'>;
   exhibition: ExhibitionSnapshot | null;
   preview?: ExhibitionPreview;
   adminModifiers?: import('#models/game-modifiers').AdminGameModifiers;
@@ -282,7 +287,10 @@ function GameHeading({
       ) : (
         links && <Breadcrumb links={links} current={title} />
       )}
-      <h1>
+      <h1 className="portrait-identity">
+        {game?.source === 'league' && leagueLogo && (
+          <IdentityMark kind="league" identity={leagueLogo} />
+        )}
         {title}
         <GameModifierBadge modifiers={adminModifiers} teams={exhibition ?? undefined} />
       </h1>
