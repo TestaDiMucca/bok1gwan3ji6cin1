@@ -10,6 +10,9 @@ it('announces the wire and each published league opening once', () => {
     CREATE TABLE teams(id TEXT PRIMARY KEY);
     CREATE TABLE seasons(id TEXT PRIMARY KEY,league_id TEXT,schedule_published INTEGER);
     CREATE TABLE scheduled_games(id TEXT PRIMARY KEY,season_id TEXT,away_season_id TEXT,slate INTEGER,phase TEXT);
+    CREATE VIEW season_schedule AS SELECT id,season_id AS calendar_season_id,slate,0 AS calendar_slot,
+      NULL AS home_team_id,NULL AS away_team_id,phase FROM scheduled_games;
+    CREATE TABLE season_clubs(season_id TEXT,team_id TEXT);
     ${headlineSchema}
     ${announcementSchema}
     INSERT INTO leagues VALUES('l','Harbor League','ordinary'),('f','Farm','farm');

@@ -67,11 +67,105 @@ it('counts additional steals and separates pre-pitch incidents from pitches', ()
     stolenBases: 1,
     caughtStealing: 1,
     takenPitchStealOpportunities: 1,
+    stealThirdOpportunities: 1,
+    stealSecondAttempts: 1,
+    stealSecondFollowers: 1,
+    stealThirdAttempts: 1,
+    stealThirdSuccesses: 1,
     runnerOnBasePitches: 1,
     twoStrikePitches: 1,
     pickoffAttempts: 1,
     pickoffErrors: 1,
     pickoffOuts: 0,
+  });
+});
+
+it('counts charged loose pitches separately from strike-three opportunities', () => {
+  const offense = exhibitionFixture.away;
+  const before = {
+    ...openingPosition(exhibitionFixture, 9),
+    bases: [offense.lineup[0].id, null, null] as [string, null, null],
+  };
+  const event: GamePitchEvent = {
+    sequence: 1,
+    inning: 1,
+    batting: 'away',
+    batterId: offense.lineup[1].id,
+    pitch: {
+      kind: 'fastball',
+      velocity: 93,
+      x: 0,
+      y: 0,
+      outcome: 'swingingStrike',
+      countBefore: { balls: 0, strikes: 2 },
+    },
+    play: {
+      inning: 1,
+      batting: 'away',
+      batterId: offense.lineup[1].id,
+      outcome: 'strikeout',
+      outsRecorded: 0,
+      scoredPlayerIds: [],
+      pitches: [],
+      runners: [],
+      defense: [],
+      uncaughtThirdStrike: { batterReached: true, charge: 'passedBall' },
+    },
+    incident: {
+      kind: 'uncaughtThirdStrike',
+      inning: 1,
+      batting: 'away',
+      pitcherId: 'pitcher',
+      batterReached: true,
+      uncaughtThirdFailure: 'passedBall',
+      charge: 'passedBall',
+      actions: [],
+      defense: [],
+    },
+  };
+  const counts = calibrationEventCounts();
+  recordCalibrationEvent(counts, before, event, offense);
+  expect(counts).toMatchObject({
+    pitches: 1,
+    runnerOnBasePitches: 1,
+    runnerOnLoosePitches: 1,
+    strikeThreeOpportunities: 1,
+    uncaughtThirdStrikes: 1,
+    uncaughtThirdReaches: 1,
+    wildPitches: 0,
+    passedBalls: 1,
+    uncaughtThirdPassedFailures: 1,
+    runnerOnPassedBalls: 1,
+  });
+});
+
+it('includes intentional pitches in primary steal opportunities', () => {
+  const offense = exhibitionFixture.away;
+  const before = {
+    ...openingPosition(exhibitionFixture, 9),
+    bases: [offense.lineup[0].id, null, null] as [string, null, null],
+  };
+  const event: GamePitchEvent = {
+    sequence: 1,
+    inning: 1,
+    batting: 'away',
+    batterId: offense.lineup[1].id,
+    pitch: {
+      kind: 'fastball',
+      velocity: 93,
+      x: 0,
+      y: 0,
+      outcome: 'ball',
+      intentional: true,
+      countBefore: { balls: 0, strikes: 0 },
+    },
+  };
+  const counts = calibrationEventCounts();
+  recordCalibrationEvent(counts, before, event, offense);
+  expect(counts).toMatchObject({
+    takenPitchStealOpportunities: 1,
+    stealSecondOpportunities: 1,
+    stealThirdOpportunities: 0,
   });
 });
 

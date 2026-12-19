@@ -5,6 +5,7 @@ import { exhibitionFixture } from '#fixtures/exhibition';
 import { createScorecard } from '#simulation/scoring/score-game';
 import type { ExhibitionSnapshot } from '#models/exhibition';
 import { LiveGame } from './live-game.tsx';
+import { SessionProvider } from '#components/management/session';
 
 vi.mock('#components/portraits/appearance', async () => {
   const { createContext, createElement } = await import('react');
@@ -98,7 +99,9 @@ it('shows each team logo before its batter and pitcher name', () => {
     recentPlays: [],
     atBat: { batterId, pitches: [] },
   };
-  const markup = renderToStaticMarkup(createElement(LiveGame, { exhibition }));
+  const markup = renderToStaticMarkup(
+    createElement(SessionProvider, null, createElement(LiveGame, { exhibition })),
+  );
 
   expect(markup.indexOf('data-logo="away-logo"')).toBeLessThan(markup.indexOf('Eli Marín'));
   expect(markup.indexOf('data-logo="home-logo"')).toBeLessThan(markup.indexOf('Theo Reed'));

@@ -8,7 +8,6 @@ import { openingState } from '#simulation/rules/game-flow';
 import { pitchContext } from '#simulation/differentiation/pitch-context';
 import { resolveRangeFielding } from '#simulation/decisions/defense/range-fielding';
 import { resolveForceRace } from '#simulation/decisions/defense/force-race';
-import { simulateGame } from '#simulation/game';
 import {
   catcherPitchMix,
   catcherPitchTargets,
@@ -160,24 +159,4 @@ it('keeps force-race actual and clean reconstruction preparation consistent', ()
   expect(actual.fielding.reactionMs).toBe(80);
   expect(clean.fielding).toEqual(actual.fielding);
   expect(clean.secondMs).toBe(actual.secondMs);
-});
-
-it('replays a neutral-catcher game exactly as the omitted legacy guidance path', () => {
-  const fixture = {
-    ...exhibitionFixture,
-    rules: { ...exhibitionFixture.rules, regulationInnings: 1 },
-    away: {
-      ...exhibitionFixture.away,
-      lineup: exhibitionFixture.away.lineup.map((player) =>
-        player.position === 'C' ? { ...player, traits: { ...player.traits, reads: 0 } } : player,
-      ),
-    },
-    home: defense(0),
-  };
-  const pitchers = {
-    away: [{ kind: 'fastball' as const, velocity: 90 }],
-    home: [{ kind: 'fastball' as const, velocity: 90 }],
-  } as const;
-  const legacy = simulateGame(fixture, pitchers, standardV12, 9);
-  expect(simulateGame(fixture, pitchers, { ...standardV12, catcher: guidance }, 9)).toEqual(legacy);
 });

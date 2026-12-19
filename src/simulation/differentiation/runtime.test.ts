@@ -3,7 +3,7 @@ import { differentiationPolicy as policy } from '#data/differentiation/policy';
 import { leagueTuningProfiles } from '#data/simulation/league-tuning';
 import { standardV11 } from '#data/simulation/profiles/slice1/standard-v11';
 import { exhibitionFixture } from '#fixtures/exhibition';
-import { playerQuirkCatalog } from '#data/differentiation/quirks';
+import { playerQuirkCatalog } from '#models/player-quirks';
 import { openingState } from '#simulation/rules/game-flow';
 import { pitchContext } from './pitch-context.ts';
 import { generateQuirks, validQuirks } from './quirks.ts';

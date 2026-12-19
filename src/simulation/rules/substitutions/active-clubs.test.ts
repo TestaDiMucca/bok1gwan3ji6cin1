@@ -60,6 +60,40 @@ function continuousTeam(
   };
 }
 
+it('reduces voluntary pinch hits only in continuous orders', () => {
+  const away = exhibitionFixture.away;
+  const batter = reserve('weak-batter', away.lineup[0], -1, 0);
+  const hitter = reserve('strong-reserve', batter, 1, 0);
+  const team = {
+    ...away,
+    lineup: [batter, ...away.lineup.slice(1)],
+    available: { bench: [hitter], relief: [] },
+  };
+  const state = {
+    ...openingState,
+    inning: 9,
+    bases: [null, 'runner', null] as [null, string, null],
+  };
+  const attempt = (continuous: boolean, scale: number) => {
+    const fixture = {
+      ...exhibitionFixture,
+      rules: { ...exhibitionFixture.rules, continuousBattingOrder: continuous },
+      away: continuous ? { ...continuousTeam(team), available: team.available } : team,
+    };
+    const staff = {
+      ...standardV16.staff,
+      manager: { ...standardV16.staff.manager, pinchHitThreshold: 0 },
+      substitutions: { ...standardV16.staff.substitutions!, continuousPinchHitScale: scale },
+    };
+    return createActiveClubs(fixture, staff, createScorecard(fixture, 5))
+      .prepare(state, true)
+      .changes.some(({ incomingId, position }) => incomingId === hitter.id && position === 'PH');
+  };
+  expect(attempt(true, 0)).toBe(false);
+  expect(attempt(true, 1)).toBe(true);
+  expect(attempt(false, 0)).toBe(true);
+});
+
 it('preserves worthwhile pinch hits and adds only positive-matchup Tinker chances on the same seeds', () => {
   const { away } = exhibitionFixture;
   const state = {

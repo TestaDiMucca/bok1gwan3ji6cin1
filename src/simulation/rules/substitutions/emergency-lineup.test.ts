@@ -6,7 +6,6 @@ import {
   emergencyDefense,
   pitcherBattingProfile,
 } from '#simulation/decisions/managers/emergency-pitcher';
-import { playGame } from '#simulation/game';
 import { createScorecard } from '#simulation/scoring/score-game';
 import { fieldingLineup } from '#simulation/rules/assignments';
 import { activeFielders, createActiveClubs } from './active-clubs.ts';
@@ -116,37 +115,6 @@ describe('emergency pitchers and alignments', () => {
     expect(canUseEmergencyPitcher(5, 9, 4, false, 4)).toBe(true);
   });
 
-  it('atomically uses nine defenders and keeps the batting slots when an active fielder pitches', () => {
-    const tuning = {
-      ...standardV5,
-      staff: {
-        ...standardV5.staff,
-        manager: { ...standardV5.staff.manager, hookThreshold: 0, preservation: 0 },
-      },
-    };
-    const fixture = { ...thin, rules: { ...thin.rules, regulationInnings: 2 } };
-    const frames = [...playGame(fixture, exhibitionPitching, tuning, 7)];
-    const switched = frames.find(({ event }) =>
-      event.substitutions?.some(({ reason }) => reason === 'emergencyPitcher'),
-    );
-    expect(switched?.event.inning).toBeGreaterThan(2);
-    expect(switched?.event.substitutions).toMatchObject([
-      {
-        incomingId: thin.home.lineup[0].id,
-        outgoingId: thin.home.lineup[0].id,
-        slot: 0,
-        position: 'P',
-      },
-      {
-        incomingId: thin.home.startingPitcher.id,
-        outgoingId: thin.home.startingPitcher.id,
-        slot: 8,
-        position: '2B',
-      },
-    ]);
-    expect(new Set(Object.values(switched?.event.fielders ?? {})).size).toBe(9);
-  });
-
   it('uses the position-playing DH card legally and leaves the opponent’s DH intact after a pitcher injury', () => {
     const score = createScorecard(exhibitionFixture, 3);
     const club = createActiveClubs(exhibitionFixture, standardV5.staff, score, true);
@@ -192,39 +160,6 @@ describe('emergency pitchers and alignments', () => {
     expect(club.fixture().away.lineup[8]).toMatchObject({ id: reserve.id, position: 'P' });
     expect(club.fixture().away.startingPitcher.id).toBe(reserve.id);
   });
-
-  it('permits one club to decline the DH while the other continues using it', () => {
-    const mixed = { ...exhibitionFixture, home: thin.home };
-    const game = [...playGame(mixed, exhibitionPitching, standardV5, 7)];
-    const batting = game.flatMap(({ event }) => (event.play ? [event.play.batterId] : []));
-    expect(batting).toContain(mixed.home.startingPitcher.id);
-    expect(batting).not.toContain(mixed.away.startingPitcher.id);
-  });
-
-  it.each([
-    { inning: 2, countsStats: false },
-    { inning: 6, countsStats: true },
-  ])(
-    'returns a no-pitch forfeit in inning $inning when every defensive option is exhausted',
-    ({ inning, countsStats }) => {
-      const game = playGame(thin, exhibitionPitching, standardV5, 7, 3, {
-        injuredPitcher: (event) => event.side === 'home' && event.inning === inning,
-      });
-      let latestSequence = 0;
-      for (let next = game.next(); ; next = game.next()) {
-        if (next.done) {
-          expect(next.value).toMatchObject({
-            forfeit: { losingSide: 'home', inning, stage: 'inGame', countsStats },
-            result: { forfeit: { losingSide: 'home', countsStats } },
-          });
-          expect(latestSequence).toBeGreaterThan(0);
-          break;
-        }
-        expect(next.value.event.inning).toBeLessThan(inning);
-        latestSequence = next.value.event.sequence;
-      }
-    },
-  );
 
   it('applies MLB’s fifth-inning home exception only when a run actually ties the game or the home side leads', () => {
     const bottom = { ...openingState, inning: 5, batting: 'home' as const };

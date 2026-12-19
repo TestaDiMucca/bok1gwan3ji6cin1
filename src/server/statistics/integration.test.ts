@@ -44,7 +44,9 @@ it('commits summaries with accelerated finals, retains them through pruning, and
     const legacy = new Map(readPlayerStats(db, 'continental-1').map((entry) => [entry.id, entry]));
     for (const player of [...team.lineup, ...team.bench]) {
       if (!player.seasonStats) continue;
-      expect(player.seasonStats).toEqual(legacy.get(player.id)?.batting);
+      const { pinchHits, ...batting } = player.seasonStats;
+      expect(batting).toEqual(legacy.get(player.id)?.batting);
+      expect(pinchHits).toBeGreaterThanOrEqual(0);
     }
     for (const player of [...team.rotation, ...team.bullpen]) {
       if (!player.seasonStats) continue;
@@ -78,9 +80,14 @@ it('commits summaries with accelerated finals, retains them through pruning, and
       .prepare(
         'SELECT season_id,team_id,player_id,batting,pitching FROM stats_player_totals ORDER BY season_id,team_id,player_id',
       )
-      .all();
+      .all()
+      .map((row) => ({
+        ...row,
+        batting: JSON.parse(String(row.batting)),
+        pitching: JSON.parse(String(row.pitching)),
+      }));
     db.exec(
-      "DELETE FROM stats_situational_receipts; UPDATE stats_player_totals SET batting=json_remove(batting,'$.lob','$.rispHits','$.rispAb'),pitching=json_remove(pitching,'$.gf'); UPDATE stats_team_totals SET batting=json_remove(batting,'$.lob','$.rispHits','$.rispAb'),pitching=json_remove(pitching,'$.gf')",
+      "DELETE FROM stats_situational_receipts; UPDATE stats_player_totals SET batting=json_remove(batting,'$.lob','$.rispHits','$.rispAb','$.ph'),pitching=json_remove(pitching,'$.gf'); UPDATE stats_team_totals SET batting=json_remove(batting,'$.lob','$.rispHits','$.rispAb','$.ph'),pitching=json_remove(pitching,'$.gf')",
     );
     const signal = new AbortController().signal;
     while (await backfillSituational(db, undefined, signal)) {
@@ -91,7 +98,12 @@ it('commits summaries with accelerated finals, retains them through pruning, and
         .prepare(
           'SELECT season_id,team_id,player_id,batting,pitching FROM stats_player_totals ORDER BY season_id,team_id,player_id',
         )
-        .all(),
+        .all()
+        .map((row) => ({
+          ...row,
+          batting: JSON.parse(String(row.batting)),
+          pitching: JSON.parse(String(row.pitching)),
+        })),
     ).toEqual(beforeReplay);
     const read = createStatsReader(db);
     const before = read(parseStatsQuery({ view: 'teams' }));

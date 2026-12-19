@@ -2,6 +2,31 @@ import { expect, it } from 'vitest';
 import { playerSurname } from '#helpers/generation/names';
 import { generationLocales } from '#models/generation-locales';
 import { rosterPlayerName } from './localized-player-names.ts';
+import { romanizedNames } from '#data/generation/romanized-names';
+import { specializedNames } from '#data/generation/specialized-names';
+
+it('combines American given names with surnames from romanized pools', () => {
+  const surnames = new Set(
+    [...Object.values(romanizedNames), ...Object.values(specializedNames)].flatMap(
+      (pool) => pool.lastNames,
+    ),
+  );
+  for (const sex of ['male', 'female'] as const) {
+    const names = Array.from({ length: 40 }, (_, index) => {
+      const draws = [0.2, (index + 0.5) / 40];
+      return rosterPlayerName(() => draws.shift()!, undefined, 'en-US-intl', true, sex);
+    });
+    expect(names.every((name) => 'locale' in name && name.locale === 'en-US-intl')).toBe(true);
+    expect(names.every((name) => /^[\p{Script=Latin}\p{Mark} .’'-]+$/u.test(name.lastName))).toBe(
+      true,
+    );
+    expect(names.some((name) => surnames.has(name.lastName))).toBe(true);
+    expect(new Set(names.map((name) => name.lastName)).size).toBeGreaterThan(5);
+    const usDraws = [0.2, 19.5 / 40];
+    const us = rosterPlayerName(() => usDraws.shift()!, undefined, 'en-US', true, sex);
+    expect(names[19].firstName).toBe(us.firstName);
+  }
+});
 
 it('generates repeatable name parts in every configured locale', () => {
   for (const [index, locale] of generationLocales.entries()) {

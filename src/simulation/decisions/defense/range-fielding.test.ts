@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { standardRangeFielding } from '#data/simulation/range-fielding';
 import { standardV2 } from '#data/simulation/profiles/standard-v2';
 import { standardV16 } from '#data/simulation/profiles/slice1/standard-v16';
+import { testParkFielding } from './park-fielding.fixture.ts';
 import { modifierContact } from '#simulation/differentiation/game-modifiers';
-import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
-import { playGame } from '#simulation/game';
+import { exhibitionFixture } from '#fixtures/exhibition';
 import { parkEffectPolicy } from '#data/simulation/park-effects';
 import { contactPhysics } from '#data/simulation/profiles/slice1/matchup-tuning';
 import { forceRace } from '#data/simulation/profiles/slice1/matchup-tuning';
@@ -398,15 +398,7 @@ it('does not charge a throwing error when the first baseman carries the ball', a
 });
 
 describe('optional park fielding effects', () => {
-  const parkFielding = {
-    lumpyGrassMisplayScale: 1.15,
-    triplesAlley: {
-      minimumDistance: 0.8,
-      maximumDirection: 0.35,
-      addedTravelMs: 400,
-      tripleChance: 0.2,
-    },
-  };
+  const parkFielding = testParkFielding;
   const tuning = { ...standardRangeFielding, parkFielding };
   const quirkPark = (key: string, strength = 1): FrozenParkContext => ({
     ...deepPark,
@@ -738,65 +730,6 @@ describe('optional park fielding effects', () => {
       expect(hit?.contact.fielding?.ordinaryOut).toBeUndefined();
     },
   );
-
-  it('records an occupied-first muff through the game and scorecard', () => {
-    const profile = {
-      ...standardV16,
-      advanced: { ...standardV16.advanced, doublePlay: 1 },
-      v3: {
-        ...standardV16.v3,
-        range: {
-          ...standardV16.v3.range,
-          parkFielding,
-          recoveryMs: 3000,
-          ground: { ...standardV16.v3.range.ground, misplay: 0.5 },
-        },
-      },
-    };
-    const fixture = { ...exhibitionFixture, parkContext: quirkPark('lumpyGrass') };
-    const frames = [...playGame({ ...fixture, seed: 1 }, exhibitionPitching, profile, 3)];
-    const error = frames.find(
-      ({ event }, index) =>
-        index > 0 &&
-        frames[index - 1].position.bases[0] &&
-        event.play?.outcome === 'reachedOnError' &&
-        event.play.contact?.fielding?.misplay === 'muff',
-    );
-    expect(error?.event.play).toMatchObject({
-      outcome: 'reachedOnError',
-      outsRecorded: 0,
-      contact: { fielding: { ordinaryOut: 'groundout' } },
-    });
-    const defense = error?.event.batting === 'away' ? 'home' : 'away';
-    expect(error?.boxScore[defense].errors).toBeGreaterThan(0);
-  });
-
-  it('records a muff on an already-safe force without charging an error', () => {
-    const profile = {
-      ...standardV16,
-      advanced: { ...standardV16.advanced, doublePlay: 1 },
-      v3: {
-        ...standardV16.v3,
-        forceRace: { ...forceRace, reactionMs: 20000 },
-        range: {
-          ...standardV16.v3.range,
-          parkFielding,
-          recoveryMs: 3000,
-          ground: { ...standardV16.v3.range.ground, misplay: 0.5 },
-        },
-      },
-    };
-    const fixture = { ...exhibitionFixture, parkContext: quirkPark('lumpyGrass') };
-    const frames = [...playGame({ ...fixture, seed: 1 }, exhibitionPitching, profile, 3)];
-    const safe = frames.find(
-      ({ event }) =>
-        event.play?.outcome === 'fieldersChoice' &&
-        event.play.outsRecorded === 0 &&
-        event.play.contact?.fielding?.misplay === 'muff',
-    );
-    expect(safe?.event.play?.contact?.forceRace).toBeDefined();
-    expect(safe?.event.play?.contact?.fielding?.ordinaryOut).toBeUndefined();
-  });
 
   it('does not alter air-ball muffs or ground-ball throwing errors', () => {
     const run = (quality: 'single' | 'groundout', parkContext: FrozenParkContext) =>

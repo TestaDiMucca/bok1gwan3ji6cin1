@@ -125,7 +125,7 @@ it('shows per-game hitting with the season-to-date average and disables empty di
   expect(outerHeadingControls).toBeLessThan(careerPanelStart);
   expect(careerPanel).not.toContain('player-career-controls');
   expect(careerPanel).toContain('player-career-panel-controls');
-  expect(careerPanel).toContain('role="tablist" aria-label="Career statistics"');
+  expect(careerPanel).toContain('role="radiogroup" aria-label="Career statistics"');
   expect(careerPanel).toContain('<table class="season-stats"');
   expect(careerPanel.match(/class="league-panel(?:\s|")/g)).toHaveLength(1);
   const gameLogOptions = markup.match(

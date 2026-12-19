@@ -263,6 +263,36 @@ function offer(id: string, overrides: Partial<PlayerOffer> = {}): PlayerOffer {
   };
 }
 
+it('lets loyalty favor a lower incumbent offer without overriding eligibility or a much better offer', () => {
+  const preferences = {
+    ...createPreferences('loyal', 0),
+    salary: 1,
+    term: 0,
+    opportunity: 0,
+    prestige: 0,
+    hometown: 0,
+    scene: 0,
+    continuity: 0,
+    minimumSalaryFactor: 0,
+  };
+  const incumbent = offer('incumbent', { salary: 100, reservationSalary: 100, continuity: true });
+  const close = offer('other', { salary: 105, reservationSalary: 100 });
+  const rich = offer('rich', { salary: 200, reservationSalary: 100 });
+  expect(choosePlayerOffer([incumbent, close], preferences, 0)).toBe(close);
+  expect(choosePlayerOffer([incumbent, close], { ...preferences, loyalty: 1 }, 0)).toBe(incumbent);
+  expect(choosePlayerOffer([incumbent, rich], { ...preferences, loyalty: 1 }, 0)).toBe(rich);
+  expect(choosePlayerOffer([incumbent, close], { ...preferences, loyalty: 0 }, 0)).toBe(close);
+  expect(offerUtility(incumbent, { ...preferences, loyalty: 0.5 })).toBeCloseTo(
+    offerUtility(incumbent, preferences)! + marketPolicy.loyaltyContinuityBonus / 2,
+  );
+  expect(
+    offerUtility(
+      { ...incumbent, salary: 1 },
+      { ...preferences, loyalty: 1, minimumSalaryFactor: 1 },
+    ),
+  ).toBeNull();
+});
+
 it('creates stable versioned preferences and lets role, hometown or money beat prestige', () => {
   const preferences = createPreferences('p', 0);
   expect(createPreferences('p', 0)).toEqual(preferences);

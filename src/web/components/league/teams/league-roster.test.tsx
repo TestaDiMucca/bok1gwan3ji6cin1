@@ -44,6 +44,28 @@ it('links the primary lineup and rotation to team-filtered hitting and pitching 
     'href="/stats?league=coastal&amp;timeframe=season&amp;discipline=pitching&amp;season=4&amp;team=north-1"',
   );
   expect(markup.match(/>Full stats<\/a>/g)).toHaveLength(2);
+  const farmPlayer = {
+    id: 'farm-player',
+    name: 'Farm Player',
+    firstName: 'Farm',
+    lastName: 'Player',
+    position: 'SS' as const,
+    bats: 'right' as const,
+    throws: 'right' as const,
+    battingProfile: { contact: 0, power: 0 },
+  };
+  const farm = renderToStaticMarkup(
+    <MemoryRouter>
+      <LeagueScope.Provider value="coastal">
+        <LeagueRoster
+          detail={{ ...detail, farmAssignments: [{ role: 'batter', player: farmPlayer }] }}
+        />
+      </LeagueScope.Provider>
+    </MemoryRouter>,
+  );
+  expect(farm).toContain('Farm assignments');
+  expect(farm).toContain('/player/farm-player');
+  expect(markup).not.toContain('Farm assignments');
   const continuous = renderToStaticMarkup(
     <MemoryRouter>
       <LeagueScope.Provider value="coastal">

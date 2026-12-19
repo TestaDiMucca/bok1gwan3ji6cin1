@@ -2,6 +2,14 @@ import { expect, it } from 'vitest';
 import { defaultLeagueRules } from '#data/generation/league-defaults';
 import { parseLeagueRules } from './rules.ts';
 
+it('defaults the All-Star game off and validates the opt-in', () => {
+  expect(parseLeagueRules(defaultLeagueRules, 'sun').allStarGame).toBeUndefined();
+  expect(parseLeagueRules({ ...defaultLeagueRules, allStarGame: true }, 'sun').allStarGame).toBe(
+    true,
+  );
+  expect(() => parseLeagueRules({ ...defaultLeagueRules, allStarGame: 'true' }, 'sun')).toThrow();
+});
+
 it('keeps missing Moon settings at nine innings with mercy disabled', () => {
   const rules = parseLeagueRules(defaultLeagueRules, 'moon');
   expect(rules.regulationInnings).toBe(9);

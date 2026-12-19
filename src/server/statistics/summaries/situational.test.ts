@@ -55,6 +55,20 @@ function result(): GameResult {
   return { ...createScorecard(exhibitionFixture, 3).boxScore(), plays: [] };
 }
 
+it('credits only the first completed appearance after entering as a pinch hitter', () => {
+  const tracker = createSituationalTracker();
+  const substitution = {
+    team: 'away',
+    outgoingId: 'starter',
+    incomingId: batter,
+    position: 'PH',
+    reason: 'pinchHit',
+  } as const;
+  tracker.record({ ...event('single'), substitutions: [substitution] }, position, position);
+  tracker.record(event('walk'), position, position);
+  expect(tracker.finish(result()).away.batting[batter]?.ph).toBe(1);
+});
+
 it('tracks RISP hits and at-bats and charges stranded runners only on batter outs', () => {
   const tracker = createSituationalTracker();
   tracker.record(event('single'), position, position);
@@ -77,7 +91,12 @@ it('tracks RISP hits and at-bats and charges stranded runners only on batter out
     position,
     position,
   );
-  expect(tracker.finish(result()).away.batting[batter]).toEqual({ lob: 4, rispHits: 1, rispAb: 3 });
+  expect(tracker.finish(result()).away.batting[batter]).toEqual({
+    lob: 4,
+    rispHits: 1,
+    rispAb: 3,
+    ph: 0,
+  });
 });
 
 it('uses the final-pitch bases and excludes an unfinished plate appearance', () => {
@@ -86,7 +105,12 @@ it('uses the final-pitch bases and excludes an unfinished plate appearance', () 
   tracker.record(event('strikeout'), empty, empty);
   const incomplete = { ...event('strikeout'), play: undefined } as GameEvent;
   tracker.record(incomplete, position, position);
-  expect(tracker.finish(result()).away.batting[batter]).toEqual({ lob: 0, rispHits: 0, rispAb: 0 });
+  expect(tracker.finish(result()).away.batting[batter]).toEqual({
+    lob: 0,
+    rispHits: 0,
+    rispAb: 0,
+    ph: 0,
+  });
 });
 
 it('credits the last actual reliever and not a complete-game starter or an unused reliever', () => {
@@ -126,5 +150,10 @@ it('counts the runners left after a third-out force and excludes a runner-only t
     { ...position, batting: 'home', bases: [null, null, null] },
   );
   tracker.record({ ...event('strikeout'), play: undefined } as GameEvent, position, position);
-  expect(tracker.finish(result()).away.batting[batter]).toEqual({ lob: 3, rispHits: 0, rispAb: 1 });
+  expect(tracker.finish(result()).away.batting[batter]).toEqual({
+    lob: 3,
+    rispHits: 0,
+    rispAb: 1,
+    ph: 0,
+  });
 });

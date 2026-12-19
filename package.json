@@ -53,6 +53,7 @@
     "dev:simulate": "node --conditions=source src/server/league/commands/simulate-season.ts",
     "dev:calibrate": "node --conditions=source src/server/league/calibration/tool/cli.ts",
     "calibrate": "node --conditions=source src/server/league/calibration/tool/cli.ts",
+    "cohesion:balance": "node --conditions=source src/server/cohesion/balance-cli.ts",
     "dev:injury": "node --conditions=source src/server/league/commands/dev-injury.ts",
     "portrait:piece": "node scripts/new-portrait-piece.mjs",
     "build": "tsc -p tsconfig.server.json && vite build",
@@ -62,9 +63,11 @@
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "vitest run",
+    "test": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "test:all": "vitest run",
     "test:e2e": "npm run build && playwright test",
-    "check": "npm run format:check && npm run typecheck && npm run lint && npm test && npm run build"
+    "check": "npm run format:check && npm run typecheck && npm run lint && npm run test:all && npm run build"
   },
   "dependencies": {
     "@faker-js/faker": "10.6.0",

@@ -2,13 +2,14 @@ import { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
 import { applyMigrations } from '#server/storage/database';
 import { migrations } from '#server/storage/migrations';
+import { upgradeAwardSchema } from '#server/storage/schema/award-schema';
 import { initializeLeague } from '#server/league/repository';
 import { seedCompletedMarketSeason } from '#server/offseason/fixtures/market';
 import { closeAwardRosterBoundary } from './boundary.ts';
 
 it('upgrades worlds with the earlier award schema and resumes roster tracking', () => {
   using db = new DatabaseSync(':memory:');
-  applyMigrations(db, migrations.slice(0, -1));
+  applyMigrations(db, migrations.slice(0, migrations.indexOf(upgradeAwardSchema)));
   initializeLeague(db, { seed: 75, preset: 'short' });
   const season = seedCompletedMarketSeason(db);
   db.exec(`

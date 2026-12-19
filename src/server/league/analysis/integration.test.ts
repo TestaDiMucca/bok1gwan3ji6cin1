@@ -46,7 +46,7 @@ it('freezes v17 pitch selection for new games and preserves explicit v16 inputs'
   const current = freezeGame(db, seasons, fixture, Number(game.slate));
   expect(current.trackGrandSlams).toBe(true);
   const previous = freezeGame(db, seasons, fixture, Number(game.slate), 'standard-v16');
-  expect(current.tuningProfile).toBe('standard-v18');
+  expect(current.tuningProfile).toBe('standard-v20');
   expect(current.tuning.v3?.pitchSelection?.version).toBe(1);
   expect(previous.tuningProfile).toBe('standard-v16');
   expect(previous.tuning.v3?.pitchSelection).toBeUndefined();

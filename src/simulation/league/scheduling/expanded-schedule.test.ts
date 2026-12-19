@@ -43,10 +43,9 @@ it.each([[4], [1, 1, 1, 1], [1, 2, 3], [4, 3, 3], [7, 5, 6, 6]])(
   },
 );
 
-it('rejects empty, odd, and oversized leagues', () => {
+it('rejects empty, oversized, and excessive divisions', () => {
   for (const sizes of [
     [0, 4],
-    [2, 3],
     [12, 14],
     [1, 1, 1, 1, 2],
   ])

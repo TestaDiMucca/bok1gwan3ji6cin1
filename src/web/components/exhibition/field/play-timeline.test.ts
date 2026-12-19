@@ -10,6 +10,8 @@ import type {
 import { motionGeometry } from './field-motion.ts';
 import { fieldBases, fielders, homePlate, projectField } from './field-projection.ts';
 import { playTimeline } from './play-timeline.ts';
+import { supportingMotion } from './supporting-motion.ts';
+import { battingHand } from '#helpers/batting-hand';
 
 const pitch = {
   kind: 'fastball',
@@ -54,6 +56,117 @@ function fieldedPlay(
 }
 
 describe('field timelines', () => {
+  it.each(['ball', 'calledStrike', 'swingingStrike', 'foul', 'hitByPitch'] as const)(
+    'leaves supporting fielders stationary on a %s without contact',
+    (outcome) => {
+      const timeline = playTimeline(eventWithPitch(outcome));
+      expect(timeline.supporting.size).toBe(0);
+      expect(timeline.fielders.size).toBe(0);
+    },
+  );
+
+  it('uses recorded recovery and throw times for an uncaught third strike', () => {
+    const event = eventWithPitch('swingingStrike');
+    const incident = {
+      kind: 'uncaughtThirdStrike' as const,
+      inning: 1,
+      batting: 'away' as const,
+      pitcherId: 'pitcher',
+      uncaughtThirdFailure: 'wildPitch' as const,
+      uncaughtThirdTiming: {
+        recoveryMs: 2000,
+        race: { exchangeMs: 700, flightMs: 850, tagMs: 80, runnerArrivalMs: 4200 },
+      },
+      actions: [],
+      defense: [
+        { fielder: 'C' as const, at: { kind: 'position' as const } },
+        {
+          fielder: '1B' as const,
+          at: { kind: 'base' as const, base: 1 as const },
+          retires: 'batter',
+        },
+      ],
+    };
+    const timeline = playTimeline({ ...event, incident });
+    expect(timeline.fielders.get('C')).toBeDefined();
+    expect(timeline.fielders.get('1B')).toBeDefined();
+    expect(timeline.ball.steps.at(-1)!.at).toBeCloseTo(560 + (2000 + 700 + 850 + 80) * 0.28);
+    const automatic = playTimeline({
+      ...event,
+      incident: {
+        ...incident,
+        defense: incident.defense.slice(0, 1),
+        uncaughtThirdTiming: { recoveryMs: 2000 },
+      },
+    });
+    expect(automatic.fielders.get('1B')).toBeUndefined();
+    expect(automatic.ball.steps.at(-1)!.at).toBeCloseTo(560 + 2000 * 0.28);
+  });
+
+  it('returns supporting fielders to their positions without replacing recorded touches', () => {
+    const event = fieldedPlay(
+      'groundout',
+      [{ fielder: 'SS', at: { kind: 'position' }, retires: 'batter' }],
+      [],
+    );
+    const original = structuredClone(event);
+    const start = fielders.LF;
+    const motion = supportingMotion(event, 'LF', start, 300, 1000);
+    expect(motion.length).toBeGreaterThan(1);
+    expect(motion.at(-1)?.point).toEqual(start);
+    expect(
+      Math.hypot(motion[0].point.x - start.x, motion[0].point.y - start.y),
+    ).toBeLessThanOrEqual(7.001);
+    expect(supportingMotion(event, 'C', start, 300, 1000)).toEqual([]);
+    expect(playTimeline(event).fielders.get('SS')).toBeDefined();
+    expect(event).toEqual(original);
+  });
+
+  it('uses recorded catcher timing for a steal and leaves held throws at the catcher', () => {
+    const event = eventWithPitch('ball');
+    const runnerPlay = {
+      inning: 1,
+      batting: 'away' as const,
+      runnerId: 'runner',
+      from: 1 as const,
+      to: 2 as const,
+      outcome: 'stolenBase' as const,
+      thrown: true,
+      afterPlateAppearances: 0,
+      timing: { runnerArrivalMs: 1900, exchangeMs: 700, flightMs: 1100, tagMs: 170 },
+      defense: [
+        { fielder: 'C' as const, at: { kind: 'position' as const } },
+        { fielder: '2B' as const, at: { kind: 'base' as const, base: 2 as const } },
+      ],
+    };
+    const thrown = playTimeline({ ...event, runnerPlay });
+    expect(thrown.ball.steps.length).toBeGreaterThan(
+      playTimeline({
+        ...event,
+        runnerPlay: { ...runnerPlay, thrown: false, defense: runnerPlay.defense.slice(0, 1) },
+      }).ball.steps.length,
+    );
+    expect(thrown.runners[0].track.steps.at(-1)?.at).toBeGreaterThan(0);
+    const caught = playTimeline({
+      ...event,
+      runnerPlay: {
+        ...runnerPlay,
+        outcome: 'caughtStealing',
+        defense: [runnerPlay.defense[0], { ...runnerPlay.defense[1], retires: 'runner' }],
+        timing: { ...runnerPlay.timing, runnerArrivalMs: 6000 },
+      },
+    });
+    expect(caught.runners[0].track.steps.at(-1)?.at).toBeCloseTo(560 + (700 + 1100 + 170) * 0.28);
+    expect(caught.fielders.get('2B')?.steps.at(-1)?.at).toBeCloseTo(560 + (700 + 1100) * 0.28);
+    expect(caught.ball.steps.at(-2)?.at).toBeCloseTo(caught.fielders.get('2B')!.steps.at(-1)!.at);
+  });
+
+  it('places switch hitters opposite the active pitcher and defaults to the right side', () => {
+    expect(battingHand({ bats: 'switch' }, 'right')).toBe('left');
+    expect(battingHand({ bats: 'switch' }, 'left')).toBe('right');
+    expect(battingHand({ bats: 'switch' })).toBe('right');
+    expect(battingHand({ bats: 'left' }, 'left')).toBe('left');
+  });
   it('shows both runners on an ordinary double steal', () => {
     const common = {
       inning: 1,
@@ -181,11 +294,29 @@ describe('field timelines', () => {
     });
     const [, landing] = ground.ball.steps;
     expect(ground.contactTrail?.bounce).toEqual({ point: landing.point, at: landing.at });
+    expect(ground.contactTrail?.afterContact).toBeUndefined();
     const fly = playTimeline({
       ...eventWithPitch('inPlay'),
       contact: { ...contact, kind: 'flyBall', launchAngle: 30 },
     });
     expect(fly.contactTrail?.bounce).toBeUndefined();
+  });
+
+  it('separates the flight from the path after a defensive touch', () => {
+    const timeline = playTimeline(
+      fieldedPlay(
+        'groundout',
+        [
+          { fielder: 'SS', at: { kind: 'contact' } },
+          { fielder: '1B', at: { kind: 'base', base: 1 }, retires: 'batter' },
+        ],
+        [{ playerId: 'batter', from: 0, to: 1, result: 'out' }],
+      ),
+    );
+    const landing = timeline.ball.steps[1];
+    expect(timeline.contactTrail?.duration).toBe(landing.at - timeline.ball.steps[0].at);
+    expect(timeline.contactTrail?.afterContact?.path).toMatch(/^M.* Q/);
+    expect(timeline.contactTrail?.afterContact?.start).toBe(landing.at);
   });
 
   it('uses ordered throws for a two-out play and retires each runner short of the receiving base', () => {
