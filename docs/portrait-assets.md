@@ -85,4 +85,4 @@ The exhibition sliders are for art review. Layered player portraits use the same
 
 League and club logo assignments, the league accent, and club colors and uniform styles are captured when a season is published. Edit and preview a club's cap and jersey styles under **Club identity**. Playoff games use that season's artwork. Interleague games use the owning season for each club. An in-place reset keeps those snapshots, and upload cleanup keeps logos referenced by any published season.
 
-Existing seasons from before branding snapshots use neutral logos and colors. Earlier seasons keep each player's jersey selection until a new season publishes a club style. Player portrait selections and the league cap setting stay current across season views.
+Seasons without branding snapshots use neutral logos and colors. A season without a published club style uses each player's saved jersey selection. Player portrait selections and the league cap setting stay current across season views.

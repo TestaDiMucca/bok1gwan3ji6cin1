@@ -69,7 +69,7 @@ Default-world legacy routes are aliases of the same handlers. They do not create
 
 ## Interests and city scenes
 
-Player editors offer up to three **Interests** from the shared weighted catalog in `src/data/generation/interests.ts`. New players and deterministic backfill use this pool. The catalog contains very common, common, and rare choices. Saved legacy hobbies become interests; unmatched text remains an imported entry with zero generation weight and migration provenance. Explicit empty selections and frozen game inputs are preserved.
+Player editors offer up to three **Interests** from the shared weighted catalog in `src/data/generation/interests.ts`. Player generation and missing-field backfill use this pool. The catalog contains very common, common, and rare choices. Imported interests can retain unmatched text with zero generation weight. Explicit empty selections and frozen game inputs are preserved.
 
 City scenes select one to three interests with relative weights. City pages show scene affinity for hometown players as matching scene weight divided by total scene weight. Hometown identity is a separate affinity component. These values do not change player ratings or game performance.
 

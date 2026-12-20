@@ -20,7 +20,7 @@ Inkscape can add editor metadata and extra style properties. The importer discar
 
 ## Cities and regions
 
-The public map opens city pages with a generated skyline, population, hosting eligibility, scene, demographics, teams, and hometown player cards. The list below the map uses compact rows. Hamlets use smaller markers and reveal their names on hover or keyboard focus.
+The public World page has Map, Cities, and Civic figures tabs. The map opens city pages with a generated skyline, population, hosting eligibility, scene, demographics, teams, and hometown player cards. The Cities tab provides a searchable list. Civic figures link to their current city's visiting figures section. Hamlets use smaller markers and reveal their names on hover or keyboard focus.
 
 New empty worlds generate 15–20 Sun-tier cities and 30 smaller settlements once. Existing worlds keep their city IDs and team assignments. The five authored regions and population thresholds live in `src/data/generation/city-regions.ts`. The four classifications are Hamlet (under 10,000; hosting None), Town (10,000+; Moon-tier ready), City (80,000+; Earth-tier ready), and Metropolis (250,000+; Sun-tier ready). Hosting can be overridden without changing population or classification. Set league classifications in league management. The largest 5% of all settlements inherit a broadly mixed locale distribution.
 
@@ -28,7 +28,7 @@ Open **Manage → World** to edit world settings or select a city from the map o
 
 City banners compose three deterministic SVG slots: back, mid, and front. Metropolises use buildings in all slots; cities combine mid-height buildings with mountains or plains; towns and hamlets mix village/cottage clusters with forests, fields, shoreline, and mountains. Extend `src/data/generation/city-landscapes.ts` to add combinations. Metropolises with all supported demographics and no group above 25% show “100% People from all over” publicly, while the editor retains the full demographics weights.
 
-Cities have no timezones. New calendars snapshot the host timezone; existing published schedules retain their saved values. The old untouched default world name becomes **First World**; custom world names are preserved. Public map breadcrumbs use **World map**.
+Cities have no timezones. Calendars snapshot the host timezone when published. Public map breadcrumbs use **World map**.
 
 The city skyline editor previews the banner live and lets you choose Back, Mid, and Front layers independently. Disable **Use automatic skyline** to save a custom combination; enable it to restore the population-based design. Saved choices appear on public city pages and survive reloads. Demographics and scene inputs display at most four decimal places.
 

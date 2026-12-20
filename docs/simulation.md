@@ -6,21 +6,23 @@ The engine simulates baseball games pitch by pitch. It uses player ratings, team
 
 The game tracks the inning, count, outs, runners, score, and active players. For each pitch, the pitcher selects and executes a pitch. The batter responds, and the engine resolves any contact, fielding, and runner movement. Events update the game state and the scorecard.
 
-The pitch selection policy in standard-v17 uses the saved repertoire, count, batter tendencies and handedness to choose a target. Command and fatigue affect the executed location. The batter response uses that location and the previous pitch in the same plate appearance. The spectator zone illustrates movement by pitch type and speed and ends each path at the recorded location. Pitch shapes and target preferences are in the [pitch catalog](../src/shared/models/pitch-types.ts). Add a catalog entry and the matching display labels when introducing a pitch type.
+Pitch selection uses the saved repertoire, count, batter tendencies and handedness to choose a target. Command and fatigue affect the executed location. The batter response uses that location and the previous pitch in the same plate appearance. The spectator zone illustrates movement by pitch type and speed and ends each path at the recorded location. Pitch shapes and target preferences are in the [pitch catalog](../src/shared/models/pitch-types.ts). Add a catalog entry and the matching display labels when introducing a pitch type.
 
 Started games retain their frozen tuning. Older profiles without a pitch selection policy keep their original behavior. The [calibration command](calibration-tool.md) reports pitch counts and outcomes by count, target, location, type, batter traits and sequence.
 
 Managers prepare lineups and rotations and make legal in-game decisions. These can include steals, bunts, pitching changes, pinch hitters, and defensive substitutions. Injuries and ejections can require a replacement. In non-DH games, higher adaptability increases the chance that a manager will pinch hit for a relief pitcher in a close game. A pitcher change can use a double switch when the score difference is below the game's blowout margin and a suitable bench fielder is available. This changes the batting order and fielding assignments together.
 
-Standard-v22 compares runner arrival with catcher exchange, throw flight and tag time, measured from pitch reception. A tie is safe. A catcher can hold the throw when the runner has a lead. The batter's side determines the receiving middle infielder. Loose pitches retain priority. On a double steal, the trailing runner advances without a second throw only after the lead runner is safe. Older profiles retain their original steal resolution.
+Steal resolution compares runner arrival with catcher exchange, throw flight and tag time, measured from pitch reception. A tie is safe. A catcher can hold the throw when the runner has a lead. The batter's side determines the receiving middle infielder. Loose pitches retain priority. On a double steal, the trailing runner advances without a second throw only after the lead runner is safe. Profiles without timed resolution retain their saved steal rules.
 
-On an uncaught third strike, standard-v22 compares catcher recovery and the throw to first with the batter's arrival. The batter can attempt first when it is empty or there are two outs. A tie is safe. The scorecard records the strikeout even when the batter reaches. The game records the physical failure separately from any wild-pitch or passed-ball charge.
+On an uncaught third strike, the engine can compare catcher recovery and the throw to first with the batter's arrival. The batter can attempt first when it is empty or there are two outs. A tie is safe. The scorecard records the strikeout even when the batter reaches. The game records the physical failure separately from any wild-pitch or passed-ball charge.
 
 League rules control options such as the designated hitter and automatic runners. The default rules use nine innings, a DH, and a regular-season automatic runner. The default postseason does not use an automatic runner. Generated rosters can have no dedicated DH; the starting card still covers all fielding positions.
 
 ## Scoring and statistics
 
 The scorecard derives runs, batting, pitching, and fielding statistics from recorded events. Final games can also record notable plays and performances, including cycles, shutouts, no-hitters, and perfect games.
+
+Manager records count discretionary in-game substitutions as tactical moves. A double switch counts once. Injury, ejection and emergency replacements count as mandatory changes. Position reassignments and DH loss receive no tactical credit.
 
 An individual pitching milestone requires one starter to pitch the complete game. A combined shutout or no-hitter is a team achievement, not an individual one. No-hitters and perfect games require at least 27 defensive outs. A perfect game also requires a win and no opposing batter or runner to reach base. Forfeits do not receive achievements. Older games can have unknown values when their saved data is incomplete.
 
@@ -53,8 +55,6 @@ Modifiers and quirks add variation to games without changing the underlying rule
 ### Game modifiers
 
 A game can select at most one modifier before play starts. The standard policy has a 10% base selection chance. Wildcard can increase that chance. The selected modifier, its effects, and any target are saved with the game.
-
-These are designed to mimic "baseball magic" where sometimes game is just something else.
 
 | Modifier        | Effect                                                                |
 | --------------- | --------------------------------------------------------------------- |
@@ -102,8 +102,6 @@ See [club analysis](../src/server/league/analysis/pregame.ts), [form review](../
 Player quirks can affect generated ratings, game decisions, or postgame outcomes. Hot starter and Late starter are mutually exclusive, as are Clutch and Choker and Born natural and Journeyman.
 
 Player and manager generation choose zero to four quirks. The chances for each count are 9.35%, 32.71%, 32.71%, 18.69%, and 6.54%. The generator selects eligible quirks by weight without replacement and skips conflicts. Super Utility counts toward the total; the bench multiplier increases its selection weight.
-
-These are designed to give players differentiation on top of their position, inherent traits, and baseline stats.
 
 | Quirk                | Effect                                                                                                                                                                                                                               |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -168,8 +166,6 @@ Situational effects use the city and prior scouting evidence recorded when the g
 
 Manager quirks affect decisions such as steals, pitcher hooks, substitutions, and preparation.
 
-These are designed to influence different strategies as with different managers would.
-
 | Quirk           | Effect                                                                                            |
 | --------------- | ------------------------------------------------------------------------------------------------- |
 | Careful         | Conserves the bench, reduces steal attempts, and favors intentional walks.                        |
@@ -211,7 +207,11 @@ Each league game stores its fixture, seed, rules, engine, scorer, and tuning. It
 
 Single exhibitions use two available world teams and freeze their current rosters and managers. The setup selects two teams at random and lets a viewer change the teams, regulation innings, designated hitter, and game modifier. A selected weather modifier also applies at a domed park. Exhibitions use standard extra innings and keep all results and effects in memory. If fewer than two teams can play under the same rules, the exhibition uses the demo fixture.
 
+The lineup preview and start use the same matchup-based lineup decisions. Each game receives a new simulation seed.
+
 A season records its baseline profile. Compatible tuning updates can apply when a new game freezes; they do not change a game already in progress. Older frozen games retain their saved behavior.
+
+The current profile records modeled ball motion and enables coordinated catch, retouch, appeal, and selected interference rulings. Games frozen with older profiles retain their original resolution and playback paths.
 
 For changes to the engine:
 

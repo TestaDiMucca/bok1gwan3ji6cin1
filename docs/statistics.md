@@ -16,7 +16,7 @@ The Stats career view uses indexed season summaries and a bounded response cache
 
 `GET /api/stats` and `/api/worlds/<id>/stats` accept view, discipline, timeframe, season, phase, league, team, positions, pool, sort, direction, page, and limit. Positions use comma-separated codes. Limits are 25, 50, or 100. Responses include filter metadata, resolved seasons, a revision, a total row count, and one page of rows. A preparing response has no rows until backfill is complete.
 
-One migration creates player and team season summaries, position evidence, result receipts, and backfill progress. The writer updates a final result and its summaries in the same transaction. Receipts make retries safe. Existing results backfill in batches of at most 50. Pauses do not prevent statistical backfill. Maintenance drains backfill before it changes saved results.
+Player and team season summaries, position evidence, result receipts, and backfill progress support indexed reads. The writer updates a final result and its summaries in the same transaction. Receipts make retries safe. Existing results backfill in batches of at most 50. Pauses do not prevent statistical backfill. Maintenance drains backfill before it changes saved results.
 
 Summary counts retain both known sums and missing observations. A missing old statistic displays as unavailable, not zero. Rates use unrounded counts and innings use recorded outs. Team games and earned runs come from the team box. Interleague sides belong to their own seasons.
 
@@ -24,6 +24,6 @@ Normal page requests filter, group, rank, and paginate indexed summaries. They d
 
 Team rosters read player season summaries. Manager pages read manager season summaries. The writer updates these summaries when a game is final. Each completed game has a receipt. The receipt prevents duplicate counts. Older manager results backfill in batches of up to 50. A missing summary shows a dash. During backfill, a summary can contain only part of its history. Reset removes the affected manager summaries and receipts.
 
-League streaks record hitting games, consecutive at-bats reaching base, scoreless pitching outs, and team wins and losses. The writer records them with each final result. Regular-season and postseason streaks are separate. Tracking starts at the saved activation boundary; older results are not backfilled. Reads use schedule order and mark missing or ambiguous evidence as incomplete. Some extra-inning streaks remain incomplete when automatic and inherited runners score across a pitching change. Streaks are not yet shown in the interface.
+League streaks record hitting games, consecutive at-bats reaching base, scoreless pitching outs, and team wins and losses. The writer records them with each final result. Regular-season and postseason streaks are separate. Tracking starts at the saved activation boundary; older results are not backfilled. Reads use schedule order and mark missing or ambiguous evidence as incomplete. Some extra-inning streaks remain incomplete when automatic and inherited runners score across a pitching change.
 
 Request logs and optional spectator-read diagnostics use debug level. Set `LOG_LEVEL=debug` to view them. To log the time for team and manager reads, also set `BASEBALL_TRACE_READS=1`; entries give the read type and elapsed milliseconds.

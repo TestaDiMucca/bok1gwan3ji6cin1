@@ -14,3 +14,31 @@ Read the relevant roadmap, slice plan, instructions and existing entry points. S
 5. Resolve product questions that affect behavior before dependent implementation. Continue independent work when possible.
 
 Keep the plan proportional to the change. A small fix can use a short internal plan. For slice work, retain a compact mapping of requirement → entry point → verification → status in the local plan. Use the root completion rule; a helper test alone does not establish that the feature is connected.
+
+# Document
+
+For slice plans, include:
+
+- A clear goal
+- Acceptance for outcomes
+- Spec details
+- Verification plan
+- Work pack table with work, dependencies and acceptance criteria
+
+# Execution notes
+
+In the plans specify the following steps, as necessary and adjust them according to the scope and complexity of the feature:
+
+- Create a working implementation plan before creating an actual implementation.
+  - Break down the feature into smaller work packs with clear dependencies and acceptance criteria.
+  - Specify the verification plan for each work pack, including entry points and expected outcomes.
+  - Review existing modules, rules, and integration points to avoid redundancy and ensure consistency.
+- Review the implementation plan with a Sol sub-agent before proceeding with actual implementation.
+- After implementation, review again with the Sol sub-agent.
+  - Make sure the implementation aligns with the plan and meets the defined acceptance criteria.
+  - Check off completed work packs and update the status mapping accordingly.
+  - Perform code review as per repo instructions and guidelines.
+- Calibration should only be planned if the slice changes core baseball simulation logic.
+  - Quirk work, front office logic, and supplementary features do not require calibration.
+  - Core baseball simulation logic is defined as fundamentals based on actual baseball rules, mechanics and physics.
+- Run dev server in maintenance mode to verify the implementation and ensure stability before handoff.

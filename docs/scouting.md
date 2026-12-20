@@ -24,7 +24,7 @@ Batting requires 20 plate appearances. Pitching requires nine outs. Fielding req
 
 Each category requires five qualified players in the same league and season. Percentiles rank accumulated value. Ties share the middle rank. Equal values throughout a group give everyone the 50th percentile. Grades use the unrounded percentile: A at 90, B at 70, C at 30, D at 10, and F below 10. Displayed percentiles are whole numbers. Reports show a data status until a category can be ranked.
 
-The player pages show four percentiles and grades beside the trait chart. They show the update time. Unsigned players show **Not scouted** because they have no current league for comparison. Reports remain fixed during playoffs. A new season starts without the previous report. Historical season views use the report saved for that season. The migration removes old grades based only on traits. The next review creates the new reports.
+The player pages show four percentiles and grades beside the trait chart. They show the update time. Unsigned players show **Not scouted** because they have no current league for comparison. Reports remain fixed during playoffs. A new season starts without the previous report. Historical season views use the report saved for that season.
 
 ## Private estimates
 
@@ -33,5 +33,3 @@ WAR, worth and potential stay in server records. Public and management player re
 Worth is `round(100 * max(0, total WAR))` when total can be ranked. Signed WAR remains available privately. Worth has no currency unit and does not set a salary.
 
 Potential is a heuristic from zero to 100. Its base is 50 plus 50 times the mean of strength, speed, reads and composure. Missing traits are neutral. Risk appetite has no effect. Authored positive and negative quirk weights add at most 10 points in either direction. Stored traits take precedence over temporary game projections. Stored traits can include permanent generation effects. This heuristic does not predict growth or change free agency.
-
-Full-season calibration is deferred.

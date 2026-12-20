@@ -55,7 +55,7 @@ Pass options after `npm run calibrate --`. The same options work with `dev:calib
 | `--resume`               | Saved run directory                  | None                              | Continue a saved run. Use this option alone.                                                                              |
 | `--help`                 | No value                             | Off                               | Print the command help and available profile IDs.                                                                         |
 
-Profile IDs include `standard-v1` through `standard-v17`, `differentiation-v1` and `pitch-study-a` through `pitch-study-c`. The help output lists the IDs available in the current version.
+Use `--help` to list available profile IDs. Profile names identify saved tuning configurations for comparison.
 
 For `--set`, use an existing numeric field under `pitching`, `batter`, `contact` or `v3`. The tool does not accept changes to version or stage fields. It checks that the value is finite. Check the tuning guidance for a suitable range.
 

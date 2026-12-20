@@ -12,6 +12,9 @@ Edit the prose needed for the task. Do not rewrite unrelated existing text to ap
 
 - Keep the main README limited to project overview and first setup. Put detailed guidance in the relevant document.
 - Keep `docs/` as concise, high-level explanations of the current system. Use local slice plans for work progress, acceptance evidence and review findings; do not turn overview documents into work logs or changelogs.
+- Organize each overview around the reader's questions and the lasting responsibilities of the system. Describe rules, boundaries and outcomes that remain useful as the implementation changes.
+- Do not append notes for each patch, profile or release to an overview. Integrate important behavior into the section that owns the topic. Remove obsolete details when the behavior changes. Keep implementation details in code or link to a focused reference.
+- Mention a version only when the reader needs it to distinguish supported behavior or compatibility. Keep historical comparisons and dated evidence in records dedicated to that purpose.
 - State requirements in one authoritative instruction or contract. Link to it from skills and other documents instead of copying it. Skills describe procedures; plans describe feature scope and acceptance.
 - Check the implementation before describing its behavior. Separate implemented behavior, intended behavior and open work. Keep links and examples valid.
 

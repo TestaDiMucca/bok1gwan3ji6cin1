@@ -1,6 +1,66 @@
 # Changelog
 
-## 2026-12-06 · Unreleased
+## Unreleased
+
+### 2026-12-19
+
+- Added optional player portraits to the field view, with position labels and batting-side placement. Fielders also show supporting movement on batted balls.
+- Added ordinary-season position development for eligible demoted or low-grade batters. Team cohesion now uses shared interests and selected quirks, with a bounded effect on cold-form recovery and a front-office preference for fit.
+- Refined catcher throw races, manager decisions, player and manager form, and the player quirk catalog.
+- Added civic figures, regional rail maps, local businesses and sponsorships. City pages show deterministic streets, lighting, events and club attendance estimates. Ticket receipts enter the club finance records.
+- Expanded portrait artwork and editors for civic figures and players. Added regional map management tools.
+- Extended world administration, worker-backed management operations, player and manager editing, and save maintenance controls.
+
+### 2026-12-17
+
+- Added offseason and eligible in-season trades that move player contracts and guarantees. Clubs check roster legality and budgets before settlement.
+- Added league awards, championship rings, division pennants and award history. Optional All-Star games select players and managers at midseason and remain outside season statistics.
+- Expanded team performance, player and team statistics, streaks, headlines and league dashboards.
+- Added unsigned-player and in-season roster repairs, prospect regeneration, and additional front-office and cohesion inputs to roster decisions.
+- Added calibration tools and observations during league playback to compare simulation outcomes.
+
+### 2026-12-15
+
+- Expanded pitch selection and placement using count, batter tendencies, handedness and recent pitches in the plate appearance. Added varied generated pitch repertoires.
+- Added configurable Moon league rules and exposed pitch details and league settings in the interface.
+- Updated club-style player valuation for offseason decisions.
+
+### 2026-12-14
+
+- Added affiliated farms, daily farm games and legal organization assignments. Clubs can promote and demote their own players.
+- Added front-office policies, contract repair and expiry, shared offseason market decisions, public transaction summaries and a disposable offseason simulator.
+- Expanded player quirks and lineup decisions, including seeded position changes and postgame form events.
+- Added romanized name pools, directory filters and organization assignments. Added player and team ability reroll controls.
+- Added constant-play rest windows and ordinary-league progress and activity views.
+
+### 2026-12-12
+
+- Added world-backed exhibition tournaments with matchup selection and previews.
+- Expanded league reporting with game logs, streaks, schedule progress, strategy, career and team statistics.
+
+### 2026-12-11
+
+- Added ballpark effects and temporary momentum to gameplay. Added park management and season funding services.
+- Expanded league and park views to show the new records and management controls.
+
+### 2026-12-10
+
+- Expanded simulation rules, scheduling and shared game models.
+- Added manager assignments and decision policies, player readiness, scouting and offseason contract and market services.
+- Expanded league, player and management views. Added portrait, logo and map assets.
+- Added a focused check launcher and documentation for simulation, artwork and statistics.
+
+### 2026-12-08
+
+- Added independent worlds with shared account ownership, world-scoped data and management controls.
+- Expanded game rules, scoring, manager decisions, scouting and readiness. Added daily Scrub play for unsigned players.
+- Added portrait face, eye, hair and facial-hair variants. Passed balls now appear in pitching notes when recorded.
+
+### 2026-12-07
+
+- Added world editing, roster simulation and club branding with layered player portraits and default artwork.
+
+### 2026-12-06
 
 - Added generated season names and abbreviations. Scouting reports show numeric ratings, and career and league stat tables use team abbreviations.
 - Added player bios, five-trait scouting reports, and admin regeneration for profiles with neutral or missing traits. Game notes now show pitches and strikes by pitcher.

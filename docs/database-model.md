@@ -58,6 +58,8 @@ flowchart TD
   Contract --> Segments["trade_contract_segments"]
   Trade -. "trade key" .-> Segments
   Trade --> Designation["player_designations"]
+  Season --> Unavailable["trade_round_unavailable"]
+  Employer --> Unavailable
 ```
 
 The budget and contract ledger owns guarantees and employer-season credits. Contract units and credit aliases preserve a guarantee across trades and different club clocks. A market tick freezes inputs for a decision and settlement; an offer snapshot also supports its operation. Trade legs record the players and destinations. These facts have different owners and lifetimes even when they describe the same person.
@@ -87,4 +89,22 @@ flowchart TD
 
 Stats totals are persisted read projections with per-game receipts. Keep the final box and facts that cannot be reconstructed after event pruning. Scouting evaluations store public and private projections for a season. Award rows are durable; headlines have a separate expiration policy. Farm games use the same simulation and scoring paths, with their own visibility and compact retention rules.
 
+The final-game transaction can enqueue a scouting job with frozen inputs and game IDs. The world worker evaluates the job after commit, then saves the reports and refresh receipt and removes the job in one transaction. Failed jobs retain their inputs and retry time across restart. Jobs run in season order. Reset removes jobs for the selected seasons and jobs that reference their shared games. Season deletion also removes its jobs through the foreign key. The migration adds the job and trade availability tables to existing worlds.
+
+Trade availability rows record clubs that cannot participate again in a season's trade round. The round retains the completed trade evidence. Reset clears the season's availability rows, and deleting the season or club removes its rows through the foreign keys.
+
 Frozen game inputs, historical season assignments, settled financial records and operation receipts preserve different historical or retry facts. Do not replace them with current player or team data. Review repeated payloads against their actual consumers and retention requirements before compacting them. See [statistics](statistics.md) and [simulation](simulation.md) for the related read and replay contracts.
+
+## Maintenance and recovery
+
+A current-season reset removes scouting evaluations and refresh receipts for the selected seasons. Older seasons retain both. Recover reports deleted by an earlier reset from a suitable backup. A new valuation cannot reproduce the original report.
+
+Market cleanup is available to world admins at `/api/manage/admin/market-retention`. The GET request reports eligible rows and estimated logical bytes. The POST request requires `{"confirmation":"COMPACT"}` and creates a backup before each batch. Each batch checks eligibility again in the world writer. A completed tick must be inactive and have no unfinished captured window, pending proposal or live offer. Cleanup removes the club input payload and keeps the club row, candidates, cursor, decisions and operation keys. The simulator reads the retained fields. A batch removes at most 128 payloads. Logical byte savings do not guarantee a smaller SQLite file. The application does not run `VACUUM` during cleanup.
+
+Completed offer snapshots can be compacted once their operation receipt exists and no associated tick or proposal can settle again. Completed trade snapshots can be compacted once the trade round exists. Compacted snapshots retain identities, revisions, affinity, readiness, evidence and award effects. Active, unknown and unmatched legacy snapshots remain intact. A compacted snapshot cannot be used to restart a settlement.
+
+Club closure records retain the reason and time. For a retained club, the finance tables own the ledger. For a deleted draft club, the closure record owns the final ledger. Older full archives remain available when a later deletion adds a final ledger. World admins can read the audit at `/api/manage/closures/finance/:id`. The response is private and must not be cached. A current-season reset preserves closure records. A world reseed clears them.
+
+Career and world-player detail reads use one SQLite read snapshot. Batting and pitching summaries use season totals. Fielding and historical identity still need game detail. While statistics backfill is pending, career reads add only counted games without a statistics receipt, using the same participation and credit rules as the rollup. A receipt with a missing total remains unavailable. The game log uses the same unreceipted-game boundary. Ordinary and farm stints retain their totals when game detail is unavailable.
+
+Run `npm run measure:maintenance` with Node 24 to measure market cleanup on a disposable fixture. The report includes row counts, logical payload bytes, a query plan and elapsed times. Batch time includes lock acquisition and commit. Backup time and file size are reported separately.
