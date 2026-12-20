@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
 import { buildApp } from '#server/app';
 import { readCityTicketReceipts } from '#server/offseason/finance/ticket-receipts';
@@ -175,9 +176,8 @@ it('counts rail sources once across overlapping lines and shares them among club
 });
 
 it('adds the civic records on upgrade and edits population through the existing city owner', () => {
-  using db = openLeagueDatabase();
-  db.exec('DROP TABLE club_ticket_receipts; DROP TABLE game_attendance; DROP TABLE city_events;');
-  db.exec(`PRAGMA user_version=${migrations.indexOf(civicEconomySchema)}`);
+  using db = new DatabaseSync(':memory:');
+  applyMigrations(db, migrations.slice(0, migrations.indexOf(civicEconomySchema)));
   applyMigrations(db);
   initializeLeague(db, { seed: 19, preset: 'short' });
   const clubs = db.prepare('SELECT id,city_id,park_id FROM teams ORDER BY id').all();

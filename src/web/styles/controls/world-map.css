@@ -1,0 +1,147 @@
+.world-map {
+  display: block;
+  width: 100%;
+  max-height: 32rem;
+  background: var(--diagram-background);
+  border-radius: var(--radius-sm);
+}
+.world-map-frame {
+  position: relative;
+}
+.world-map-popover {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  width: min(16rem, calc(100% - var(--space-md)));
+  gap: var(--space-xs);
+  padding: var(--space-sm);
+  transform: translateY(0.5rem);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 20%);
+}
+.world-map-popover button {
+  text-align: start;
+}
+.world-map-land {
+  fill: var(--field-grass);
+}
+.world-map-city {
+  fill: var(--field-runner);
+  stroke: var(--field-actor-outline);
+  stroke-width: 2;
+}
+.world-map-city[data-selected='true'] {
+  stroke: var(--foreground);
+  stroke-width: 4;
+}
+.world-map-label {
+  fill: var(--field-marking);
+  font: 14px var(--font-sans);
+  pointer-events: none;
+}
+.world-map[data-placement='true'] {
+  cursor: crosshair;
+}
+.world-map g {
+  cursor: pointer;
+}
+.world-map-frame + .ui-accordion {
+  margin-block-start: var(--space-lg);
+}
+.world-map-marker:focus-visible {
+  outline: none;
+}
+.world-map-marker:focus-visible .world-map-city {
+  stroke: var(--primary);
+  stroke-width: 3;
+}
+.world-map-hit {
+  fill: transparent;
+}
+:is(.world-map-marker[data-tier='hometownOnly'], .world-map-marker[data-tier='moonLevel'])
+  .world-map-label {
+  display: none;
+  opacity: 0;
+  pointer-events: none;
+}
+.world-map-hover-tooltip {
+  position: absolute;
+  z-index: 2;
+  max-width: min(20rem, calc(100% - var(--space-md)));
+  padding: var(--space-sm);
+  transform: translateY(0.5rem);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 20%);
+  pointer-events: none;
+}
+.world-map-hover-teams {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.world-map-hover-teams li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--font-size-sm);
+}
+.world-map-hover-teams .portrait-sample-mark {
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: 0 0 auto;
+}
+:is(.world-map-marker[data-tier='hometownOnly'], .world-map-marker[data-tier='moonLevel']):hover
+  .world-map-label,
+:is(.world-map-marker[data-tier='hometownOnly'], .world-map-marker[data-tier='moonLevel']):focus
+  .world-map-label {
+  display: block;
+  opacity: 1;
+}
+.world-map-label {
+  paint-order: stroke;
+  stroke: var(--field-tooltip-outline);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  pointer-events: auto;
+}
+.ui-control-row.world-map-controls {
+  align-items: center;
+}
+.ui-control-row.world-map-controls > .ui-switch-field {
+  align-self: center;
+}
+.world-map-tools {
+  position: absolute;
+  inset-block-start: var(--space-sm);
+  inset-inline-end: var(--space-sm);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-xs);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.world-map-tools .management-icon-button {
+  padding: var(--space-xs);
+}
+.world-map-frame:has(.world-map-tools) > .world-transit-legend {
+  inset-block-start: auto;
+  inset-block-end: var(--space-sm);
+}
+.world-map[data-zoomed='true'] {
+  touch-action: none;
+}
+.world-map[data-panning='true'] {
+  cursor: grabbing;
+}
+.world-map-marker[data-tier='topLevel'] .world-map-label {
+  font-weight: 700;
+}

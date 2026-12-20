@@ -52,6 +52,13 @@ async function fixture() {
       y: 210,
     }),
   );
+  db.prepare('UPDATE world_cities SET mixed=1,locale_inherited=0,locale_weights=? WHERE id=?').run(
+    JSON.stringify({
+      version: 1,
+      weights: Object.fromEntries(generationLocales.map((id) => [id, 1])),
+    }),
+    landscapes[0].id,
+  );
   db.prepare(
     "UPDATE players SET player=json_set(player,'$.hometown',?,'$.interests',json('[\"reading\"]'),'$.name','City Player','$.firstName','City','$.lastName','Player') WHERE id='north-1-b1'",
   ).run(id);
@@ -69,6 +76,7 @@ async function fixture() {
     url,
     app,
     async close() {
+      app.server.closeAllConnections();
       await app.close();
       rmSync(directory, { recursive: true, force: true });
     },
@@ -101,7 +109,9 @@ test('city detail cards list parks and the city editor can update a park', async
     const parkForm = parkDialog.locator('form');
     if (!park.teams?.length) throw new Error('The fixture park must have an assigned team.');
     await expect(parkForm.getByRole('button', { name: 'Delete park' })).toBeDisabled();
-    await expect(parkDialog.getByRole('img', { name: park.teams[0].name })).toBeVisible();
+    await expect(
+      parkDialog.getByRole('img', { name: park.teams[0].name, exact: true }),
+    ).toBeVisible();
     await parkForm.getByLabel('Capacity', { exact: true }).fill('15000');
     await parkForm.getByRole('combobox').first().selectOption('spacious');
     await parkForm.getByLabel('Domed park', { exact: true }).check();
@@ -166,21 +176,21 @@ test('region filters show matching map markers and cities in both world views', 
         await page.getByRole('button', { name: 'Sign in', exact: true }).click();
         await page.getByLabel('New password').fill('region filter test password');
         await page.getByRole('button', { name: 'Save changes', exact: true }).click();
-        await page.getByRole('button', { name: 'Cities', exact: true }).click();
-      } else {
-        await page.getByRole('button', { name: 'Cities', exact: true }).click();
       }
       const filter = page.getByRole('combobox', { name: 'Region', exact: true });
       await filter.selectOption('northWest');
       await expect(page.locator('.world-map-marker')).toHaveCount(expected.length);
-      await expect(page.locator('.world-city-list li')).toHaveCount(expected.length);
       expect((await page.locator('.world-map-label').allTextContents()).sort()).toEqual(expected);
+      await page.getByRole(editing ? 'button' : 'tab', { name: 'Cities', exact: true }).click();
+      await expect(page.locator('.world-city-list li')).toHaveCount(expected.length);
       expect((await page.locator('.world-city-list li a').allTextContents()).sort()).toEqual(
         expected,
       );
       await filter.selectOption('');
-      await expect(page.locator('.world-map-marker')).toHaveCount(data.cities.length);
       await expect(page.locator('.world-city-list li')).toHaveCount(data.cities.length);
+      if (!editing) await page.getByRole('tab', { name: 'Map', exact: true }).click();
+      await expect(page.locator('.world-map-marker')).toHaveCount(data.cities.length);
+      if (editing) continue;
       await page.setViewportSize({ width: 390, height: 844 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         390,
@@ -204,14 +214,13 @@ test('Has clubs filters world cities and map markers, combined with region', asy
       (city: { region: string }) => city.region === 'northWest',
     );
     await page.goto(`${world.url}/worlds/default/world`);
-    await page.getByRole('button', { name: 'Cities', exact: true }).click();
-    const filter = page.getByRole('checkbox', { name: 'Has clubs', exact: true });
-    await filter.check();
+    const filter = page.getByRole('switch', { name: 'Has clubs', exact: true });
+    await filter.click();
     await expect(page.locator('.world-map-marker')).toHaveCount(expectedWithClubs.length);
-    await expect(page.locator('.world-city-list li')).toHaveCount(expectedWithClubs.length);
     const region = page.getByRole('combobox', { name: 'Region', exact: true });
     await region.selectOption('northWest');
     await expect(page.locator('.world-map-marker')).toHaveCount(expectedNorthWestWithClubs.length);
+    await page.getByRole('tab', { name: 'Cities', exact: true }).click();
     await expect(page.locator('.world-city-list li')).toHaveCount(
       expectedNorthWestWithClubs.length,
     );
@@ -247,12 +256,13 @@ test('compact city list, tiny hover markers, skyline pages and hometown cards wo
   const world = await fixture();
   try {
     await page.goto(`${world.url}/worlds/default/world`);
-    await expect(page.getByRole('button', { name: 'Cities', exact: true })).toHaveAttribute(
-      'aria-expanded',
+    await expect(page.getByRole('tab', { name: 'Cities', exact: true })).toHaveAttribute(
+      'aria-selected',
       'false',
     );
-    await page.getByRole('button', { name: 'Cities', exact: true }).click();
+    await page.getByRole('tab', { name: 'Cities', exact: true }).click();
     await expect(page.locator('.world-city-list li').first()).toBeVisible();
+    await page.getByRole('tab', { name: 'Map', exact: true }).click();
     for (const [tier, radius] of Object.entries({
       topLevel: '6',
       lowerLevel: '5',
@@ -272,13 +282,15 @@ test('compact city list, tiny hover markers, skyline pages and hometown cards wo
     await expect(page).toHaveURL(`${world.url}/worlds/default/cities/${world.town.id}`);
     await expect(page.getByRole('heading', { name: 'Quiet Hollow', exact: true })).toBeVisible();
     await expect(page.getByText('No teams are based here yet.')).toBeVisible();
+    await page.getByRole('button', { name: 'Players from this hometown (0)' }).click();
     await expect(page.getByText('No players list this city as their hometown yet.')).toBeVisible();
     await page.goto(`${world.url}/worlds/default/cities/${world.city.id}`);
     await expect(page.locator('.city-skyline')).toBeVisible();
     await expect(page.locator('.city-skyline [data-layer]')).toHaveCount(3);
     await expect(page.locator('.city-title-card .breadcrumb')).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Teams based here 1' })).toBeVisible();
-    const players = page.getByRole('region', { name: 'Players from this hometown 1' });
+    await page.getByRole('button', { name: 'Players from this hometown (1)' }).click();
+    const players = page.locator('.city-hometown-list');
     await expect(players.locator('.player-card-link')).toContainText('City Player');
     await expect(players).toContainText('Scene affinity: 67%');
     await page.screenshot({ path: join(tmpdir(), 'city-skyline-wide.png'), fullPage: true });
@@ -312,6 +324,10 @@ test('admin edits population, locale weights and scene weights, then selects pla
     await page
       .getByRole('button', { name: 'Open Skyline Harbor', exact: true })
       .locator('.world-map-hit')
+      .click();
+    await page
+      .getByRole('group', { name: 'Map location actions' })
+      .getByRole('button', { name: 'Full setup' })
       .click();
     await expect(page.getByRole('button', { name: 'Add name pool', exact: true })).toHaveCount(0);
     await expect(page.getByLabel('Default calendar time zone', { exact: true })).toHaveCount(0);
@@ -606,7 +622,7 @@ test('spectator map zooms and pans while city list shows business counts', async
     await expect(map).not.toHaveAttribute('viewBox', '160 80 640 320');
     await page.getByRole('button', { name: 'Reset map view' }).click();
     await expect(map).toHaveAttribute('viewBox', '0 0 960 480');
-    await page.getByRole('button', { name: 'Cities', exact: true }).click();
+    await page.getByRole('tab', { name: 'Cities', exact: true }).click();
     const row = page.locator('.world-city-list li').filter({ hasText: world.city.name });
     await expect(row).toContainText(/\d+ businesses/);
   } finally {
@@ -624,10 +640,12 @@ test('city size selects layered landscapes and mixed demographics stay compact',
       await expect(page.getByRole('heading', { name: city.name, exact: true })).toBeVisible();
       const layers = page.locator('.city-skyline [data-layer]');
       await expect(layers).toHaveCount(3);
-      if (city.population < 250000)
-        await expect(layers.first()).toHaveAttribute('data-landscape', /mountains|plains/);
-      else {
+      if (city.tier === 'topLevel') {
         await expect(layers.first()).toHaveAttribute('data-landscape', /^towers[234]?$/);
+      } else {
+        await expect(layers.first()).toHaveAttribute('data-landscape', /mountains|plains/);
+      }
+      if (city.id === world.landscapes[0].id) {
         await expect(page.getByText('People from all over')).toBeVisible();
         await expect(page.locator('.city-locale-summary li')).toHaveCount(1);
       }
@@ -650,7 +668,7 @@ test('adds a city from the map and offers full setup', async ({ page }) => {
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await page.getByLabel('New password').fill('quick city test password');
     await page.getByRole('button', { name: 'Save changes', exact: true }).click();
-    const map = page.getByRole('img', { name: 'World map' });
+    const map = page.getByRole('group', { name: 'World map' });
     async function chooseLand() {
       await map.scrollIntoViewIfNeeded();
       const point = await map.evaluate((node) => {
@@ -667,7 +685,7 @@ test('adds a city from the map and offers full setup', async ({ page }) => {
       await page.mouse.click(point.x, point.y);
     }
     await chooseLand();
-    const actions = page.getByRole('group', { name: 'Map location actions' });
+    const actions = page.getByRole('dialog', { name: 'Map location actions' });
     await actions.getByRole('button', { name: 'New city' }).click();
     await actions.getByLabel('City name').fill('Quick Harbor');
     await actions.getByLabel('City rank').selectOption({ label: 'Town' });
@@ -697,7 +715,8 @@ test('adds a city from the map and offers full setup', async ({ page }) => {
     expect((await updated.json()).tier).toBe('lowerLevel');
     const updatedMarker = page.getByRole('button', { name: 'Open Quick Port' });
     await expect(updatedMarker).toBeVisible();
-    await updatedMarker.click();
+    await updatedMarker.focus();
+    await page.keyboard.press('Enter');
     await actions.getByRole('button', { name: 'Full setup' }).click();
     await expect(page).toHaveURL(/\/manage\/world\/cities\/(?!new)/);
     await expect(page.getByLabel('Population', { exact: true })).toBeVisible();
@@ -706,6 +725,114 @@ test('adds a city from the map and offers full setup', async ({ page }) => {
     await actions.getByRole('button', { name: 'Full setup' }).click();
     await expect(page).toHaveURL(/\/manage\/world\/cities\/new\?x=\d+&y=\d+/);
     await expect(page.getByLabel('Population', { exact: true })).toBeVisible();
+  } finally {
+    await world.close();
+  }
+});
+
+test('city placement and relocation work with the keyboard', async ({ page }) => {
+  const world = await fixture();
+  try {
+    await page.goto(`${world.url}/worlds/default/manage/world`);
+    await page.getByLabel('Username').fill('admin');
+    await page.getByLabel('Password', { exact: true }).fill('beisbol');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByLabel('New password').fill('keyboard map test password');
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await page.getByLabel('Map X coordinate').fill('200');
+    await page.getByLabel('Map Y coordinate').fill('180');
+    const choose = page.getByRole('button', { name: 'Choose location' });
+    await choose.focus();
+    await page.keyboard.press('Enter');
+    const actions = page.getByRole('dialog', { name: 'Map location actions' });
+    await expect(actions).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(actions).toHaveCount(0);
+    await expect(choose).toBeFocused();
+    const marker = page.locator('.world-map-marker').first();
+    await marker.focus();
+    await marker.press('Enter');
+    await expect(actions).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(marker).toBeFocused();
+    await choose.press('Space');
+    await actions.getByRole('button', { name: 'New city' }).press('Enter');
+    await actions.getByLabel('City name').fill('Keyboard Harbor');
+    await actions.getByRole('button', { name: 'Add city' }).press('Enter');
+    await expect(actions).toHaveCount(0);
+    await choose.press('Enter');
+    await actions.getByRole('button', { name: /Move city here/ }).press('Enter');
+    await actions.getByRole('combobox').selectOption(world.city.id);
+    await expect(page).toHaveURL(new RegExp(`cities/${world.city.id}\\?x=200&y=180`));
+    const saved = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        response.url().endsWith(`/cities/${world.city.id}`),
+    );
+    await page.getByRole('button', { name: 'Save changes', exact: true }).first().click();
+    expect((await saved).ok()).toBe(true);
+    const city = await (
+      await page.request.get(`${world.url}/api/worlds/default/manage/world/cities/${world.city.id}`)
+    ).json();
+    expect(city.city).toMatchObject({ x: 200, y: 180 });
+  } finally {
+    await world.close();
+  }
+});
+
+test('city editor shares its interest read and preserves selections after retry', async ({
+  page,
+}) => {
+  const world = await fixture();
+  try {
+    await page.goto(`${world.url}/worlds/default/manage/world/cities/${world.city.id}`);
+    await page.getByLabel('Username').fill('admin');
+    await page.getByLabel('Password', { exact: true }).fill('beisbol');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByLabel('New password').fill('city catalog test password');
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(page.getByLabel('Population', { exact: true })).toBeVisible();
+    let requests = 0;
+    await page.route('**/interests', async (route) => {
+      requests++;
+      if (requests === 1)
+        await route.fulfill({ status: 503, json: { error: 'Catalog unavailable' } });
+      else await route.continue();
+    });
+    await page.reload();
+    await expect(page.getByText('Catalog unavailable')).toBeVisible();
+    await expect(page.locator('input[name="scene"]')).toHaveValue(/reading/);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByLabel('Reading Weight')).toHaveValue('2');
+    expect(requests).toBe(2);
+  } finally {
+    await world.close();
+  }
+});
+
+test('world validation links cross-field errors and retains the entered values', async ({
+  page,
+}) => {
+  const world = await fixture();
+  try {
+    await page.goto(`${world.url}/worlds/default/manage/world`);
+    await page.getByLabel('Username').fill('admin');
+    await page.getByLabel('Password', { exact: true }).fill('beisbol');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByLabel('New password').fill('world validation test password');
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    const minimum = page.getByLabel('Minimum civic population');
+    const maximum = page.getByLabel('Maximum civic population');
+    await minimum.fill('90');
+    await maximum.fill('50');
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(page.locator('.field-error-summary')).toBeFocused();
+    await expect(minimum).toHaveAttribute('aria-invalid', 'true');
+    await expect(maximum).toHaveAttribute('aria-invalid', 'true');
+    await expect(minimum).toHaveValue('90');
+    await expect(maximum).toHaveValue('50');
+    await page.getByRole('button', { name: /at least as large as the minimum/ }).click();
+    await expect(maximum).toBeFocused();
   } finally {
     await world.close();
   }

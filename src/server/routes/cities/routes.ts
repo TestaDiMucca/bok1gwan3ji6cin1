@@ -2,7 +2,7 @@ import { readCityAttendance } from '#server/civic-economy/attendance';
 import { regionalAudience } from '#server/civic-economy/audience';
 import { readCityEvents } from '#server/civic-economy/events';
 import { civicDay } from '#server/civic/calendar';
-import { readCivicFigures, readCivicMap } from '#server/civic/repository';
+import { readCivicFigure, readCivicFigures, readCivicMap } from '#server/civic/repository';
 import { civicInfluenceLevel } from '#server/civic/influence';
 import { readCityConnections, readRailMap } from '#server/rail/repository';
 import type { CivicFigure, PublicCivicFigure } from '#models/world/civic';
@@ -20,6 +20,12 @@ export function registerCities(
   db: DatabaseSync,
   ensureRail?: () => Promise<void>,
 ) {
+  app.get<{ Params: { id: string } }>('/api/civic/:id', (request, reply) => {
+    const figure = readCivicFigure(db, request.params.id);
+    return figure
+      ? publicCivicFigure(figure)
+      : reply.code(404).send({ error: 'Civic figure not found.' });
+  });
   app.get<{ Params: { id: string } }>('/api/cities/:id/economy', (request, reply) => {
     const city = readCity(db, request.params.id);
     if (!city) return reply.code(404).send({ error: 'city-not-found' });
@@ -111,6 +117,7 @@ function publicCivicFigure({
   portrait,
   influence,
   favorites,
+  sourcePlayerId,
 }: CivicFigure): PublicCivicFigure {
   return {
     id,
@@ -121,6 +128,7 @@ function publicCivicFigure({
     interests,
     portrait,
     favorites,
+    sourcePlayerId,
     influenceLevel: civicInfluenceLevel(influence),
   };
 }

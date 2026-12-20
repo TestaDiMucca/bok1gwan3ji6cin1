@@ -1,6 +1,8 @@
 import type { civilianHats, CivicOutfitPalette } from '#data/portraits/civilian';
 
 export const civicCopy = {
+  starred: 'Starred',
+  locked: 'Save as template on departure',
   title: 'Civic figures',
   here: 'Visiting civic figures',
   empty: 'There are no civic figures in this world.',
@@ -21,6 +23,7 @@ export const civicCopy = {
   currentCity: 'Current city',
   interests: 'Interests (up to 4)',
   profileInterests: 'Interests',
+  interestsFailed: 'Interests could not be loaded.',
   noInterests: 'None',
   history: 'Visit history',
   arrival: 'Arrival',

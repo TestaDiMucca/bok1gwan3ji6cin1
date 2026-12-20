@@ -51,7 +51,7 @@ test('city streets follow lighting choices and admins can edit businesses', asyn
     await page.goto(url + '/cities/' + city.id);
     const calendar = page.getByRole('region', { name: 'City events', exact: true });
     await expect(calendar.getByText('Station festival', { exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Recent attendance' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Recent attendance' })).toHaveCount(0);
     await page.goto(url + '/manage/world/cities/' + city.id);
     await page.getByRole('button', { name: 'Manage city events' }).click();
     page.once('dialog', (dialog) => void dialog.accept());

@@ -25,6 +25,9 @@ export interface CivicFigure {
   interests: readonly string[];
   portrait: CivicPortraitRecipe;
   influence: number;
+  starred?: boolean;
+  locked?: boolean;
+  sourcePlayerId?: string;
   favorites: readonly CivicFavorite[];
   revision: number;
 }
@@ -49,7 +52,7 @@ export interface CivicVisitPage {
 export type PublicCivicFigure = Pick<
   CivicFigure,
   'id' | 'name' | 'gender' | 'hometown' | 'arrival' | 'interests' | 'portrait' | 'favorites'
-> & { influenceLevel: CivicInfluenceLevel };
+> & { influenceLevel: CivicInfluenceLevel; sourcePlayerId?: string };
 
 export type CivicMapFigure = Pick<PublicCivicFigure, 'id' | 'name' | 'gender' | 'portrait'> & {
   cityId: string;

@@ -12,7 +12,8 @@ import { readableCivicPortrait, validatedCivicPortrait } from '#server/managemen
 import { displayPlayerName } from '#server/players/display-name';
 import type { Player } from '#models/exhibition';
 
-const figureSelect = `SELECT f.id,f.name,f.gender,f.interests,f.portrait,f.influence,f.revision,v.arrival,
+const figureSelect = `SELECT f.id,f.name,f.gender,f.interests,f.portrait,f.influence,f.revision,f.starred,f.locked,
+  (SELECT id FROM players WHERE id=f.source_player_id AND public_known=1) AS source_player_id,v.arrival,
   (SELECT json_group_array(json_object('id',p.id,'name',json_extract(p.player,'$.name'),
     'firstName',json_extract(p.player,'$.firstName'),'lastName',json_extract(p.player,'$.lastName'))
     ORDER BY cf.position) FROM civic_favorites cf JOIN players p ON p.id=cf.player_id
@@ -34,6 +35,9 @@ function figureRow(row: Record<string, unknown>): CivicFigure {
     interests: JSON.parse(String(row.interests)),
     portrait: readableCivicPortrait(gender, JSON.parse(String(row.portrait))),
     influence: Number(row.influence),
+    starred: Boolean(row.starred),
+    locked: Boolean(row.locked),
+    sourcePlayerId: row.source_player_id == null ? undefined : String(row.source_player_id),
     favorites: (
       JSON.parse(String(row.favorites)) as Pick<Player, 'id' | 'name' | 'firstName' | 'lastName'>[]
     ).map((player) => ({ id: player.id, name: displayPlayerName(player).name })),
@@ -46,6 +50,11 @@ export function readCivicFigures(db: DatabaseSync, city?: string) {
     .prepare(figureSelect + ' WHERE (? IS NULL OR v.city_id=?) ORDER BY f.name,f.id')
     .all(city ?? null, city ?? null)
     .map(figureRow);
+}
+
+export function readCivicFigure(db: DatabaseSync, id: string) {
+  const row = db.prepare(figureSelect + ' WHERE f.id=?').get(id);
+  return row ? figureRow(row) : undefined;
 }
 
 export function readCivicMap(db: DatabaseSync): CivicMapFigure[] {
@@ -102,12 +111,17 @@ export function saveCivicFigure(db: DatabaseSync, id: string, input: unknown) {
   const interests = validateInterests(db, value.interests);
   const portrait = validatedCivicPortrait(value.portrait, gender);
   const revision = value.revision;
+  if (
+    (value.starred !== undefined && typeof value.starred !== 'boolean') ||
+    (value.locked !== undefined && typeof value.locked !== 'boolean')
+  )
+    invalid('Choose valid civic settings.');
   if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) conflict();
   if (
     !db
       .prepare(
         `UPDATE civic_figures SET name=?,gender=?,hometown_id=?,interests=?,portrait=?,
-    revision=revision+1 WHERE id=? AND revision=?`,
+    starred=coalesce(?,starred),locked=coalesce(?,locked),revision=revision+1 WHERE id=? AND revision=?`,
       )
       .run(
         name,
@@ -115,6 +129,8 @@ export function saveCivicFigure(db: DatabaseSync, id: string, input: unknown) {
         hometown,
         JSON.stringify(interests),
         JSON.stringify(portrait),
+        value.starred == null ? null : Number(value.starred),
+        value.locked == null ? null : Number(value.locked),
         id,
         revision,
       ).changes

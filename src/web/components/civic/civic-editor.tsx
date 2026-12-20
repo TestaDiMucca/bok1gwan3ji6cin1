@@ -53,6 +53,8 @@ export function CivicEditor({
     hometownId: figure.hometown.id,
     interests: figure.interests,
     portrait: figure.portrait,
+    starred: figure.starred ?? false,
+    locked: figure.locked ?? false,
   });
   const editor = useEditorNavigation();
   const changes = useFormChanges();
@@ -89,6 +91,24 @@ export function CivicEditor({
     >
       <AccordionGroup defaultOpen={[editorCopy.identity]}>
         <AccordionSection title={editorCopy.identity}>
+          <ControlRow>
+            <label className="checkbox-field">
+              <input
+                type="checkbox"
+                checked={draft.starred}
+                onChange={(event) => change({ starred: event.target.checked })}
+              />
+              {copy.starred}
+            </label>
+            <label className="checkbox-field">
+              <input
+                type="checkbox"
+                checked={draft.locked}
+                onChange={(event) => change({ locked: event.target.checked })}
+              />
+              {copy.locked}
+            </label>
+          </ControlRow>
           <ControlRow className="management-wide">
             <label>
               {copy.name}

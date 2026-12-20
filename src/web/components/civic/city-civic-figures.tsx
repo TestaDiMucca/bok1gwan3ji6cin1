@@ -21,7 +21,11 @@ export function CityCivicFigures({
 }) {
   const names = new Map(interests.map(({ id, name }) => [id, name]));
   return (
-    <section className="league-panel city-civic-panel" aria-labelledby="city-civic-heading">
+    <section
+      id="civic-figures"
+      className="league-panel city-civic-panel"
+      aria-labelledby="city-civic-heading"
+    >
       <h2 id="city-civic-heading">{copy.here}</h2>
       {figures.length ? (
         <ul className="city-detail-cards city-civic-list">
@@ -60,7 +64,9 @@ function CivicCard({
       <CivicPortrait recipe={figure.portrait} gender={figure.gender} />
       <div className="civic-card-details">
         <EntityAdminTitle entity={figure.name} editTo={civicFigurePath(figure.id)}>
-          <strong>{figure.name}</strong>
+          <strong>
+            <Link to={`/civic/${encodeURIComponent(figure.id)}`}>{figure.name}</Link>
+          </strong>
           <span className="civic-influence" role="img" aria-label={influence} title={influence}>
             <Icon size={16} aria-hidden="true" />
           </span>
@@ -77,17 +83,6 @@ function CivicCard({
           </>
         )}
         {interestNames && <p>{interestNames}</p>}
-        {figure.favorites.length > 0 && (
-          <p>
-            {copy.favorites}{' '}
-            {figure.favorites.map(({ id, name }, index) => (
-              <span key={id}>
-                {index > 0 && ', '}
-                <Link to={`/player/${encodeURIComponent(id)}`}>{name}</Link>
-              </span>
-            ))}
-          </p>
-        )}
       </div>
     </li>
   );

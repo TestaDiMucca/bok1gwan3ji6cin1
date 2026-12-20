@@ -1,10 +1,15 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import type { createWriteQueue } from '#server/storage/write-queue';
+import type { DatabaseSync } from 'node:sqlite';
+import { hasPendingWorldTime } from '#server/players/time/clock';
+import { hasPendingCivicMonth } from '#server/civic/lifecycle';
 
 export function startCityEconomyRunner(
+  database: DatabaseSync,
   writer: ReturnType<typeof createWriteQueue>,
   now: () => number,
   onError: (error: unknown) => void,
+  syncCivicTemplates?: () => Promise<void>,
 ) {
   const abort = new AbortController();
   const done = (async () => {
@@ -12,6 +17,9 @@ export function startCityEconomyRunner(
       let delay = untilNextYear(now());
       try {
         await writer.write([{ cityEconomy: { now: now() } }]);
+        await syncCivicTemplates?.();
+        if (hasPendingWorldTime(database, now()) || hasPendingCivicMonth(database, now()))
+          delay = 100;
       } catch (error) {
         onError(error);
         delay = 60_000;

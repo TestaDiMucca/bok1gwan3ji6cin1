@@ -1,3 +1,4 @@
+import '#styles/controls/world-map.css';
 import type { WorldMapData } from '#models/world-map';
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import { decorativeLand, land, mapHeight, mapWidth, onLand } from '#helpers/world-map';
@@ -8,6 +9,10 @@ import { useMapViewport } from '#hooks/use-map-viewport';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 import { IconButton } from '#components/ui/icon-button';
 const markerRadius = { topLevel: 6, lowerLevel: 5, moonLevel: 4, hometownOnly: 3 } as const;
+
+function mapRole(interactive: boolean) {
+  return interactive ? 'group' : 'img';
+}
 
 export function WorldMap<
   T extends Pick<WorldCity, 'id' | 'name' | 'x' | 'y' | 'hostTier' | 'tier'>,
@@ -124,7 +129,7 @@ export function WorldMap<
           }
         }}
         data-placement={Boolean(place)}
-        role={place ? 'img' : 'group'}
+        role={mapRole(Boolean(place || select))}
         aria-label={copy.geography}
         onClick={mapClick}
       >

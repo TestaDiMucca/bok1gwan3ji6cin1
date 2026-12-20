@@ -27,6 +27,8 @@ const [noHat, ...hatStyles] = civilianHats;
 const civicHatWeights = [[noHat, 12], ...hatStyles.map((hat) => [hat, 1] as const)] as const;
 
 export function initializeCivicFigures(db: DatabaseSync, seed: number, now: number) {
+  if (db.prepare('SELECT initialized FROM civic_lifecycle WHERE id=1').get()?.initialized) return;
+  db.prepare('UPDATE civic_lifecycle SET initialized=1 WHERE id=1').run();
   if (db.prepare('SELECT 1 FROM civic_figures LIMIT 1').get()) return;
   const cities = readCities(db).sort((a, b) => a.id.localeCompare(b.id));
   const homes = sampleDistinct(
@@ -42,7 +44,13 @@ export function initializeCivicFigures(db: DatabaseSync, seed: number, now: numb
   backfillPlayerCivicFavorites(db);
 }
 
-function seedFigure(db: DatabaseSync, seed: number, id: string, city: WorldCity, day: string) {
+export function seedFigure(
+  db: DatabaseSync,
+  seed: number,
+  id: string,
+  city: WorldCity,
+  day: string,
+) {
   const random = randomFor(seed, id);
   const gender = pick(civicGenders, random);
   const [first, ...rest] = generationLocales;
@@ -124,11 +132,7 @@ export function advanceCivicVisits(db: DatabaseSync, now: number) {
     JOIN civic_visits v ON v.figure_id=f.id AND v.departure IS NULL WHERE f.next_day<=? ORDER BY f.id`,
     )
     .all(day);
-  if (!due.length) {
-    const state = db.prepare('SELECT seed FROM city_economy_state').get();
-    if (state) initializeCivicFigures(db, Number(state.seed), now);
-    return;
-  }
+  if (!due.length) return;
   const seed = Number(db.prepare('SELECT seed FROM city_economy_state').get()?.seed ?? 0);
   const cities = readCities(db).sort((a, b) => a.id.localeCompare(b.id));
   for (const figure of due) {

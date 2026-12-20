@@ -11,6 +11,7 @@ import {
 } from '#models/world-enrichment';
 import type { InterestOption } from '#models/world-enrichment';
 import { useManagementRead } from '#hooks/use-management';
+import { ReadStatus } from '#components/management/forms';
 import { DemographicSliders } from './demographics/demographic-sliders.tsx';
 import { FieldTooltip, TooltipScope } from '#components/ui/menu-controls';
 import { Star } from 'lucide-react';
@@ -96,15 +97,20 @@ export function CityFields({
       <fieldset className="management-wide">
         <legend>{copy.scene}</legend>
         <p className="management-subtext">{copy.sceneHelp}</p>
-        <InterestSelect
-          name="sceneKeys"
-          label={copy.scene}
-          value={scene.map(({ id }) => id)}
-          change={(ids) => {
-            setScene(ids.map((id) => scene.find((item) => item.id === id) ?? { id, weight: 1 }));
-            changed();
-          }}
-        />
+        {catalog.data ? (
+          <InterestSelect
+            interests={catalog.data}
+            name="sceneKeys"
+            label={copy.scene}
+            value={scene.map(({ id }) => id)}
+            change={(ids) => {
+              setScene(ids.map((id) => scene.find((item) => item.id === id) ?? { id, weight: 1 }));
+              changed();
+            }}
+          />
+        ) : (
+          <ReadStatus error={catalog.error} retry={catalog.refresh} />
+        )}
         <div className="management-fields">
           {scene.map(({ id, weight }) => (
             <label key={id}>

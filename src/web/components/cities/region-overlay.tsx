@@ -11,14 +11,20 @@ const colors = [
   '#778fd1',
 ];
 
-export function RegionOverlay({ regions }: { regions: readonly WorldRegion[] }) {
+export function RegionOverlay({
+  regions,
+  bordersOnly = false,
+}: {
+  regions: readonly WorldRegion[];
+  bordersOnly?: boolean;
+}) {
   return (
     <g aria-hidden="true" pointerEvents="none">
       {regions.map((region, index) => (
         <g
           key={region.id}
           fill={colors[index % colors.length]}
-          fillOpacity={0.34}
+          fillOpacity={bordersOnly ? 0 : 0.34}
           stroke={colors[index % colors.length]}
           strokeWidth={1.5}
         >

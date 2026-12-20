@@ -1,11 +1,11 @@
-import { CityAttendancePanel, CityEvents } from '#components/civic/city-events';
+import { CityEvents } from '#components/civic/city-events';
 import { civicEconomyCopy } from '#copy/en/civic-economy';
 import { CityCivicFigures } from '#components/civic/city-civic-figures';
 import { railCopy } from '#copy/en/rail';
 import { useCityLighting } from '#components/cities/city-lighting';
 import { cityEconomyCopy } from '#copy/en/city-economy';
 import { useCallback, useEffect } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { readCity } from '#api/cities';
 import { PageLayout } from '#components/layout/page';
 import { Breadcrumb } from '#components/navigation/breadcrumb';
@@ -29,14 +29,20 @@ import { useCityBusinessRegeneration } from '#components/cities/city-regenerate'
 import { AccordionGroup, AccordionSection } from '#components/ui/accordion';
 export function CityPage() {
   const { id = '' } = useParams();
+  const { hash } = useLocation();
   const [query] = useSearchParams();
   const page = Math.max(1, Number(query.get('page')) || 1);
   const read = useCallback((signal: AbortSignal) => readCity(id, page, signal), [id, page]);
   const { result, retry } = usePollingRead(read, 30000, true);
   const data = result.status === 'ready' ? result.value : null;
+  const loadedCityId = data?.city.id;
   useEffect(() => {
     if (data) document.title = data.city.name;
   }, [data]);
+  useEffect(() => {
+    if (loadedCityId === id && hash === '#civic-figures')
+      document.getElementById('civic-figures')?.scrollIntoView();
+  }, [loadedCityId, hash, id]);
   return (
     <PageLayout className="league-page">
       {result.status === 'loading' && <LoadingStatus>{copy.loading}</LoadingStatus>}
@@ -222,7 +228,6 @@ function CityContent({
           <h2 id="city-events-heading">{civicEconomyCopy.events}</h2>
           <CityEvents events={civicEconomy?.events ?? []} />
         </section>
-        <CityAttendancePanel attendance={civicEconomy?.attendance ?? []} />
         <CityCivicFigures
           figures={data.civicFigures ?? []}
           interests={interests}

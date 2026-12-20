@@ -45,6 +45,7 @@ export const cityCopy = {
   },
   cancel: 'Cancel',
   world: 'World map',
+  mapTab: 'Map',
   cityList: 'Cities',
   population: 'Population',
   businessCount: (count: number) => `${count.toLocaleString('en')} businesses`,
@@ -68,6 +69,9 @@ export const cityCopy = {
   confirmMergeRegions: (source: string, destination: string) =>
     `Combine ${source} into ${destination}? Cities will move to ${destination}, and its demographics will be kept.`,
   showRegions: 'Show regions',
+  showRegionBorders: 'Show region borders',
+  searchCities: 'Search cities',
+  noCityMatches: 'No cities match your filters.',
   reprocessRegions: 'Reprocess regions',
   confirmReprocessRegions:
     'Reprocess regions from the map? This replaces region names and demographics and assigns every city to its new region. Custom city demographics will be kept.',
