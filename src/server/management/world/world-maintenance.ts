@@ -12,6 +12,7 @@ import { inTransaction } from '#server/storage/database';
 import { conflict, invalid } from '#server/management/errors';
 import { readClock } from '#server/league/clock-repository';
 import { resetRecords } from '#server/records/store';
+import { honorClock } from '#server/honors/clock';
 import {
   fastForwardLeague,
   type LeaguePacing,
@@ -68,8 +69,11 @@ export function resetCurrentSeasons(db: DatabaseSync, now: number) {
     db.prepare(`DELETE FROM all_star_games WHERE season_id IN (${placeholders})`).run(...ids);
     resetOffseason(db, ids, now);
     db.prepare(
-      `DELETE FROM scouting_evaluations WHERE league_id IN (SELECT league_id FROM seasons WHERE id IN (${placeholders}))`,
-    ).run(...ids);
+      `DELETE FROM scouting_jobs WHERE season_id IN (${placeholders}) OR EXISTS(
+      SELECT 1 FROM json_each(scouting_jobs.inputs,'$.gameIds') j WHERE j.value IN (${games})
+    )`,
+    ).run(...ids, ...ids, ...ids);
+    db.prepare(`DELETE FROM scouting_evaluations WHERE season_id IN (${placeholders})`).run(...ids);
     for (const table of [
       'stats_player_totals',
       'stats_team_totals',
@@ -143,6 +147,7 @@ function constantReplayLimit(
 
 export function reseedLeagues(db: DatabaseSync, seed: number, preset: SeasonPreset) {
   return inTransaction(db, () => {
+    db.exec('UPDATE world_identity SET lineage=lower(hex(randomblob(16))) WHERE id=1');
     resetRecords(db);
     const branding = captureBranding(db);
     db.exec(`
@@ -162,6 +167,11 @@ export function reseedLeagues(db: DatabaseSync, seed: number, preset: SeasonPres
     `);
     db.exec(`
       DELETE FROM season_publication_requests;
+      DELETE FROM hall_inductions;
+      DELETE FROM world_honors;
+      DELETE FROM world_honor_windows;
+      DELETE FROM world_honor_clock;
+      DELETE FROM coach_assignments;
       DELETE FROM league_publication_holds;
       DELETE FROM player_designations;
       DELETE FROM club_trades;
@@ -197,6 +207,7 @@ export function reseedLeagues(db: DatabaseSync, seed: number, preset: SeasonPres
       DELETE FROM club_budgets;
       DELETE FROM player_injuries;
       DELETE FROM scouting_evaluations;
+      DELETE FROM scouting_jobs;
       DELETE FROM scouting_refreshes;
       DELETE FROM notable_plays;
       DELETE FROM notable_game_tracking;
@@ -223,6 +234,7 @@ export function reseedLeagues(db: DatabaseSync, seed: number, preset: SeasonPres
       DELETE FROM divisions;
       DELETE FROM leagues;
     `);
+    honorClock(db, Date.now());
     for (const league of leaguePresets) provisionStandaloneLeague(db, { league, seed, preset });
     restoreBranding(db, branding);
     captureReseededBranding(db);

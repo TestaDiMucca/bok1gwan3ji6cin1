@@ -42,6 +42,17 @@ export function applyMigrations(
   });
 }
 
+/** Compose related reads against one database snapshot without acquiring a write lock. */
+export function readSnapshot<T>(database: DatabaseSync, work: () => T): T {
+  if (database.isTransaction) return work();
+  database.exec('BEGIN');
+  try {
+    return work();
+  } finally {
+    database.exec('ROLLBACK');
+  }
+}
+
 export function inTransaction<T>(database: DatabaseSync, work: () => T): T {
   if (database.isTransaction) {
     database.exec('SAVEPOINT nested_work');

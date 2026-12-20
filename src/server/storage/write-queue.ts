@@ -6,6 +6,7 @@ import type { NotableGameTracking } from '#models/game-result';
 import type { SQLInputValue } from 'node:sqlite';
 import { openWorkerChannel } from '#server/workers/thread';
 import { restoreWriteError, serializeWriteError, type WriteReply } from './write-errors.ts';
+import { ManagementError } from '#errors/custom-errors';
 
 export interface WriteStatement {
   readonly sql: string;
@@ -16,6 +17,7 @@ export interface WriteStatement {
 export type WriteOperation =
   | WriteStatement
   | { readonly seasonManagerStart: { readonly seasonIds: readonly string[]; readonly now: number } }
+  | { readonly seasonCoachStart: { readonly seasonIds: readonly string[]; readonly now: number } }
   | {
       readonly statsGameId: string;
       readonly situational?: import('#server/statistics/summaries/situational').SituationalStats;
@@ -28,6 +30,16 @@ export type WriteOperation =
       };
     }
   | { readonly statsBackfill: number }
+  | { readonly pruneHistory: true }
+  | { readonly compactMarketHistory: true }
+  | { readonly playbackTiming: { readonly kind: 'pause'; readonly at: number } }
+  | {
+      readonly playbackTiming: {
+        readonly kind: 'resume';
+        readonly at: number;
+        readonly now: number;
+      };
+    }
   | {
       readonly postseasonNews: {
         readonly seasonId: string;
@@ -48,6 +60,7 @@ export type WriteOperation =
   | { readonly scrub: ScrubWrite }
   | { readonly allStarRetry: string }
   | { readonly cityEconomy: { readonly now: number } }
+  | { readonly civicExchange: import('#server/civic/templates').CivicExchange }
   | { readonly refreshRail: true }
   | { readonly farmProvisioning: { readonly now: number } }
   | { readonly temporaryCleanup: { readonly now: number; readonly announceOnline?: boolean } }
@@ -120,8 +133,11 @@ export function createWriteQueue(filename: string) {
   function writeResult(statements: readonly WriteOperation[]): Promise<unknown> {
     if (failure || closed) return Promise.reject(failure ?? new Error('SQLite writer is closed.'));
     if (!statements.length) return Promise.resolve(undefined);
+    // Reject before admission so the caller can safely retry the command.
     if (pending.length >= 32)
-      return Promise.reject(new Error('SQLite write queue exceeded its pending limit.'));
+      return Promise.reject(
+        new ManagementError(503, 'The world write queue is busy. Try again shortly.'),
+      );
     return new Promise((resolve, reject) => {
       pending.push({ statements, resolve, reject });
       if (!timer && !active.length) timer = setTimeout(flush, 10);

@@ -3,10 +3,12 @@ import type { WorldMapErrorPreview } from '#models/world-map';
 /** Carries an HTTP status for management routes and their error responses. */
 export class ManagementError extends Error {
   readonly statusCode: number;
+  readonly fields?: Record<string, string>;
 
-  constructor(statusCode: number, message: string) {
+  constructor(statusCode: number, message: string, fields?: Record<string, string>) {
     super(message);
     this.statusCode = statusCode;
+    this.fields = fields;
   }
 }
 

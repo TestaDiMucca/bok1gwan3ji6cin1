@@ -5,6 +5,7 @@ import type { PlayerQuirk } from '#models/differentiation';
 import { careerTotals, gameCredits } from '#server/league/stats/career/career-totals';
 import { gamePlayers } from '#helpers/game-players';
 import type { ScoutingInput } from './valuation.ts';
+import { projectTimeSkills, type SkillOverrides } from '#server/players/time/projection';
 
 interface GameRow {
   readonly season_id: string;
@@ -16,35 +17,73 @@ interface GameRow {
 type Profile = Player & { readonly quirks?: readonly PlayerQuirk[] };
 type Entry = { totals: ReturnType<typeof careerTotals>; profile?: Profile; played?: boolean };
 
-export function seasonScoutingInputs(db: DatabaseSync, seasonId: string): ScoutingInput[] {
+export interface ScoutingInputSnapshot {
+  gameIds: string[];
+  rosterIds: string[];
+  profiles: { id: string; player: Profile; readiness: number; overrides: SkillOverrides }[];
+}
+
+export function seasonScoutingInputs(
+  db: DatabaseSync,
+  seasonId: string,
+  snapshot?: ScoutingInputSnapshot,
+): ScoutingInput[] {
   const entries = new Map<string, Entry>();
-  const current = db
-    .prepare(
-      `SELECT p.id,p.player FROM club_roster p JOIN teams t ON t.id=p.team_id
+  const current = snapshot
+    ? []
+    : db
+        .prepare(
+          `SELECT p.id,p.player FROM club_roster p JOIN teams t ON t.id=p.team_id
     JOIN divisions d ON d.id=t.division_id JOIN seasons s ON s.league_id=d.league_id
     WHERE s.id=? AND p.retired=0`,
-    )
-    .all(seasonId);
+        )
+        .all(seasonId);
   for (const row of current)
     entries.set(String(row.id), {
       totals: careerTotals(),
       profile: JSON.parse(String(row.player)),
     });
+  if (snapshot) {
+    const profiles = new Map(snapshot.profiles.map((profile) => [profile.id, profile.player]));
+    for (const id of snapshot.rosterIds)
+      entries.set(id, { totals: careerTotals(), profile: profiles.get(id) });
+  }
   const rows = db
     .prepare(
       `SELECT g.season_id,g.away_season_id,run.inputs,r.box_score,r.home_runs_by_batter
     FROM season_schedule g JOIN league_game_results r ON r.game_id=g.id
     JOIN league_game_runs run ON run.game_id=g.id
     WHERE g.calendar_season_id=? AND g.phase='regular' AND r.counts_stats=1
+      AND (? IS NULL OR g.id IN (SELECT value FROM json_each(?)))
     ORDER BY g.slate,g.calendar_slot,g.id`,
     )
-    .all(seasonId) as unknown as GameRow[];
+    .all(
+      seasonId,
+      snapshot ? JSON.stringify(snapshot.gameIds) : null,
+      snapshot ? JSON.stringify(snapshot.gameIds) : null,
+    ) as unknown as GameRow[];
   for (const row of rows) addGame(entries, row, seasonId);
   // Current authored profiles take precedence over frozen runtime projections.
-  const profiles = db
-    .prepare('SELECT id,player FROM players WHERE id IN (SELECT value FROM json_each(?))')
-    .all(JSON.stringify([...entries.keys()]));
-  for (const row of profiles) entries.get(String(row.id))!.profile = JSON.parse(String(row.player));
+  const profiles = snapshot
+    ? []
+    : db
+        .prepare(
+          `SELECT p.id,p.player,coalesce(r.readiness,0) AS readiness,t.overrides FROM players p
+      LEFT JOIN player_readiness r ON r.player_id=p.id LEFT JOIN player_time t ON t.player_id=p.id
+      WHERE p.id IN (SELECT value FROM json_each(?))`,
+        )
+        .all(JSON.stringify([...entries.keys()]));
+  for (const row of profiles)
+    entries.get(String(row.id))!.profile = projectTimeSkills(
+      JSON.parse(String(row.player)) as Profile,
+      Number(row.readiness),
+      JSON.parse(String(row.overrides ?? '{}')) as SkillOverrides,
+    );
+  if (snapshot)
+    for (const row of snapshot.profiles) {
+      const entry = entries.get(row.id);
+      if (entry) entry.profile = projectTimeSkills(row.player, row.readiness, row.overrides);
+    }
   return [...entries].map(([playerId, { totals, profile, played }]) => ({
     playerId,
     totals: { ...totals.read(), ...(!played && { fieldingAvailability: 'recorded' as const }) },

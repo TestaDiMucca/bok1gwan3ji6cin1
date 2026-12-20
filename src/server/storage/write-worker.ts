@@ -1,5 +1,14 @@
+import {
+  recordPlaybackPause,
+  resumePlaybackTiming,
+} from '#server/league/running/world-pause-timing';
+import { compactMarketHistory } from '#server/offseason/market/retention';
 import { recordGameAttendance } from '#server/civic-economy/attendance';
 import { advanceCivicVisits } from '#server/civic/travel';
+import { advanceCivicPopulation } from '#server/civic/lifecycle';
+import { applyCivicExchange } from '#server/civic/templates';
+import { recordInjuryExposure } from '#server/players/time/injury';
+import { finishCareerIntents, finishManagerRetirements } from '#server/players/time/career';
 import { updateCivicFavorites } from '#server/civic/favorites';
 import { refreshPlayerCivicFavorites } from '#server/civic/player-favorites';
 import { finishPendingPlayerRetirements } from '#server/management/players/retirement';
@@ -39,9 +48,21 @@ import { DatabaseSync } from 'node:sqlite';
 import { dirname } from 'node:path';
 import { flushLongQueryLogs, trackLongReads } from './long-queries.ts';
 import { refreshRailNetwork } from '#server/rail/repository';
-import { rollupScouting } from '#server/league/scouting/repository';
+import { pruneHistory } from '#server/league/history/history-retention';
+import {
+  queueScouting,
+  finishScoutingJob,
+  nextScoutingJobDelay,
+} from '#server/league/scouting/repository';
+import process from 'node:process';
 import { acceptWorkerChannel } from '#server/workers/thread';
-import { inTransaction } from './database.ts';
+import { inTransaction, readSnapshot } from './database.ts';
+import {
+  managedLeague,
+  prepareDraftSchedule,
+  type PreparedDraftSchedule,
+} from '#server/management/leagues/drafts';
+import type { PublicationWrite } from '#server/management/publication/requests';
 import { serializeWriteError, type WriteReply } from './write-errors.ts';
 import type { WriteOperation } from './write-queue.ts';
 import { runDefaultFarmProvisioningBatch } from '#server/farms/provisioning/default-farms';
@@ -58,6 +79,12 @@ import { retryBackgroundJob } from '#server/background/retry';
 import { applyWorldCrud } from '#server/management/world/crud';
 import { applyEntityCrud } from '#server/management/world/entity-crud';
 import { processCityEconomyYear } from '#server/city-economy/annual';
+import { processWorldTime } from '#server/players/time/clock';
+import { recordHonorGame } from '#server/honors/evidence';
+import { processWorldHonors } from '#server/honors/process';
+import { fillSeasonCoaches } from '#server/coaching/staff';
+import { finishCoachRetirements } from '#server/coaching/time';
+import { recordCoachCredits } from '#server/coaching/credits';
 import { recordGame } from '#server/records/game';
 import { backfillRecords } from '#server/records/season';
 
@@ -70,15 +97,48 @@ port.onMessage((batch: readonly (readonly WriteOperation[])[]) => {
   void processBatch(batch);
 });
 
+let scoutingRetry: ReturnType<typeof setTimeout> | undefined;
+function drainScouting() {
+  if (
+    !database
+      .prepare("SELECT 1 FROM sqlite_schema WHERE name='scouting_jobs' AND type='table'")
+      .get()
+  )
+    return;
+  clearTimeout(scoutingRetry);
+  scoutingRetry = undefined;
+  // Each failed job records its own retry time. Other seasons can still advance.
+  for (let count = 0; count < 4; count++) {
+    try {
+      if (!finishScoutingJob(database)) break;
+    } catch (error) {
+      process.stderr.write(`Scouting refresh failed: ${String(error)}\n`);
+      // A failed retry-state write may leave the same job immediately eligible.
+      scoutingRetry = setTimeout(drainScouting, 1000);
+      scoutingRetry.unref();
+      return;
+    }
+  }
+  const delay = nextScoutingJobDelay(database, Date.now());
+  if (delay !== undefined) {
+    scoutingRetry = setTimeout(drainScouting, Math.max(1, delay));
+    scoutingRetry.unref();
+  }
+}
+setImmediate(drainScouting);
+
 async function processBatch(batch: readonly (readonly WriteOperation[])[]) {
   let replies: WriteReply[];
   try {
+    const calendars = prepareCalendars(batch);
     // Retry the full rollback-safe batch before processing later queued writes.
     replies = await retryBackgroundJob(
       () =>
         inTransaction(database, () => {
           const finalDecisions: FinalDecision[] = [];
-          const results = batch.map((statements) => writeRequest(statements, finalDecisions));
+          const results = batch.map((statements) =>
+            writeRequest(statements, finalDecisions, calendars),
+          );
           finishFarmDecisions(finalDecisions);
           return results;
         }),
@@ -87,8 +147,44 @@ async function processBatch(batch: readonly (readonly WriteOperation[])[]) {
   } catch (error) {
     replies = batch.map(() => ({ ok: false, error: serializeWriteError(error) }));
   }
+  // A refresh failure cannot change the outcome of an already committed write.
+  drainScouting();
   await flushLongQueryLogs();
   port.send(replies);
+}
+
+function prepareCalendars(batch: readonly (readonly WriteOperation[])[]) {
+  const calendars = new Map<PublicationWrite, PreparedDraftSchedule>();
+  for (const statements of batch)
+    for (const statement of statements) {
+      if (!('publication' in statement)) continue;
+      const command = statement.publication;
+      if (command.kind !== 'request' && command.kind !== 'process') continue;
+      try {
+        const calendar = readSnapshot(database, () => {
+          const leagueId =
+            command.kind === 'request'
+              ? command.leagueId
+              : database
+                  .prepare(
+                    'SELECT league_id FROM season_publication_targets WHERE request_id=? ORDER BY rowid LIMIT 1',
+                  )
+                  .get(command.id)?.league_id;
+          if (!leagueId) return undefined;
+          const league = managedLeague(database, String(leagueId));
+          if (
+            command.kind === 'process' &&
+            (!league.canPublish || league.offseason?.paused || league.offseason?.worldPaused)
+          )
+            return undefined;
+          return prepareDraftSchedule(database, String(leagueId), command.now);
+        });
+        if (calendar) calendars.set(command, calendar);
+      } catch {
+        // The writer validates the command and reports its normal error.
+      }
+    }
+  return calendars;
 }
 
 type FinalDecision = { sourceGameId: string; now: number };
@@ -96,17 +192,22 @@ type FinalDecision = { sourceGameId: string; now: number };
 function writeRequest(
   statements: readonly WriteOperation[],
   batchDecisions: FinalDecision[],
+  calendars: ReadonlyMap<PublicationWrite, PreparedDraftSchedule>,
 ): WriteReply {
   database.exec('SAVEPOINT request');
   try {
     const finalDecisions: FinalDecision[] = [];
     let value: unknown;
     for (const statement of statements) {
-      if ('worldCrud' in statement || 'entityCrud' in statement) {
-        value = applyCrud(statement);
+      if (isResultWrite(statement)) {
+        value = applyResultWrite(statement);
         continue;
       }
-      if (writeMaintenance(statement) || writeSeasonStart(statement)) continue;
+      if (writeMaintenance(statement) || writeSeasonStart(statement, calendars)) continue;
+      if ('civicExchange' in statement) {
+        applyCivicExchange(database, statement.civicExchange);
+        continue;
+      }
       if (writeOffseasonWork(statement)) continue;
       if (writeStatistics(statement)) continue;
       if (writeDailyWork(statement)) continue;
@@ -119,8 +220,12 @@ function writeRequest(
         applyGameReadiness(database, statement.readinessGameId);
         continue;
       }
+      if ('pruneHistory' in statement) {
+        pruneHistory(database);
+        continue;
+      }
       if ('scoutingGameId' in statement) {
-        if (rollupScouting(database, statement.scoutingGameId)) updateCivicFavorites(database);
+        queueScouting(database, statement.scoutingGameId);
         continue;
       }
       if (!('sql' in statement)) throw new Error('Unknown SQLite write operation.');
@@ -174,12 +279,31 @@ function writeDailyWork(statement: WriteOperation): boolean {
   return false;
 }
 
-function applyCrud(
-  statement: Extract<WriteOperation, { worldCrud: unknown } | { entityCrud: unknown }>,
-): unknown {
-  return 'worldCrud' in statement
-    ? applyWorldCrud(database, statement.worldCrud)
-    : applyEntityCrud(database, statement.entityCrud);
+type ResultWrite = Extract<
+  WriteOperation,
+  | { worldCrud: unknown }
+  | { entityCrud: unknown }
+  | { playbackTiming: unknown }
+  | { compactMarketHistory: true }
+>;
+
+function isResultWrite(statement: WriteOperation): statement is ResultWrite {
+  return (
+    'worldCrud' in statement ||
+    'entityCrud' in statement ||
+    'playbackTiming' in statement ||
+    'compactMarketHistory' in statement
+  );
+}
+
+function applyResultWrite(statement: ResultWrite): unknown {
+  if ('worldCrud' in statement) return applyWorldCrud(database, statement.worldCrud);
+  if ('entityCrud' in statement) return applyEntityCrud(database, statement.entityCrud);
+  if ('compactMarketHistory' in statement) return compactMarketHistory(database);
+  const timing = statement.playbackTiming;
+  return timing.kind === 'pause'
+    ? recordPlaybackPause(database, timing.at)
+    : resumePlaybackTiming(database, timing.at, timing.now);
 }
 
 function writeErrorReply(error: unknown): WriteReply {
@@ -252,7 +376,13 @@ function writeMaintenance(
     return true;
   }
   if ('cityEconomy' in statement) {
+    processWorldTime(database, statement.cityEconomy.now);
+    processWorldHonors(database, statement.cityEconomy.now);
+    finishCareerIntents(database, statement.cityEconomy.now);
+    finishManagerRetirements(database);
+    finishCoachRetirements(database);
     processCityEconomyYear(database, statement.cityEconomy.now);
+    advanceCivicPopulation(database, statement.cityEconomy.now);
     advanceCivicVisits(database, statement.cityEconomy.now);
     return true;
   }
@@ -288,12 +418,21 @@ function writeMaintenance(
 
 function writeSeasonStart(
   statement: WriteOperation,
+  calendars: ReadonlyMap<PublicationWrite, PreparedDraftSchedule>,
 ): statement is Extract<
   WriteOperation,
-  { seasonManagerStart: unknown } | { monthlyRollover: unknown } | { publication: unknown }
+  | { seasonManagerStart: unknown }
+  | { seasonCoachStart: unknown }
+  | { monthlyRollover: unknown }
+  | { publication: unknown }
 > {
+  if ('seasonCoachStart' in statement) {
+    for (const season of statement.seasonCoachStart.seasonIds)
+      fillSeasonCoaches(database, season, statement.seasonCoachStart.now);
+    return true;
+  }
   if ('publication' in statement) {
-    applyPublicationWrite(database, statement.publication);
+    applyPublicationWrite(database, statement.publication, calendars.get(statement.publication));
     return true;
   }
   if ('seasonManagerStart' in statement) {
@@ -337,9 +476,12 @@ function writeStatistics(
   { statsGameId: string } | { statsSituational: unknown } | { statsBackfill: number }
 > {
   if ('statsGameId' in statement) {
+    recordInjuryExposure(database, statement.statsGameId);
     closeAwardRosterBoundary(database, statement.statsGameId);
     advanceAwardClocks(database, statement.statsGameId);
     rollupGame(database, statement.statsGameId);
+    recordHonorGame(database, statement.statsGameId);
+    processWorldHonors(database, Date.now());
     recordLeagueStreakGame(database, statement.statsGameId);
     refreshGameHittingStreaks(database, statement.statsGameId);
     refreshGameExtraStreaks(database, statement.statsGameId);
@@ -347,11 +489,21 @@ function writeStatistics(
     recordGameAttendance(database, statement.statsGameId);
     rollupPitchingMilestones(database, statement.statsGameId, statement.notables);
     rollupManagerGame(database, statement.statsGameId);
+    recordCoachCredits(database, statement.statsGameId);
     if (statement.situational)
       rollupSituational(database, statement.statsGameId, statement.situational);
     gameHeadlines(database, statement.statsGameId, statement.notables);
     commitStrategyFinal(statement.statsGameId);
     finishPendingPlayerRetirements(database, Date.now());
+    finishCareerIntents(
+      database,
+      Number(
+        database
+          .prepare('SELECT completed_at FROM league_game_results WHERE game_id=?')
+          .get(statement.statsGameId)?.completed_at ?? Date.now(),
+      ),
+    );
+    finishManagerRetirements(database);
     prepareAllStarsForGame(database, statement.statsGameId);
     return true;
   }

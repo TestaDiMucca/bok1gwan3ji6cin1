@@ -1,8 +1,14 @@
+import { readSnapshot } from '#server/storage/database';
 import { readScoutingReport } from '#server/league/scouting/repository';
-import { interestNames } from '#server/players/interests';
+import { playerBiography } from '#server/players/biography/projection';
 import { readInjuredList } from '#server/league/workload/injured-list';
 import { readSeasonClubBranding } from '#server/league/history/season-branding';
-import { careerSummaryCredits } from './summary-credits.ts';
+import { careerSummaryCredits, type LegacyCareerSummary } from './summary-credits.ts';
+import { playerSummary } from '#server/statistics/summaries/credits';
+import type { GameResult, PitchingDecisions } from '#models/game-result';
+import { unrolledGameSides } from './unrolled-games.ts';
+import { participation } from '#server/statistics/summaries/participation';
+import { readPositionEvents } from '#server/statistics/summaries/position-events';
 import type { DatabaseSync } from 'node:sqlite';
 import { gamePlayers } from '#helpers/game-players';
 import type { ExhibitionTeam, Player } from '#models/exhibition';
@@ -37,9 +43,18 @@ interface CareerGameRow extends SeasonLabelInput {
   readonly parentAbbreviation: string | null;
   readonly parentLocation: string | null;
   readonly parentLeagueId: string | null;
+  readonly unrolled: number;
+  readonly engine: number | null;
+  readonly homers: string | null;
+  readonly decisions: string | null;
+  readonly opponent: string | null;
+  readonly gameId: string;
+  readonly side: 'home' | 'away' | null;
+  readonly snapshot: string | null;
+  readonly sortTime: number;
 }
 
-interface FarmStintRow {
+interface FarmStintRow extends SeasonLabelInput {
   readonly seasonId: string;
   readonly number: number;
   readonly phase: GamePhase;
@@ -55,29 +70,48 @@ interface FarmStintRow {
   readonly parentAbbreviation: string | null;
   readonly parentLocation: string | null;
   readonly parentLeagueId: string | null;
+  readonly sortTime: number;
 }
 
-const careerGames = `
-  WITH credits AS (
+const careerGames = (includeLegacy: boolean) => `
+  WITH ${includeLegacy ? `unrolled AS (${unrolledGameSides}),` : ''} credits AS (
     SELECT g.phase,r.completed_at,g.slate,g.id,p.season_id AS seasonId,p.team_id AS teamId,
-      run.inputs -> '$.fixture.home' AS frozen,r.box_score -> '$.home' AS box
+      run.inputs -> '$.fixture.home' AS frozen,r.box_score -> '$.home' AS box,0 AS unrolled
     FROM stats_player_totals p CROSS JOIN scheduled_games g
     JOIN league_game_results r ON r.game_id=g.id JOIN stats_receipts receipt ON receipt.game_id=g.id
     JOIN league_game_runs run ON run.game_id=g.id
     WHERE p.player_id=$player AND g.season_id=p.season_id AND g.home_team_id=p.team_id AND g.phase=p.phase AND r.counts_stats=1
     UNION ALL
     SELECT g.phase,r.completed_at,g.slate,g.id,p.season_id,p.team_id,
-      run.inputs -> '$.fixture.away',r.box_score -> '$.away'
+      run.inputs -> '$.fixture.away',r.box_score -> '$.away',0
     FROM stats_player_totals p CROSS JOIN scheduled_games g
     JOIN league_game_results r ON r.game_id=g.id JOIN stats_receipts receipt ON receipt.game_id=g.id
     JOIN league_game_runs run ON run.game_id=g.id
     WHERE p.player_id=$player AND coalesce(g.away_season_id,g.season_id)=p.season_id AND g.away_team_id=p.team_id AND g.phase=p.phase AND r.counts_stats=1
+    ${includeLegacy ? 'UNION ALL SELECT phase,completed_at,slate,id,seasonId,teamId,frozen,box,1 FROM unrolled' : ''}
   )
   SELECT c.seasonId,s.league_id AS leagueId,s.number,s.seed,s.display_name AS displayName,s.abbreviation AS abbreviation,
     c.phase,c.teamId,t.name AS teamName,t.abbreviation AS teamAbbreviation,t.location,c.frozen,c.box,
     l.classification,f.kind AS farmKind,pt.id AS parentId,pt.name AS parentName,
-    pt.abbreviation AS parentAbbreviation,pt.location AS parentLocation,pd.league_id AS parentLeagueId
+    pt.abbreviation AS parentAbbreviation,pt.location AS parentLocation,pd.league_id AS parentLeagueId,
+    c.unrolled,c.id AS gameId,coalesce(s.started_at,s.published_at,c.completed_at) AS sortTime,
+    ${
+      includeLegacy
+        ? `run.inputs ->> '$.engine' AS engine,r.home_runs_by_batter AS homers,
+    r.pitching_decisions AS decisions,run.snapshot AS snapshot,
+    CASE WHEN c.unrolled=1 THEN CASE WHEN c.teamId=g.home_team_id THEN 'home' ELSE 'away' END END AS side,
+    CASE WHEN c.unrolled=1 THEN CASE WHEN c.teamId=g.home_team_id
+      THEN r.box_score -> '$.away' ELSE r.box_score -> '$.home' END END AS opponent`
+        : 'NULL AS engine,NULL AS homers,NULL AS decisions,NULL AS opponent,NULL AS side,NULL AS snapshot'
+    }
   FROM credits c JOIN seasons s ON s.id=c.seasonId JOIN teams t ON t.id=c.teamId
+  ${
+    includeLegacy
+      ? `LEFT JOIN scheduled_games g ON c.unrolled=1 AND g.id=c.id
+  LEFT JOIN league_game_results r ON c.unrolled=1 AND r.game_id=c.id
+  LEFT JOIN league_game_runs run ON c.unrolled=1 AND run.game_id=c.id`
+      : ''
+  }
   JOIN leagues l ON l.id=s.league_id AND l.competition_kind=$kind
   LEFT JOIN club_farm_links f ON f.farm_team_id=t.id
   LEFT JOIN teams pt ON pt.id=f.parent_team_id LEFT JOIN divisions pd ON pd.id=pt.division_id
@@ -96,22 +130,41 @@ export function readPlayerCareer(
   leagueId = 'continental',
   number?: number,
 ): PlayerCareerStats | undefined {
+  return readSnapshot(database, () => playerCareer(database, playerId, leagueId, number));
+}
+
+function playerCareer(
+  database: DatabaseSync,
+  playerId: string,
+  leagueId: string,
+  number?: number,
+): PlayerCareerStats | undefined {
   if (!database.prepare('SELECT 1 FROM players WHERE id=? AND public_known=1').get(playerId))
     return undefined;
   const profile = currentProfile(database, playerId);
-  const rows = database
-    .prepare(careerGames)
-    .all({ $player: playerId, $kind: 'ordinary' }) as unknown as CareerGameRow[];
-  if (profile?.team.leagueId !== leagueId && !rows.some((row) => row.leagueId === leagueId))
-    return undefined;
+  const rows = readCareerGames(database, playerId, 'ordinary');
   const { totals, aggregate, missingRecord, byStint, historical } = compileCareer(
     database,
     playerId,
     rows,
     profile,
   );
+  if (
+    profile?.team.leagueId !== leagueId &&
+    ![...byStint.values()].some(({ context }) => context.team.leagueId === leagueId)
+  )
+    return undefined;
 
-  const identity = profile ?? worldProfile(database, playerId, historical);
+  const firstStint = [...byStint.values()][0];
+  const firstTeam = firstStint?.context.team;
+  const identity =
+    profile ??
+    worldProfile(
+      database,
+      playerId,
+      firstStint?.gameBacked && historical?.team.id === firstTeam?.id ? historical : undefined,
+      firstTeam,
+    );
   if (!identity) return undefined;
   const seasons = [...byStint.values()].map((entry) => ({
     ...entry.context,
@@ -147,55 +200,100 @@ export function readPlayerCareer(
 }
 
 function readFarmCareer(database: DatabaseSync, playerId: string) {
-  const summaries = careerSummaryCredits(database, playerId, 'farm');
-  if (!summaries.size) return undefined;
-  const rows = database
-    .prepare(careerGames)
-    .all({ $player: playerId, $kind: 'farm' }) as unknown as CareerGameRow[];
-  const { totals, aggregate, missingRecord, byStint } = compileCareer(
+  const pending = !database.prepare('SELECT ready FROM stats_progress WHERE singleton=1').get()
+    ?.ready;
+  if (
+    !pending &&
+    !database
+      .prepare(
+        `
+    SELECT 1 FROM stats_player_totals p JOIN seasons s ON s.id=p.season_id
+    JOIN leagues l ON l.id=s.league_id AND l.competition_kind='farm'
+    WHERE p.player_id=? LIMIT 1
+  `,
+      )
+      .get(playerId)
+  )
+    return undefined;
+  const rows = readCareerGames(database, playerId, 'farm', pending);
+  const { totals, aggregate, missingRecord, byStint, summaries } = compileCareer(
     database,
     playerId,
     rows,
     undefined,
     'farm',
-    summaries,
   );
-  const stints = database
+  if (!summaries.size) return undefined;
+  const stints = readStintRows(database, playerId, 'farm');
+  const contexts = new Map<
+    string,
+    Pick<CareerSeasonStats, 'seasonId' | 'season' | 'team' | 'phase' | 'farmTier'>
+  >(
+    stints.map((row) => [
+      JSON.stringify([row.seasonId, row.phase, row.teamId]),
+      {
+        seasonId: row.seasonId,
+        season: { number: row.number, name: '', abbreviation: '' },
+        team: farmTeam(row),
+        phase: row.phase,
+        farmTier: row.classification,
+      },
+    ]),
+  );
+  for (const [key, stint] of byStint) if (!contexts.has(key)) contexts.set(key, stint.context);
+  return {
+    seasons: [...contexts]
+      .sort(([a, x], [b, y]) => {
+        const first = (JSON.parse(a) as [string, string, string])[2];
+        const second = (JSON.parse(b) as [string, string, string])[2];
+        return y.season.number - x.season.number || (first < second ? -1 : first > second ? 1 : 0);
+      })
+      .flatMap(([key, context]) => {
+        const summary = summaries.get(key);
+        if (!summary || context.phase !== 'regular') return [];
+        const fielding = byStint.get(key)?.totals.read() ?? careerTotals().read();
+        const statistics = careerTotals();
+        statistics.add(summary.credits);
+        return [
+          {
+            ...context,
+            ...summaryTotals(statistics.read(), fielding, summary.missingRecord),
+          },
+        ];
+      }),
+    totals: summaryTotals(aggregate.regular.read(), totals.regular.read(), missingRecord.regular),
+  };
+}
+
+function readStintRows(db: DatabaseSync, playerId: string, kind: 'ordinary' | 'farm') {
+  return db
     .prepare(
       `
-    SELECT p.season_id AS seasonId,p.phase,p.team_id AS teamId,s.number,l.classification,l.id AS leagueId,
+    SELECT p.season_id AS seasonId,p.phase,p.team_id AS teamId,s.number,s.seed,
+      coalesce(s.started_at,s.published_at,0) AS sortTime,
+      s.display_name AS displayName,s.abbreviation,l.classification,l.id AS leagueId,
       t.name AS teamName,t.abbreviation AS teamAbbreviation,t.location,f.kind AS farmKind,
       pt.id AS parentId,pt.name AS parentName,pt.abbreviation AS parentAbbreviation,
       pt.location AS parentLocation,pd.league_id AS parentLeagueId
     FROM stats_player_totals p JOIN seasons s ON s.id=p.season_id
-    JOIN leagues l ON l.id=s.league_id AND l.competition_kind='farm'
+    JOIN leagues l ON l.id=s.league_id AND l.competition_kind=?
     JOIN teams t ON t.id=p.team_id LEFT JOIN club_farm_links f ON f.farm_team_id=t.id
     LEFT JOIN teams pt ON pt.id=f.parent_team_id LEFT JOIN divisions pd ON pd.id=pt.division_id
-    WHERE p.player_id=? AND p.phase='regular' ORDER BY s.number DESC,p.team_id
+    WHERE p.player_id=? ORDER BY s.number DESC,p.team_id
   `,
     )
-    .all(playerId) as unknown as FarmStintRow[];
-  return {
-    seasons: stints.flatMap((row) => {
-      const key = JSON.stringify([row.seasonId, row.phase, row.teamId]);
-      const summary = summaries.get(key);
-      if (!summary) return [];
-      const fielding = byStint.get(key)?.totals.read() ?? careerTotals().read();
-      const statistics = careerTotals();
-      statistics.add(summary.credits);
-      return [
-        {
-          seasonId: row.seasonId,
-          season: { number: row.number, name: '', abbreviation: '' },
-          team: farmTeam(row),
-          phase: row.phase,
-          farmTier: row.classification,
-          ...summaryTotals(statistics.read(), fielding, summary.missingRecord),
-        },
-      ];
-    }),
-    totals: summaryTotals(aggregate.regular.read(), totals.regular.read(), missingRecord.regular),
-  };
+    .all(kind, playerId) as unknown as FarmStintRow[];
+}
+
+function readCareerGames(
+  db: DatabaseSync,
+  playerId: string,
+  kind: 'ordinary' | 'farm',
+  pending = !db.prepare('SELECT ready FROM stats_progress WHERE singleton=1').get()?.ready,
+) {
+  return db
+    .prepare(careerGames(pending))
+    .all({ $player: playerId, $kind: kind }) as unknown as CareerGameRow[];
 }
 
 function compileCareer(
@@ -204,8 +302,14 @@ function compileCareer(
   rows: readonly CareerGameRow[],
   profile: CareerProfile | undefined,
   competitionKind: 'ordinary' | 'farm' = 'ordinary',
-  summaries = careerSummaryCredits(database, playerId, competitionKind),
 ) {
+  const legacy = rows
+    .filter((row) => row.unrolled)
+    .flatMap((row) => {
+      const summary = legacySummary(database, row, playerId);
+      return summary ? [summary] : [];
+    });
+  const summaries = careerSummaryCredits(database, playerId, competitionKind, legacy);
   const totals = { regular: careerTotals(), postseason: careerTotals() };
   const aggregate = { regular: careerTotals(), postseason: careerTotals() };
   const missingRecord = { regular: false, postseason: false };
@@ -216,10 +320,12 @@ function compileCareer(
   const byStint = new Map<
     string,
     {
-      context: Pick<CareerSeasonStats, 'seasonId' | 'season' | 'team' | 'phase'>;
+      context: Pick<CareerSeasonStats, 'seasonId' | 'season' | 'team' | 'phase' | 'farmTier'>;
       totals: ReturnType<typeof careerTotals>;
       statistics: ReturnType<typeof careerTotals>;
       missingRecord: boolean;
+      sortTime: number;
+      gameBacked: boolean;
     }
   >();
   let historical: CareerProfile | undefined;
@@ -249,6 +355,8 @@ function compileCareer(
       totals: careerTotals(),
       statistics: careerTotals(),
       missingRecord: summaries.get(key)?.missingRecord ?? false,
+      sortTime: row.sortTime,
+      gameBacked: true,
     };
     if (!byStint.has(key)) {
       const summary = summaries.get(key);
@@ -269,7 +377,103 @@ function compileCareer(
     byStint.set(key, stint);
   }
 
-  return { totals, aggregate, missingRecord, byStint, historical };
+  for (const row of missingStintRows(database, playerId, competitionKind, summaries, byStint)) {
+    const key = JSON.stringify([row.seasonId, row.phase, row.teamId]);
+    const summary = summaries.get(key)!;
+    const statistics = careerTotals();
+    statistics.add(summary.credits);
+    byStint.set(key, {
+      context: archivedStintContext(database, row, competitionKind),
+      totals: careerTotals(),
+      statistics,
+      missingRecord: summary.missingRecord,
+      sortTime: row.sortTime,
+      gameBacked: false,
+    });
+  }
+
+  const ordered = new Map(
+    [...byStint].sort(
+      ([, a], [, b]) =>
+        b.sortTime - a.sortTime || b.context.season.number - a.context.season.number,
+    ),
+  );
+  return { totals, aggregate, missingRecord, byStint: ordered, historical, summaries };
+}
+
+function missingStintRows(
+  db: DatabaseSync,
+  playerId: string,
+  kind: 'ordinary' | 'farm',
+  summaries: ReturnType<typeof careerSummaryCredits>,
+  existing: ReadonlyMap<string, unknown>,
+) {
+  if (![...summaries.keys()].some((key) => !existing.has(key))) return [];
+  return readStintRows(db, playerId, kind).filter((row) => {
+    const key = JSON.stringify([row.seasonId, row.phase, row.teamId]);
+    return summaries.has(key) && !existing.has(key);
+  });
+}
+
+function archivedStintContext(db: DatabaseSync, row: FarmStintRow, kind: 'ordinary' | 'farm') {
+  return {
+    seasonId: row.seasonId,
+    season:
+      kind === 'farm'
+        ? { number: row.number, name: '', abbreviation: '' }
+        : seasonLabel({ ...row, id: row.seasonId }),
+    team:
+      kind === 'farm'
+        ? farmTeam(row)
+        : {
+            id: row.teamId,
+            name: row.teamName,
+            abbreviation: row.teamAbbreviation,
+            location: row.location,
+            leagueId: row.leagueId,
+            ...readSeasonClubBranding(db, row.seasonId, row.teamId),
+          },
+    phase: row.phase,
+    ...(kind === 'farm' && { farmTier: row.classification }),
+  };
+}
+
+function legacySummary(
+  db: DatabaseSync,
+  row: CareerGameRow,
+  playerId: string,
+): LegacyCareerSummary | undefined {
+  const box = JSON.parse(row.box) as TeamBoxScore;
+  const opponent = JSON.parse(row.opponent!) as TeamBoxScore;
+  const frozen = JSON.parse(row.frozen) as ExhibitionTeam;
+  const homers = JSON.parse(row.homers!) as Record<string, number>;
+  const decisions = row.decisions ? (JSON.parse(row.decisions) as PitchingDecisions) : undefined;
+  const side = row.side!;
+  const boxes = side === 'home' ? { home: box, away: opponent } : { home: opponent, away: box };
+  const result = (JSON.parse(row.snapshot!) as { result?: GameResult }).result;
+  const events = readPositionEvents(db, row.gameId, boxes, row.engine ?? 1);
+  const positions = participation(box, frozen, result, side, row.engine ?? 1, events).get(playerId);
+  if (!positions) return undefined;
+  return {
+    seasonId: row.seasonId,
+    phase: row.phase,
+    teamId: row.teamId,
+    summary: playerSummary(
+      box,
+      playerId,
+      {
+        engine: row.engine ?? 1,
+        starter: frozen.startingPitcher?.id ?? '',
+        homers,
+        opponentHomers: opponent.batting.reduce(
+          (sum, line) => sum + (homers[line.playerId] ?? 0),
+          0,
+        ),
+        decisions,
+      },
+      positions,
+    ),
+  };
 }
 
 function summaryTotals(
@@ -299,14 +503,19 @@ function worldProfile(
   database: DatabaseSync,
   id: string,
   historical?: CareerProfile,
+  fallbackTeam?: LeagueTeamSummary,
 ): CareerProfile | undefined {
-  const world = database.prepare('SELECT player FROM players WHERE id=?').get(id);
-  if (!world || !historical) return historical;
+  const world = database.prepare('SELECT player,role FROM players WHERE id=?').get(id);
+  const team = historical?.team ?? fallbackTeam;
+  if (!world || !team) return historical;
+  const player = JSON.parse(String(world.player)) as Player &
+    PlayerBiography &
+    Pick<CareerProfile, 'position'>;
   return profileFromPlayer(
     database,
-    JSON.parse(String(world.player)),
-    historical.team,
-    historical.position,
+    player,
+    team,
+    historical?.position ?? player.position ?? (world.role === 'pitcher' ? 'P' : undefined),
   );
 }
 
@@ -428,27 +637,7 @@ function profileFromPlayer(
   team: LeagueTeamSummary,
   position: CareerProfile['position'],
 ): CareerProfile {
-  const {
-    id,
-    name,
-    firstName,
-    lastName,
-    traits,
-    nickname,
-    hometown,
-    age,
-    height,
-    weight,
-    interests,
-    bats,
-    throws,
-    secondaryPositions,
-  } = player;
-  const hometownId =
-    hometown ?? (player.birthplace?.kind === 'city' ? player.birthplace.cityId : undefined);
-  const city = hometownId
-    ? database.prepare('SELECT name FROM world_cities WHERE id=?').get(hometownId)?.name
-    : undefined;
+  const { id, name, firstName, lastName, traits } = player;
   return {
     ...displayPlayerName({ id, name, firstName, lastName }),
     traits,
@@ -457,22 +646,7 @@ function profileFromPlayer(
     quirks: player.quirks,
     portrait: player.portrait,
     biography: {
-      nickname,
-      hometown:
-        typeof city === 'string'
-          ? city
-          : player.birthplace?.kind === 'abroad'
-            ? player.birthplace.placeName
-            : undefined,
-      birthplace: player.birthplace,
-      hometownId: typeof city === 'string' ? hometownId : undefined,
-      age,
-      height,
-      weight,
-      interests: interestNames(database, interests),
-      bats,
-      throws,
-      secondaryPositions,
+      ...playerBiography(database, player),
       twoWayPosition: player.twoWay?.role === 'pitcher' ? 'P' : player.twoWay?.position,
     },
   };

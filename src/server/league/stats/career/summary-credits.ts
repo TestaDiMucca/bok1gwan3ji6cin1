@@ -2,12 +2,25 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { GamePhase } from '#models/league/league';
 import type { CareerBatting, CareerPitching, PitcherRecord } from '#models/league/league-stats';
 import type { CareerGameCredits } from './career-totals.ts';
-import type { MetricCounts } from '#server/statistics/summaries/summary-model';
+import {
+  emptySummary,
+  mergeSummary,
+  type MetricCounts,
+  type SummaryPayload,
+} from '#server/statistics/summaries/summary-model';
+
+export interface LegacyCareerSummary {
+  seasonId: string;
+  phase: GamePhase;
+  teamId: string;
+  summary: SummaryPayload;
+}
 
 export function careerSummaryCredits(
   db: DatabaseSync,
   playerId: string,
   competitionKind: 'ordinary' | 'farm' = 'ordinary',
+  legacy: readonly LegacyCareerSummary[] = [],
 ) {
   const result = new Map<
     string,
@@ -21,11 +34,27 @@ export function careerSummaryCredits(
        WHERE p.player_id=?`,
     )
     .all(competitionKind, playerId);
+  const summaries = new Map<string, { phase: GamePhase; summary: SummaryPayload }>();
   for (const row of rows) {
-    const b = JSON.parse(String(row.batting)) as MetricCounts,
-      p = JSON.parse(String(row.pitching)) as MetricCounts;
-    const bm = JSON.parse(String(row.batting_missing)) as MetricCounts,
-      pm = JSON.parse(String(row.pitching_missing)) as MetricCounts;
+    const phase = String(row.phase) as GamePhase;
+    summaries.set(JSON.stringify([row.season_id, phase, row.team_id]), {
+      phase,
+      summary: {
+        batting: JSON.parse(String(row.batting)) as MetricCounts,
+        pitching: JSON.parse(String(row.pitching)) as MetricCounts,
+        battingMissing: JSON.parse(String(row.batting_missing)) as MetricCounts,
+        pitchingMissing: JSON.parse(String(row.pitching_missing)) as MetricCounts,
+      },
+    });
+  }
+  for (const { seasonId, phase, teamId, summary } of legacy) {
+    const key = JSON.stringify([seasonId, phase, teamId]);
+    const entry = summaries.get(key) ?? { phase, summary: emptySummary() };
+    mergeSummary(entry.summary, summary);
+    summaries.set(key, entry);
+  }
+  for (const [key, { phase, summary }] of summaries) {
+    const { batting: b, pitching: p, battingMissing: bm, pitchingMissing: pm } = summary;
     const count = (m: MetricCounts, k: keyof MetricCounts) => m[k] ?? 0;
     const known = (m: MetricCounts, missing: MetricCounts, k: keyof MetricCounts) =>
       missing[k] ? null : count(m, k);
@@ -93,8 +122,7 @@ export function careerSummaryCredits(
             holds: count(p, 'hld'),
           }
         : undefined;
-    const phase = String(row.phase) as GamePhase;
-    result.set(JSON.stringify([row.season_id, phase, row.team_id]), {
+    result.set(key, {
       phase,
       credits: { batting, pitching, ...(pitchingRecord && { pitchingRecord }) },
       missingRecord,

@@ -13,6 +13,13 @@ it('serves an empty league, then reads the same roster after setup reruns and ho
   let app = buildApp({ dataDirectory: directory });
   try {
     expect((await app.inject('/api/league')).json()).toBeNull();
+    for (const value of ['', '0', '-1', '1.5', '1e2', '0x10', '9007199254740992', '1&season=2']) {
+      expect((await app.inject(`/api/league?season=${value}`)).statusCode).toBe(400);
+      expect(
+        (await app.inject(`/api/leagues/continental/schedule?season=${value}`)).statusCode,
+      ).toBe(400);
+    }
+    expect((await app.inject('/api/league?season=999')).statusCode).toBe(200);
     expect((await app.inject('/api/league/schedule')).json()).toBeNull();
     expect((await app.inject('/api/league/offseason')).json()).toBeNull();
     expect((await app.inject('/api/league/transactions')).json()).toEqual({
@@ -46,6 +53,7 @@ it('serves an empty league, then reads the same roster after setup reruns and ho
       database.close();
     }
 
+    expect((await app.inject('/api/league?season=1')).statusCode).toBe(200);
     const league = (await app.inject('/api/league')).json<LeagueOverview>();
     expect(league.divisions.map(({ teams }) => teams.length)).toEqual([5, 5]);
     expect(league.season.schedulePublished).toBe(true);

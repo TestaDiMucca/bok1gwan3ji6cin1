@@ -4,6 +4,8 @@ import { syncClubSeasons } from '#server/offseason/finance/ordinals';
 import { closeExcludedClubFinance } from '#server/offseason/finance/maintenance';
 import { markOffseasonPublished } from '#server/offseason/windows/maintenance';
 import { freezeSeasonManagers } from '#server/league/managers/assignments';
+import { fillSeasonCoaches } from '#server/coaching/staff';
+import { inTransaction } from '#server/storage/database';
 import { freezeSeasonBranding } from '#server/league/history/season-branding';
 import { seasonPublishedHeadline } from '#server/news/season-headlines';
 import type { DatabaseSync } from 'node:sqlite';
@@ -20,6 +22,30 @@ import {
 import { generateInterleagueSchedule } from '#simulation/league/interleague-schedule';
 import { generateRegularSchedule } from '#simulation/league/regular-schedule';
 import type { StoredSeason } from './repository.ts';
+
+export type PreparedSchedule =
+  | { kind: 'regular'; games: ReturnType<typeof generateRegularSchedule> }
+  | { kind: 'paired'; games: ReturnType<typeof generateInterleagueSchedule> };
+
+export function prepareSchedule(
+  divisions: readonly (readonly LeagueDivision[])[],
+  leagueIds: readonly string[],
+  seed: number,
+  preset: StoredSeason['preset'],
+): PreparedSchedule {
+  return divisions.length === 2
+    ? {
+        kind: 'paired',
+        games: generateInterleagueSchedule(
+          [
+            { leagueId: leagueIds[0], divisions: divisions[0] },
+            { leagueId: leagueIds[1], divisions: divisions[1] },
+          ],
+          seed,
+        ),
+      }
+    : { kind: 'regular', games: generateRegularSchedule(divisions[0], seed, preset) };
+}
 
 export function worldCalendarOptions(
   options: LeagueSeedOptions,
@@ -105,9 +131,10 @@ export function publishRegularSchedule(
   database: DatabaseSync,
   season: StoredSeason,
   divisions: readonly LeagueDivision[],
+  prepared?: Extract<PreparedSchedule, { kind: 'regular' }>,
 ): void {
   closeExcludedClubFinance(database, season.leagueId, season.id, season.publishedAt ?? 0);
-  const games = generateRegularSchedule(divisions, season.seed, season.preset);
+  const games = prepared?.games ?? generateRegularSchedule(divisions, season.seed, season.preset);
   const hosts = venueZones(divisions);
   const total = games.at(-1)?.slate ?? 0;
   const insert = prepareFixtureInsert(database);
@@ -135,6 +162,7 @@ export function publishInterleague(
   database: DatabaseSync,
   seasons: readonly [StoredSeason, StoredSeason],
   divisions: readonly [readonly LeagueDivision[], readonly LeagueDivision[]],
+  prepared?: Extract<PreparedSchedule, { kind: 'paired' }>,
 ): void {
   const [first, second] = seasons;
   if (
@@ -147,13 +175,15 @@ export function publishInterleague(
   for (const season of seasons)
     closeExcludedClubFinance(database, season.leagueId, season.id, season.publishedAt ?? 0);
 
-  const games = generateInterleagueSchedule(
-    [
-      { leagueId: first.leagueId, divisions: divisions[0] },
-      { leagueId: second.leagueId, divisions: divisions[1] },
-    ],
-    first.seed,
-  );
+  const games =
+    prepared?.games ??
+    generateInterleagueSchedule(
+      [
+        { leagueId: first.leagueId, divisions: divisions[0] },
+        { leagueId: second.leagueId, divisions: divisions[1] },
+      ],
+      first.seed,
+    );
   const hosts = venueZones(divisions.flat());
   const insert = prepareFixtureInsert(database);
   const byLeague = new Map(seasons.map((season) => [season.leagueId, season]));
@@ -194,6 +224,10 @@ export function publishInterleague(
 function freezeSeasonPublication(database: DatabaseSync, season: StoredSeason) {
   freezeSeasonBranding(database, season.id);
   freezeSeasonManagers(database, season.id);
+  if (database.prepare("SELECT 1 FROM sqlite_schema WHERE name='coach_assignments'").get())
+    inTransaction(database, () =>
+      fillSeasonCoaches(database, season.id, season.publishedAt ?? Date.now()),
+    );
   if (database.prepare("SELECT 1 FROM sqlite_schema WHERE name='club_season_ordinals'").get())
     syncClubSeasons(database);
   markOffseasonPublished(database, season.leagueId, season.id);

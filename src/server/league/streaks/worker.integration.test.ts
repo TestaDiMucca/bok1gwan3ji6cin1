@@ -71,7 +71,7 @@ it('records finals in the writer transaction and rolls back and retries without 
     );
     expect(
       prePitchEvidence.events.find((event: { sequence: number }) => event.sequence === 207),
-    ).toMatchObject({ pitcherId: 'south-2-p11', countBefore: { balls: 0, strikes: 0 } });
+    ).toMatchObject({ pitcherId: 'south-5-p8', countBefore: { balls: 0, strikes: 0 } });
     const id = String(tracked[0].game_id);
     const evidence = JSON.parse(String(tracked[0].pitching_evidence));
     expect(evidence).toMatchObject({ status: 'unknown', sourceComplete: true });

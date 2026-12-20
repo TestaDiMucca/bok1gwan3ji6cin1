@@ -7,7 +7,13 @@ import {
 } from '#helpers/statistics/stat-rates';
 import type { GameBoxScore, TeamBoxScore } from '#models/game-result';
 import type { GamePhase } from '#models/league/league';
-import { inTransaction } from '#server/storage/database';
+import { inTransaction, readSnapshot } from '#server/storage/database';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Fastify from 'fastify';
+import { registerLeague } from '#server/routes/league/routes';
+import { registerPlayers } from '#server/routes/players/routes';
 import { rollupGame } from '#server/statistics/summaries/rollup';
 import { openLeagueDatabase } from '#server/storage/database';
 import { readPlayerCareer } from './career-repository.ts';
@@ -374,6 +380,232 @@ it('returns per-game lines with season-to-date rates and honors the selected pha
   expect(earnedRunAverage(pitcherLog.pitching[1]!.seasonToDate)).toBe(3);
 });
 
+it('matches completed rollups while legacy games await backfill, including retired shared players', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 85, preset: 'short' });
+  initializeLeague(db, { league: 'coastal', seed: 86, preset: 'short' });
+  const id = 'north-1-b1';
+  const club = {
+    id: 'north-1',
+    name: 'Frozen Club',
+    abbreviation: 'FC',
+    lineup: [],
+    startingPitcher: { id, name: 'Two-way', throws: 'right' },
+  };
+  const box: TeamBoxScore = {
+    ...empty,
+    batting: [
+      { playerId: id, atBats: 4, hits: 2, runs: 1, runsBattedIn: 1, walks: 0, strikeouts: 1 },
+    ],
+    pitchingAppearances: [
+      {
+        ...pitching,
+        playerId: id,
+        started: true,
+        details: {
+          earnedRuns: 1,
+          strikes: 8,
+          battersFaced: 3,
+          homeRunsAllowed: 0,
+          groundOuts: 2,
+          airOuts: 0,
+        },
+      },
+    ],
+  };
+  persist(db, 'rolled', 'continental-1', 'regular', { home: box, away: empty }, { home: club });
+  persist(
+    db,
+    'legacy-shared',
+    'coastal-1',
+    'regular',
+    { away: box, home: empty },
+    { away: club },
+    { shared: true, awaySeason: 'continental-1', engine: 2, unrolled: true },
+  );
+  persist(
+    db,
+    'forfeit',
+    'continental-1',
+    'regular',
+    { home: box, away: empty },
+    { home: club },
+    { countsStats: false, unrolled: true },
+  );
+  db.prepare('DELETE FROM player_memberships WHERE player_id=?').run(id);
+  const before = readPlayerCareer(db, id)!;
+  const log = readPlayerGameLog(db, id, 'continental', 1)!;
+  expect(log.hitting).toHaveLength(2);
+  expect(log.pitching).toHaveLength(2);
+  expect(before.totals.regular.batting).toMatchObject({ games: 2, hits: 4 });
+  expect(before.totals.regular.pitching).toMatchObject({ appearances: 2, starts: 2 });
+  expect(before.seasons).toHaveLength(1);
+  inTransaction(db, () => {
+    rollupGame(db, 'legacy-shared');
+    rollupGame(db, 'forfeit');
+    db.exec('UPDATE stats_progress SET ready=1');
+  });
+  expect(readPlayerCareer(db, id)).toEqual(before);
+  expect(readPlayerGameLog(db, id, 'continental', 1)).toEqual(log);
+
+  db.exec(`DELETE FROM stats_receipts WHERE game_id='rolled';
+    DELETE FROM stats_player_totals WHERE player_id='${id}';
+    UPDATE stats_progress SET ready=0;`);
+  expect(readPlayerCareer(db, id)?.totals.regular.batting).toMatchObject({ games: 1, hits: 2 });
+});
+
+it('keeps career and directory routes on one WAL snapshot while results commit', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'career-snapshot-'));
+  try {
+    using reader = openLeagueDatabase(directory);
+    initializeLeague(reader, { seed: 87, preset: 'short' });
+    using writer = openLeagueDatabase(directory);
+    const id = 'north-1-b1';
+    const club = {
+      id: 'north-1',
+      name: 'Frozen Club',
+      abbreviation: 'FC',
+      lineup: [],
+      startingPitcher: { id: 'north-1-p1', name: 'Starter', throws: 'right' },
+    };
+    const box: TeamBoxScore = {
+      ...empty,
+      batting: [
+        { playerId: id, atBats: 4, hits: 1, runs: 0, runsBattedIn: 0, walks: 0, strikeouts: 1 },
+      ],
+    };
+    persist(
+      reader,
+      'first',
+      'continental-1',
+      'regular',
+      { home: box, away: empty },
+      { home: club },
+    );
+    const before = readPlayerCareer(reader, id);
+    readSnapshot(reader, () => {
+      reader.prepare('SELECT revision FROM stats_progress').get();
+      inTransaction(writer, () => {
+        persist(
+          writer,
+          'second',
+          'continental-1',
+          'regular',
+          { home: box, away: empty },
+          { home: club },
+        );
+      });
+      expect(readPlayerCareer(reader, id)).toEqual(before);
+    });
+    expect(readPlayerCareer(reader, id)?.totals.regular.batting?.games).toBe(2);
+    let commit: (() => void) | undefined;
+    let match = '';
+    const database = new Proxy(reader, {
+      get(target, key) {
+        if (key === 'prepare')
+          return (sql: string) => {
+            const statement = target.prepare(sql);
+            if (!commit || !sql.includes(match)) return statement;
+            return new Proxy(statement, {
+              get(stmt, property) {
+                if (property === 'get')
+                  return (...args: Parameters<typeof stmt.get>) => {
+                    const row = stmt.get(...args);
+                    const write = commit;
+                    commit = undefined;
+                    write?.();
+                    return row;
+                  };
+                const value = Reflect.get(stmt, property, stmt);
+                return typeof value === 'function' ? value.bind(stmt) : value;
+              },
+            });
+          };
+        const value = Reflect.get(target, key, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const app = Fastify();
+    try {
+      registerLeague(app, database);
+      registerPlayers(app, database);
+      for (const [index, path, query] of [
+        [
+          'third',
+          `/api/leagues/continental/players/${id}/career`,
+          'SELECT 1 FROM players WHERE id=? AND public_known=1',
+        ],
+        ['fourth', `/api/players/${id}`, 'WHERE p.id=? AND p.public_known=1'],
+      ]) {
+        const before = await app.inject(path);
+        expect(before.statusCode).toBe(200);
+        match = query;
+        commit = () =>
+          inTransaction(writer, () =>
+            persist(
+              writer,
+              index,
+              'continental-1',
+              'regular',
+              { home: box, away: empty },
+              { home: club },
+            ),
+          );
+        const during = await app.inject(path);
+        expect(commit).toBeUndefined();
+        expect(during.json()).toEqual(before.json());
+        expect((await app.inject(path)).json()).not.toEqual(before.json());
+      }
+    } finally {
+      await app.close();
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it('retains ordinary season totals when archived game detail is unavailable', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 88, preset: 'short' });
+  const id = 'north-1-b1';
+  const club = {
+    id: 'north-1',
+    name: 'Club',
+    abbreviation: 'FC',
+    lineup: [],
+    startingPitcher: { id: 'north-1-p1', name: 'Starter', throws: 'right' },
+  };
+  const box: TeamBoxScore = {
+    ...empty,
+    batting: [
+      { playerId: id, atBats: 4, hits: 2, runs: 1, runsBattedIn: 1, walks: 0, strikeouts: 1 },
+    ],
+  };
+  persist(db, 'archived', 'continental-1', 'regular', { home: box, away: empty }, { home: club });
+  db.prepare('DELETE FROM player_memberships WHERE player_id=?').run(id);
+  db.prepare(
+    "UPDATE league_game_results SET box_score=json_set(box_score,'$.home.batting',json('[]')) WHERE game_id='archived'",
+  ).run();
+  const career = readPlayerCareer(db, id)!;
+  expect(career.seasons).toHaveLength(1);
+  expect(career.seasons[0]).toMatchObject({
+    team: { id: 'north-1' },
+    batting: { games: 1, hits: 2 },
+    fieldingAvailability: 'unavailable',
+  });
+  expect(career.totals.regular.batting?.hits).toBe(2);
+  db.exec(`INSERT INTO seasons(id,league_id,number,seed,preset,rules,tuning_profile,started_at)
+    SELECT 'continental-2',league_id,2,seed,preset,rules,tuning_profile,20 FROM seasons WHERE id='continental-1';
+    UPDATE seasons SET started_at=10 WHERE id='continental-1';`);
+  persist(db, 'newer', 'continental-2', 'regular', { home: box, away: empty }, { home: club });
+  db.prepare(
+    "UPDATE league_game_results SET box_score=json_set(box_score,'$.home.batting',json('[]')) WHERE game_id='newer'",
+  ).run();
+  const mixed = readPlayerCareer(db, id)!;
+  expect(mixed.seasons.map(({ seasonId }) => seasonId)).toEqual(['continental-2', 'continental-1']);
+  expect(mixed.totals.regular.batting?.hits).toBe(4);
+});
+
 function persist(
   database: DatabaseSync,
   id: string,
@@ -384,8 +616,10 @@ function persist(
   options: {
     engine?: number;
     shared?: boolean;
+    awaySeason?: string;
     countsStats?: boolean;
     homeRuns?: Record<string, number>;
+    unrolled?: boolean;
   } = {},
 ) {
   const { engine = 7, shared, countsStats = true, homeRuns = {} } = options;
@@ -407,7 +641,7 @@ function persist(
       shared ? 'north-1' : 'north-2',
       home!,
       phase,
-      shared ? 'continental-2' : null,
+      shared ? (options.awaySeason ?? 'continental-2') : null,
       shared ? 1 : null,
     );
   database
@@ -445,6 +679,7 @@ function persist(
     )
     .run(id, slate, JSON.stringify(box), JSON.stringify(homeRuns), Number(countsStats));
   if (
+    !options.unrolled &&
     Object.values(fixture).some((club) =>
       Boolean((club as { startingPitcher?: unknown }).startingPitcher),
     )

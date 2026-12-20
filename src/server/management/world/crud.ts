@@ -12,9 +12,11 @@ import {
 } from '#server/cities/parks/repository';
 import { deleteCity, saveCity, saveWorld } from './world.ts';
 import { activity } from '#server/management/accounts';
+import { savePlayerTime } from '#server/players/time/admin';
 
 export type WorldCrud = { actor: string } & (
   | { kind: 'figure'; id: string; input: unknown }
+  | { kind: 'player-time'; id: string; input: unknown }
   | { kind: 'event-create'; city: string; input: unknown }
   | { kind: 'event-cancel'; city: string; id: string }
   | { kind: 'world'; input: unknown }
@@ -31,6 +33,7 @@ export type WorldCrud = { actor: string } & (
 
 interface CrudResults {
   figure: ReturnType<typeof saveCivicFigure>;
+  'player-time': ReturnType<typeof savePlayerTime>;
   'event-create': ReturnType<typeof createCityEvent>;
   'event-cancel': ReturnType<typeof cancelCityEvent>;
   world: ReturnType<typeof saveWorld>;
@@ -52,6 +55,8 @@ export function applyWorldCrud(
 ): CrudResults[keyof CrudResults] {
   const log = (action: string, subject: string) => activity(db, command.actor, action, subject);
   switch (command.kind) {
+    case 'player-time':
+      return savePlayerTime(db, command.id, command.input, command.actor);
     case 'figure': {
       const result = saveCivicFigure(db, command.id, command.input);
       log('Updated civic figure', result.name);

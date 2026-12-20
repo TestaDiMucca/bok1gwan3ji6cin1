@@ -1,10 +1,22 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createWriteQueue } from '#server/storage/write-queue';
 import type { DatabaseSync } from 'node:sqlite';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { initializeInterleague, readSeason, readTeamRoster } from '#server/league/repository';
-import { openLeagueDatabase } from '#server/storage/database';
+import { openLeagueDatabase, inTransaction } from '#server/storage/database';
 import { leagueGameInputs } from '#server/league/game/game-inputs';
 import type { TeamBoxScore } from '#models/game-result';
 import { seasonScoutingInputs } from './season-inputs.ts';
+import {
+  finishScoutingJob,
+  queueScouting,
+  readScoutingReport,
+  rollupScouting,
+} from './repository.ts';
+import { evaluateScouting } from './valuation.ts';
+import { resetCurrentSeasons } from '#server/management/world/world-maintenance';
 
 function box(playerId: string): TeamBoxScore {
   return {
@@ -92,6 +104,50 @@ function saveSharedGame(db: DatabaseSync, id: string) {
   };
 }
 
+it('recovers a frozen scouting boundary after commit without using changed player facts', () => {
+  using db = openLeagueDatabase();
+  initializeInterleague(db, { seed: 82, preset: 'full' });
+  const id = String(
+    db.prepare('SELECT id FROM scheduled_games WHERE away_season_id IS NOT NULL LIMIT 1').get()!.id,
+  );
+  const game = saveSharedGame(db, id);
+  db.exec("UPDATE seasons SET scheduling_mode='monthly',calendar_time_zone='UTC'");
+  db.prepare('UPDATE scheduled_games SET scheduled_at=1000 WHERE id=?').run(id);
+  const expected = [game.awaySeason, game.homeSeason].map((season) => ({
+    season,
+    evaluations: evaluateScouting(seasonScoutingInputs(db, season)),
+  }));
+  inTransaction(db, () => queueScouting(db, id));
+  expect(db.prepare('SELECT count(*) AS n FROM scouting_jobs').get()?.n).toBe(2);
+  expect(db.prepare('SELECT count(*) AS n FROM scouting_refreshes').get()?.n).toBe(0);
+  db.prepare("UPDATE players SET player=json_set(player,'$.traits.speed',-1) WHERE id=?").run(
+    game.away,
+  );
+  while (finishScoutingJob(db)) {
+    /* Drain the two frozen league reports. */
+  }
+  for (const { season, evaluations } of expected) {
+    const reports = new Map(
+      db
+        .prepare(
+          `SELECT player_id,public_report,private_evaluation
+      FROM scouting_evaluations WHERE season_id=?`,
+        )
+        .all(season)
+        .map((row) => [String(row.player_id), row]),
+    );
+    expect(reports.size).toBe(evaluations.length);
+    for (const evaluation of evaluations) {
+      const report = reports.get(evaluation.playerId)!;
+      expect(JSON.parse(String(report.public_report))).toMatchObject(evaluation.public);
+      expect(JSON.parse(String(report.private_evaluation))).toEqual(
+        JSON.parse(JSON.stringify(evaluation.private)),
+      );
+    }
+  }
+  expect(finishScoutingJob(db)).toBe(false);
+});
+
 it('credits each interleague side once, preserves transferred players, and excludes postseason and non-stat games', () => {
   using db = openLeagueDatabase();
   initializeInterleague(db, { seed: 81, preset: 'full' });
@@ -142,4 +198,104 @@ it('credits each interleague side once, preserves transferred players, and exclu
     seasonScoutingInputs(db, game.awaySeason).find(({ playerId }) => playerId === game.away)?.totals
       .batting,
   ).toBeNull();
+});
+
+it('rebuilds scouting for both sides of a shared game after a season reset', () => {
+  using db = openLeagueDatabase();
+  initializeInterleague(db, { seed: 81, preset: 'full' });
+  const id = String(
+    db.prepare('SELECT id FROM scheduled_games WHERE away_season_id IS NOT NULL LIMIT 1').get()!.id,
+  );
+  db.exec("UPDATE seasons SET scheduling_mode='monthly',calendar_time_zone='UTC'");
+  db.prepare('UPDATE scheduled_games SET scheduled_at=?').run(Date.parse('2026-12-10T18:00:00Z'));
+  db.prepare('UPDATE scheduled_games SET scheduled_at=? WHERE id=?').run(
+    Date.parse('2026-12-08T18:00:00Z'),
+    id,
+  );
+  const game = saveSharedGame(db, id);
+  const league = (season: string) =>
+    String(db.prepare('SELECT league_id FROM seasons WHERE id=?').get(season)!.league_id);
+  const homeLeague = league(game.homeSeason);
+  const awayLeague = league(game.awaySeason);
+  expect(inTransaction(db, () => rollupScouting(db, id))).toBe(true);
+  const reports = [
+    readScoutingReport(db, homeLeague, game.home),
+    readScoutingReport(db, awayLeague, game.away),
+  ];
+  expect(reports.every(Boolean)).toBe(true);
+  expect(new Set(reports.map((report) => report?.seasonId))).toEqual(
+    new Set([game.homeSeason, game.awaySeason]),
+  );
+  resetCurrentSeasons(db, 100);
+  expect(db.prepare('SELECT count(*) AS n FROM scouting_refreshes').get()?.n).toBe(0);
+  saveSharedGame(db, id);
+  expect(inTransaction(db, () => rollupScouting(db, id))).toBe(true);
+  expect([
+    readScoutingReport(db, homeLeague, game.home),
+    readScoutingReport(db, awayLeague, game.away),
+  ]).toEqual(reports);
+});
+
+it('isolates failed scouting jobs and records superseded periods', () => {
+  using db = openLeagueDatabase();
+  initializeInterleague(db, { seed: 83, preset: 'full' });
+  const id = String(
+    db.prepare('SELECT id FROM scheduled_games WHERE away_season_id IS NOT NULL LIMIT 1').get()!.id,
+  );
+  saveSharedGame(db, id);
+  db.exec("UPDATE seasons SET scheduling_mode='monthly',calendar_time_zone='UTC'");
+  db.prepare('UPDATE scheduled_games SET scheduled_at=1000 WHERE id=?').run(id);
+  inTransaction(db, () => queueScouting(db, id));
+  const jobs = db.prepare('SELECT * FROM scouting_jobs ORDER BY id').all();
+  expect(jobs).toHaveLength(2);
+  db.prepare("UPDATE scouting_jobs SET inputs='{}' WHERE id=?").run(jobs[0].id);
+  expect(() => finishScoutingJob(db, 100)).toThrow();
+  expect(finishScoutingJob(db, 100)).toBe(true);
+  expect(finishScoutingJob(db, 100)).toBe(false);
+  db.prepare('UPDATE scouting_jobs SET inputs=? WHERE id=?').run(jobs[0].inputs, jobs[0].id);
+  expect(finishScoutingJob(db, 1100)).toBe(true);
+  const original = jobs[0];
+  db.prepare(
+    `INSERT INTO scouting_jobs(season_id,league_id,period,games,updated_at,inputs)
+    VALUES(?,?,'superseded',0,0,?)`,
+  ).run(original.season_id, original.league_id, original.inputs);
+  expect(finishScoutingJob(db, 1100)).toBe(true);
+  expect(
+    db
+      .prepare("SELECT 1 FROM scouting_refreshes WHERE season_id=? AND period='superseded'")
+      .get(original.season_id),
+  ).toBeDefined();
+});
+
+it('finishes a committed scouting job when the world writer restarts', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'scouting-restart-'));
+  let db = openLeagueDatabase(directory);
+  let writer: ReturnType<typeof createWriteQueue> | undefined;
+  try {
+    initializeInterleague(db, { seed: 84, preset: 'full' });
+    const id = String(
+      db.prepare('SELECT id FROM scheduled_games WHERE away_season_id IS NOT NULL LIMIT 1').get()!
+        .id,
+    );
+    saveSharedGame(db, id);
+    db.exec("UPDATE seasons SET scheduling_mode='monthly',calendar_time_zone='UTC'");
+    db.prepare('UPDATE scheduled_games SET scheduled_at=1000 WHERE id=?').run(id);
+    inTransaction(db, () => queueScouting(db, id));
+    expect(db.prepare('SELECT count(*) AS n FROM scouting_jobs').get()?.n).toBe(2);
+    db.close();
+    db = openLeagueDatabase(directory);
+    writer = createWriteQueue(join(directory, 'world.sqlite'));
+    await vi.waitFor(
+      () => expect(db.prepare('SELECT count(*) AS n FROM scouting_jobs').get()?.n).toBe(0),
+      { timeout: 5000 },
+    );
+    expect(db.prepare('SELECT count(*) AS n FROM scouting_refreshes').get()?.n).toBe(2);
+    expect(db.prepare('SELECT count(*) AS n FROM scouting_evaluations').get()?.n).toBeGreaterThan(
+      0,
+    );
+  } finally {
+    await writer?.close();
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

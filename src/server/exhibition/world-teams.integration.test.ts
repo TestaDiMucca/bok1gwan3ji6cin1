@@ -1,4 +1,5 @@
-import { expect, it } from 'vitest';
+import { randomInt } from 'node:crypto';
+import { expect, it, vi } from 'vitest';
 import {
   initializeLeague,
   provisionStandaloneLeague,
@@ -10,6 +11,11 @@ import { placeOnInjuredList } from '#server/league/workload/injured-list';
 import { openLeagueDatabase } from '#server/storage/database';
 import { simulateGame } from '#simulation/game';
 import { freezeWorldExhibition, readExhibitionSetup } from './world-teams.ts';
+
+vi.mock('node:crypto', async (importOriginal) => {
+  const crypto = await importOriginal<typeof import('node:crypto')>();
+  return { ...crypto, randomInt: vi.fn(crypto.randomInt) };
+});
 
 it('uses distinct current world teams and freezes rules, manager, roster, and explicit modifiers without writes', () => {
   using db = openLeagueDatabase();
@@ -86,6 +92,26 @@ it('uses distinct current world teams and freezes rules, manager, roster, and ex
   const result = simulateGame(game.fixture, game.pitchers, game.tuning, game.engine);
   expect(result.away.runs).not.toBe(result.home.runs);
   expect(db.prepare('SELECT total_changes() AS total').get()!.total).toBe(before);
+});
+
+it('keeps the preview lineup when the game seed changes', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 81, preset: 'short' });
+  const selection = {
+    away: 'south-4',
+    home: 'south-5',
+    modifier: 'none',
+    designatedHitter: false,
+    regulationInnings: 1,
+  } as const;
+  vi.mocked(randomInt)
+    .mockImplementationOnce(() => 0)
+    .mockImplementationOnce(() => 8);
+  const preview = freezeWorldExhibition(db, selection).fixture;
+  const started = freezeWorldExhibition(db, selection).fixture;
+  expect([preview.seed, started.seed]).toEqual([0, 8]);
+  expect(started.away.lineup).toEqual(preview.away.lineup);
+  expect(started.home.lineup).toEqual(preview.home.lineup);
 });
 
 it('offers fixture fallback when fewer than two teams can play under one rule set', () => {

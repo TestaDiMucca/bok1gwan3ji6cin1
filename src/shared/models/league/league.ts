@@ -181,6 +181,7 @@ export interface LeagueTeamDetail {
     readonly color?: string;
   };
   readonly manager?: TeamManager;
+  readonly coaches?: readonly import('./coach.ts').ClubCoach[];
   readonly team: LeagueTeamSummary;
   readonly divisionName: string;
   readonly park: string;

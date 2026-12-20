@@ -8,6 +8,7 @@ import { awardGroups, awardHistory, awardRecipientExists } from '#server/awards/
 import { awardCategories, type AwardCategory } from '#models/awards';
 import { canViewAdminGameDetails } from '#server/routes/management/auth';
 import { readPlayerModifiers } from '#server/league/analysis/player-modifiers';
+import { readPlayerTime } from '#server/players/time/admin';
 
 type DirectoryQuery = {
   letter?: string;
@@ -99,6 +100,13 @@ export function registerPlayers(app: FastifyInstance, db: DatabaseSync) {
     return reply
       .header('cache-control', 'no-store')
       .send(readPlayerModifiers(db, request.params.id));
+  });
+  app.get<{ Params: { id: string } }>('/api/players/:id/time', (request, reply) => {
+    if (!canViewAdminGameDetails(db, request))
+      return reply.code(403).send({ error: 'Admin access required.' });
+    if (!readPlayerCard(db, request.params.id))
+      return reply.code(404).send({ error: 'Player not found.' });
+    return reply.header('cache-control', 'no-store').send(readPlayerTime(db, request.params.id));
   });
   app.get<{ Params: { id: string } }>('/api/players/:id', (request, reply) => {
     const player = readWorldPlayer(db, request.params.id);

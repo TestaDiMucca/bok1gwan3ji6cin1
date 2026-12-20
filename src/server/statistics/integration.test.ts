@@ -2,14 +2,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { openLeagueDatabase } from '#server/storage/database';
+import { openLeagueDatabase, inTransaction } from '#server/storage/database';
 import { readTeam } from '#server/league/repository';
 import { readPlayerStats } from '#server/league/stats/stats-repository';
 import { createLeaderboardReader } from '#server/league/stats/leaderboard-reader';
 import { initializeLeague } from '#server/league/repository';
 import { fastForwardLeague } from '#server/league/running/slate-runner';
 import { resetCurrentSeasons, reseedLeagues } from '#server/management/world/world-maintenance';
-import { pruneHistoryWrites } from '#server/league/history/history-retention';
+import { pruneHistory } from '#server/league/history/history-retention';
 import { backfill } from './summaries/rollup.ts';
 import { backfillSituational } from './situational-backfill.ts';
 import { createStatsReader } from './reader.ts';
@@ -126,8 +126,7 @@ it('commits summaries with accelerated finals, retains them through pruning, and
       .all();
     expect(workingPlans.length).toBeGreaterThan(0);
     expect(strategyReceipts.length).toBeGreaterThan(0);
-    for (const write of pruneHistoryWrites())
-      db.prepare(write.sql).run(...write.values.map(() => 0));
+    inTransaction(db, () => pruneHistory(db, 0));
     expect(db.prepare('SELECT min(detail_retained) AS n FROM league_game_results').get()?.n).toBe(
       0,
     );

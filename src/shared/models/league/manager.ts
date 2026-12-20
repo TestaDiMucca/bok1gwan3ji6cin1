@@ -38,7 +38,6 @@ export interface ManagerRecord {
   readonly lineupChanges: number;
   readonly rotationChanges: number;
   readonly tacticalMoves: number;
-  readonly substitutions: number;
   readonly mandatoryChanges: number;
 }
 
@@ -52,6 +51,7 @@ export interface TeamManager extends ManagerIdentity {
 }
 
 export interface ManagerProfile extends ManagerIdentity {
+  readonly sourcePlayer?: { readonly id: string; readonly name: string };
   readonly team?: { readonly id: string; readonly name: string };
   readonly league?: { readonly id: string; readonly name: string };
   readonly assignments: readonly {

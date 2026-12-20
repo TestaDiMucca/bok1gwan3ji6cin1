@@ -12,6 +12,7 @@ import { nightlyCleanupDelay } from '#server/temporary-events/repository';
 import { hasDefaultFarmProvisioningWork } from '#server/farms/provisioning/default-farms';
 import { retryBackgroundJob } from '#server/background/retry';
 import { isSqliteBusy } from '#server/storage/sqlite-errors';
+import { prepareCivicExchange } from '#server/civic/templates';
 
 type Installation = ReturnType<typeof openInstallation>;
 export interface RuntimeOptions {
@@ -80,6 +81,14 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
       context.world.status !== 'running',
       options.maintenanceMode,
       (fields, message) => child.log.info({ worldId: context.world.id, ...fields }, message),
+      async () => {
+        const exchange = prepareCivicExchange(
+          context.database,
+          installation.catalog,
+          context.world.id,
+        );
+        await host.writeCivicExchange(exchange);
+      },
     );
     try {
       await retryBackgroundJob(() => host.cleanupTemporaryEvents(now(), true), {
@@ -195,6 +204,12 @@ export function worldRuntimeManager(installation: Installation, options: Runtime
       installation.release(id);
       await removeWorldFiles(installation.directory, world);
       installation.catalog.prepare('DELETE FROM world_editors WHERE world_id=?').run(id);
+      installation.catalog
+        .prepare(
+          `UPDATE civic_templates SET payload=json_set(payload,'$.origin',NULL)
+        WHERE json_extract(payload,'$.origin.worldId')=?`,
+        )
+        .run(id);
       options.debug?.(
         { job: 'world-deletion', event: 'completed', worldId: id, worldName: world.name },
         'World deleted.',

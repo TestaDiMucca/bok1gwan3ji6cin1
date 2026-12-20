@@ -5,6 +5,8 @@ import { frontOfficePolicyRecord, readOffseason } from '#server/offseason/window
 import { initializeWorldCities } from '#server/cities/seeding';
 import { createClubManagers, readSeasonManager } from '#server/league/managers/assignments';
 import { readManagerSeasonStats } from '#server/league/managers/profile';
+import { seasonCoaches, coachIdentity } from '#server/coaching/staff';
+import { coachRoles } from '#models/league/coach';
 import { readSeasonClubBranding } from '#server/league/history/season-branding';
 import { frozenSeasonRoster, historicalRoster } from '#server/league/stats/career/season-players';
 import { generateClubColors } from '#data/generation/club-colors';
@@ -439,6 +441,12 @@ export function readTeam(
       record: { wins, losses },
     },
     manager: teamManager(database, season.id, id, manager),
+    coaches: (() => {
+      const staff = seasonCoaches(database, season.id, id);
+      return coachRoles.flatMap((role) =>
+        staff[role] ? [{ ...coachIdentity(staff[role]!), role }] : [],
+      );
+    })(),
     injuredList: health.injuredList.map((player) => ({
       ...player,
       ...playerTemporaryEventFields(temporaryEvents, player.id),

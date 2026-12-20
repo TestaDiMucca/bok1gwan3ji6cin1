@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { randomFor } from '#helpers/generation/selection';
 import { freezeCivicSupport } from '#server/civic/game-support';
 import type { DatabaseSync } from 'node:sqlite';
 import { defaultLeagueRules } from '#data/generation/league-defaults';
@@ -215,6 +216,18 @@ function prepareWorldGame(db: DatabaseSync, selection: ExhibitionSelection): Fro
     away,
     home: { ...home, parkContext: frozenParkContext(db, home.roster.team.parkId) },
     seed,
+    lineupSeed: Math.floor(
+      randomFor(
+        0,
+        JSON.stringify([
+          'world-exhibition-lineup',
+          selection.away,
+          selection.home,
+          selection.designatedHitter,
+        ]),
+      )() *
+        2 ** 32,
+    ),
     phase: 'regular',
     rules: {
       ...defaultLeagueRules,

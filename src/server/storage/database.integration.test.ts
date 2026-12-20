@@ -8,6 +8,41 @@ import { readSlate } from '#server/league/scheduling/schedule-repository';
 import { applyMigrations, openLeagueDatabase } from './database.ts';
 import { migrations } from './migrations.ts';
 import { seasonBrandingSchema } from './schema/season-branding-schema.ts';
+import {
+  repairTimeProgressionSchema,
+  timeProgressionSchema,
+} from './schema/time-progression-schema.ts';
+import { initializeCivicFigures } from '#server/civic/travel';
+
+it.each([120, 121, 122])(
+  'repairs time progression in a development world at version %i',
+  (version) => {
+    using database = new DatabaseSync(':memory:');
+    const legacy = [
+      ...migrations
+        .slice(0, migrations.indexOf(repairTimeProgressionSchema))
+        .filter((step) => step !== timeProgressionSchema && step !== repairTimeProgressionSchema),
+      'SELECT 1',
+    ];
+    applyMigrations(database, legacy.slice(0, version));
+    database.exec("INSERT INTO players(id,role,player) VALUES('existing','batter','{}')");
+    expect(
+      database.prepare("SELECT 1 FROM sqlite_schema WHERE name='civic_lifecycle'").get(),
+    ).toBeUndefined();
+
+    applyMigrations(database);
+    initializeCivicFigures(database, 1, Date.now());
+    applyMigrations(database);
+
+    expect(
+      database.prepare('SELECT initialized FROM civic_lifecycle WHERE id=1').get()?.initialized,
+    ).toBe(1);
+    expect(
+      database.prepare("SELECT last_tick FROM player_time WHERE player_id='existing'").get(),
+    ).toBeTruthy();
+    expect(database.prepare('PRAGMA user_version').get()?.user_version).toBe(migrations.length);
+  },
+);
 
 it.each([['stage', 'stage_until'], ['stage_until']])(
   'repairs missing lifecycle columns %j in an already migrated dev world',
@@ -251,3 +286,18 @@ function legacyWorld(seed = false) {
   applyMigrations(db, migrations.slice(0, worldMigration));
   return db;
 }
+
+it('upgrades existing worlds with durable scouting and trade recovery tables', () => {
+  using db = new DatabaseSync(':memory:');
+  applyMigrations(db, migrations.slice(0, -1));
+  db.exec("INSERT INTO players(id,role,player) VALUES('existing','batter','{}')");
+  applyMigrations(db);
+  applyMigrations(db);
+  expect(db.prepare("SELECT id FROM players WHERE id='existing'").get()?.id).toBe('existing');
+  for (const table of ['scouting_jobs', 'trade_round_unavailable']) {
+    expect(
+      db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table),
+    ).toBeDefined();
+  }
+  expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+});

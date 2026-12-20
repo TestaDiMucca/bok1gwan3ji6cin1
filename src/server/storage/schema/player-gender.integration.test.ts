@@ -6,7 +6,7 @@ import { migrations } from '../migrations.ts';
 it('backfills missing player gender and keeps the column tied to the profile', () => {
   using db = new DatabaseSync(':memory:');
   const genderMigration = migrations.findIndex(
-    (step) => typeof step === 'string' && step.includes('CREATE TRIGGER players_default_gender'),
+    (step) => typeof step === 'function' && step.name === 'migratePlayerGender',
   );
   expect(genderMigration).toBeGreaterThan(0);
   applyMigrations(db, migrations.slice(0, genderMigration));

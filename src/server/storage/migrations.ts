@@ -1,3 +1,5 @@
+import { coachingSchema } from '#server/storage/schema/coaching-schema';
+import { honorClock } from '#server/honors/clock';
 import { civicEconomySchema } from '#server/storage/schema/civic-economy-schema';
 import { civicRailSchema } from '#server/storage/schema/civic-rail-schema';
 import { civicProfileSchema } from '#server/storage/schema/civic-profile-schema';
@@ -70,6 +72,10 @@ import { backfillFarmDirectoryKeys, farmSchema } from '#server/storage/schema/fa
 import { backfillTeamForm } from '#server/league/stats/team-form';
 import { recordsSchema } from '#server/storage/schema/records-schema';
 import { playerCivicFavoritesSchema } from '#server/storage/schema/player-civic-favorites-schema';
+import {
+  repairTimeProgressionSchema,
+  timeProgressionSchema,
+} from '#server/storage/schema/time-progression-schema';
 
 export const migrations = [
   `
@@ -615,15 +621,53 @@ export const migrations = [
   civicProfileSchema,
   `ALTER TABLE world_regions ADD COLUMN polygons TEXT CHECK(polygons IS NULL OR json_valid(polygons));`,
   playerCivicFavoritesSchema,
-  `UPDATE players SET player=json_set(player,'$.gender','M')
-   WHERE json_extract(player,'$.gender') IS NULL;
-   ALTER TABLE players ADD COLUMN gender TEXT GENERATED ALWAYS AS
-     (coalesce(json_extract(player,'$.gender'),'M')) VIRTUAL CHECK(gender IN ('F','M'));
-   CREATE TRIGGER players_default_gender AFTER INSERT ON players
-   WHEN json_extract(NEW.player,'$.gender') IS NULL
-   BEGIN UPDATE players SET player=json_set(player,'$.gender','M') WHERE id=NEW.id; END;`,
+  timeProgressionSchema,
+  migratePlayerGender,
   `UPDATE headlines SET level='team' WHERE kind IN ('grandSlam','rosterPromotion','walkoffRbi');`,
+  repairTimeProgressionSchema,
+  coachingSchema,
+  (database: DatabaseSync) => {
+    honorClock(database, Date.now());
+  },
+  `
+    CREATE TABLE scouting_jobs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      season_id TEXT NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+      league_id TEXT NOT NULL,
+      period TEXT NOT NULL,
+      games INTEGER NOT NULL,
+      day TEXT,
+      updated_at INTEGER NOT NULL,
+      inputs TEXT NOT NULL CHECK(json_valid(inputs)),
+      attempts INTEGER NOT NULL DEFAULT 0,
+      next_attempt INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(season_id,period)
+    ) STRICT;
+    CREATE TABLE trade_round_unavailable (
+      season_id TEXT NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+      team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+      PRIMARY KEY(season_id,team_id)
+    ) STRICT;
+  `,
 ] as const;
+
+function migratePlayerGender(database: DatabaseSync): void {
+  // Some worlds applied this migration before time progression was added.
+  if (
+    database
+      .prepare('PRAGMA table_xinfo(players)')
+      .all()
+      .some(({ name }) => name === 'gender')
+  )
+    return;
+  database.exec(`UPDATE players SET player=json_set(player,'$.gender','M')
+    WHERE json_extract(player,'$.gender') IS NULL;
+    ALTER TABLE players ADD COLUMN gender TEXT GENERATED ALWAYS AS
+      (coalesce(json_extract(player,'$.gender'),'M')) VIRTUAL CHECK(gender IN ('F','M'));
+    CREATE TRIGGER players_default_gender AFTER INSERT ON players
+    WHEN json_extract(NEW.player,'$.gender') IS NULL
+    BEGIN UPDATE players SET player=json_set(player,'$.gender','M') WHERE id=NEW.id; END;`);
+}
 
 function addRepairEmployerTeam(database: DatabaseSync): void {
   const columns = database.prepare('PRAGMA table_info(offseason_repair_receipts)').all();

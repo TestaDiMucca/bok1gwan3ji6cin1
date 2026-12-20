@@ -39,7 +39,7 @@ export function buildApp({
   const installation = openInstallation(dataDirectory);
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof ManagementError)
-      return reply.code(error.statusCode).send({ error: error.message });
+      return reply.code(error.statusCode).send({ error: error.message, fields: error.fields });
     const status = (error as { statusCode?: number }).statusCode;
     if (status && status >= 400 && status < 500)
       return reply.code(status).send({ error: (error as Error).message });
@@ -151,6 +151,9 @@ export function buildApp({
     for (const path of [
       '/',
       '/managers/:id',
+      '/coaches/:id',
+      '/manage/coaches',
+      '/manage/coaches/:id',
       '/manage/managers',
       '/manage/managers/:id',
       '/world',

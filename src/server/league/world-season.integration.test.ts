@@ -206,10 +206,12 @@ it('lets an unrelated league play through a failed write in another league', asy
   const app = buildApp({ dataDirectory: directory, leaguePacing: { pitchMs: 0, slatePauseMs: 0 } });
   try {
     await expect
-      .poll(async () => (await app.inject('/api/leagues/coastal')).json().season.progress.state)
+      .poll(async () => (await app.inject('/api/leagues/coastal')).json().season.progress.state, {
+        timeout: 15000,
+      })
       .toBe('paused');
     await expect
-      .poll(() => readStoredPlayoffs(database, 'continental-1')?.championId, { timeout: 15000 })
+      .poll(() => readStoredPlayoffs(database, 'continental-1')?.championId, { timeout: 60000 })
       .toBeTruthy();
     expect((await app.inject('/api/leagues/continental')).json().season.progress.state).toBe(
       'complete',

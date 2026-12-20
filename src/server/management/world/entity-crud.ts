@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { saveManagedManager } from '#server/management/managers/editor';
+import { saveCoach, createManagedCoach, assignCoach } from '#server/coaching/editor';
 import {
   saveUnsignedPlayer,
   rerollUnsignedPlayer,
@@ -66,6 +67,9 @@ import {
 } from '#server/management/playback-settings';
 
 interface EntityResults {
+  coach: ReturnType<typeof saveCoach>;
+  'coach-create': ReturnType<typeof createManagedCoach>;
+  'coach-assign': ReturnType<typeof assignCoach>;
   'world-playback-settings': ReturnType<typeof savePlaybackSettings>;
   'league-playback-settings': ReturnType<typeof saveLeaguePlaybackSettings>;
   'league-playback': ReturnType<typeof editLeaguePlayback>;
@@ -216,6 +220,21 @@ export function applyEntityCrud(db: DatabaseSync, command: EntityCrud): unknown 
   const { id, input, actor } = command;
   const log = (action: string, subject = id) => activity(db, actor, action, subject);
   switch (command.kind) {
+    case 'coach': {
+      const result = saveCoach(db, id, input);
+      log('Edited coach');
+      return result;
+    }
+    case 'coach-create': {
+      const result = createManagedCoach(db, input);
+      log('Created coach', result.id);
+      return result;
+    }
+    case 'coach-assign': {
+      const result = assignCoach(db, input);
+      log('Changed coaching assignment');
+      return result;
+    }
     case 'league-playback':
       return editLeaguePlayback(db, id, input, actor);
     case 'legacy-publish': {

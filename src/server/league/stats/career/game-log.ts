@@ -5,6 +5,8 @@ import type { PitcherRecord, PlayerGameLog } from '#models/league/league-stats';
 import type { GamePhase } from '#models/league/league';
 import { readSeason } from '#server/league/repository';
 import { careerTotals, gameCredits } from './career-totals.ts';
+import { unrolledGameSides } from './unrolled-games.ts';
+import { readSnapshot } from '#server/storage/database';
 
 interface GameLogRow {
   readonly id: string;
@@ -33,7 +35,8 @@ interface GameInputs {
   readonly fixture: Readonly<Record<'away' | 'home', FrozenClub>>;
 }
 
-const gameRows = `
+const gameRows = (includeLegacy: boolean) => `
+  ${includeLegacy ? `WITH unrolled AS (${unrolledGameSides})` : ''}
   SELECT g.id,g.slate,g.calendar_slot AS calendarSlot,g.scheduled_at AS scheduledAt,
     coalesce(g.home_time_zone,home.time_zone) AS homeTimeZone,p.team_id AS teamId,
     g.home_team_id AS homeTeamId,g.away_team_id AS awayTeamId,
@@ -48,7 +51,23 @@ const gameRows = `
   JOIN stats_receipts receipt ON receipt.game_id=g.id
   JOIN league_game_runs run ON run.game_id=g.id
   WHERE p.player_id=? AND p.season_id=? AND p.phase=? AND r.counts_stats=1
-  ORDER BY g.slate,g.calendar_slot,g.id
+  ${
+    includeLegacy
+      ? `UNION ALL
+    SELECT g.id,g.slate,g.calendar_slot,g.scheduled_at,coalesce(g.home_time_zone,home.time_zone),
+      u.teamId,g.home_team_id,g.away_team_id,t.name,t.abbreviation,r.box_score,
+      r.home_runs_by_batter,r.pitching_decisions,run.inputs
+    FROM unrolled u JOIN season_schedule g ON g.id=u.id AND g.calendar_season_id=u.seasonId
+    JOIN teams t ON t.id=u.teamId JOIN teams home ON home.id=g.home_team_id
+    JOIN league_game_results r ON r.game_id=g.id JOIN league_game_runs run ON run.game_id=g.id
+    WHERE u.seasonId=? AND u.phase=? AND (
+      EXISTS(SELECT 1 FROM json_each(u.box,'$.batting') b WHERE b.value ->> '$.playerId' = ?)
+      OR EXISTS(SELECT 1 FROM json_each(u.box,'$.pitchingAppearances') p WHERE p.value ->> '$.playerId' = ?)
+      OR (json_type(u.box,'$.pitchingAppearances') IS NULL AND u.frozen ->> '$.startingPitcher.id' = ?)
+    )`
+      : ''
+  }
+  ORDER BY 2,3,1
 `;
 
 export function readPlayerGameLog(
@@ -58,12 +77,29 @@ export function readPlayerGameLog(
   number?: number,
   phase: GamePhase = 'regular',
 ): PlayerGameLog | undefined {
+  return readSnapshot(database, () => playerGameLog(database, playerId, leagueId, number, phase));
+}
+
+function playerGameLog(
+  database: DatabaseSync,
+  playerId: string,
+  leagueId: string,
+  number: number | undefined,
+  phase: GamePhase,
+) {
   const season = readSeason(database, leagueId, number);
   if (!season) return undefined;
 
+  const pending = !database.prepare('SELECT ready FROM stats_progress WHERE singleton=1').get()
+    ?.ready;
   const rows = database
-    .prepare(gameRows)
-    .all(playerId, season.id, phase) as unknown as GameLogRow[];
+    .prepare(gameRows(pending))
+    .all(
+      playerId,
+      season.id,
+      phase,
+      ...(pending ? [season.id, phase, playerId, playerId, playerId] : []),
+    ) as unknown as GameLogRow[];
   const { hitting, pitching } = compilePlayerGameLog(rows, playerId);
   return { mode: season.mode, hitting, pitching };
 }

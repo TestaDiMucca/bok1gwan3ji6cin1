@@ -3,7 +3,6 @@ import type { ExhibitionFixture } from '#models/exhibition';
 import { minimumNoHitterOuts } from '#models/league/playing-rules';
 import type {
   BattingSide,
-  GameEvent,
   GameResult,
   NotableGameTracking,
   NotablePlay,
@@ -13,6 +12,7 @@ import type {
 import { inTransaction } from '#server/storage/database';
 import { playerSummary, teamSummary, type CreditContext } from './credits.ts';
 import { participation } from './participation.ts';
+import { readPositionEvents } from './position-events.ts';
 import { individualPitchingMilestones } from '#helpers/statistics/pitching-milestones';
 import { refreshTeamForm } from '#server/league/stats/team-form';
 import { grandSlamCounts } from './grand-slams.ts';
@@ -365,11 +365,7 @@ function writeGame(db: DatabaseSync, row: Record<string, SQLInputValue>, gameId:
       context.engine,
       events,
     )) {
-      const summary = playerSummary(box, id, context);
-      if (!positions.has('P')) {
-        summary.pitching = {};
-        summary.pitchingMissing = {};
-      }
+      const summary = playerSummary(box, id, context, positions);
       saveSummary(db, 'stats_player_totals', [...keys, id], summary);
       for (const position of positions)
         db.prepare(
@@ -377,19 +373,6 @@ function writeGame(db: DatabaseSync, row: Record<string, SQLInputValue>, gameId:
         ).run(...keys, id, position);
     }
   }
-}
-
-function readPositionEvents(
-  db: DatabaseSync,
-  gameId: string,
-  boxes: { away: TeamBoxScore; home: TeamBoxScore },
-  engine: number,
-): GameEvent[] {
-  if (engine < 5 || (boxes.away.fielding && boxes.home.fielding)) return [];
-  return db
-    .prepare('SELECT event FROM league_game_events WHERE game_id=? ORDER BY sequence')
-    .all(gameId)
-    .map((row) => JSON.parse(String(row.event)) as GameEvent);
 }
 
 function saveSummary(

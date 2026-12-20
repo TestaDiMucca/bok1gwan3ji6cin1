@@ -44,6 +44,7 @@ export function openInstallation(directory?: string) {
     const database = openLeagueDatabase(location);
     try {
       if (!prepared) initializeWorldDatabase(database, world, fresh, map, cities, generateCities);
+      database.prepare('UPDATE world_identity SET world_id=? WHERE id=1').run(world.id);
       importWorldAccounts(catalog, database, world.id, location);
       bindWorldAccounts(database, catalog, world.id);
       const context = { world, database, directory: location };

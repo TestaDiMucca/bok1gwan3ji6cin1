@@ -7,6 +7,7 @@ import { registerPublicationRoutes } from '#server/routes/management/publication
 import { previewPublication } from '#server/management/publication/options';
 import { readAllParks, readCityTeams, readParks } from '#server/cities/parks/repository';
 import { registerManagerManagement } from './managers.ts';
+import { registerCoachManagement } from './coaches.ts';
 import { registerArtworkManagement } from './artwork.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
@@ -43,7 +44,9 @@ import { registerPlayerDirectory } from './player-directory.ts';
 import { registerEditorAuth, requireSession } from './auth.ts';
 import { registerWorldAdministration } from './admin.ts';
 import { registerFarmManagement } from './farms.ts';
+import { managedTeamIndicators } from '#server/management/teams/list-indicators';
 import { registerClosures } from './closures.ts';
+import { registerPlayerTimeManagement } from './player-time.ts';
 import { pairingIssue } from '#server/management/leagues/drafts';
 
 type Params = { id: string };
@@ -69,7 +72,7 @@ export function registerManagement(
       if (isSqliteBusy(error))
         return reply.code(503).send({ error: 'The world database is busy. Try again shortly.' });
       if (error instanceof ManagementError)
-        return reply.code(error.statusCode).send({ error: error.message });
+        return reply.code(error.statusCode).send({ error: error.message, fields: error.fields });
       if (
         error instanceof Error &&
         'statusCode' in error &&
@@ -95,7 +98,9 @@ export function registerManagement(
     registerPublicationRoutes(scope, db, host);
     registerClubs(scope, db, host);
     registerPlayerDirectory(scope, db, host);
+    registerPlayerTimeManagement(scope, db, host);
     registerManagerManagement(scope, db, host);
+    registerCoachManagement(scope, db, host);
   });
 }
 
@@ -324,6 +329,10 @@ function registerLeagues(app: FastifyInstance, db: DatabaseSync, host: HostPlayb
 }
 
 function registerClubs(app: FastifyInstance, db: DatabaseSync, host: HostPlayback) {
+  app.get('/api/manage/teams/indicators', (req) => {
+    requireSession(db, req);
+    return managedTeamIndicators(db);
+  });
   const path = '/api/manage/teams/:id';
   app.get<{ Params: Params }>(path, (req) => {
     requireSession(db, req);

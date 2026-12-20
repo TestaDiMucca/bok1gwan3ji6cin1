@@ -16,6 +16,7 @@ export function playerSummary(
   box: TeamBoxScore,
   id: string,
   context: CreditContext,
+  positions?: ReadonlySet<string>,
 ): SummaryPayload {
   const result = emptySummary();
   const credits = gameCredits(box, id, context.starter, {
@@ -73,7 +74,7 @@ export function playerSummary(
         },
   );
   const p = credits.pitching;
-  if (p) {
+  if (p && (!positions || positions.has('P'))) {
     addMetrics(result.pitching, result.pitchingMissing, {
       g: 1,
       gs: p.starts,

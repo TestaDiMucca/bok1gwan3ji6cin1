@@ -1,4 +1,7 @@
+import { invalid } from '#server/management/errors';
 import { readHeadlines } from '#server/news/headlines';
+import { coachProfile } from '#server/coaching/editor';
+import { readHonors } from '#server/honors/read';
 import { readHomeStreakLeaders } from '#server/league/stats/home-streaks';
 import { readLeagueGamePreview } from '#server/league/game-preview';
 import { headlinePageSize, type HeadlineScope } from '#models/headline';
@@ -81,6 +84,14 @@ interface TransactionQuery extends SeasonQuery {
   limit?: string;
 }
 
+function seasonSelector(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) invalid('Choose a valid season.');
+  const number = Number(value);
+  if (!Number.isSafeInteger(number) || number < 1) invalid('Choose a valid season.');
+  return number;
+}
+
 function headlineScope(scope: string | undefined, leagueId: string | undefined): HeadlineScope {
   if (scope === 'all' || scope === 'league' || scope === 'world') return scope;
   return leagueId ? 'league' : 'world';
@@ -94,6 +105,17 @@ export function registerLeague(
   fieldDelayMs: (leagueId: string) => number = () => 2_000,
   worldPaused: () => boolean = () => false,
 ): void {
+  app.get<{ Params: MemberParams }>('/api/coaches/:id', ({ params }, reply) => {
+    const coach = coachProfile(database, params.id);
+    if (!coach) return reply.code(404).send({ error: 'coach-not-found' });
+    return reply.header('cache-control', 'no-store').send(coach);
+  });
+  app.get('/api/honors', (_req, reply) =>
+    reply.header('cache-control', 'no-store').send(readHonors(database)),
+  );
+  app.get<{ Params: MemberParams }>('/api/honors/players/:id', ({ params }, reply) =>
+    reply.header('cache-control', 'no-store').send(readHonors(database, params.id)),
+  );
   app.get<{
     Querystring: { league?: string; scope?: string; page?: string; team?: string };
   }>('/api/headlines', ({ query }, reply) => {
@@ -188,12 +210,7 @@ function registerLeagueScope(
   },
 ): void {
   app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(path, ({ params, query }, reply) => {
-    const league = readLeague(
-      database,
-      params.leagueId,
-      reads.now(),
-      Number(query.season) || undefined,
-    );
+    const league = readLeague(database, params.leagueId, reads.now(), seasonSelector(query.season));
     if (!league && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
     const progress = league?.season.progress;
     const value =
@@ -220,7 +237,7 @@ function registerLeagueScope(
     `${path}/teams/:id`,
     ({ params, query }, reply) => {
       const team = timedRead(app, 'team', () =>
-        readTeam(database, params.id, params.leagueId, Number(query.season) || undefined),
+        readTeam(database, params.id, params.leagueId, seasonSelector(query.season)),
       );
       if (!team) return reply.code(404).send({ error: 'team-not-found' });
       return reply.header('cache-control', 'no-store').send(team);
@@ -234,7 +251,7 @@ function registerLeagueScope(
   app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(
     `${path}/offseason`,
     ({ params, query }, reply) => {
-      const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
+      const season = readSeason(database, params.leagueId, seasonSelector(query.season));
       if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
       return reply
         .header('cache-control', 'no-store')
@@ -244,7 +261,7 @@ function registerLeagueScope(
   app.get<{ Params: LeagueParams; Querystring: TransactionQuery }>(
     `${path}/transactions`,
     ({ params, query }, reply) => {
-      const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
+      const season = readSeason(database, params.leagueId, seasonSelector(query.season));
       if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
       const cursor = parseTransactionCursor(query.cursor);
       const limit = query.limit === undefined ? 25 : Number(query.limit);
@@ -278,7 +295,7 @@ function registerLeagueScope(
   app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(
     `${path}/playoffs`,
     ({ params, query }, reply) => {
-      const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
+      const season = readSeason(database, params.leagueId, seasonSelector(query.season));
       if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
       return reply
         .header('cache-control', 'no-store')
@@ -296,7 +313,7 @@ function registerLeagueScope(
   app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(
     `${path}/standings`,
     ({ params, query }, reply) => {
-      const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
+      const season = readSeason(database, params.leagueId, seasonSelector(query.season));
       if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
       const divisions = season ? readDivisions(database, season.leagueId, season.id) : [];
       const stored = season ? readStoredPlayoffs(database, season.id)?.seeds : undefined;
@@ -339,7 +356,7 @@ function registerLeagueScope(
   app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(
     `${path}/leaders`,
     ({ params, query }, reply) => {
-      const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
+      const season = readSeason(database, params.leagueId, seasonSelector(query.season));
       if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
       const leaders = season ? reads.leaders(season.id) : { ready: true, players: [] };
       return reply
@@ -351,7 +368,7 @@ function registerLeagueScope(
   app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(
     `${path}/team-totals`,
     ({ params, query }, reply) => {
-      const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
+      const season = readSeason(database, params.leagueId, seasonSelector(query.season));
       if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
       return reply
         .header('cache-control', 'no-store')
@@ -361,7 +378,7 @@ function registerLeagueScope(
   app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(
     `${path}/team-form`,
     ({ params, query }, reply) => {
-      const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
+      const season = readSeason(database, params.leagueId, seasonSelector(query.season));
       if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
       return reply
         .header('cache-control', 'no-store')
@@ -371,7 +388,7 @@ function registerLeagueScope(
   app.get<{ Params: MemberParams; Querystring: SeasonQuery }>(
     `${path}/players/:id`,
     ({ params, query }, reply) => {
-      const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
+      const season = readSeason(database, params.leagueId, seasonSelector(query.season));
       const player = season && readPlayerStats(database, season.id, params.id)[0];
       if (!player) return reply.code(404).send({ error: 'player-not-found' });
       return reply.header('cache-control', 'no-store').send(player);
@@ -384,7 +401,7 @@ function registerLeagueScope(
         database,
         params.id,
         params.leagueId,
-        Number(query.season) || undefined,
+        seasonSelector(query.season),
       );
       if (!player) return reply.code(404).send({ error: 'player-not-found' });
       return reply.header('cache-control', 'no-store').send(player);
@@ -404,7 +421,7 @@ function registerLeagueScope(
         database,
         params.id,
         params.leagueId,
-        Number(query.season) || undefined,
+        seasonSelector(query.season),
         phase,
       );
       if (!log)
@@ -500,7 +517,7 @@ function registerSchedule(
   app.get<{ Params: LeagueParams; Querystring: SeasonQuery & { team?: string } }>(
     `${path}/schedule/list`,
     ({ params, query }, reply) => {
-      const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
+      const season = readSeason(database, params.leagueId, seasonSelector(query.season));
       if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
       if (!season?.schedulePublished) return reply.header('cache-control', 'no-store').send(null);
       return reply
@@ -511,7 +528,7 @@ function registerSchedule(
   app.get<{ Params: LeagueParams; Querystring: SeasonQuery & { team?: string } }>(
     `${path}/schedule/calendar`,
     ({ params, query }, reply) => {
-      const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
+      const season = readSeason(database, params.leagueId, seasonSelector(query.season));
       if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
       if (!season?.schedulePublished) return reply.header('cache-control', 'no-store').send(null);
       return reply
@@ -528,7 +545,7 @@ function registerSchedule(
       if (slate === null) return reply.code(400).send({ error: 'invalid-slate' });
       if (query.view !== undefined && !scheduleViews.includes(query.view))
         return reply.code(400).send({ error: 'invalid-view' });
-      const season = readSeason(database, params.leagueId, Number(query.season) || undefined);
+      const season = readSeason(database, params.leagueId, seasonSelector(query.season));
       if (!season && params.leagueId) return reply.code(404).send({ error: 'league-not-found' });
       if (!season?.schedulePublished) return reply.header('cache-control', 'no-store').send(null);
       const schedule = selectSchedule(database, season.id, query, page, slate, now());

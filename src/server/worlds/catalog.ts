@@ -34,7 +34,7 @@ export function openWorldCatalog(directory?: string): DatabaseSync {
   try {
     db.exec('PRAGMA foreign_keys=ON');
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (version > 2)
+    if (version > 3)
       throw new Error('The installation catalog was created by a newer version of The Baseball.');
     if (version === 0)
       inTransaction(db, () => {
@@ -44,6 +44,14 @@ export function openWorldCatalog(directory?: string): DatabaseSync {
     if (version < 2)
       db.exec(
         `CREATE TABLE IF NOT EXISTS world_lifecycle(world_id TEXT PRIMARY KEY REFERENCES worlds(id),phase TEXT NOT NULL DEFAULT 'running',paused_at INTEGER); PRAGMA user_version=2;`,
+      );
+    if (version < 3)
+      inTransaction(db, () =>
+        db.exec(`CREATE TABLE civic_templates (
+        id TEXT PRIMARY KEY, payload TEXT NOT NULL CHECK(json_valid(payload)),
+        updated_at INTEGER NOT NULL, exporter TEXT NOT NULL
+      ) STRICT;
+      PRAGMA user_version=3;`),
       );
     db.prepare(
       "UPDATE worlds SET name='First World' WHERE is_default=1 AND name='The Baseball'",

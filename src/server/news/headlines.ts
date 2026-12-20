@@ -36,6 +36,8 @@ export type HeadlineTemplateKind =
   | 'trade'
   | 'award'
   | 'awardGroup'
+  | 'worldHonor'
+  | 'hallInduction'
   | 'allStarSelection'
   | 'callup'
   | 'ejection'
@@ -48,7 +50,8 @@ export type HeadlineTemplateKind =
   | 'teamClosure'
   | 'seasonPublished';
 
-export type HeadlineKind = HeadlineTemplateKind | 'newsOnline' | 'openingSlate' | 'closure';
+export type HeadlineKind =
+  HeadlineTemplateKind | 'newsOnline' | 'openingSlate' | 'closure' | 'civicReturn';
 
 type HeadlineLevel = 'team' | 'league' | 'world';
 const headlineLifetime = 48 * 60 * 60 * 1000;
@@ -106,12 +109,18 @@ const headlineScopeByKind: Record<HeadlineKind, HeadlineLevel> = {
   award: 'world',
   // A team award or championship ring is assigned.
   awardGroup: 'world',
+  // A world award window closes with an individual winner.
+  worldHonor: 'world',
+  // A retired player enters the Hall of Fame.
+  hallInduction: 'world',
   // The league announces its All-Star selections.
   allStarSelection: 'league',
   // A player makes their first Sun-tier callup.
   callup: 'league',
   // The baseball news feed becomes available.
   newsOnline: 'world',
+  // A former player returns to their home world as a civic figure.
+  civicReturn: 'world',
   // A published league starts its first regular-season slate.
   openingSlate: 'world',
   // A scheduled club or league closure commits after its season.
@@ -242,6 +251,8 @@ const templates: Record<HeadlineTemplateKind, readonly string[]> = {
   trade: ['{team} acquire {player} from {other}', '{player} joins {team} in a trade with {other}'],
   award: ['{award} goes to {recipient}', '{recipient} wins {award}'],
   awardGroup: ['{team} receive {award}', '{award} for {team}'],
+  worldHonor: ['{award} goes to {recipient}', '{recipient} claims {award}'],
+  hallInduction: ['{recipient} joins the Hall of Fame', 'Hall of Fame welcomes {recipient}'],
   allStarSelection: [
     '{league} announces its All-Star rosters',
     'The All-Star selections are in for {league}',

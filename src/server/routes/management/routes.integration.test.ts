@@ -1275,3 +1275,26 @@ it('allows only admins to shuffle a manager plan without recording manager stati
     ),
   ).toBe(0);
 });
+
+it('returns field details for an invalid civic range without saving it', async () => {
+  const session = await admin();
+  const world = (await call('GET', `${root}/world`, undefined, session)).json();
+  const rejected = await call(
+    'PUT',
+    `${root}/world`,
+    {
+      ...world,
+      civicMin: 90,
+      civicMax: 50,
+    },
+    session,
+  );
+  expect(rejected.statusCode).toBe(400);
+  expect(rejected.json().fields).toEqual({
+    civicMin: expect.any(String),
+    civicMax: expect.any(String),
+  });
+  expect((await call('GET', `${root}/world`, undefined, session)).json().civicMin).toBe(
+    world.civicMin,
+  );
+});

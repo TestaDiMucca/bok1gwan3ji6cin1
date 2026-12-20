@@ -385,3 +385,50 @@ it('keeps another world running through pause, restart, constant-delay resume an
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+it('serves health and another world while an editor waits for a world lock', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'baseball-editor-lock-'));
+  const db = openLeagueDatabase(directory);
+  let app: ReturnType<typeof buildApp> | undefined;
+  try {
+    initializeLeague(db, { seed: 81, preset: 'short' });
+    db.exec(
+      "INSERT INTO accounts(id,username,password_hash,role,must_change) VALUES('admin','host','hash','admin',0)",
+    );
+    const token = createSession(db, { id: 'admin' } as Parameters<typeof createSession>[1]);
+    const headers = {
+      host: 'localhost:3000',
+      origin: 'http://localhost:3000',
+      cookie: `baseball_session=${token}`,
+      'x-csrf-token': currentSession(db, token)!.csrf,
+    };
+    const catalog = openWorldCatalog(directory);
+    ensureDefaultWorld(catalog, db);
+    const second = addCatalogWorld(catalog, 'Second World', 92);
+    const other = openLeagueDatabase(worldDirectory(directory, second));
+    other.exec("UPDATE world_settings SET name='Second World'");
+    other.close();
+    catalog.close();
+    app = buildApp({ dataDirectory: directory });
+    await app.ready();
+    const url = '/api/manage/teams/north-1/players/north-1-b1';
+    const player = (await app.inject({ url, headers })).json().player;
+    const payload = {
+      revision: player.revision,
+      profile: { ...player.profile, lastName: 'After Lock' },
+    };
+    db.exec('BEGIN IMMEDIATE');
+    const saving = app.inject({ method: 'PUT', url, headers, payload });
+    await sleep(100);
+    expect((await app.inject('/api/health')).statusCode).toBe(200);
+    expect((await app.inject(`/api/worlds/${second.id}/world`)).json().name).toBe('Second World');
+    db.exec('COMMIT');
+    expect((await saving).statusCode).toBe(200);
+    expect((await app.inject({ method: 'PUT', url, headers, payload })).statusCode).toBe(409);
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    await app?.close();
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

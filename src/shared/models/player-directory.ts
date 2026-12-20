@@ -41,6 +41,7 @@ export interface PlayerCardData extends PlayerAppearance {
   readonly onInjuredList?: boolean;
 }
 export interface WorldPlayer extends PlayerCardData {
+  readonly careerLink?: { readonly kind: 'civic' | 'manager' | 'coach'; readonly id: string };
   readonly retirementLikelihood?: number;
   readonly favoriteCivicFigures?: readonly { readonly id: string; readonly name: string }[];
   readonly biography: PlayerBiography;

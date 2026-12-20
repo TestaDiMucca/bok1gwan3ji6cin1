@@ -248,9 +248,16 @@ it('selects at the committed midpoint and resumes without ordinary game credits'
     runner = undefined;
     expect(readAllStarGame(db, id)?.snapshot).toMatchObject({
       status: 'final',
-      result: (
-        expected.snapshot() as Extract<ReturnType<typeof expected.snapshot>, { status: 'final' }>
-      ).result,
+      result: JSON.parse(
+        JSON.stringify(
+          (
+            expected.snapshot() as Extract<
+              ReturnType<typeof expected.snapshot>,
+              { status: 'final' }
+            >
+          ).result,
+        ),
+      ),
     });
     expect(ordinary()).toEqual(afterRegularSlate);
     expect(errors).toEqual([]);

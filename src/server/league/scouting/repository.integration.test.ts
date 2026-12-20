@@ -15,6 +15,11 @@ import {
 } from '#server/league/history/game-checkpoints';
 import { readScoutingReport } from './repository.ts';
 import { seasonScoutingInputs } from './season-inputs.ts';
+import { resetCurrentSeasons } from '#server/management/world/world-maintenance';
+import { readPlayerCareer } from '#server/league/stats/career/career-repository';
+import Fastify from 'fastify';
+import { registerLeague } from '#server/routes/league/routes';
+import { latestCompletedEvidence } from '#server/offseason/snapshots/evidence';
 
 function finalWrites(db: DatabaseSync, id: string) {
   const game = db
@@ -124,6 +129,119 @@ it('commits a daily review with the last result, rolls it back on failure, and r
       await writer.close();
     }
   } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it('preserves archived scouting and other leagues when a season reset is retried', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'baseball-scouting-reset-'));
+  const file = join(directory, 'world.sqlite');
+  let db = openLeagueDatabase(directory);
+  let writer = createWriteQueue(file);
+  try {
+    initializeLeague(db, { seed: 2001, preset: 'short' });
+    initializeLeague(db, { seed: 2002, preset: 'short', league: 'coastal' });
+    const game = String(
+      db
+        .prepare(
+          "SELECT id FROM scheduled_games WHERE season_id='continental-1' ORDER BY slate,slot LIMIT 1",
+        )
+        .get()!.id,
+    );
+    db.exec(
+      "UPDATE seasons SET scheduling_mode='monthly',calendar_time_zone='UTC' WHERE id='continental-1'; UPDATE leagues SET archived=1 WHERE id='coastal'",
+    );
+    db.prepare("UPDATE scheduled_games SET scheduled_at=? WHERE season_id='continental-1'").run(
+      Date.parse('2026-12-10T18:00:00Z'),
+    );
+    db.prepare('UPDATE scheduled_games SET scheduled_at=? WHERE id=?').run(
+      Date.parse('2026-12-08T18:00:00Z'),
+      game,
+    );
+    await writer.write(finalWrites(db, game));
+    const row = db
+      .prepare(
+        `SELECT * FROM scouting_evaluations WHERE season_id='continental-1'
+        AND player_id=(SELECT json_extract(box_score,'$.away.batting[0].playerId')
+          FROM league_game_results WHERE game_id=?)`,
+      )
+      .get(game)!;
+    const player = String(row.player_id);
+    db.exec(
+      "UPDATE seasons SET number=2 WHERE id='continental-1'; INSERT INTO seasons(id,league_id,number,seed,preset,rules,tuning_profile,schedule_published) SELECT 'continental-history',league_id,1,seed,preset,rules,tuning_profile,1 FROM seasons WHERE id='continental-1'",
+    );
+    db.prepare(
+      `INSERT INTO scouting_evaluations
+      SELECT 'continental-history',league_id,player_id,grade,games,model_version,
+      json_set(public_report,'$.seasonId','continental-history'),private_evaluation
+      FROM scouting_evaluations WHERE season_id='continental-1'`,
+    ).run();
+    db.exec(`INSERT INTO scouting_refreshes SELECT 'continental-history',period,games
+      FROM scouting_refreshes WHERE season_id='continental-1';
+      INSERT INTO scouting_evaluations SELECT 'coastal-1','coastal',player_id,grade,games,model_version,
+      json_set(public_report,'$.seasonId','coastal-1','$.leagueId','coastal'),private_evaluation
+      FROM scouting_evaluations WHERE season_id='continental-1' LIMIT 1;
+      INSERT INTO scouting_refreshes VALUES('coastal-1','saved',1);
+      CREATE TEMP TRIGGER fail_reset BEFORE DELETE ON scouting_refreshes
+      BEGIN SELECT RAISE(ABORT,'reset failed'); END;`);
+    // Preserve the completed game as real evidence for the archived season.
+    db.prepare("UPDATE scheduled_games SET season_id='continental-history' WHERE id=?").run(game);
+    const currentGame = String(
+      db
+        .prepare(
+          "SELECT id FROM scheduled_games WHERE season_id='continental-1' ORDER BY slate,slot LIMIT 1",
+        )
+        .get()!.id,
+    );
+    db.prepare('UPDATE scheduled_games SET scheduled_at=? WHERE id=?').run(
+      Date.parse('2026-12-08T18:00:00Z'),
+      currentGame,
+    );
+    const evidence = latestCompletedEvidence(db, player);
+    expect(evidence).toMatchObject({
+      seasonId: 'continental-history',
+      report: { seasonId: 'continental-history' },
+    });
+    expect(evidence?.sample).toBeDefined();
+    const evaluations = () =>
+      db.prepare('SELECT * FROM scouting_evaluations ORDER BY season_id,player_id').all();
+    const receipts = () =>
+      db.prepare('SELECT * FROM scouting_refreshes ORDER BY season_id,period').all();
+    const before = evaluations(),
+      beforeReceipts = receipts();
+    expect(() => resetCurrentSeasons(db, 1234)).toThrow('reset failed');
+    expect(evaluations()).toEqual(before);
+    expect(receipts()).toEqual(beforeReceipts);
+    db.exec('DROP TRIGGER fail_reset');
+    const historical = readPlayerCareer(db, player, 'continental', 1)?.scouting;
+    expect(historical?.seasonId).toBe('continental-history');
+    resetCurrentSeasons(db, 1234);
+    await writer.close();
+    db.close();
+    db = openLeagueDatabase(directory);
+    writer = createWriteQueue(file);
+    expect(readPlayerCareer(db, player, 'continental', 1)?.scouting).toEqual(historical);
+    expect(latestCompletedEvidence(db, player)).toEqual(evidence);
+    expect(evaluations()).toEqual(before.filter((r) => r.season_id !== 'continental-1'));
+    expect(receipts()).toEqual(beforeReceipts.filter((r) => r.season_id !== 'continental-1'));
+    await writer.write(finalWrites(db, currentGame));
+    expect(readScoutingReport(db, 'continental', player, 2)).toBeDefined();
+    expect(readPlayerCareer(db, player, 'continental', 1)?.scouting).toEqual(historical);
+    const app = Fastify();
+    try {
+      registerLeague(app, db);
+      const response = await app.inject(
+        `/api/leagues/continental/players/${player}/career?season=1`,
+      );
+      expect(response.statusCode).toBe(200);
+      expect(response.json().scouting).toEqual(historical);
+      expect(response.body).not.toMatch(/private_evaluation|worthScore|totalWAR|potential/);
+    } finally {
+      await app.close();
+    }
+  } finally {
+    await writer.close();
+    db.close();
     rmSync(directory, { recursive: true, force: true });
   }
 });

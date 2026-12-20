@@ -17,20 +17,25 @@ import type { NamePool, PoolKind, WorldSettings } from '#models/management';
 import { locationNames } from '#data/generation/name-pools';
 import { rosterPlayerName } from '#server/seeding/players/localized-player-names';
 import { inTransaction } from '#server/storage/database';
+import { setAgingEnabled } from '#server/players/time/clock';
 import { conflict, invalid, missing, object, validateText } from '#server/management/errors';
+import { ManagementError } from '#errors/custom-errors';
 
 const poolKinds = ['city', 'league', 'first', 'last'] as const;
 
 export function readWorldSettings(db: DatabaseSync, includePools = false) {
   const world = db
     .prepare(
-      `SELECT name,revision,abroad_share,origin_backfill${includePools ? ',pools' : ''} FROM world_settings`,
+      `SELECT name,revision,abroad_share,origin_backfill,aging_enabled,civic_min,civic_max${includePools ? ',pools' : ''} FROM world_settings`,
     )
     .get()!;
   return {
     name: String(world.name),
     timeZone: hostTimeZone(),
     abroadShare: Number(world.abroad_share),
+    agingEnabled: Boolean(world.aging_enabled),
+    civicMin: Number(world.civic_min),
+    civicMax: Number(world.civic_max),
     originBackfill: JSON.parse(String(world.origin_backfill)),
     revision: Number(world.revision),
     pools: (includePools ? JSON.parse(String(world.pools)) : []) as NamePool[],
@@ -109,9 +114,37 @@ export function namePools(input: unknown): NamePool[] {
   return pools;
 }
 
+function civicSettings(
+  db: DatabaseSync,
+  row: Record<string, unknown>,
+  settings: ReturnType<typeof readWorldSettings>,
+) {
+  const civicMin = row.civicMin ?? settings.civicMin;
+  const civicMax = row.civicMax ?? settings.civicMax;
+  if (
+    typeof civicMin !== 'number' ||
+    typeof civicMax !== 'number' ||
+    !Number.isSafeInteger(civicMin) ||
+    !Number.isSafeInteger(civicMax) ||
+    civicMin < 0 ||
+    civicMax > 100 ||
+    civicMin > civicMax
+  )
+    throw new ManagementError(400, 'Choose a civic population range from 0 to 100.', {
+      civicMin: 'Enter a whole number from 0 to 100.',
+      civicMax: 'Enter a whole number from 0 to 100, at least as large as the minimum.',
+    });
+  if (civicMax < Number(db.prepare('SELECT count(*) AS n FROM civic_figures').get()!.n))
+    invalid('The maximum cannot be below the current civic population.');
+  if (row.agingEnabled !== undefined && typeof row.agingEnabled !== 'boolean')
+    invalid('Choose whether aging is enabled.');
+  return { civicMin, civicMax };
+}
+
 export function saveWorld(db: DatabaseSync, value: unknown) {
   const row = object(value);
   const settings = readWorldSettings(db, true);
+  const { civicMin, civicMax } = civicSettings(db, row, settings);
   const pools = row.pools === undefined ? settings.pools : namePools(row.pools);
   const abroadShare = row.abroadShare ?? settings.abroadShare;
   if (
@@ -123,15 +156,18 @@ export function saveWorld(db: DatabaseSync, value: unknown) {
     invalid('Choose an abroad share between 0 and 1.');
   const changed = db
     .prepare(
-      'UPDATE world_settings SET name=?,pools=?,abroad_share=?,revision=revision+1 WHERE id=1 AND revision=?',
+      'UPDATE world_settings SET name=?,pools=?,abroad_share=?,civic_min=?,civic_max=?,revision=revision+1 WHERE id=1 AND revision=?',
     )
     .run(
       validateText(row.name, 'world name'),
       JSON.stringify(pools),
       abroadShare,
+      civicMin,
+      civicMax,
       Number(row.revision),
     );
   if (!changed.changes) conflict();
+  if (typeof row.agingEnabled === 'boolean') setAgingEnabled(db, row.agingEnabled, Date.now());
   return readWorldView(db, true);
 }
 

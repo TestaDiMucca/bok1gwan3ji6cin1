@@ -4,6 +4,7 @@ import type { HostPlayback } from '#server/league/running/host-playback';
 import { invalid, object } from '#server/management/errors';
 import { readFarmSettings } from '#server/farms/daily/repository';
 import { readTeamFarms } from '#server/farms/management';
+import { farmsWithHiddenProspects } from '#server/farms/regenerate-prospects';
 import { requireSession } from './auth.ts';
 
 export function registerFarmManagement(app: FastifyInstance, db: DatabaseSync, host: HostPlayback) {
@@ -67,6 +68,26 @@ export function registerFarmManagement(app: FastifyInstance, db: DatabaseSync, h
   app.get<{ Params: { id: string } }>('/api/manage/teams/:id/farms', (req) => {
     requireSession(db, req);
     return readTeamFarms(db, req.params.id);
+  });
+  app.post('/api/manage/farms/regenerate', async (req) => {
+    const { account } = requireSession(db, req, true);
+    const farms = farmsWithHiddenProspects(db);
+    let updated = 0;
+    let failed = 0;
+    for (const farm of farms) {
+      try {
+        const result = await host.writeEntityCrud({
+          kind: 'farm-regenerate',
+          actor: account.username,
+          id: String(farm.parentId),
+          input: { farmId: String(farm.farmId) },
+        });
+        updated += result.updated;
+      } catch {
+        failed++;
+      }
+    }
+    return { updated, failed };
   });
   app.post<{ Params: { id: string } }>('/api/manage/teams/:id/farms/regenerate', async (req) => {
     const { account } = requireSession(db, req, true);

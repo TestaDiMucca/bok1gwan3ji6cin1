@@ -39,6 +39,9 @@ export interface WorldSettings {
   readonly regions?: readonly import('./world-enrichment.ts').WorldRegion[];
   readonly map?: import('./world-map.ts').WorldMapData | null;
   readonly abroadShare?: number;
+  readonly agingEnabled?: boolean;
+  readonly civicMin?: number;
+  readonly civicMax?: number;
   readonly originBackfill?: {
     mapped: number;
     abroad: number;
@@ -145,6 +148,7 @@ export interface ManagedPlayer {
 }
 
 export interface PlayerDirectoryEntry {
+  readonly quirks?: readonly import('./differentiation.ts').PlayerQuirk[];
   readonly id: string;
   readonly name: string;
   readonly firstName?: string;

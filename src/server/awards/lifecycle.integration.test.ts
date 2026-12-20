@@ -18,6 +18,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { applyMigrations } from '#server/storage/database';
 import { migrations } from '#server/storage/migrations';
 import { awardSchema } from '#server/storage/schema/award-schema';
+import { resetCurrentSeasons } from '#server/management/world/world-maintenance';
 
 it('blocks atomically, retries once, and preserves roster history and privacy', () => {
   using db = openLeagueDatabase();
@@ -142,4 +143,24 @@ it('marks legacy seasons unavailable without fabricating roster or award history
   openOffseason(db, season, 1);
   expect(readOffseason(db, season)?.phase).toBe('renewing');
   expect(db.prepare('SELECT count(*) AS n FROM season_awards').get()?.n).toBe(0);
+});
+
+it('preserves archived award evidence when the next season is reset', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 75, preset: 'short' });
+  const season = seedCompletedMarketSeason(db);
+  openOffseason(db, season, 1);
+  const awards = () =>
+    db.prepare('SELECT * FROM season_awards WHERE season_id=? ORDER BY category,slot').all(season);
+  const before = awards();
+  expect(before.length).toBeGreaterThan(0);
+  db.prepare(
+    `INSERT INTO seasons(id,league_id,number,seed,preset,rules,tuning_profile,schedule_published)
+    SELECT 'continental-2',league_id,2,seed,preset,rules,tuning_profile,1 FROM seasons WHERE id=?`,
+  ).run(season);
+  resetCurrentSeasons(db, 10);
+  expect(awards()).toEqual(before);
+  expect(db.prepare('SELECT status FROM award_runs WHERE season_id=?').get(season)?.status).toBe(
+    'complete',
+  );
 });

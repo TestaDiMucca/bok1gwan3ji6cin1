@@ -2,10 +2,17 @@ import type { FastifyInstance } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import type { HostPlayback } from '#server/league/running/host-playback';
 import { invalid, object } from '#server/management/errors';
+import { readClubClosureAudit } from '#server/offseason/finance/maintenance';
+import { missing } from '#server/management/errors';
 import { readClosure } from '#server/management/closures';
 import { requireSession } from './auth.ts';
 
 export function registerClosures(app: FastifyInstance, db: DatabaseSync, host: HostPlayback) {
+  app.get<{ Params: { id: string } }>('/api/manage/closures/finance/:id', (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    requireSession(db, req, true);
+    return readClubClosureAudit(db, req.params.id) ?? missing('Club closure not found.');
+  });
   app.get('/api/manage/closures/past-teams', (req) => {
     requireSession(db, req);
     return db

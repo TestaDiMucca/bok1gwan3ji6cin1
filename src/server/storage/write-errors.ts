@@ -11,6 +11,7 @@ interface WriteError {
   readonly errcode?: number;
   readonly errstr?: string;
   readonly preview?: WorldMapErrorPreview;
+  readonly fields?: Record<string, string>;
 }
 
 export type WriteReply = { ok: true; value?: unknown } | { ok: false; error: WriteError };
@@ -34,12 +35,14 @@ export function serializeWriteError(value: unknown): WriteError {
     errcode: typeof fields.errcode === 'number' ? fields.errcode : undefined,
     errstr: typeof fields.errstr === 'string' ? fields.errstr : undefined,
     preview: value instanceof WorldMapValidationError ? value.preview : undefined,
+    fields: value instanceof ManagementError ? value.fields : undefined,
   };
 }
 
 export function restoreWriteError(error: WriteError): Error {
   if (error.preview) return new WorldMapValidationError(error.message, error.preview);
-  if (error.statusCode !== undefined) return new ManagementError(error.statusCode, error.message);
+  if (error.statusCode !== undefined)
+    return new ManagementError(error.statusCode, error.message, error.fields);
   const { stack, ...fields } = error;
   const restored = Object.assign(new Error(fields.message), fields);
   if (stack) restored.stack = stack;

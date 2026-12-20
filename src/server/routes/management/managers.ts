@@ -1,4 +1,5 @@
 import { generatedManagerTraits } from '#server/league/managers/strategy/traits';
+import { generatedManagerQuirks } from '#server/league/managers/quirks';
 import { readManagedManager } from '#server/management/managers/editor';
 import type { HostPlayback } from '#server/league/running/host-playback';
 import { randomInt, randomUUID } from 'node:crypto';
@@ -19,13 +20,20 @@ export function registerManagerManagement(
     return {
       managers: db
         .prepare(
-          `SELECT m.id,m.name,(SELECT t.name FROM season_managers a JOIN seasons s ON s.id=a.season_id
+          `SELECT m.id,m.name,m.quirks,(SELECT t.name FROM season_managers a JOIN seasons s ON s.id=a.season_id
             JOIN teams t ON t.id=a.team_id LEFT JOIN season_playoffs p ON p.season_id=s.id
             WHERE a.manager_id=m.id AND s.schedule_published=1 AND p.champion_team_id IS NULL
               AND s.number=(SELECT max(current.number) FROM seasons current WHERE current.league_id=s.league_id AND current.schedule_published=1)
             ORDER BY s.number DESC LIMIT 1) AS club FROM managers m ORDER BY m.name,m.id`,
         )
-        .all(),
+        .all()
+        .map(({ quirks, ...manager }) => ({
+          ...manager,
+          quirks:
+            quirks == null
+              ? generatedManagerQuirks(String(manager.id))
+              : JSON.parse(String(quirks)),
+        })),
     };
   });
   app.get<{ Params: { id: string } }>('/api/manage/managers/:id', (req) => {

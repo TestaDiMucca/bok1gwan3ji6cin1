@@ -397,7 +397,7 @@ function teamStanding(standings: ReturnType<typeof leagueStandings>, teamId: str
   return undefined;
 }
 
-function regularSeries(
+export function regularSeries(
   db: DatabaseSync,
   seasonId: string,
   gameId: string,
@@ -426,13 +426,21 @@ function regularSeries(
           : undefined;
   if (!teamId) return undefined;
   const opponentId = current.home_team_id === teamId ? current.away_team_id : current.home_team_id;
+  // Only three-game series produce headlines. Three slates on either side distinguish
+  // an exact three-game run from any longer contiguous run.
   const games = db
     .prepare(
       `SELECT id,slate,calendar_slot AS slot,home_team_id,away_team_id
        FROM season_schedule WHERE calendar_season_id=? AND phase='regular'
-         AND (home_team_id=? OR away_team_id=?) ORDER BY slate,calendar_slot`,
+         AND (home_team_id=? OR away_team_id=?) AND slate BETWEEN ? AND ? ORDER BY slate,calendar_slot`,
     )
-    .all(seasonId, teamId, teamId) as unknown as ScheduleGame[];
+    .all(
+      seasonId,
+      teamId,
+      teamId,
+      current.slate - 3,
+      current.slate + 3,
+    ) as unknown as ScheduleGame[];
   const index = games.findIndex(({ id }) => id === gameId);
   if (index < 0) return undefined;
   const facesOpponent = (game: ScheduleGame) =>

@@ -1,3 +1,4 @@
+import { marketRetentionCandidates } from '#server/offseason/market/retention';
 import { uploadSettings } from '#server/management/artwork/artwork';
 import { basename } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
@@ -94,6 +95,28 @@ export function registerWorldAdministration(
       actor: account.username,
       id: '',
       input: null,
+    });
+  });
+
+  app.get(`${route}/market-retention`, (req) => {
+    requireSession(db, req, true);
+    return marketRetentionCandidates(db);
+  });
+
+  app.post(`${route}/market-retention`, (req) => {
+    requireSession(db, req, true);
+    if (object(req.body).confirmation !== 'COMPACT') invalid('Type COMPACT to confirm.');
+    const { directory } = host;
+    if (!directory) conflict('World maintenance requires a persistent database.');
+    return host.exclusive(async () => {
+      const candidates = marketRetentionCandidates(db);
+      if (!candidates.count) return { backup: null, compacted: 0, remaining: candidates };
+      using publication = acquireWorldLease(directory, 'publication');
+      const backup = basename(await backUpDatabase(db, publication.directory));
+      const { account } = requireSession(db, req, true);
+      const compacted = await host.writeMarketRetention();
+      await host.writeActivity(account.username, 'Compacted market history', backup);
+      return { backup, compacted, remaining: marketRetentionCandidates(db) };
     });
   });
 
