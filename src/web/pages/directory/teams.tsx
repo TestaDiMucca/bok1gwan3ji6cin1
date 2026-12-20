@@ -1,3 +1,4 @@
+import { PollingNotice } from '#components/league/polling-notice';
 import { readTeamsDirectory } from '#api/league';
 import { useParams, useSearchParams } from 'react-router';
 import { PageLayout, PageHeader } from '#components/layout/page';
@@ -13,9 +14,10 @@ import '#styles/league.css';
 import { LoadingStatus } from '#components/ui/loading-status';
 
 export function TeamsPage() {
-  const { result, retry } = usePollingRead(readTeamsDirectory, 30_000);
+  const { result, retry, stale, lastUpdated } = usePollingRead(readTeamsDirectory, 30_000);
   return (
     <PageLayout className="league-page">
+      <PollingNotice stale={stale} lastUpdated={lastUpdated} retry={retry} />
       <PageHeader>
         <h1>{copy.teams}</h1>
       </PageHeader>

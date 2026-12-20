@@ -1,14 +1,15 @@
-import { ManageCivicPage } from '#pages/world/manage-civic';
 import { CityEconomyPage } from '#pages/directory/city-economy';
 import { StatsPage } from '#pages/statistics/stats';
 import { ScrubPage } from '#pages/scrub/scrub';
 import { ManageScrubPage } from '#pages/scrub/manage-scrub';
 import { CityPage } from '#pages/directory/city';
+import { CivicPage } from '#pages/directory/civic';
 import { worldBasePath } from '#api/world-scope';
 import { WorldPlayerPage } from '#pages/directory/player';
-import { ManageManagerPage } from '#pages/manage/manage-manager';
-import { ManageManagersPage } from '#pages/manage/manage-managers';
+
 import { ManagerPage } from '#pages/directory/manager';
+import { CoachPage } from '#pages/directory/coach';
+
 import { lazy, StrictMode, Suspense, useEffect } from 'react';
 import {
   createBrowserRouter,
@@ -23,11 +24,10 @@ import { createRoot } from 'react-dom/client';
 import type { SavedGameRoute } from '#api/exhibition';
 import { RequireEditor, SessionProvider } from '#components/management/session';
 import { SignInPage } from '#pages/sign-in';
-import { ManageCityPage } from '#pages/manage/manage-city';
-import { WorldPage } from '#pages/world';
+
 import { AccountsPage, ManageHome, InstallationAdminPage } from '#pages/manage/manage';
-import { ManageTeamPage, ManageTeamsPage } from '#pages/manage/manage-teams';
-import { ManageFarmsPage } from '#pages/manage/manage-farms';
+
+import { RouteRecovery } from '#components/navigation/route-recovery';
 import { SiteHeader } from '#components/navigation/site-header';
 import { exhibitionCopy } from '#copy/en/exhibition';
 import { leagueCopy } from '#copy/en/league';
@@ -49,6 +49,38 @@ import { LoadingStatus } from '#components/ui/loading-status';
 import { ThemeProvider } from '#hooks/use-theme';
 import { SettingsPage } from '#pages/settings';
 
+const ManageCivicPage = lazy(() =>
+  import('#pages/world/manage-civic').then((module) => ({ default: module.ManageCivicPage })),
+);
+const ManageManagerPage = lazy(() =>
+  import('#pages/manage/manage-manager').then((module) => ({ default: module.ManageManagerPage })),
+);
+const ManageManagersPage = lazy(() =>
+  import('#pages/manage/manage-managers').then((module) => ({
+    default: module.ManageManagersPage,
+  })),
+);
+const ManageCoachesPage = lazy(() =>
+  import('#pages/manage/coaches').then((module) => ({ default: module.ManageCoachesPage })),
+);
+const ManageCoachPage = lazy(() =>
+  import('#pages/manage/coaches').then((module) => ({ default: module.ManageCoachPage })),
+);
+const WorldPage = lazy(() =>
+  import('#pages/world').then((module) => ({ default: module.WorldPage })),
+);
+const ManageTeamPage = lazy(() =>
+  import('#pages/manage/manage-teams').then((module) => ({ default: module.ManageTeamPage })),
+);
+const ManageTeamsPage = lazy(() =>
+  import('#pages/manage/manage-teams').then((module) => ({ default: module.ManageTeamsPage })),
+);
+const ManageCityPage = lazy(() =>
+  import('#pages/manage/manage-city').then((module) => ({ default: module.ManageCityPage })),
+);
+const ManageFarmsPage = lazy(() =>
+  import('#pages/manage/manage-farms').then((module) => ({ default: module.ManageFarmsPage })),
+);
 const PortraitPreviewPage = lazy(() =>
   import('./pages/portrait-preview.tsx').then(({ PortraitPreviewPage }) => ({
     default: PortraitPreviewPage,
@@ -99,9 +131,11 @@ const router = createBrowserRouter(
 );
 createRoot(root).render(
   <StrictMode>
-    <ThemeProvider>
-      <RouterProvider router={router} />
-    </ThemeProvider>
+    <RouteRecovery resetKey="application" application>
+      <ThemeProvider>
+        <RouterProvider router={router} />
+      </ThemeProvider>
+    </RouteRecovery>
   </StrictMode>,
 );
 
@@ -126,61 +160,70 @@ function App() {
   return (
     <LeagueScope.Provider value={leagueId}>
       <SiteHeader exhibition={inExhibition} directory={directory} home={home} />
-      <Suspense fallback={<LoadingStatus>{leagueCopy.loading}</LoadingStatus>}>
-        <Routes>
-          <Route path="/stats" element={<StatsPage />} />
-          <Route path="/scores" element={<ScoresPage />} />
-          <Route path="/scrub" element={<ScrubPage />} />
-          <Route path="/scrub/players" element={<ScrubPage />} />
-          <Route path="/teams" element={<TeamsPage />} />
-          <Route path="/teams/:id" element={<TeamPage />} />
-          <Route path="/managers/:id" element={<ManagerPage />} />
-          <Route path="/players" element={<PlayersPage />} />
-          <Route path="/player/:id" element={<WorldPlayerPage />} />
-          <Route path="/players/:id" element={<ProfileRedirect kind="player" />} />
-          <Route path="/league/teams/:id" element={<ProfileRedirect kind="team" />} />
-          <Route path="/leagues/:league/teams/:id" element={<ProfileRedirect kind="team" />} />
-          <Route path="/league/players/:id" element={<ProfileRedirect kind="player" />} />
-          <Route path="/leagues/:league/players/:id" element={<ProfileRedirect kind="player" />} />
-          <Route path="/cities/:id" element={<CityPage />} />
-          <Route path="/cities/:id/economy" element={<CityEconomyPage />} />
-          <Route path="/exhibition/portraits" element={<PortraitPreviewPage />} />
-          <Route path="/world" element={<WorldPage />} />
-          <Route path="/world/rail" element={<RailRedirect />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/sign-in" element={<SignInPage />} />
-          <Route element={<RequireEditor admin />}>
-            <Route path="/manage/scrub" element={<ManageScrubPage />} />
-            <Route path="/manage/world" element={<WorldPage editing />} />
-            <Route path="/manage/world/civic" element={<ManageCivicPage />} />
-            <Route path="/manage/farms" element={<ManageFarmsPage />} />
-            <Route path="/manage/world/cities/:id" element={<ManageCityPage />} />
-            <Route path="/admin" element={<InstallationAdminPage />} />
-            <Route path="/manage/world/settings" element={<Navigate to="/admin" replace />} />
-            {import.meta.env.DEV && (
-              <Route path="/manage/offseason-simulator" element={<OffseasonSimulatorPage />} />
-            )}
-            <Route path="/manage/managers" element={<ManageManagersPage />} />
-            <Route path="/manage/managers/:id" element={<ManageManagerPage />} />
-            <Route path="/admin/accounts" element={<AccountsPage />} />
-          </Route>
-          <Route element={<RequireEditor />}>
-            <Route path="/manage" element={<ManageHome />} />
-            <Route path="/manage/leagues" element={<ManageLeaguesPage />} />
-            <Route path="/manage/leagues/:id" element={<ManageLeaguePage />} />
-            <Route path="/manage/players" element={<ManagePlayersPage />} />
+      <RouteRecovery resetKey={location.pathname + location.search}>
+        <Suspense fallback={<LoadingStatus>{leagueCopy.loading}</LoadingStatus>}>
+          <Routes>
+            <Route path="/stats" element={<StatsPage />} />
+            <Route path="/scores" element={<ScoresPage />} />
+            <Route path="/scrub" element={<ScrubPage />} />
+            <Route path="/scrub/players" element={<ScrubPage />} />
+            <Route path="/teams" element={<TeamsPage />} />
+            <Route path="/teams/:id" element={<TeamPage />} />
+            <Route path="/managers/:id" element={<ManagerPage />} />
+            <Route path="/coaches/:id" element={<CoachPage />} />
+            <Route path="/players" element={<PlayersPage />} />
+            <Route path="/player/:id" element={<WorldPlayerPage />} />
+            <Route path="/players/:id" element={<ProfileRedirect kind="player" />} />
+            <Route path="/league/teams/:id" element={<ProfileRedirect kind="team" />} />
+            <Route path="/leagues/:league/teams/:id" element={<ProfileRedirect kind="team" />} />
+            <Route path="/league/players/:id" element={<ProfileRedirect kind="player" />} />
             <Route
-              path="/manage/players/bulk"
-              element={<Navigate to="/manage/players" replace />}
+              path="/leagues/:league/players/:id"
+              element={<ProfileRedirect kind="player" />}
             />
-            <Route path="/manage/players/:player" element={<ManagePlayerPage />} />
-            <Route path="/manage/teams" element={<ManageTeamsPage />} />
-            <Route path="/manage/teams/:id" element={<ManageTeamPage />} />
-            <Route path="/manage/teams/:id/players/:player" element={<ManagePlayerPage />} />
-          </Route>
-          <Route path="*" element={view} />
-        </Routes>
-      </Suspense>
+            <Route path="/cities/:id" element={<CityPage />} />
+            <Route path="/civic/:id" element={<CivicPage />} />
+            <Route path="/cities/:id/economy" element={<CityEconomyPage />} />
+            <Route path="/exhibition/portraits" element={<PortraitPreviewPage />} />
+            <Route path="/world" element={<WorldPage />} />
+            <Route path="/world/rail" element={<RailRedirect />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/sign-in" element={<SignInPage />} />
+            <Route element={<RequireEditor admin />}>
+              <Route path="/manage/scrub" element={<ManageScrubPage />} />
+              <Route path="/manage/world" element={<WorldPage editing />} />
+              <Route path="/manage/world/civic" element={<ManageCivicPage />} />
+              <Route path="/manage/farms" element={<ManageFarmsPage />} />
+              <Route path="/manage/world/cities/:id" element={<ManageCityPage />} />
+              <Route path="/admin" element={<InstallationAdminPage />} />
+              <Route path="/manage/world/settings" element={<Navigate to="/admin" replace />} />
+              {import.meta.env.DEV && (
+                <Route path="/manage/offseason-simulator" element={<OffseasonSimulatorPage />} />
+              )}
+              <Route path="/manage/managers" element={<ManageManagersPage />} />
+              <Route path="/manage/managers/:id" element={<ManageManagerPage />} />
+              <Route path="/manage/coaches" element={<ManageCoachesPage />} />
+              <Route path="/manage/coaches/:id" element={<ManageCoachPage />} />
+              <Route path="/admin/accounts" element={<AccountsPage />} />
+            </Route>
+            <Route element={<RequireEditor />}>
+              <Route path="/manage" element={<ManageHome />} />
+              <Route path="/manage/leagues" element={<ManageLeaguesPage />} />
+              <Route path="/manage/leagues/:id" element={<ManageLeaguePage />} />
+              <Route path="/manage/players" element={<ManagePlayersPage />} />
+              <Route
+                path="/manage/players/bulk"
+                element={<Navigate to="/manage/players" replace />}
+              />
+              <Route path="/manage/players/:player" element={<ManagePlayerPage />} />
+              <Route path="/manage/teams" element={<ManageTeamsPage />} />
+              <Route path="/manage/teams/:id" element={<ManageTeamPage />} />
+              <Route path="/manage/teams/:id/players/:player" element={<ManagePlayerPage />} />
+            </Route>
+            <Route path="*" element={view} />
+          </Routes>
+        </Suspense>
+      </RouteRecovery>
     </LeagueScope.Provider>
   );
 }

@@ -16,6 +16,7 @@ export function EditorSection({
   actions,
   iconOnly = false,
   initialOpen = false,
+  notice,
 }: {
   title: string;
   summary?: ReactNode;
@@ -28,6 +29,7 @@ export function EditorSection({
   actions?: ReactNode;
   iconOnly?: boolean;
   initialOpen?: boolean;
+  notice?: ReactNode;
 }) {
   const [content, setContent] = useState(initialOpen);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -75,6 +77,7 @@ export function EditorSection({
       {content && (
         <EditorDialog
           title={title}
+          notice={notice}
           restoreFocus={trigger}
           close={() => {
             restorePending.current = true;

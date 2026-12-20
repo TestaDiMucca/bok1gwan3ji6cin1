@@ -1,3 +1,5 @@
+import { PollingNotice } from '#components/league/polling-notice';
+import { useMemo } from 'react';
 import { Link } from 'react-router';
 import { PageHeader, PageLayout } from '#components/layout/page';
 import { LoadingStatus } from '#components/ui/loading-status';
@@ -13,14 +15,18 @@ import { scoresLeagueCards } from './scores.ts';
 import '#styles/league.css';
 
 export function ScoresPage() {
-  const { result, retry } = usePollingRead(readScoresOverview, 5000, true);
-  const cards =
-    result.status === 'ready' && result.value
-      ? scoresLeagueCards(result.value.leagues, result.value.overviews)
-      : [];
+  const { result, retry, stale, lastUpdated } = usePollingRead(readScoresOverview, 5000, true);
+  const cards = useMemo(
+    () =>
+      result.status === 'ready' && result.value
+        ? scoresLeagueCards(result.value.leagues, result.value.overviews)
+        : [],
+    [result],
+  );
 
   return (
     <PageLayout className="league-page scores-page">
+      <PollingNotice stale={stale} lastUpdated={lastUpdated} retry={retry} />
       <PageHeader>
         <h1>{copy.scoresTitle}</h1>
       </PageHeader>

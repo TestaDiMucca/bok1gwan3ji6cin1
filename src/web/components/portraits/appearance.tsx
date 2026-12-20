@@ -2,15 +2,11 @@ import { worldApiPath } from '#api/world-scope';
 import { neutralPortrait, type PortraitColors } from '#data/portraits/catalog';
 import type { Player } from '#models/exhibition';
 import type { ClubUniform, PlayerAppearance } from '#models/artwork';
-import { createContext, lazy, Suspense, useContext } from 'react';
+import { createContext, useContext } from 'react';
+import { DeferredPortrait as PlayerPortrait } from './deferred-portrait.tsx';
 import { SampleMark } from './sample-mark.tsx';
 
-const PlayerPortrait = lazy(() =>
-  import('./player-portrait.tsx').then((module) => ({ default: module.PlayerPortrait })),
-);
 export const JerseyColorContext = createContext<string | undefined>(undefined);
-
-const placeholder = <svg className="player-portrait" width="112" height="128" aria-hidden="true" />;
 
 export interface ArtworkIdentity extends ClubUniform {
   readonly letterName?: string;
@@ -78,16 +74,14 @@ export function PortraitAppearance({
       ? { primary: identity.primaryColor, secondary: identity.secondaryColor }
       : undefined;
   return (
-    <Suspense fallback={placeholder}>
-      <PlayerPortrait
-        recipe={recipe}
-        ageLines={ageLines}
-        colors={colors}
-        jerseyColor={jerseyColor}
-        proportions={playerProportions(height, weight)}
-        label={label}
-      />
-    </Suspense>
+    <PlayerPortrait
+      recipe={recipe}
+      ageLines={ageLines}
+      colors={colors}
+      jerseyColor={jerseyColor}
+      proportions={playerProportions(height, weight)}
+      label={label}
+    />
   );
 }
 

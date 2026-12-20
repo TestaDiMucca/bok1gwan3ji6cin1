@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router';
-import { useCallback } from 'react';
+import { useCallback, useContext } from 'react';
 import {
   readLeague,
   readLeagueDirectory,
@@ -17,7 +17,7 @@ import {
   readStandings,
 } from '#api/league';
 import type { GamePhase, ScheduleView } from '#models/league/league';
-import { useLeagueId } from './use-league-scope.ts';
+import { LeagueArchive, useLeagueId } from './use-league-scope.ts';
 import { usePollingRead } from './use-polling-read.ts';
 
 function useScopedRead<T>(
@@ -26,13 +26,14 @@ function useScopedRead<T>(
   resetOnReadChange = true,
 ) {
   const leagueId = useLeagueId();
+  const archive = useContext(LeagueArchive);
   const [query] = useSearchParams();
   const season = query.get('season') ?? undefined;
   const request = useCallback(
     (signal: AbortSignal) => read(leagueId, signal, season),
     [leagueId, read, season],
   );
-  return usePollingRead(request, interval, resetOnReadChange);
+  return usePollingRead(request, archive ? 60_000 : interval, resetOnReadChange);
 }
 
 export function useLeagueDirectory() {

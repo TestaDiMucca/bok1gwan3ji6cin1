@@ -8,6 +8,16 @@
 .management-panel {
   min-inline-size: 0;
 }
+.time-details {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.time-details .table-scroll {
+  max-inline-size: 100%;
+}
+.time-details .season-stats td {
+  white-space: normal;
+}
 .management-general {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -162,49 +172,6 @@
 }
 .management-dialog {
   max-width: min(90vw, 28rem);
-}
-.world-map {
-  display: block;
-  width: 100%;
-  max-height: 32rem;
-  background: var(--diagram-background);
-  border-radius: var(--radius-sm);
-}
-.world-map-frame {
-  position: relative;
-}
-.world-map-popover {
-  position: absolute;
-  z-index: 1;
-  display: grid;
-  width: min(16rem, calc(100% - var(--space-md)));
-  gap: var(--space-xs);
-  padding: var(--space-sm);
-  transform: translateY(0.5rem);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--card);
-  box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 20%);
-}
-.world-map-popover button {
-  text-align: start;
-}
-.world-map-land {
-  fill: var(--field-grass);
-}
-.world-map-city {
-  fill: var(--field-runner);
-  stroke: var(--field-actor-outline);
-  stroke-width: 2;
-}
-.world-map-city[data-selected='true'] {
-  stroke: var(--foreground);
-  stroke-width: 4;
-}
-.world-map-label {
-  fill: var(--field-marking);
-  font: 14px var(--font-sans);
-  pointer-events: none;
 }
 .management-club-name {
   border-inline-start: 0.35rem solid var(--club-color, var(--border));
@@ -378,6 +345,15 @@
 .management-list > li a {
   font-weight: 600;
 }
+.management-entity-row .management-quirk-badges {
+  margin: 0;
+}
+.management-row-indicators {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-inline-start: auto;
+}
 .farm-status-badge {
   display: inline-flex;
   align-items: center;
@@ -407,6 +383,18 @@
 .farm-provisioning-row .portrait-sample-mark {
   inline-size: 2rem;
   block-size: 2rem;
+}
+.farm-name-button {
+  justify-self: start;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--accent-foreground);
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
 }
 .farm-provisioning-row .farm-roster-slots,
 .farm-provisioning-row > [role='status'] {
@@ -444,6 +432,19 @@
 .management-roster-list select {
   margin-block-start: var(--space-xs);
 }
+.management-roster-player {
+  display: grid;
+  gap: var(--space-xs);
+}
+.management-roster-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+}
+.management-roster-player .management-quirk-badges {
+  margin: 0;
+}
 .management-roster-list > li :is(label, p) {
   margin: 0;
 }
@@ -456,12 +457,6 @@
   flex-wrap: wrap;
   align-items: end;
   gap: var(--space-sm);
-}
-.world-map[data-placement='true'] {
-  cursor: crosshair;
-}
-.world-map g {
-  cursor: pointer;
 }
 .world-cities {
   display: grid;
@@ -610,4 +605,29 @@
 }
 .creation-team-identity > .management-subtext {
   display: block;
+}
+
+.map-location-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-sm);
+  margin-block: var(--space-sm);
+}
+.map-location-fields label {
+  display: grid;
+  gap: var(--space-xs);
+}
+.map-location-fields input {
+  max-inline-size: 8rem;
+}
+.field-error {
+  color: var(--stat-negative);
+  font-size: var(--font-size-sm);
+}
+.field-error-summary {
+  grid-column: 1 / -1;
+  border: 1px solid var(--stat-negative);
+  border-radius: var(--radius-sm);
+  padding: var(--space-sm);
 }

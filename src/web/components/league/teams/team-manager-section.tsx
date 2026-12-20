@@ -1,15 +1,9 @@
 import { Link } from 'react-router';
 import { managerCopy as copy } from '#copy/en/manager';
 import type { TeamManager } from '#models/league/manager';
-import { PlayerPortrait } from '#components/portraits/player-portrait';
+import { DeferredPortrait as PlayerPortrait } from '#components/portraits/deferred-portrait';
 
-const fields = [
-  'lineupChanges',
-  'rotationChanges',
-  'substitutions',
-  'tacticalMoves',
-  'mandatoryChanges',
-] as const;
+const fields = ['lineupChanges', 'rotationChanges', 'tacticalMoves', 'mandatoryChanges'] as const;
 
 export function TeamManagerSection({ manager }: { manager: TeamManager }) {
   return (

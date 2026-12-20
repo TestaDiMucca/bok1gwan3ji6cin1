@@ -1,3 +1,4 @@
+import { PollingNotice } from '#components/league/polling-notice';
 import { BreadcrumbPageHeader } from '#components/layout/page';
 import { playerDisplayName } from '#helpers/player-display-name';
 import { PortraitAppearance } from '#components/portraits/appearance';
@@ -30,7 +31,7 @@ import { fullStatsHref } from '#components/statistics/links';
 export { fullStatsHref } from '#components/statistics/links';
 
 export function StandingsContent({ switchingSeason }: { switchingSeason: boolean }) {
-  const { result, retry } = useStandings();
+  const { result, retry, stale, lastUpdated } = useStandings();
   const [view] = useUrlTab<'division' | 'wildCard'>('tab', 'division', [
     { id: 'division' },
     { id: 'wildCard' },
@@ -50,6 +51,14 @@ export function StandingsContent({ switchingSeason }: { switchingSeason: boolean
     divisions.every(({ clubs }) => clubs.every(({ playoffRace }) => playoffRace));
   const content = (wildCard: boolean) => (
     <>
+      <PollingNotice
+        stale={stale || form.stale}
+        lastUpdated={stale ? lastUpdated : form.lastUpdated}
+        retry={() => {
+          if (stale) retry();
+          if (form.stale) form.retry();
+        }}
+      />
       {retryRead && <ReadError message={copy.statsError} retry={retryRead} />}
       {!retryRead && (result.status === 'loading' || form.result.status === 'loading') && (
         <LoadingStatus>{copy.loadingStats}</LoadingStatus>

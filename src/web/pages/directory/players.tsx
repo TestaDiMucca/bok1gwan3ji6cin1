@@ -1,3 +1,4 @@
+import { PollingNotice } from '#components/league/polling-notice';
 import { useCallback } from 'react';
 import { useSearchParams } from 'react-router';
 import { readPlayers } from '#api/players';
@@ -33,7 +34,7 @@ export function PlayersPage() {
       readPlayers({ position, tier, league, team }, page, signal, unsignedOnly),
     [position, tier, league, team, page, unsignedOnly],
   );
-  const { result, retry } = usePollingRead(read, 30000, true);
+  const { result, retry, stale, lastUpdated } = usePollingRead(read, 30000, true);
   function update(fields: Record<string, string | undefined>) {
     const next = new URLSearchParams(query);
     next.delete('letter');
@@ -46,6 +47,7 @@ export function PlayersPage() {
   }
   return (
     <PageLayout className="league-page">
+      <PollingNotice stale={stale} lastUpdated={lastUpdated} retry={retry} />
       <PageHeader>
         <h1>{leagueCopy.players}</h1>
       </PageHeader>

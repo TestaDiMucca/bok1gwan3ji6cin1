@@ -1,6 +1,7 @@
 import type { PitchKind } from '#models/pitch-types';
 
 export const managementCopy = {
+  salaryCommitted: 'Salary committed',
   allStarGame: 'Enable the All-Star game',
   worldAccessRequired: 'You do not have editor access to this world.',
   managers: 'Managers',
@@ -29,6 +30,7 @@ export const managementCopy = {
   cancel: 'Stay here',
   leave: 'Discard changes',
   unsaved: 'You have unsaved changes.',
+  fieldErrors: 'Review the highlighted fields.',
   name: 'Name',
   abbreviation: 'Abbreviation',
   city: 'City',
@@ -273,6 +275,9 @@ export const managementCopy = {
   earnedRunAvg: 'ERA',
   dash: '–',
   mapActions: 'Map location actions',
+  mapX: 'Map X coordinate',
+  mapY: 'Map Y coordinate',
+  chooseLocation: 'Choose location',
   newCity: 'New city',
   moveCityHere: 'Move city here…',
   cityCoordinates: (x: number, y: number) => `Map coordinates: ${x}, ${y}`,
@@ -323,6 +328,7 @@ export const managementCopy = {
     traits: 'Traits',
   },
   ratingLabels: {
+    stamina: 'Stamina',
     contact: 'Contact',
     zoneCoverage: 'Zone coverage',
     power: 'Power',

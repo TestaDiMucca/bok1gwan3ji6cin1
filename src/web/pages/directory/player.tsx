@@ -1,6 +1,8 @@
-import { useCallback, useEffect } from 'react';
+import { PollingNotice } from '#components/league/polling-notice';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { HonorsSection } from '#components/coaching/honors';
 import { playerDisplayName } from '#helpers/player-display-name';
-import { useParams } from 'react-router';
+import { Link, useLocation, useParams } from 'react-router';
 import { readPlayerContracts, readPlayerModifiers, readWorldPlayer } from '#api/players';
 import { PageHeader, PageLayout } from '#components/layout/page';
 import { Breadcrumb } from '#components/navigation/breadcrumb';
@@ -29,17 +31,20 @@ import { EntityAdminTitle } from '#components/management/entity-admin-menu';
 import { AwardHistory, PlayerAwardBadge } from '#components/league/award-history';
 import { useEditorSession } from '#components/management/session';
 import { AdminModifierBadges } from '#components/exhibition/modifier-badges';
+import { HiddenProperties } from '#components/management/player/hidden-properties';
+import { editorCopy } from '#copy/en/editors';
 
 export function WorldPlayerPage() {
   const { id = '' } = useParams();
   const read = useCallback((signal: AbortSignal) => readWorldPlayer(id, signal), [id]);
-  const { result, retry } = usePollingRead(read, 30000, true);
+  const { result, retry, stale, lastUpdated } = usePollingRead(read, 30000, true);
   const player = result.status === 'ready' ? result.value : undefined;
   useEffect(() => {
     if (player) document.title = leagueCopy.pageTitle(playerDisplayName(player));
   }, [player]);
   return (
     <PageLayout className="league-page">
+      <PollingNotice stale={stale} lastUpdated={lastUpdated} retry={retry} />
       {result.status === 'loading' && <LoadingStatus>{copy.loading}</LoadingStatus>}
       {result.status === 'error' && <ReadError message={copy.failed} retry={retry} />}
       {result.status === 'ready' &&
@@ -57,6 +62,7 @@ function PlayerContent({ player }: { player: WorldPlayer }) {
     <>
       <WorldPlayerHeading player={player} />
       <div className="league-sections">
+        {player.careerLink && <LaterCareer career={player.careerLink} />}
         {player.career && (player.career.seasons.length || player.career.farm?.seasons.length) ? (
           <PlayerCareer key={player.id} player={player.career} />
         ) : (
@@ -104,15 +110,43 @@ function PlayerContent({ player }: { player: WorldPlayer }) {
           )}
         </section>
         <AwardHistory type="player" id={player.id} />
+        <HonorsSection playerId={player.id} />
       </div>
     </>
   );
 }
 
+function LaterCareer({ career }: { career: NonNullable<WorldPlayer['careerLink']> }) {
+  const destinations = {
+    manager: { path: 'managers', label: copy.managerCareer },
+    coach: { path: 'coaches', label: 'Coach profile' },
+    civic: { path: 'civic', label: copy.civicCareer },
+  };
+  const { path, label } = destinations[career.kind];
+  return (
+    <section className="league-panel">
+      <h2>{copy.laterCareer}</h2>
+      <Link to={`/${path}/${encodeURIComponent(career.id)}`}>{label}</Link>
+    </section>
+  );
+}
+
 function WorldPlayerHeading({ player }: { player: WorldPlayer }) {
   const { session } = useEditorSession();
+  const { pathname } = useLocation();
+  return <PlayerHeadingContent key={`${session?.csrf}/${pathname}/${player.id}`} player={player} />;
+}
+
+function PlayerHeadingContent({ player }: { player: WorldPlayer }) {
+  const { session } = useEditorSession();
+  const [hidden, setHidden] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const location = useLocation();
   const admin =
     session?.account.role === 'admin' && !session.account.mustChange && session.canEditWorld;
+  const editTo = player.team
+    ? `/manage/teams/${encodeURIComponent(player.team.id)}/players/${encodeURIComponent(player.id)}`
+    : `/manage/players/${encodeURIComponent(player.id)}`;
   return (
     <PageHeader>
       <Breadcrumb
@@ -120,12 +154,20 @@ function WorldPlayerHeading({ player }: { player: WorldPlayer }) {
         current={playerDisplayName(player)}
       />
       <EntityAdminTitle
-        editTo={
-          player.team
-            ? `/manage/teams/${encodeURIComponent(player.team.id)}/players/${encodeURIComponent(player.id)}`
-            : `/manage/players/${encodeURIComponent(player.id)}`
-        }
+        editTo={editTo}
         entity={player.name}
+        triggerRef={trigger}
+        actions={
+          admin
+            ? [
+                {
+                  id: 'hidden-properties',
+                  label: editorCopy.hiddenProperties,
+                  onSelect: () => setHidden(true),
+                },
+              ]
+            : []
+        }
       >
         <h1 className="player-name-heading">
           {playerDisplayName(player)}
@@ -139,6 +181,15 @@ function WorldPlayerHeading({ player }: { player: WorldPlayer }) {
           />
         </h1>
       </EntityAdminTitle>
+      {admin && hidden && (
+        <HiddenProperties
+          key={`${session.csrf}/${location.pathname}/${player.id}`}
+          id={player.id}
+          editTo={editTo}
+          close={() => setHidden(false)}
+          trigger={trigger}
+        />
+      )}
       <div className="player-profile-summary-row">
         <div className="player-profile-portrait portrait-identity">
           <PortraitAppearance player={player} identity={player.team ?? { portraitCaps: false }} />

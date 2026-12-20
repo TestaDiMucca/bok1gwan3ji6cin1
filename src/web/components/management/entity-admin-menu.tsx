@@ -2,7 +2,7 @@ import { useEditorSession } from './session.tsx';
 import { useOverlayContainer } from '#components/ui/dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { EllipsisVertical } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { Link } from 'react-router';
 import { editorCopy } from '#copy/en/editors';
 import '#styles/controls/ui-controls.css';
@@ -20,15 +20,17 @@ export function EntityAdminTitle({
   entity,
   children,
   actions,
+  triggerRef,
 }: {
   editTo: string;
   entity: string;
   children: ReactNode;
   actions?: readonly EntityAdminAction[];
+  triggerRef?: RefObject<HTMLButtonElement | null>;
 }) {
   return (
     <div className="entity-title-row">
-      <EntityAdminMenu editTo={editTo} entity={entity} actions={actions} />
+      <EntityAdminMenu editTo={editTo} entity={entity} actions={actions} triggerRef={triggerRef} />
       {children}
     </div>
   );
@@ -38,10 +40,12 @@ export function EntityAdminMenu({
   editTo,
   entity,
   actions = [],
+  triggerRef,
 }: {
   editTo: string;
   entity: string;
   actions?: readonly EntityAdminAction[];
+  triggerRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const { session } = useEditorSession();
   const container = useOverlayContainer();
@@ -49,6 +53,7 @@ export function EntityAdminMenu({
   return (
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger
+        ref={triggerRef}
         className="site-menu-trigger entity-admin-menu-trigger"
         aria-label={editorCopy.actionsFor(entity)}
       >

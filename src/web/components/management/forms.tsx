@@ -1,7 +1,16 @@
 import { useEditorBusy } from './editors/editor-dialog.tsx';
 import { useEditorSession } from './session.tsx';
 import { BreadcrumbPageHeader, PageLayout } from '#components/layout/page';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  cloneElement,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import type { Blocker } from 'react-router';
 import { NavLink, Link, useLocation } from 'react-router';
 import type { BreadcrumbLink } from '#components/navigation/breadcrumb';
@@ -62,6 +71,7 @@ export function ManagementPage({
           {session?.account.role === 'admin' && (
             <NavLink to="/manage/managers">{copy.managers}</NavLink>
           )}
+          {session?.account.role === 'admin' && <NavLink to="/manage/coaches">Coaches</NavLink>}
           {session?.account.role === 'admin' && (
             <NavLink to="/manage/farms">{farmCopy.title}</NavLink>
           )}
@@ -76,18 +86,51 @@ export function SaveStatus({
   pending,
   error,
   saved,
+  fields,
 }: {
   pending?: boolean;
   error?: string;
   saved?: boolean;
+  fields?: Record<string, string>;
 }) {
   const [inDialog, setInDialog] = useState(false);
   return (
     <>
       <span hidden ref={(node) => setInDialog(Boolean(node?.closest('dialog, [role="dialog"]')))} />
-      {inDialog && error && <p role="alert">{error}</p>}
-      <Notify kind="error" message={inDialog ? undefined : error} />
+      {inDialog && error && !Object.keys(fields ?? {}).length && <p role="alert">{error}</p>}
+      <Notify
+        kind="error"
+        message={inDialog || Object.keys(fields ?? {}).length ? undefined : error}
+      />
       <Notify message={!error && !pending && saved ? copy.saved : undefined} />
+    </>
+  );
+}
+
+/** Connects a named control to its server validation message. */
+export function FieldError({
+  name,
+  fields,
+  children,
+}: {
+  name: string;
+  fields?: Record<string, string>;
+  children: ReactElement<{ id?: string; 'aria-invalid'?: boolean; 'aria-describedby'?: string }>;
+}) {
+  const id = useId();
+  const error = fields?.[name];
+  return (
+    <>
+      {cloneElement(children, {
+        id,
+        'aria-invalid': Boolean(error),
+        'aria-describedby': error ? `${id}-error` : undefined,
+      })}
+      {error && (
+        <span id={`${id}-error`} className="field-error">
+          {error}
+        </span>
+      )}
     </>
   );
 }
@@ -119,6 +162,7 @@ export function FormPanel({
   status,
   formRef,
   hideActions = false,
+  fields,
 }: {
   title?: string;
   note?: string;
@@ -133,8 +177,13 @@ export function FormPanel({
   status?: ReactNode;
   formRef?: React.RefObject<HTMLFormElement | null>;
   hideActions?: boolean;
+  fields?: Record<string, string>;
 }) {
   useEditorBusy(Boolean(pending));
+  const summary = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (fields && Object.keys(fields).length) summary.current?.focus();
+  }, [fields]);
   function handle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     event.stopPropagation();
@@ -153,6 +202,27 @@ export function FormPanel({
           if (!owner || owner === event.currentTarget) change?.();
         }}
       >
+        {fields && Object.keys(fields).length > 0 && (
+          <div ref={summary} tabIndex={-1} className="field-error-summary">
+            <p>{copy.fieldErrors}</p>
+            <ul>
+              {Object.entries(fields).map(([name, message]) => (
+                <li key={name}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const form = summary.current?.closest('form');
+                      const field = form?.elements.namedItem(name);
+                      if (field instanceof HTMLElement) field.focus();
+                    }}
+                  >
+                    {message}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <fieldset disabled={pending} className="management-fields">
           {children}
         </fieldset>

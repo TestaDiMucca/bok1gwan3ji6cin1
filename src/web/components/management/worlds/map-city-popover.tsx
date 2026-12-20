@@ -12,6 +12,7 @@ import { QuickCityFields } from './quick-city-fields.tsx';
 type Point = { x: number; y: number; left: number; top: number };
 export function MapCityPopover({
   point,
+  returnFocus,
   cities,
   city,
   close,
@@ -20,6 +21,7 @@ export function MapCityPopover({
   created,
 }: {
   point: Point;
+  returnFocus: Element | null;
   cities: readonly WorldCity[];
   city?: WorldCity;
   close: () => void;
@@ -28,18 +30,34 @@ export function MapCityPopover({
   created: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const restoreFocus = useRef(true);
   const [editing, setEditing] = useState(Boolean(city));
   const [moving, setMoving] = useState(false);
   const [name, setName] = useState(city?.name ?? '');
   const [tier, setTier] = useState<CityTier>(city?.tier ?? 'topLevel');
   const form = useManagementWrite();
   useEffect(() => {
+    const previous = returnFocus;
+    ref.current?.querySelector<HTMLElement>('button, input, select')?.focus();
+    return () => {
+      if (
+        (previous instanceof HTMLElement || previous instanceof SVGElement) &&
+        previous.isConnected &&
+        restoreFocus.current
+      )
+        previous.focus();
+    };
+  }, [returnFocus]);
+  useEffect(() => {
     if (editing || moving) return;
     const dismiss = (event: PointerEvent) => {
-      if (!ref.current?.contains(event.target as Node)) close();
+      if (!ref.current?.contains(event.target as Node)) {
+        restoreFocus.current = false;
+        close();
+      }
     };
     const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close();
+      if (event.key === 'Escape' && !form.pending) close();
     };
     document.addEventListener('pointerdown', dismiss);
     document.addEventListener('keydown', key);
@@ -47,7 +65,7 @@ export function MapCityPopover({
       document.removeEventListener('pointerdown', dismiss);
       document.removeEventListener('keydown', key);
     };
-  }, [editing, moving, close]);
+  }, [editing, moving, close, form.pending]);
   async function add() {
     if (!name.trim() || form.pending) return;
     const path = city
@@ -66,8 +84,14 @@ export function MapCityPopover({
     <div
       ref={ref}
       className="world-map-popover"
-      role="group"
+      role="dialog"
       aria-label={copy.mapActions}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !form.pending) {
+          event.stopPropagation();
+          close();
+        }
+      }}
       style={{
         left: `clamp(0.5rem, calc(${point.left}% - 8rem), calc(100% - 16rem))`,
         top: `min(calc(${point.top}% + 0.5rem), calc(100% - 9rem))`,

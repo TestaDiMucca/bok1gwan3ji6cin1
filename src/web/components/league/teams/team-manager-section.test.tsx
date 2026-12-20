@@ -14,7 +14,6 @@ it('shows mandatory changes for both season phases', () => {
     lineupChanges: 0,
     rotationChanges: 0,
     tacticalMoves: 0,
-    substitutions: 0,
     mandatoryChanges: 2,
   };
   const manager = {

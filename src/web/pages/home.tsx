@@ -44,6 +44,20 @@ export function HomePage() {
   return (
     <PageLayout className="home-page">
       <h1 className="visually-hidden">{copy.home}</h1>
+      {(scoreState.stale || streakState.stale) && (
+        <p role="status">
+          {leagueCopy.staleRead}{' '}
+          <button
+            type="button"
+            onClick={() => {
+              if (scoreState.stale) scoreState.retry();
+              if (streakState.stale) streakState.retry();
+            }}
+          >
+            {leagueCopy.retry}
+          </button>
+        </p>
+      )}
       <HomeScores state={scoreState.result.status} scores={scores} retry={scoreState.retry} />
       <div className="home-activity-grid">
         <Headlines initialScope="world" scopeOptions={['world', 'league', 'all']} />

@@ -49,7 +49,6 @@ export const managerCopy = {
   lineupChanges: 'Lineup changes',
   rotationChanges: 'Rotation changes',
   tacticalMoves: 'In-game tactics',
-  substitutions: 'Substitutions',
   mandatoryChanges: 'Mandatory changes',
   recordsSinceTracking: 'Records begin with games tracked during each assignment.',
 };

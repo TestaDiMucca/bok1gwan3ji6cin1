@@ -24,6 +24,7 @@ import { playoffCopy } from '#copy/en/playoffs';
 import { LeaguePlayoffsContent } from '#pages/playoffs';
 import { LoadingStatus } from '#components/ui/loading-status';
 import { usePollingRead } from '#hooks/use-polling-read';
+import { PollingNotice } from '#components/league/polling-notice';
 
 export type ScheduleRoute = {
   kind: 'schedule';
@@ -107,7 +108,7 @@ function ScheduleTabs({
   const alternative = route.layout === alternativeLayout && !route.playoffs && !hotStove;
   const calendar = alternative && alternativeLayout === 'calendar';
   const list = alternative && alternativeLayout === 'list';
-  const { result, retry } = useLeagueSchedule(
+  const { result, retry, stale, lastUpdated } = useLeagueSchedule(
     view,
     page,
     slate,
@@ -127,16 +128,19 @@ function ScheduleTabs({
   const content = switchingSeason ? (
     <LoadingStatus>{copy.loadingSchedule}</LoadingStatus>
   ) : (
-    <SchedulePanelData
-      data={data}
-      state={result.status}
-      retry={retry}
-      current={current}
-      selected={selected ?? view}
-      team={route.team}
-      mode={mode}
-      paused={paused}
-    />
+    <>
+      <PollingNotice stale={stale} lastUpdated={lastUpdated} retry={retry} />
+      <SchedulePanelData
+        data={data}
+        state={result.status}
+        retry={retry}
+        current={current}
+        selected={selected ?? view}
+        team={route.team}
+        mode={mode}
+        paused={paused}
+      />
+    </>
   );
   const tabs = scheduleViews.map((id) => ({
     id: id as ScheduleTab,

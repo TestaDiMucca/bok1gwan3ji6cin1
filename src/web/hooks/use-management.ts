@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBeforeUnload, useBlocker } from 'react-router';
 import { managementRequest } from '#api/management';
 import { useEditorSession } from '#components/management/session';
+import { ManagementRequestError } from '#errors/custom-errors';
 
 export function useManagementRead<T>(path: string, keepDataOnError = false) {
   const [record, setRecord] = useState<{
@@ -39,9 +40,14 @@ export function useManagementWrite() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const writing = useRef(false);
   async function write<T = unknown>(path: string, method: string, body: unknown) {
+    if (writing.current) return { ok: false as const };
+    writing.current = true;
     setPending(true);
     setError('');
+    setFields({});
     setSaved(false);
     try {
       const result = await managementRequest<T>(path, { method, body, csrf: session?.csrf });
@@ -49,12 +55,28 @@ export function useManagementWrite() {
       return { ok: true as const, result };
     } catch (error) {
       setError((error as Error).message);
+      if (
+        error instanceof ManagementRequestError &&
+        error.details &&
+        typeof error.details === 'object'
+      ) {
+        const details = (error.details as { fields?: unknown }).fields;
+        if (details && typeof details === 'object' && !Array.isArray(details))
+          setFields(
+            Object.fromEntries(
+              Object.entries(details).filter(
+                (entry): entry is [string, string] => typeof entry[1] === 'string',
+              ),
+            ),
+          );
+      }
       return { ok: false as const };
     } finally {
+      writing.current = false;
       setPending(false);
     }
   }
-  return { write, pending, error, saved };
+  return { write, pending, error, saved, fields };
 }
 
 export function useUnsavedEdits() {

@@ -1,5 +1,7 @@
 import { worldFetch } from '#api/world-scope';
+import { HonorsSection } from '#components/coaching/honors';
 import { usePollingRead } from '#hooks/use-polling-read';
+import { PollingNotice } from '#components/league/polling-notice';
 import { TransitLegend, TransitOverlay } from '#components/cities/transit-overlay';
 import { CivicMapOverlay } from '#components/civic/civic-map-overlay';
 import type { CivicMapFigure } from '#models/world/civic';
@@ -26,6 +28,7 @@ import {
   ManagementPage,
   ReadStatus,
   SaveStatus,
+  FieldError,
 } from '#components/management/forms';
 import { FilterBar, SelectField, SwitchField } from '#components/ui/controls';
 import { managementCopy as copy } from '#copy/en/management';
@@ -35,6 +38,10 @@ import { regionIds, type RegionId, type WorldRegion } from '#models/world-enrich
 import { RegionOverlay } from '#components/cities/region-overlay';
 import { EntityAdminMenu } from '#components/management/entity-admin-menu';
 import { CityHostBadge } from '#components/cities/city-host-badge';
+import { TabBlock } from '#components/layout/tab-block';
+import { CivicPortrait } from '#components/civic/civic-portrait';
+import { useUrlTab } from '#hooks/use-url-tab';
+import { mapWidth, mapHeight, onLand } from '#helpers/world-map';
 
 type WorldData = Pick<WorldSettings, 'name' | 'timeZone'> &
   Partial<WorldSettings> & {
@@ -68,7 +75,10 @@ export function WorldPage({ editing = false }: { editing?: boolean }) {
       ) : editing ? (
         <WorldEditor world={read.data} refresh={read.refresh} />
       ) : (
-        <WorldView world={read.data} />
+        <>
+          <WorldView world={read.data} />
+          <HonorsSection />
+        </>
       )}
     </ManagementPage>
   );
@@ -80,6 +90,13 @@ function WorldView({ world }: { world: WorldData }) {
   const [query] = useSearchParams();
   const [showTransit, setShowTransit] = useState(query.get('transit') === '1');
   const [showCivic, setShowCivic] = useState(false);
+  const [showBorders, setShowBorders] = useState(false);
+  const [search, setSearch] = useState('');
+  const [tab] = useUrlTab<'map' | 'cities' | 'civic'>('tab', 'map', [
+    { id: 'map' },
+    { id: 'cities' },
+    { id: 'civic' },
+  ]);
   const readTransit = useCallback(
     async (signal: AbortSignal) => {
       if (!showTransit) return null;
@@ -89,19 +106,22 @@ function WorldView({ world }: { world: WorldData }) {
     },
     [showTransit],
   );
-  const { result: transit, retry: retryTransit } = usePollingRead(readTransit, 30000, true);
+  const transitRead = usePollingRead(readTransit, 30000, true);
+  const { result: transit, retry: retryTransit } = transitRead;
   const rail = showTransit && transit.status === 'ready' ? transit.value : null;
   const readCivic = useCallback(
     async (signal: AbortSignal) => {
-      if (!showCivic) return null;
+      if (!showCivic && tab !== 'civic') return null;
       const response = await worldFetch('/api/world/civic', { signal });
       if (!response.ok) throw new Error(civicCopy.title);
       return (await response.json()) as CivicMapFigure[];
     },
-    [showCivic],
+    [showCivic, tab],
   );
-  const { result: civic, retry: retryCivic } = usePollingRead(readCivic, 30000, true);
-  const figures = showCivic && civic.status === 'ready' ? civic.value : null;
+  const civicRead = usePollingRead(readCivic, 30000, true);
+  const { result: civic, retry: retryCivic } = civicRead;
+  const figures = civic.status === 'ready' ? civic.value : null;
+  const citiesById = new Map(world.cities.map((city) => [city.id, city]));
   const navigate = useNavigate();
   const cityIdsWithClubs = new Set(world.clubs.map(({ cityId }) => cityId));
   const clubsByCity = new Map<string, WorldData['clubs']>();
@@ -113,8 +133,11 @@ function WorldView({ world }: { world: WorldData }) {
   const cities = world.cities.filter(
     (city) => (!region || city.region === region) && (!hasClubs || cityIdsWithClubs.has(city.id)),
   );
-  return (
-    <section className="league-panel" aria-label={copy.geography}>
+  const matchingCities = cities.filter((city) =>
+    city.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
+  );
+  const mapView = (
+    <section className="league-panel" aria-label={cityCopy.world}>
       <RegionFilter
         regions={world.regions}
         value={region}
@@ -124,7 +147,24 @@ function WorldView({ world }: { world: WorldData }) {
       >
         <SwitchField checked={showTransit} label={railCopy.showTransit} onChange={setShowTransit} />
         <SwitchField checked={showCivic} label={civicCopy.showOnMap} onChange={setShowCivic} />
+        {world.regions?.some((item) => item.polygons?.length) && (
+          <SwitchField
+            checked={showBorders}
+            label={cityCopy.showRegionBorders}
+            onChange={setShowBorders}
+          />
+        )}
       </RegionFilter>
+      <PollingNotice
+        stale={transitRead.stale}
+        lastUpdated={transitRead.lastUpdated}
+        retry={retryTransit}
+      />
+      <PollingNotice
+        stale={civicRead.stale}
+        lastUpdated={civicRead.lastUpdated}
+        retry={retryCivic}
+      />
       {showTransit && transit.status === 'error' && (
         <button type="button" onClick={retryTransit}>
           {railCopy.retry}
@@ -139,8 +179,13 @@ function WorldView({ world }: { world: WorldData }) {
         cities={cities}
         map={world.map}
         zoomable
-        overlay={rail && <TransitOverlay data={rail} />}
-        foreground={figures && <CivicMapOverlay figures={figures} cities={cities} />}
+        overlay={
+          <>
+            {showBorders && <RegionOverlay regions={world.regions ?? []} bordersOnly />}
+            {rail && <TransitOverlay data={rail} />}
+          </>
+        }
+        foreground={showCivic && figures && <CivicMapOverlay figures={figures} cities={cities} />}
         select={({ id }) => void navigate(`/cities/${encodeURIComponent(id)}`)}
         tooltip={(city) => {
           const clubs = clubsByCity.get(city.id);
@@ -166,27 +211,108 @@ function WorldView({ world }: { world: WorldData }) {
       >
         {rail && <TransitLegend />}
       </WorldMap>
-      <AccordionGroup>
-        <AccordionSection title={cityCopy.cityList}>
-          <ul className="world-city-list">
-            {cities.map((city) => (
-              <li key={city.id}>
-                <Link to={`/cities/${encodeURIComponent(city.id)}`}>{city.name}</Link>
-                <span>{city.population.toLocaleString('en')}</span>
-                <span>{cityCopy.businessCount(world.businessCounts?.[city.id] ?? 0)}</span>
-                <span>
-                  <CityHostBadge tier={city.hostTier} />
-                </span>
-                <span>
-                  {cityCopy.clubCount(
-                    world.clubs.filter(({ cityId }) => cityId === city.id).length,
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </AccordionSection>
-      </AccordionGroup>
+    </section>
+  );
+  const cityView = (
+    <section className="league-panel">
+      <RegionFilter
+        regions={world.regions}
+        value={region}
+        change={setRegion}
+        hasClubs={hasClubs}
+        changeHasClubs={setHasClubs}
+      >
+        <label className="ui-select-field">
+          {cityCopy.searchCities}
+          <input
+            className="ui-control"
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </label>
+      </RegionFilter>
+      <ul className="world-city-list">
+        {matchingCities.map((city) => (
+          <li key={city.id}>
+            <Link to={`/cities/${encodeURIComponent(city.id)}`}>{city.name}</Link>
+            <span>{city.population.toLocaleString('en')}</span>
+            <span>{cityCopy.businessCount(world.businessCounts?.[city.id] ?? 0)}</span>
+            <span>
+              <CityHostBadge tier={city.hostTier} />
+            </span>
+            <span>{cityCopy.clubCount(clubsByCity.get(city.id)?.length ?? 0)}</span>
+          </li>
+        ))}
+      </ul>
+      {!matchingCities.length && <p>{cityCopy.noCityMatches}</p>}
+    </section>
+  );
+  const civicView = (
+    <WorldCivicList
+      figures={figures}
+      cities={citiesById}
+      failed={civic.status === 'error'}
+      retry={retryCivic}
+    />
+  );
+  return (
+    <TabBlock
+      label={copy.geography}
+      variant="underline"
+      selected="map"
+      tabs={[
+        { id: 'map', label: cityCopy.mapTab, content: mapView },
+        { id: 'cities', label: cityCopy.cityList, content: cityView },
+        { id: 'civic', label: civicCopy.title, content: civicView },
+      ]}
+    />
+  );
+}
+
+function WorldCivicList({
+  figures,
+  cities,
+  failed,
+  retry,
+}: {
+  figures: readonly CivicMapFigure[] | null;
+  cities: ReadonlyMap<string, WorldCity>;
+  failed: boolean;
+  retry: () => void;
+}) {
+  let content: ReactNode;
+  if (failed)
+    content = (
+      <button type="button" onClick={retry}>
+        {civicCopy.retryMap}
+      </button>
+    );
+  else if (!figures) content = <ReadStatus retry={retry} />;
+  else if (!figures.length) content = <p>{civicCopy.empty}</p>;
+  else
+    content = (
+      <ul className="city-detail-cards city-civic-list">
+        {figures.map((figure) => {
+          const city = cities.get(figure.cityId);
+          const path = `/civic/${encodeURIComponent(figure.id)}`;
+          return (
+            <li key={figure.id} className="civic-card">
+              <Link to={path} aria-label={figure.name}>
+                <CivicPortrait recipe={figure.portrait} gender={figure.gender} />
+              </Link>
+              <div className="civic-card-details">
+                <Link to={path}>{figure.name}</Link>
+                {city && <p>{city.name}</p>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    );
+  return (
+    <section className="league-panel" aria-label={civicCopy.title}>
+      {content}
     </section>
   );
 }
@@ -203,13 +329,16 @@ function WorldEditor({ world, refresh }: { world: WorldData; refresh: () => void
     city?: WorldCity;
   }>();
   const [placementInvalid, setPlacementInvalid] = useState(false);
+  const [mapFocus, setMapFocus] = useState<Element | null>(null);
   const changes = useUnsavedEdits();
   const navigate = useNavigate();
   function select(city: WorldCity, anchor: { left: number; top: number }) {
+    setMapFocus(document.activeElement);
     setPlacementInvalid(false);
     setMapAction({ x: city.x, y: city.y, ...anchor, city });
   }
   function chooseMapPoint(x: number, y: number, anchor: { left: number; top: number }) {
+    setMapFocus(document.activeElement);
     setPlacementInvalid(false);
     setMapAction({ x, y, ...anchor });
   }
@@ -245,6 +374,30 @@ function WorldEditor({ world, refresh }: { world: WorldData; refresh: () => void
             />
           )}
         </RegionFilter>
+        <form
+          className="map-location-fields"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const fields = new FormData(event.currentTarget);
+            const x = Number(fields.get('x'));
+            const y = Number(fields.get('y'));
+            if (!onLand(x, y, world.map?.land)) {
+              setPlacementInvalid(true);
+              return;
+            }
+            chooseMapPoint(x, y, { left: (x / mapWidth) * 100, top: (y / mapHeight) * 100 });
+          }}
+        >
+          <label>
+            {copy.mapX}
+            <input name="x" type="number" min={0} max={mapWidth} step={1} required />
+          </label>
+          <label>
+            {copy.mapY}
+            <input name="y" type="number" min={0} max={mapHeight} step={1} required />
+          </label>
+          <button type="submit">{copy.chooseLocation}</button>
+        </form>
         <WorldMap
           cities={cities}
           map={world.map}
@@ -258,6 +411,7 @@ function WorldEditor({ world, refresh }: { world: WorldData; refresh: () => void
             <MapCityPopover
               key={`${mapAction.city?.id ?? 'new'}:${mapAction.x},${mapAction.y}`}
               point={mapAction}
+              returnFocus={mapFocus}
               cities={world.cities}
               city={mapAction.city}
               close={() => setMapAction(undefined)}
@@ -368,6 +522,9 @@ function WorldSettingsForm({
     const result = await form.write('/api/manage/world', 'PUT', {
       name: data.get('name'),
       abroadShare: Number(data.get('abroadShare')) / 100,
+      agingEnabled: data.get('agingEnabled') === 'on',
+      civicMin: Number(data.get('civicMin')),
+      civicMax: Number(data.get('civicMax')),
       revision: world.revision,
     });
     if (result.ok) {
@@ -386,6 +543,7 @@ function WorldSettingsForm({
   return (
     <FormPanel
       title={cityCopy.worldSettings}
+      fields={form.fields}
       formRef={ref}
       hideActions
       submit={(data) => void submit(data)}
@@ -408,6 +566,36 @@ function WorldSettingsForm({
           defaultValue={Math.round((world.abroadShare ?? 0.3) * 100)}
           required
         />
+      </label>
+      <label className="checkbox-field">
+        <input name="agingEnabled" type="checkbox" defaultChecked={world.agingEnabled ?? true} />
+        {worldCopy.agingEnabled}
+      </label>
+      <label>
+        {worldCopy.civicMin}
+        <FieldError name="civicMin" fields={form.fields}>
+          <input
+            name="civicMin"
+            type="number"
+            min={0}
+            max={100}
+            defaultValue={world.civicMin ?? 12}
+            required
+          />
+        </FieldError>
+      </label>
+      <label>
+        {worldCopy.civicMax}
+        <FieldError name="civicMax" fields={form.fields}>
+          <input
+            name="civicMax"
+            type="number"
+            min={0}
+            max={100}
+            defaultValue={world.civicMax ?? 36}
+            required
+          />
+        </FieldError>
       </label>
     </FormPanel>
   );

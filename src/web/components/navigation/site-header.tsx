@@ -16,6 +16,7 @@ import { exhibitionCopy } from '#copy/en/exhibition';
 import '#styles/controls/site-header.css';
 import { Notify } from '#components/ui/notify';
 import { settingsCopy } from '#copy/en/settings';
+import { PollingNotice } from '#components/league/polling-notice';
 
 export function SiteHeader({
   exhibition,
@@ -144,6 +145,7 @@ export function SiteHeader({
           <Notify kind="error" message={form.error ?? undefined} />
         </div>
       </header>
+      <PollingNotice stale={worlds.stale} lastUpdated={worlds.lastUpdated} retry={worlds.retry} />
     </>
   );
 }

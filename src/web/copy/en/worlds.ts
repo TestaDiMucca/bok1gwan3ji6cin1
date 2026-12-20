@@ -1,4 +1,7 @@
 export const worldCopy = {
+  agingEnabled: 'Enable player aging',
+  civicMin: 'Minimum civic population',
+  civicMax: 'Maximum civic population',
   worlds: 'Worlds',
   none: 'No worlds have been created.',
   create: 'Create world',

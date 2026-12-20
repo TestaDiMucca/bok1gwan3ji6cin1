@@ -1,5 +1,14 @@
 import { Pencil } from 'lucide-react';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { useBeforeUnload, useBlocker } from 'react-router';
 import { Modal } from '#components/ui/dialog';
@@ -19,7 +28,7 @@ interface EditorNavigation {
   markRoot: () => void;
   saved: () => void;
   finish: () => void;
-  busy: (value: boolean) => void;
+  busy: (owner: string, value: boolean) => void;
   dirty: boolean;
   hasOtherEdits: (id: string) => boolean;
 }
@@ -33,8 +42,10 @@ export function EditorDialog({
   restoreFocus,
   close,
   children,
+  notice,
 }: {
   title: string;
+  notice?: ReactNode;
   restoreFocus: React.RefObject<HTMLButtonElement | null>;
   close: () => void;
   children: ReactNode;
@@ -42,7 +53,13 @@ export function EditorDialog({
   const [stack, setStack] = useState<Screen[]>([{ id: 'root', title }]);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [dirty, setDirty] = useState<Record<string, boolean>>({});
-  const [busy, setBusy] = useState(false);
+  const [busyOwners, setBusyOwners] = useState<Record<string, boolean>>({});
+  const busy = Object.values(busyOwners).some(Boolean);
+  const markBusy = useCallback((owner: string, value: boolean) => {
+    setBusyOwners((previous) =>
+      previous[owner] === value ? previous : { ...previous, [owner]: value },
+    );
+  }, []);
   const active = stack[stack.length - 1];
   const blocked = Object.values(dirty).some(Boolean);
   const blocker = useBlocker(
@@ -63,6 +80,7 @@ export function EditorDialog({
     if (!busy && (!blocked || window.confirm(managementCopy.unsaved))) close();
   }
   function back() {
+    if (busy) return;
     setStack((previous) => previous.slice(0, -1));
   }
   const navigation: EditorNavigation = {
@@ -74,10 +92,10 @@ export function EditorDialog({
     back,
     mark: (value) => setDirty((previous) => ({ ...previous, [active.id]: value })),
     markRoot: () => setDirty((previous) => ({ ...previous, root: true })),
-    busy: setBusy,
+    busy: markBusy,
     saved: () => {
       setDirty((previous) => ({ ...previous, [active.id]: false }));
-      if (stack.length > 1) back();
+      if (stack.length > 1) setStack((previous) => previous.slice(0, -1));
       else if (
         !Object.entries(dirty).some(([id, value]) => id !== active.id && value) ||
         window.confirm(managementCopy.unsaved)
@@ -95,6 +113,7 @@ export function EditorDialog({
       busy={busy}
       back={stack.length > 1 ? back : undefined}
     >
+      {notice}
       <Navigation.Provider value={navigation}>
         <div
           className="editor-screens"
@@ -166,10 +185,11 @@ export function EditorDrillIn({
 export function useEditorBusy(busy: boolean) {
   const editor = useEditorNavigation();
   const setBusy = editor?.busy;
+  const owner = useId();
   useEffect(() => {
-    setBusy?.(busy);
-    return () => setBusy?.(false);
-  }, [busy, setBusy]);
+    setBusy?.(owner, busy);
+    return () => setBusy?.(owner, false);
+  }, [busy, owner, setBusy]);
 }
 
 /** A child page shares the dialog and keeps its DOM mounted when the parent is restored. */

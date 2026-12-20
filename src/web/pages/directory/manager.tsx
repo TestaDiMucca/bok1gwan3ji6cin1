@@ -1,13 +1,14 @@
 import { quirkCopy } from '#copy/en/quirks';
 import { useCallback } from 'react';
 import { Link, useParams } from 'react-router';
+import { playerCopy } from '#copy/en/players';
 import { readManager } from '#api/league';
 import { leaguePath, teamPath } from '#api/league-path';
 import { ProfileBio } from '#components/layout/profile-bio';
 import { leagueCopy } from '#copy/en/league';
 import { PageHeader, PageLayout } from '#components/layout/page';
 import { ReadError } from '#components/league/read-error';
-import { PlayerPortrait } from '#components/portraits/player-portrait';
+import { DeferredPortrait as PlayerPortrait } from '#components/portraits/deferred-portrait';
 import { managerCopy as copy } from '#copy/en/manager';
 import { usePollingRead } from '#hooks/use-polling-read';
 import {
@@ -28,7 +29,6 @@ const fields = [
   'winningPercentage',
   'lineupChanges',
   'rotationChanges',
-  'substitutions',
   'tacticalMoves',
   'mandatoryChanges',
 ] as const;
@@ -83,6 +83,14 @@ function ManagerContent({ manager }: { manager: ManagerProfile }) {
         </div>
       </PageHeader>
       <div className="league-sections">
+        {manager.sourcePlayer && (
+          <section className="league-panel">
+            <h2>{playerCopy.sourcePlayer}</h2>
+            <Link to={`/player/${encodeURIComponent(manager.sourcePlayer.id)}`}>
+              {manager.sourcePlayer.name}
+            </Link>
+          </section>
+        )}
         <section className="league-panel">
           <h2 className="league-section-title">{quirkCopy.label}</h2>
           <ul className="quirk-badges">

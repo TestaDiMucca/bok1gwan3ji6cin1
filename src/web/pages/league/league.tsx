@@ -10,6 +10,7 @@ import { LeagueNavigation } from '#components/league/league-navigation';
 import { LeagueHome } from '#components/league/league-overview';
 import { LeagueRoster } from '#components/league/teams/league-roster';
 import { TeamManagerSection } from '#components/league/teams/team-manager-section';
+import { ClubStaff } from '#components/coaching/staff';
 import { TeamCohesion } from '#components/league/teams/team-cohesion';
 import { TeamGames } from '#components/league/league-schedule';
 import { LeagueTeams } from '#components/league/teams/league-teams';
@@ -21,7 +22,7 @@ import { teamPerformanceCopy } from '#copy/en/team-performance';
 import { ReadError } from '#components/league/read-error';
 import { leagueCopy as copy } from '#copy/en/league';
 import { useLeague, useLeagueDirectory, useLeagueTeam } from '#hooks/use-league';
-import { useLeagueId } from '#hooks/use-league-scope';
+import { LeagueArchive, useLeagueId } from '#hooks/use-league-scope';
 import type { LeagueOverview, LeagueTeamDetail, SchedulingMode } from '#models/league/league';
 import { LeadersContent, PlayerContent, StandingsContent } from './league-stats.tsx';
 import { LeagueScheduleView, type ScheduleRoute } from './league-schedule.tsx';
@@ -113,7 +114,9 @@ function LeagueContent({
         active={route.kind === 'team' || route.kind === 'player' ? 'teams' : route.kind}
         hasSchedule={league.season.schedulePublished}
       />
-      <LeaguePanels league={league} route={route} switchingSeason={switchingSeason} />
+      <LeagueArchive.Provider value={league.season.progress?.state === 'complete'}>
+        <LeaguePanels league={league} route={route} switchingSeason={switchingSeason} />
+      </LeagueArchive.Provider>
     </PageLayout>
   );
 }
@@ -330,6 +333,7 @@ export function TeamContent({
     <div className="league-sections">
       <LeagueRoster detail={detail} />
       {detail.manager && <TeamManagerSection manager={detail.manager} />}
+      <ClubStaff coaches={detail.coaches} />
     </div>
   );
   const schedule = (

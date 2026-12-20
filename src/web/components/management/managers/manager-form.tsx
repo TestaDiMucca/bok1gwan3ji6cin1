@@ -3,7 +3,7 @@ import { useEditorNavigation } from '#components/management/editors/editor-dialo
 import { useState } from 'react';
 import { FormPanel, SaveStatus } from '#components/management/forms';
 import { LayerControls } from '#components/portraits/layer-controls';
-import { PlayerPortrait } from '#components/portraits/player-portrait';
+import { DeferredPortrait as PlayerPortrait } from '#components/portraits/deferred-portrait';
 import { MultiSelectDropdown } from '#components/ui/menu-controls';
 import { managerCopy as copy } from '#copy/en/manager';
 import { quirkCopy } from '#copy/en/quirks';
