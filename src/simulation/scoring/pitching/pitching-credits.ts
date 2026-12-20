@@ -30,7 +30,7 @@ const airOutcomes = new Set([
 export function recordPitchingCredits(
   pitching: ReturnType<typeof emptyPitching>,
   details: ReturnType<typeof emptyPitchingDetails>,
-  { outcome, outsRecorded, contact }: PlateAppearanceEvent,
+  { outcome, outsRecorded, contact, liveBallRulings }: PlateAppearanceEvent,
   { hits, walks, strikeouts }: ReturnType<typeof plateAppearanceCredits>,
 ) {
   pitching.outs += outsRecorded;
@@ -39,14 +39,21 @@ export function recordPitchingCredits(
   pitching.strikeouts += strikeouts;
   details.battersFaced++;
   details.homeRunsAllowed += Number(outcome === 'homeRun');
+  const airMultiple = Boolean(
+    liveBallRulings &&
+    contact &&
+    contact.kind !== 'groundBall' &&
+    (outcome === 'doublePlay' || outcome === 'triplePlay'),
+  );
   if (
-    outcome === 'groundout' ||
-    outcome === 'doublePlay' ||
-    outcome === 'triplePlay' ||
-    outcome === 'sacrificeBunt' ||
-    (outcome === 'fieldersChoice' && contact?.kind === 'groundBall')
+    !airMultiple &&
+    (outcome === 'groundout' ||
+      outcome === 'doublePlay' ||
+      outcome === 'triplePlay' ||
+      outcome === 'sacrificeBunt' ||
+      (outcome === 'fieldersChoice' && contact?.kind === 'groundBall'))
   ) {
     details.groundOuts += Number(outsRecorded > 0);
   }
-  if (airOutcomes.has(outcome)) details.airOuts += outsRecorded;
+  if (airMultiple || airOutcomes.has(outcome)) details.airOuts += outsRecorded;
 }

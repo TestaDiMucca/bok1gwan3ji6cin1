@@ -229,7 +229,15 @@ function creditTimedWalkOff(
     if (original >= 0) bases[original] = null;
     bases[outcome === 'single' ? 0 : 1] = batterId;
   }
-  return { ...play, ...orderedPlay(outcome, bases, actions.slice(0, winningAction + 1), outs) };
+  const credited = orderedPlay(outcome, bases, actions.slice(0, winningAction + 1), outs);
+  return {
+    ...play,
+    ...credited,
+    retirements:
+      play.liveBallRulings && !play.retirements?.some(({ playerId }) => playerId === batterId)
+        ? credited.retirements?.filter(({ playerId }) => playerId !== batterId)
+        : credited.retirements,
+  };
 }
 
 function beginNextHalf(state: GameState, fixture: ExhibitionFixture): GameState {

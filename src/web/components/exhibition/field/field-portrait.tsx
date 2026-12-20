@@ -1,7 +1,7 @@
 import type { ExhibitionTeam, LineupPlayer, Player } from '#models/exhibition';
 import { neutralPortrait } from '#data/portraits/catalog';
 import { artworkUrl } from '#components/portraits/appearance';
-import { PlayerPortrait } from '#components/portraits/player-portrait';
+import { DeferredPortrait as PlayerPortrait } from '#components/portraits/deferred-portrait';
 import { portraitViewBox } from '../../../assets/portraits/svg-piece.ts';
 
 export interface FieldPerson {

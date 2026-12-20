@@ -63,6 +63,7 @@ export const playLabels: Record<PlayOutcome, string> = {
   homeRun: 'Home run',
   hitByPitch: 'Hit by pitch',
   sacrificeFly: 'Sacrifice fly',
+  batterInterference: 'Batter interference',
   sacrificeBunt: 'Sacrifice bunt',
   reachedOnError: 'Reached on error',
 };

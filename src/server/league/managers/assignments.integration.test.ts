@@ -111,9 +111,14 @@ it('includes recorded tactical changes in a team season manager summary', () => 
     lineupChanges: 2,
     rotationChanges: 1,
     tacticalMoves: 3,
-    substitutions: 4,
     mandatoryChanges: 1,
   });
+  expect(team.manager?.seasonStats.regular).not.toHaveProperty('substitutions');
+  expect(db.prepare('SELECT substitutions FROM manager_stats WHERE team_id=?').get(teamId)).toEqual(
+    {
+      substitutions: 0,
+    },
+  );
   expect(readManagerProfile(db, manager.id)?.assignments[0].regular.mandatoryChanges).toBe(1);
   expect(team.manager?.seasonStats.postseason.games).toBe(0);
   db.exec('DELETE FROM manager_stats; DELETE FROM manager_stats_receipts');
@@ -124,7 +129,7 @@ it('includes recorded tactical changes in a team season manager summary', () => 
   ).toBe(1);
 });
 
-it('fills vacant jobs by city population at season start and leaves shortages vacant', async () => {
+it('fills vacant jobs by city population and generates managers for shortages', async () => {
   const { startSeasonManagers } = await import('./assignments.ts');
   using db = openLeagueDatabase();
   initializeLeague(db, { seed: 34, preset: 'short' });
@@ -147,7 +152,10 @@ it('fills vacant jobs by city population at season start and leaves shortages va
     AND id <> (SELECT min(id) FROM managers WHERE id NOT IN (SELECT manager_id FROM season_managers))`);
   startSeasonManagers(db, ['continental-1'], 100);
   expect(readSeasonManager(db, 'continental-1', String(large.id))).toBeDefined();
-  expect(readSeasonManager(db, 'continental-1', String(small.id))).toBeUndefined();
+  expect(readSeasonManager(db, 'continental-1', String(small.id))).toBeDefined();
+  expect(readSeasonManager(db, 'continental-1', String(small.id))?.id).not.toBe(
+    readSeasonManager(db, 'continental-1', String(large.id))?.id,
+  );
   expect(readSeason(db)?.startedAt).toBe(100);
   startSeasonManagers(db, ['continental-1'], 200);
   expect(readSeason(db)?.startedAt).toBe(100);

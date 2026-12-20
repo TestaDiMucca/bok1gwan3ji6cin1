@@ -1,3 +1,4 @@
+import { isFieldingError } from '#helpers/fielding-errors';
 import type { ExhibitionFixture, ExhibitionTeam } from '#models/exhibition';
 import type {
   BattingRole,
@@ -115,7 +116,7 @@ export function createScorecard(fixture: ExhibitionFixture, version: ScorerVersi
     recordPlay(teams[play.batting], teams[fielding], play, credits);
     if (enhanced && context) {
       enhanced.record(play, context, credits);
-      teams[fielding].errors += Number(play.outcome === 'reachedOnError');
+      teams[fielding].errors += Number(isFieldingError(play));
       appearances?.record(play, context, credits, pitcherId);
     }
   }
@@ -295,7 +296,7 @@ function recordPlay(
 
   offense.runs += runs;
   offense.hits += hits;
-  if (play.contact && play.outcome !== 'foulOut') offense.fairContacts++;
+  if (play.contact && play.outcome !== 'foulOut' && !play.contact.foul) offense.fairContacts++;
   if (play.contact?.kind === 'groundBall') offense.groundBalls++;
   offense.innings[inningIndex] = (offense.innings[inningIndex] ?? 0) + runs;
   recordPitchingCredits(defense.pitching, defense.pitchingDetails, play, credits);

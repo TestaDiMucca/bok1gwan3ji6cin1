@@ -9,12 +9,11 @@ const empty: ManagerRecord = {
   lineupChanges: 0,
   rotationChanges: 0,
   tacticalMoves: 0,
-  substitutions: 0,
   mandatoryChanges: 0,
 };
 
 const managerRecordsSql = `SELECT phase, games,wins,losses,lineup_changes AS lineupChanges, rotation_changes AS rotationChanges,
- tactical_moves AS tacticalMoves,substitutions,mandatory_changes AS mandatoryChanges
+ tactical_moves AS tacticalMoves,mandatory_changes AS mandatoryChanges
  FROM manager_stats WHERE season_id=? AND team_id=? AND manager_id=?`;
 
 function managerSeasonStats(
@@ -69,8 +68,15 @@ export function readManagerProfile(db: DatabaseSync, id: string): ManagerProfile
     'regular' | 'postseason'
   > & { seasonId: string })[];
   const records = db.prepare(managerRecordsSql);
+  const source = db
+    .prepare(
+      `SELECT p.id,json_extract(p.player,'$.name') AS name FROM managers m
+    JOIN players p ON p.id=m.source_player_id AND p.public_known=1 WHERE m.id=?`,
+    )
+    .get(id);
   return {
     ...managerIdentity(row),
+    ...(source && { sourcePlayer: { id: String(source.id), name: String(source.name) } }),
     ...(affiliation && {
       team: { id: String(affiliation.teamId), name: String(affiliation.teamName) },
       league: { id: String(affiliation.leagueId), name: String(affiliation.leagueName) },

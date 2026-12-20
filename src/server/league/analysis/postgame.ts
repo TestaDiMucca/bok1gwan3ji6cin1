@@ -1,5 +1,5 @@
 import type { FrozenGame } from '#server/games/playback';
-import type { BattingSide, GameResult, TeamBoxScore } from '#models/game-result';
+import type { BattingSide, GameResult } from '#models/game-result';
 import type { ExhibitionTeam, Player } from '#models/exhibition';
 import type { DifferentiationPolicy } from '#models/differentiation';
 import type { WriteStatement } from '#server/storage/write-queue';
@@ -14,11 +14,20 @@ import { quirkStrength } from '#simulation/differentiation/quirks';
 import { recoverCold } from '#simulation/differentiation/composure';
 import { clubPlayers, type ClubAnalysis } from './pregame.ts';
 import { managerStreakForm } from '#simulation/differentiation/manager-form';
-import { cohesionRecoveryLimit } from '#data/cohesion/policy';
 import { personalRecovery, managerQuirkForm } from '#simulation/differentiation/expanded-form';
 import { randomFor } from '#helpers/generation/selection';
 import { applyDowners } from '#simulation/differentiation/downer';
 import { enforcedStrength } from '#simulation/differentiation/enforcer';
+import { coachRecovery } from '#server/coaching/recovery';
+import { coachRecoveryPolicy } from '#data/coaching/policy';
+import {
+  cohesionRecoveryFor,
+  teammateLeadership,
+  wasPlayed,
+  playedInnings,
+  clubAppearances,
+} from './recovery-context.ts';
+export { wasPlayed, playedInnings, clubAppearances } from './recovery-context.ts';
 
 interface Exposure {
   readonly pitches: number;
@@ -28,14 +37,16 @@ interface ReviewInjury {
   readonly playerId: string;
   readonly gamesOut: number;
 }
-
 export function postgameReviewWrites(
   gameId: string,
   frozen: FrozenGame,
   result: GameResult,
 ): WriteStatement[] {
   if (!frozen.analysis) return [];
-  return (['away', 'home'] as const).flatMap((side) => reviewClub(gameId, side, frozen, result));
+  const coaching = coachRecovery(frozen, result);
+  return (['away', 'home'] as const).flatMap((side) =>
+    reviewClub(gameId, side, frozen, result, coaching),
+  );
 }
 
 function reviewClub(
@@ -43,6 +54,7 @@ function reviewClub(
   side: BattingSide,
   frozen: FrozenGame,
   result: GameResult,
+  coaching: ReturnType<typeof coachRecovery>,
 ): WriteStatement[] {
   const input = frozen.analysis![side];
   const team = frozen.fixture[side];
@@ -75,7 +87,10 @@ function reviewClub(
                 (id === 'team' ? 0 : managerLeadership),
             ),
           ),
-          recoveryFor(id),
+          recoveryFor(id) +
+            (coaching.get(id)?.kind === 'cold'
+              ? coachRecoveryPolicy.coldInnings * coaching.get(id)!.strength
+              : 0),
         ),
         player,
         frozen.fixture.seed,
@@ -174,35 +189,6 @@ function reviewPersonalRecovery(
     players.filter((p) => appeared.has(p.id)),
     frozen.fixture.seed,
     expanded,
-  );
-}
-
-function cohesionRecoveryFor(
-  frozen: FrozenGame,
-  input: ClubAnalysis,
-  side: BattingSide,
-  result: GameResult,
-  played: boolean,
-) {
-  if (
-    !input.cohesion ||
-    !played ||
-    result.forfeit?.countsStats === false ||
-    !frozen.fixture.differentiation?.modifiers ||
-    !frozen.fixture.differentiation?.quirks
-  )
-    return () => 0;
-  const appeared = recordedCohesionAppearances(side, frozen.fixture[side], result[side], result);
-  return (id: string) => cohesionRecovery(input, id, appeared.has(id));
-}
-
-function cohesionRecovery(input: ClubAnalysis, id: string, enabled: boolean) {
-  const frozen = input.cohesion;
-  const fit = frozen?.individuals[id];
-  if (!enabled || !frozen || !fit || !Number.isFinite(frozen.recoveryInnings)) return 0;
-  return (
-    Math.max(0, Math.min(cohesionRecoveryLimit, frozen.recoveryInnings)) *
-    (fit.fit - fit.leadership)
   );
 }
 
@@ -397,88 +383,5 @@ function evaluateInjury(
     starts,
     alreadyInjured.has(player.id),
     policy,
-  );
-}
-
-export function wasPlayed(result: GameResult) {
-  return (
-    result.forfeit?.stage !== 'pregame' &&
-    (result.plays.length > 0 ||
-      result.away.pitching.pitches + result.home.pitching.pitches > 0 ||
-      Boolean(result.runnerPlays?.length))
-  );
-}
-
-/** Line-score arrays are preallocated; null entries are unplayed halves. */
-export function playedInnings(result: GameResult): number {
-  return (playedHalves(result.away, result.home) + playedHalves(result.home, result.away)) / 2;
-}
-
-function playedHalves(offense: TeamBoxScore, defense: TeamBoxScore) {
-  return Math.max(
-    offense.innings.filter((runs) => runs !== null).length,
-    Math.ceil(defense.pitching.outs / 3),
-    Number(defense.pitching.pitches > 0),
-  );
-}
-
-export function clubAppearances(
-  lineup: readonly Pick<Player, 'id'>[],
-  box: TeamBoxScore,
-  played: boolean,
-): ReadonlySet<string> {
-  if (!played) return new Set();
-  return new Set([
-    ...lineup.map(({ id }) => id),
-    ...box.batting.filter((line) => line.atBats + line.walks > 0).map(({ playerId }) => playerId),
-    ...(box.battingOrder?.map(({ playerId }) => playerId) ?? []),
-    ...(box.pitchingAppearances
-      ?.filter(({ pitches }) => pitches > 0)
-      .map(({ playerId }) => playerId) ?? []),
-    ...(box.fielding?.filter(({ outs }) => outs > 0).map(({ playerId }) => playerId) ?? []),
-  ]);
-}
-
-function recordedCohesionAppearances(
-  side: BattingSide,
-  team: ExhibitionTeam,
-  box: TeamBoxScore,
-  result: GameResult,
-) {
-  return new Set([
-    ...team.lineup.map(({ id }) => id),
-    ...box.batting
-      .filter(({ atBats, walks }) => atBats + walks > 0)
-      .map(({ playerId }) => playerId),
-    ...(box.pitchingAppearances
-      ?.filter(({ pitches }) => pitches > 0)
-      .map(({ playerId }) => playerId) ?? []),
-    ...(box.fielding?.filter(({ outs }) => outs > 0).map(({ playerId }) => playerId) ?? []),
-    ...(result.runnerPlays
-      ?.filter(({ batting }) => batting === side)
-      .map(({ runnerId }) => runnerId) ?? []),
-    ...(result.substitutions?.flatMap(({ changes }) =>
-      changes.filter(({ team }) => team === side).map(({ incomingId }) => incomingId),
-    ) ?? []),
-  ]);
-}
-
-function teammateLeadership(
-  players: readonly Player[],
-  appeared: ReadonlySet<string>,
-  id: string,
-  partyWin = false,
-) {
-  if (id === 'team') return 0;
-  return Math.max(
-    0,
-    ...players
-      .filter((player) => player.id !== id && appeared.has(player.id))
-      .map((player) =>
-        Math.max(
-          quirkStrength(player, 'leader'),
-          partyWin ? quirkStrength(player, 'lifeOfParty') : 0,
-        ),
-      ),
   );
 }

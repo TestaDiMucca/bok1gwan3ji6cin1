@@ -4,6 +4,7 @@ import {
   canResolveOtherTagUp,
   chooseOtherTagUp,
   resolveOtherTagUp,
+  sacrificeTagOutChance,
   type TagUpAttempt,
 } from '#simulation/decisions/runners/tag-up';
 import type { Random } from '#helpers/random';
@@ -322,11 +323,7 @@ function chooseTagUp(
     tuning.maxCommonDelta,
   );
   if (random() >= go) return undefined;
-  const out = shiftRareOdds(
-    Math.max(0.018, 0.05 - (depth - 0.7) * 0.14),
-    0.65 * arm - 0.5 * speed,
-    tuning.maxRareOdds,
-  );
+  const out = sacrificeTagOutChance(depth, arm, speed, tuning.maxRareOdds);
   return random() < out ? 'out' : 'safe';
 }
 

@@ -134,7 +134,7 @@ export function advancedFielding(
   );
 }
 
-function recordAssignments(
+export function recordAssignments(
   defense: DefensiveTouch[],
   contact: BattedBall,
   heldBase?: BaseNumber,
@@ -237,7 +237,7 @@ const firstBaseReturnDistance = Math.hypot(
   firstBaseman.y - firstBase.y,
 );
 
-function receiveAt(
+export function receiveAt(
   base: BaseNumber,
   holder: FieldingPosition,
   contact: BattedBall,

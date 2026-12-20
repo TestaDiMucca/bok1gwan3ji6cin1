@@ -64,7 +64,10 @@ export function commitManagerStrategy(
       continue;
     }
     const countsStats = result.forfeit?.countsStats !== false;
-    const review = finalPitching(strategy, result, side, countsStats);
+    const handedOff = result.managerEjections?.some((e) => e.side === side && e.actingCoachId);
+    const review = handedOff
+      ? { plan: strategy.plan, performanceChanges: 0 }
+      : finalPitching(strategy, result, side, countsStats);
     const next = completedPlan({ ...strategy, plan: review.plan }, countsStats);
     if (review.performanceChanges)
       creditRotationReview(

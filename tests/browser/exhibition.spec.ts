@@ -4,12 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exhibitionFixture } from '#fixtures/exhibition';
+import { baseCoordinates } from '#helpers/field-layout';
 import type { ExhibitionSnapshot, ExhibitionUpdate } from '#models/exhibition';
 import type { ExhibitionSetup } from '#models/exhibition-setup';
 import type { BattingSide, GamePitchEvent, GamePosition, TeamBoxScore } from '#models/game-result';
 import { buildApp } from '#server/app';
 import { initializeLeague } from '#server/league/repository';
 import { openLeagueDatabase } from '#server/storage/database';
+import { readRenderMetrics, trackRenderMetrics } from './render-metrics.ts';
 
 const fixtureTest = test.extend<{ fixtureUrl: string }>({
   fixtureUrl: async ({ page }, use) => {
@@ -38,7 +40,7 @@ fixtureTest(
       page.getByRole('heading', { name: 'Breakwater Gulls', exact: true }),
     ).toBeVisible();
     await expect(page.locator('.exhibition-matchup-title')).toContainText(
-      'Breakwater Gulls vs Ironwood Foxes',
+      'Breakwater Gulls @ Ironwood Foxes',
     );
     await expect(
       page.getByRole('table', { name: 'Breakwater Gulls batting order' }).locator('tbody tr'),
@@ -105,7 +107,7 @@ test('configures an isolated exhibition with current world teams', async ({ page
     const selectedAwayName = setup.teams.find((team) => team.id === selectedAway)!.name;
     const matchup = page.locator('.exhibition-matchup');
     await expect(matchup.getByRole('heading', { level: 2 })).toHaveText(
-      `${selectedAwayName} vs ${selectedHome.name}`,
+      `${selectedAwayName} @ ${selectedHome.name}`,
     );
     await expect(matchup.getByRole('heading', { level: 2 }).locator('svg, img')).toHaveCount(2);
     const awayLineup = matchup.getByRole('table', { name: `${selectedAwayName} batting order` });
@@ -723,6 +725,56 @@ fixtureTest(
     await batterRunner.locator('circle').hover();
     await expect(batterRunner.locator('.runner-tooltip')).toBeVisible();
 
+    const landing = { x: 0, y: 0.55 };
+    const pickup = { x: 0, y: 0.58 };
+    const runnerId = final.away.lineup[1].id;
+    const contact = {
+      ...landing,
+      kind: 'flyBall' as const,
+      launchAngle: 35,
+      fielder: 'CF' as const,
+      fielding: {
+        fielder: 'CF' as const,
+        reactionMs: 200,
+        arrivalMs: 3100,
+        ballArrivalMs: 2800,
+        possessionMs: 3200,
+      },
+      motion: [
+        { kind: 'flight' as const, from: baseCoordinates[4], to: landing, startMs: 0, endMs: 2800 },
+        { kind: 'roll' as const, from: landing, to: pickup, startMs: 2800, endMs: 3200 },
+        {
+          kind: 'throw' as const,
+          from: pickup,
+          to: baseCoordinates[2],
+          startMs: 3400,
+          endMs: 3900,
+        },
+      ],
+    };
+    selected = {
+      ...returned,
+      type: 'pitch',
+      pitch: returned.pitch!,
+      batterId: returned.batterId!,
+      contact,
+      play: {
+        ...returned.play!,
+        contact,
+        outcome: 'single',
+        defense: [
+          { fielder: 'CF', at: { kind: 'contact' } },
+          { fielder: '2B', at: { kind: 'base', base: 2 }, retires: runnerId },
+        ],
+        runners: [{ playerId: runnerId, from: 1, to: 2, result: 'out' }],
+        liveBallRulings: [{ kind: 'tag', atMs: 4050, playerId: runnerId, base: 2 }],
+      },
+    };
+    await replay.reload();
+    await expectAlignedFlight(replay, { fielder: '2B' });
+    await expect(replay.locator('.ball-bounce')).toHaveCount(1);
+    await expect(replay.locator(`.runner-motion [data-runner="${runnerId}"]`)).toHaveCount(1);
+
     selected = force;
     endHalf = true;
     await replay.reload();
@@ -889,7 +941,8 @@ fixtureTest(
 test('the field clears stranded runners and follows the scorebug after reconnecting', async ({
   page,
   request,
-}) => {
+}, testInfo) => {
+  await trackRenderMetrics(page);
   const { snapshot: fixture } = (await (
     await request.get('/api/exhibition')
   ).json()) as ExhibitionUpdate;
@@ -988,6 +1041,7 @@ test('the field clears stranded runners and follows the scorebug after reconnect
   await expect(bug.getByLabel('Runners on first, second')).toBeVisible();
   await expect(field).toHaveCSS('filter', 'none');
   await expect(field.locator('.runner:visible')).toHaveCount(2);
+  const initial = await readRenderMetrics(page);
 
   const halfEnd = pitch(231, 'home', 8, runner.id);
   current = snapshot(halfEnd, [null, null, null], 'away', 9);
@@ -1004,6 +1058,7 @@ test('the field clears stranded runners and follows the scorebug after reconnect
   await expect(field).toHaveCSS('filter', 'none');
   await expectSameCenter(field.locator('.runner-rest circle'), field.locator('.base').nth(2));
   await expect(field.locator('.runner-motion')).toHaveCount(0);
+  const active = await readRenderMetrics(page);
 
   disconnected = true;
   await expect(page.getByRole('status', { name: 'Connection lost' })).toBeVisible();
@@ -1016,6 +1071,21 @@ test('the field clears stranded runners and follows the scorebug after reconnect
   await expect(bug.getByLabel('Runners on second')).toBeVisible();
   await expectSameCenter(field.locator('.runner-rest circle'), field.locator('.base').nth(1));
   await expect(field.locator('.runner-motion')).toHaveCount(0);
+  const recovered = await readRenderMetrics(page);
+  expect(initial.commits).toBeGreaterThan(0);
+  expect(active.commits).toBeGreaterThan(initial.commits);
+  expect(recovered.commits).toBeGreaterThan(active.commits);
+  const delta = (before: typeof initial, after: typeof initial) => ({
+    commits: after.commits - before.commits,
+    longTasks: after.longTasks.slice(before.longTasks.length),
+  });
+  process.stdout.write(
+    `Game render measurements: ${JSON.stringify({ active: delta(initial, active), recovered: delta(active, recovered) })}\n`,
+  );
+  await testInfo.attach('game-render-measurements', {
+    body: JSON.stringify({ initial, active, recovered }),
+    contentType: 'application/json',
+  });
 });
 
 async function visualizationPositions(page: Page) {

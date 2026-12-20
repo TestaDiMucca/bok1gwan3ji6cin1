@@ -97,9 +97,13 @@ export function useExhibition(game?: SavedGameRoute) {
       preview,
     }: SavedGameUpdate) => {
       const previousCursor = cursor.current;
-      const interval = pitchIntervalForUpdate(previousCursor, nextCursor, snapshot, resumeInMs);
+      const recovering = reconnecting.current;
+      const interval = recovering
+        ? null
+        : pitchIntervalForUpdate(previousCursor, nextCursor, snapshot, resumeInMs);
       if (interval !== undefined) setPitchInterval(interval);
       setAnimation((previous) => {
+        if (recovering) return null;
         if (snapshot?.status !== 'playing' && snapshot?.status !== 'final') return null;
         const sequence = snapshot.latest?.sequence;
         if (nextCursor === previousCursor) return previous?.sequence === sequence ? previous : null;
@@ -148,39 +152,78 @@ export function useExhibition(game?: SavedGameRoute) {
 
     const controller = new AbortController();
     let nextCheck: number | undefined;
+    let inFlight = false;
+    let done = false;
+    let refreshOnVisible = false;
+    let failures = 0;
+
+    function readUpdate() {
+      const after = reconnecting.current ? undefined : cursor.current;
+      return id && source
+        ? readSavedGame({ id, source, leagueId }, controller.signal, after)
+        : readExhibition(controller.signal, after);
+    }
+
+    function scheduleRefresh() {
+      if (controller.signal.aborted || document.hidden || done) return;
+      if (refreshOnVisible) {
+        refreshOnVisible = false;
+        reconnecting.current = true;
+        void refresh();
+      } else {
+        nextCheck = window.setTimeout(() => void refresh(), Math.min(500 * 2 ** failures, 15_000));
+      }
+    }
 
     async function refresh() {
+      if (document.hidden || inFlight || done || controller.signal.aborted) return;
+      inFlight = true;
       try {
-        const update =
-          id && source
-            ? await readSavedGame({ id, source, leagueId }, controller.signal, cursor.current)
-            : await readExhibition(controller.signal, cursor.current);
+        const update = await readUpdate();
         if (controller.signal.aborted) return;
         if (!update) {
           setConnectionError(false);
           setMissing(true);
+          done = true;
           return;
         }
         applyUpdate(update);
+        failures = 0;
         if (
           (update.snapshot?.status === 'final' && !update.snapshot.lifecycle) ||
           update.snapshot?.status === 'failed'
-        )
+        ) {
+          done = true;
           return;
+        }
       } catch {
         if (controller.signal.aborted) return;
+        failures++;
         reconnecting.current = true;
         setAnimation(null);
         setConnectionError(true);
+      } finally {
+        inFlight = false;
+        scheduleRefresh();
       }
-      nextCheck = window.setTimeout(() => void refresh(), 500);
     }
 
+    function visibilityChanged() {
+      window.clearTimeout(nextCheck);
+      if (document.hidden) reconnecting.current = true;
+      else if (inFlight) {
+        // The pending response may predate the return to the visible tab.
+        reconnecting.current = true;
+        refreshOnVisible = true;
+      } else void refresh();
+    }
+    document.addEventListener('visibilitychange', visibilityChanged);
     void refresh();
 
     return () => {
       controller.abort();
       window.clearTimeout(nextCheck);
+      document.removeEventListener('visibilitychange', visibilityChanged);
     };
   }, [starting, finished, applyUpdate, id, source, leagueId]);
 

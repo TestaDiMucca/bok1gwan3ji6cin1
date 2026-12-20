@@ -18,7 +18,6 @@ import {
   scoutingWrite,
   startGameWrite,
 } from '#server/league/history/game-checkpoints';
-import { pruneHistoryWrites } from '#server/league/history/history-retention';
 import { notableGameWrites } from '#server/league/history/notable-writes';
 import { createLeaguePlayback } from './league-playback.ts';
 import { type StoredSeason } from '#server/league/repository';
@@ -165,7 +164,7 @@ export async function playCalendarSlate(
       }
     }
     const remaining = active.filter((game) => !game.closed);
-    if (remaining.length !== active.length) writes.push(...pruneHistoryWrites());
+    if (remaining.length !== active.length) writes.push({ pruneHistory: true });
     await writer.write(writes);
     const completed = active.length - remaining.length;
     if (completed) runtime.onGamesCompleted?.(completed);
@@ -225,10 +224,11 @@ async function openGames(
   now: number,
   startDelays: ReadonlyMap<string, number>,
 ): Promise<CurrentGame[]> {
+  checkRestoreCancellation(runtime.signal);
   if (!fixtures.length) return [];
   const { database, writer, pitchMs } = runtime;
-  if (slate === 1 && fixtures.some((fixture) => fixture.cursor == null))
-    await writer.write([{ seasonManagerStart: { seasonIds: [...seasons.keys()], now } }]);
+  await prepareGameStaff(runtime, fixtures, seasons, slate, now);
+  checkRestoreCancellation(runtime.signal);
   const pitchBySeason = new Map(
     [...seasons].map(([id, { leagueId }]) => [
       id,
@@ -239,9 +239,11 @@ async function openGames(
     .filter(({ status }) => status === null)
     .map(({ id }) => ({ farmDecision: { sourceGameId: id, now, phase: 'prepare' as const } }));
   if (decisionWrites.length) await writer.write(decisionWrites);
+  checkRestoreCancellation(runtime.signal);
   const prepared = [];
   let sliceStart = performance.now();
   for (const fixture of fixtures) {
+    checkRestoreCancellation(runtime.signal);
     const stored = readStoredGame(database, fixture.id);
     const inputs = stored
       ? (JSON.parse(stored.inputs) as FrozenGame)
@@ -259,7 +261,7 @@ async function openGames(
       throw new Error(`Unsupported engine version for ${fixture.id}.`);
     const observer = runtime.observeGame?.(fixture.id, frozen);
     const playback = createLeaguePlayback(frozen, observer);
-    await restoreCursor(playback, stored?.cursor ?? 0);
+    await restoreCursor(playback, stored?.cursor ?? 0, runtime.signal);
     verifyRestoredPlayback(playback, stored, fixture.id);
     const { accelerated, stage, deadline, wrapupMs } = phaseTiming(
       { ...runtime, pitchMs: pitchBySeason.get(fixture.seasonId) ?? pitchMs },
@@ -287,7 +289,25 @@ async function openGames(
       sliceStart = performance.now();
     }
   }
+  checkRestoreCancellation(runtime.signal);
   return saveOpenedGames(runtime, seasons, prepared, slate, now);
+}
+
+function coachSeasonIds(fixtures: readonly FixtureRow[]) {
+  return [...new Set(fixtures.flatMap((f) => [f.seasonId, f.awaySeasonId ?? f.seasonId]))].sort();
+}
+
+async function prepareGameStaff(
+  { writer }: SlateRuntime,
+  fixtures: readonly FixtureRow[],
+  seasons: ReadonlyMap<string, StoredSeason>,
+  slate: number,
+  now: number,
+) {
+  if (!fixtures.some((fixture) => fixture.cursor == null)) return;
+  await writer.write([{ seasonCoachStart: { seasonIds: coachSeasonIds(fixtures), now } }]);
+  if (slate === 1)
+    await writer.write([{ seasonManagerStart: { seasonIds: [...seasons.keys()], now } }]);
 }
 
 function gamePitchMs(accelerated: boolean, runtime: SlateRuntime, pitchMs: number) {
@@ -356,19 +376,29 @@ async function saveOpenedGames(
     ...stages,
     ...prepared.map(({ game }) => resumeTimeWrite(game)),
     ...starts,
-    ...(live.length < prepared.length ? pruneHistoryWrites() : []),
+    ...(live.length < prepared.length ? [{ pruneHistory: true as const }] : []),
   ]);
   const immediate = prepared.length - live.length;
   if (immediate) runtime.onGamesCompleted?.(immediate);
   return live.map(({ game }) => game);
 }
 
-async function restoreCursor(playback: ReturnType<typeof createLeaguePlayback>, count: number) {
+function checkRestoreCancellation(signal: AbortSignal) {
+  if (signal.aborted) throw new DOMException('Game restore cancelled.', 'AbortError');
+}
+
+export async function restoreCursor(
+  playback: ReturnType<typeof createLeaguePlayback>,
+  count: number,
+  signal: AbortSignal,
+) {
+  checkRestoreCancellation(signal);
   let sliceStart = performance.now();
   for (let cursor = 0; cursor < count; cursor++) {
     playback.advance();
     if (cursor % 64 === 0 && performance.now() - sliceStart >= preparationSliceMs) {
       await yieldLoop();
+      checkRestoreCancellation(signal);
       sliceStart = performance.now();
     }
   }

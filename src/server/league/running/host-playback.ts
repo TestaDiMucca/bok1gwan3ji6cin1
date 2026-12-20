@@ -1,3 +1,5 @@
+import { recordPlaybackPause, resumePlaybackTiming } from './world-pause-timing.ts';
+import { compactMarketHistory } from '#server/offseason/market/retention';
 import { startCityEconomyRunner } from '#server/city-economy/runner';
 import { startStatsBackfill } from '#server/statistics/backfill';
 import { startRosterProcessingRunner } from '#server/offseason/windows/runner';
@@ -19,6 +21,7 @@ import {
   type ScrubWrite,
 } from '#server/scrub/runtime/repository';
 import { inTransaction } from '#server/storage/database';
+import { applyCivicExchange, type CivicExchange } from '#server/civic/templates';
 import { createWorldReads } from '#server/workers/world-reads';
 import { refreshRailNetwork } from '#server/rail/repository';
 import { hostTimeZone } from '#server/worlds/host-time-zone';
@@ -31,7 +34,7 @@ import {
   readPlaybackSettings,
 } from '#server/management/playback-settings';
 import { startSlateRunner, type LeaguePacing } from './slate-runner.ts';
-import { recordPlaybackPause, resumePlaybackTiming } from './world-pause-timing.ts';
+
 import { resetCurrentSeasonsAndReplay } from '#server/management/world/world-maintenance';
 import { runDefaultFarmProvisioningBatch } from '#server/farms/provisioning/default-farms';
 import { startFarmDailyRunner } from '#server/farms/daily/runner';
@@ -59,6 +62,7 @@ export function createHostPlayback(
   initialPaused = false,
   maintenanceMode = false,
   onInfo: (fields: Record<string, unknown>, message: string) => void = () => {},
+  syncCivicTemplates?: () => Promise<void>,
 ) {
   const defaults = {
     leaguePitchMs: pacing?.pitchMs ?? 2000,
@@ -129,7 +133,7 @@ export function createHostPlayback(
   }
   function startWorldServices() {
     if (writer && !maintenanceMode && !paused && !closed && !busy && !economy)
-      economy = startCityEconomyRunner(writer, now, onError);
+      economy = startCityEconomyRunner(database, writer, now, onError, syncCivicTemplates);
     if (writer && !maintenanceMode && !paused && !closed && !busy && !allStars)
       allStars = startAllStarRunner(
         database,
@@ -254,7 +258,10 @@ export function createHostPlayback(
     try {
       await stop();
       await writeOffseason({ kind: 'world-pause', paused: true, now: now() });
-      return recordPlaybackPause(database, now());
+      const at = now();
+      if (writer)
+        return Number(await writer.writeResult([{ playbackTiming: { kind: 'pause', at } }]));
+      return inTransaction(database, () => recordPlaybackPause(database, at));
     } finally {
       busy = false;
     }
@@ -264,7 +271,10 @@ export function createHostPlayback(
     if (busy || closed) conflict('This world runtime cannot resume right now.');
     if (!paused) return;
     await scrubReady;
-    resumePlaybackTiming(database, pausedAt, now());
+    const resumedAt = now();
+    if (writer)
+      await writer.write([{ playbackTiming: { kind: 'resume', at: pausedAt, now: resumedAt } }]);
+    else inTransaction(database, () => resumePlaybackTiming(database, pausedAt, resumedAt));
     await writeOffseason({ kind: 'world-pause', paused: false, now: now() });
     settings = readPlaybackSettings(database, defaults);
     paused = false;
@@ -320,6 +330,10 @@ export function createHostPlayback(
     scrubFailed: () => scrub?.failed() ?? false,
     writeOffseason,
     writeManagerPlan,
+    async writeCivicExchange(exchange: CivicExchange) {
+      if (writer) await writer.write([{ civicExchange: exchange }]);
+      else inTransaction(database, () => applyCivicExchange(database, exchange));
+    },
     async writeActivity(actor: string, action: string, subject: string) {
       await writeManagerPlan({
         sql: 'INSERT INTO management_activity(actor,action,subject,at) VALUES(?,?,?,?)',
@@ -341,6 +355,12 @@ export function createHostPlayback(
       return result as EntityCrudResult<T>;
     },
     now,
+    writeMarketRetention: async () => {
+      await scrubReady;
+      return writer
+        ? Number(await writer.writeResult([{ compactMarketHistory: true }]))
+        : inTransaction(database, () => compactMarketHistory(database));
+    },
     writeClosure: async (command: ClosureWrite) => {
       await scrubReady;
       if (writer) await writer.write([{ closure: command }]);

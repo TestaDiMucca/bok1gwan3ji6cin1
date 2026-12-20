@@ -16,6 +16,7 @@ export const exhibitionCopy = {
   automaticOut: (slot: number) => `Automatic out · vacant batting slot ${slot}`,
   gameEjection: (name: string) => `${name} ejected`,
   gameManagerEjection: 'Manager ejected',
+  actingCoach: (name: string) => `${name} takes over`,
   brand: siteTitle,
   title: 'Exhibition',
   single: 'Single',

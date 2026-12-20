@@ -20,10 +20,10 @@ export function rollupManagerGame(db: DatabaseSync, gameId: string): void {
   const moves = JSON.parse(String(game.manager_moves)) as Record<string, Record<string, number>>;
   const insert =
     db.prepare(`INSERT INTO manager_stats (season_id,team_id,manager_id,phase,games,wins,losses,opening_changes,tactical_moves,substitutions,mandatory_changes,lineup_changes,rotation_changes)
-    SELECT ?,?,manager_id,?,1,?,?,?,?,?,?,?,? FROM season_managers WHERE season_id=? AND team_id=?
+    SELECT ?,?,manager_id,?,1,?,?,?,?,0,?,?,? FROM season_managers WHERE season_id=? AND team_id=?
     ON CONFLICT(season_id,team_id,manager_id,phase) DO UPDATE SET games=games+1,wins=wins+excluded.wins,losses=losses+excluded.losses,
       opening_changes=opening_changes+excluded.opening_changes,tactical_moves=tactical_moves+excluded.tactical_moves,
-      substitutions=substitutions+excluded.substitutions,mandatory_changes=mandatory_changes+excluded.mandatory_changes,
+      mandatory_changes=mandatory_changes+excluded.mandatory_changes,
       lineup_changes=lineup_changes+excluded.lineup_changes,rotation_changes=rotation_changes+excluded.rotation_changes`);
   for (const side of ['away', 'home'] as const) {
     const season = String(
@@ -60,7 +60,6 @@ function moveValues(data: Record<string, number>) {
   return [
     'openingChanges',
     'tacticalMoves',
-    'substitutions',
     'mandatoryChanges',
     'lineupChanges',
     'rotationChanges',

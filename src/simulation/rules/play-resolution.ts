@@ -1,7 +1,9 @@
 import type {
   BaseNumber,
   BaseRetirement,
+  DefensiveTouch,
   Hit,
+  LiveBallRuling,
   PlayAction,
   PlayOutcome,
   RunnerMove,
@@ -25,6 +27,8 @@ export interface ResolvedPlay {
   readonly actions?: readonly PlayAction[];
   readonly heldRunnerIds?: readonly string[];
   readonly returnBase?: BaseNumber;
+  readonly liveBallRulings?: readonly LiveBallRuling[];
+  readonly liveBallDefense?: readonly DefensiveTouch[];
 }
 
 const hitDistances = { single: 1, double: 2, triple: 3, homeRun: 4 } satisfies Record<Hit, number>;

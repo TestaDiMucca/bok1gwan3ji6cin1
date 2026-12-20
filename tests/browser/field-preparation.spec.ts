@@ -82,7 +82,8 @@ test('warmup has no actors, restores color one second early, and announces the i
   warming = false;
   resumeAt = start.getTime() + 12000;
   await page.clock.runFor(2000);
-  await expect(field.locator('.fielder')).toHaveCount(9);
+  await expect(field.locator('.fielder:not(.field-batter)')).toHaveCount(9);
+  await expect(field.locator('.field-batter')).toHaveCount(1);
   await page.clock.runFor(1000);
   await expect(page.getByRole('status', { name: 'Play result on the field' })).toContainText(
     `Now batting: ${exhibitionFixture.away.lineup[0].name}`,

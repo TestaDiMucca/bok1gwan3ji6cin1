@@ -8,10 +8,18 @@ import type {
   RunnerMove,
 } from '#models/game-result';
 import { motionGeometry } from './field-motion.ts';
-import { fieldBases, fielders, homePlate, projectField } from './field-projection.ts';
+import {
+  fieldBases,
+  fielders,
+  homePlate,
+  projectField,
+  projectedFielders,
+} from './field-projection.ts';
+import { parkEffectPolicy } from '#data/simulation/park-effects';
 import { playTimeline } from './play-timeline.ts';
 import { supportingMotion } from './supporting-motion.ts';
 import { battingHand } from '#helpers/batting-hand';
+import { baseCoordinates } from '#helpers/field-layout';
 
 const pitch = {
   kind: 'fastball',
@@ -56,6 +64,110 @@ function fieldedPlay(
 }
 
 describe('field timelines', () => {
+  it('plays a recorded shallow flight, roll, throw and tag on one clock', () => {
+    const event = fieldedPlay(
+      'flyout',
+      [
+        { fielder: 'CF', at: { kind: 'contact' } },
+        { fielder: '2B', at: { kind: 'base', base: 2 }, retires: 'runner' },
+      ],
+      [{ playerId: 'runner', from: 1, to: 2, result: 'out' }],
+    );
+    const landing = { x: 0, y: 0.55 };
+    const pickup = { x: 0, y: 0.58 };
+    const recorded: BattedBall = {
+      ...contact,
+      ...landing,
+      kind: 'flyBall',
+      fielding: {
+        fielder: 'CF',
+        reactionMs: 200,
+        arrivalMs: 3100,
+        ballArrivalMs: 2800,
+        possessionMs: 3200,
+      },
+      motion: [
+        { kind: 'flight', from: baseCoordinates[4], to: landing, startMs: 0, endMs: 2800 },
+        { kind: 'roll', from: landing, to: pickup, startMs: 2800, endMs: 3200 },
+        { kind: 'throw', from: pickup, to: baseCoordinates[2], startMs: 3400, endMs: 3900 },
+      ],
+    };
+    const timeline = playTimeline({
+      ...event,
+      contact: recorded,
+      play: {
+        ...event.play!,
+        liveBallRulings: [{ kind: 'tag', atMs: 4050, playerId: 'runner', base: 2 }],
+      },
+    });
+    const clock = (ms: number) => 420 + (ms * 0.28) / 0.6;
+    expect(timeline.contactTrail?.bounce?.point).toEqual(projectField(landing));
+    expect(timeline.contactTrail?.bounce?.at).toBeCloseTo(clock(2800));
+    expect(timeline.ball.steps.at(-1)?.at).toBeCloseTo(clock(4050));
+    expect(timeline.fielders.get('CF')?.steps.at(-1)?.point).toEqual(projectField(pickup));
+    expect(timeline.runners[0].track.steps.at(-1)?.at).toBeCloseTo(clock(4050));
+    expect(motionGeometry(timeline.ball).end).toEqual(fieldBases[2]);
+  });
+
+  it('shows an early departure on a retouch appeal', () => {
+    const event = fieldedPlay(
+      'flyout',
+      [{ fielder: 'CF', at: { kind: 'contact' }, retires: 'batter' }],
+      [{ playerId: 'runner', from: 2, to: 2, result: 'out' }],
+    );
+    const timeline = playTimeline({
+      ...event,
+      play: {
+        ...event.play!,
+        liveBallRulings: [
+          { kind: 'firstTouch', atMs: 3000, playerId: 'fielder' },
+          { kind: 'secureCatch', atMs: 3100, playerId: 'fielder' },
+          { kind: 'appeal', atMs: 4200, playerId: 'runner', base: 2, reason: 'retouch' },
+        ],
+      },
+    });
+    expect(timeline.runners[0].track.steps).toHaveLength(3);
+    expect(timeline.runners[0].track.steps[1].point).not.toEqual(fieldBases[2]);
+  });
+
+  it.each(['away', 'home'] as const)('keeps %s playback aligned in a short park', (batting) => {
+    const park = {
+      id: 'short',
+      revision: 1,
+      cityId: 'city',
+      city: 'City',
+      name: 'Short Park',
+      capacity: 10000,
+      tier: 'earth' as const,
+      quirks: [],
+      policy: parkEffectPolicy,
+      wallDistances: { leftField: 270, centerField: 310, rightField: 290 },
+    };
+    const event = fieldedPlay(
+      'flyout',
+      [{ fielder: 'CF', at: { kind: 'contact' }, retires: 'batter' }],
+      [],
+    );
+    const landing = { x: 0, y: 0.7 };
+    const timeline = playTimeline(
+      {
+        ...event,
+        batting,
+        contact: {
+          ...landing,
+          kind: 'flyBall',
+          launchAngle: 30,
+          fielder: 'CF',
+          motion: [
+            { kind: 'flight', from: baseCoordinates[4], to: landing, startMs: 0, endMs: 3000 },
+          ],
+        },
+      },
+      park,
+    );
+    expect(timeline.fielders.get('CF')?.start).toEqual(projectedFielders(park).CF);
+    expect(motionGeometry(timeline.ball).end).toEqual(projectField(landing));
+  });
   it.each(['ball', 'calledStrike', 'swingingStrike', 'foul', 'hitByPitch'] as const)(
     'leaves supporting fielders stationary on a %s without contact',
     (outcome) => {

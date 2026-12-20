@@ -1,4 +1,4 @@
-import { managerMoveCredits } from '#server/league/managers/move-credits';
+import { isMandatoryManagerChange, managerMoveCredits } from '#server/league/managers/move-credits';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ExhibitionSnapshot, ExhibitionUpdate } from '#models/exhibition';
 import type {
@@ -188,9 +188,34 @@ export function resultWrite(
   cards?: Pick<Checkpoint, 'away' | 'home'>,
 ): WriteStatement {
   const { plays, away, home, forfeit } = result;
+  const acting = (['away', 'home'] as const).flatMap((side) => {
+    const handoff = result.managerEjections?.find((e) => e.side === side && e.actingCoachId);
+    if (!handoff) return [];
+    const substitutions = (result.substitutions ?? []).filter((e) => e.sequence > handoff.sequence);
+    return [
+      {
+        side,
+        coachId: handoff.actingCoachId!,
+        moves: managerMoveCredits({ ...result, substitutions }, side),
+      },
+    ];
+  });
+  const beforeHandoff = {
+    ...result,
+    substitutions: result.substitutions?.map((event) => ({
+      ...event,
+      changes: event.changes.filter((change) => {
+        const ejection = result.managerEjections?.find(
+          (entry) => entry.side === change.team && event.sequence > entry.sequence,
+        );
+        return !ejection || (!ejection.actingCoachId && isMandatoryManagerChange(change.reason));
+      }),
+    })),
+  };
   const moves = {
-    away: managerMoveCredits(result, 'away', cards?.away),
-    home: managerMoveCredits(result, 'home', cards?.home),
+    away: managerMoveCredits(beforeHandoff, 'away', cards?.away),
+    home: managerMoveCredits(beforeHandoff, 'home', cards?.home),
+    ...(acting.length && { acting }),
   };
   const homeRuns: Record<string, number> = {};
   for (const play of plays)

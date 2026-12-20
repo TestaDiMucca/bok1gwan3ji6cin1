@@ -197,3 +197,91 @@ it('records Manager Hothead after the player ejection in the live event and fina
   });
   expect([...playGame(fixture, exhibitionPitching, forcedEjectionTuning, 9)]).toEqual(frames);
 });
+
+it('hands an ejected manager to the frozen bench coach without inheriting quirks', async () => {
+  const { neutralManagerTraits } = await import('#models/league/manager');
+  const { managerStrategyTuning } = await import('#data/simulation/managers/strategy');
+  const { standardV8 } = await import('#data/simulation/profiles/standard-v8');
+  const { strategyPolicy } = await import('#simulation/decisions/managers/strategy/policy');
+  const { away } = exhibitionFixture;
+  const original = away.lineup[0];
+  const batter = { ...original, quirks: [{ key: 'hothead' as const, strength: 0.5 }] };
+  const fixture = {
+    ...exhibitionFixture,
+    seed: 39,
+    differentiation: { quirks: true, modifiers: false },
+    away: {
+      ...away,
+      lineup: [batter, ...away.lineup.slice(1)],
+      managerQuirks: [{ key: 'hothead' as const, strength: 0.5 }],
+      managerQuirkTuning: { hothead: { managerEjectionChance: 1 } },
+      managerStrategy: {
+        managerId: 'manager',
+        managerRevision: 0,
+        traits: neutralManagerTraits,
+        policy: strategyPolicy(standardV8.lineup, managerStrategyTuning),
+        plan: {
+          version: 1 as const,
+          baseline: 'test',
+          managerId: 'manager',
+          managerRevision: 0,
+          completedGames: 0,
+          lineup: [],
+          rotation: [],
+          nextDue: [],
+          changedAt: {},
+        },
+      } as NonNullable<ExhibitionTeam['managerStrategy']>,
+      coaching: {
+        bench: {
+          id: 'bench-coach',
+          name: 'Bench Coach',
+          strategy: {
+            managerId: null,
+            managerRevision: 0,
+            traits: { ...neutralManagerTraits, tactics: 1 },
+            policy: strategyPolicy(standardV8.lineup, managerStrategyTuning, {
+              ...neutralManagerTraits,
+              tactics: 1,
+            }),
+            plan: {
+              version: 1 as const,
+              baseline: 'coach',
+              managerId: null,
+              managerRevision: 0,
+              completedGames: 0,
+              lineup: [],
+              rotation: [],
+              nextDue: [],
+              changedAt: {},
+            },
+          },
+        },
+      },
+      available: { bench: [{ ...original, id: 'manager-ejection-replacement' }], relief: [] },
+    },
+    rules: { ...exhibitionFixture.rules, regulationInnings: 1 },
+  };
+  const forcedEjectionTuning = {
+    ...standardV16,
+    v3: { ...standardV16.v3, hothead: { edgeWidth: 2, chance: 1 } },
+  };
+  const frames = [...playGame(fixture, exhibitionPitching, forcedEjectionTuning, 9)];
+  const event = frames.find(({ event }) => event.managerEjection)?.event;
+  expect(event?.ejection).toMatchObject({ side: 'away', playerId: batter.id });
+  expect(event?.managerEjection).toEqual({
+    actingCoachId: 'bench-coach',
+    actingCoachName: 'Bench Coach',
+    side: 'away',
+    managerId: 'manager',
+    reason: 'afterPlayerEjection',
+  });
+  expect(frames.at(-1)?.result?.managerEjections).toContainEqual({
+    ...event?.managerEjection,
+    sequence: event?.sequence,
+    inning: event?.inning,
+    batting: event?.batting,
+    afterPlateAppearances: expect.any(Number),
+  });
+  expect([...playGame(fixture, exhibitionPitching, forcedEjectionTuning, 9)]).toEqual(frames);
+});

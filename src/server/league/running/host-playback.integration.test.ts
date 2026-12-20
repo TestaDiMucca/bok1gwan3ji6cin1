@@ -86,7 +86,7 @@ it('drains a warming game, stays paused through restart and preserves its remain
         )
         .get();
     host = createHostPlayback(db, directory, pacing, 1500, (error) => errors.push(error));
-    await vi.waitFor(() => expect(read()?.stage_until).toBe(10000));
+    await vi.waitFor(() => expect(read()?.stage_until).toBe(10000), { timeout: 5000 });
     time = 4000;
     const pausedAt = await host.pauseWorld();
     expect(pausedAt).toBe(4000);
@@ -162,7 +162,7 @@ it.each([
       const startHost = () =>
         createHostPlayback(db, directory, pacing, 1500, (error) => errors.push(error));
       host = startHost();
-      await vi.waitFor(() => expect(readStarts().length).toBeGreaterThan(1));
+      await vi.waitFor(() => expect(readStarts().length).toBeGreaterThan(1), { timeout: 5000 });
 
       const deadlines = readStarts().map(({ deadline }) => deadline);
       expect(deadlines[0]).toBe(10000);

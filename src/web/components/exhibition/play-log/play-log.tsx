@@ -74,6 +74,7 @@ export function PlayLog({ exhibition: { away, home, result }, adminModifiers }: 
                 <li key={index}>
                   <InningTag batting={play.batting} inning={play.inning} />{' '}
                   {copy.gameManagerEjection}
+                  {play.actingCoachName && <> · {copy.actingCoach(play.actingCoachName)}</>}
                 </li>
               ) : 'reason' in play ? (
                 <li key={index}>

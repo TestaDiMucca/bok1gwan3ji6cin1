@@ -558,11 +558,7 @@ function resolveSampledFielding(
     (contact.kind === 'lineDrive' || contact.kind === 'flyBall') &&
     range >= tuning.air.startDistance
   ) {
-    const { air } = tuning;
-    const opportunity =
-      air.hangBaseMs +
-      contact.launchAngle * air.hangPerDegreeMs +
-      (2 * geometryRandom() - 1) * air.hangJitterMs;
+    const opportunity = airHangTime(contact, tuning, geometryRandom);
     return airRace(
       contact,
       opportunity,
@@ -577,6 +573,15 @@ function resolveSampledFielding(
   }
 
   return resolveSampledContact(quality === 'homeRun' ? 'flyout' : quality, sampled);
+}
+
+export function airHangTime(contact: BattedBall, tuning: RangeFieldingTuning, random: Random) {
+  const air = tuning.air;
+  return (
+    air.hangBaseMs +
+    contact.launchAngle * air.hangPerDegreeMs +
+    (2 * random() - 1) * air.hangJitterMs
+  );
 }
 
 function resolveGroundFielding(

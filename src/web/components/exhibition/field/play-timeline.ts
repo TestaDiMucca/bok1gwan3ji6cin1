@@ -7,6 +7,7 @@ import type {
   FieldPoint,
   GameEvent,
   GamePitchEvent,
+  LiveBallRuling,
   RunnerMove,
 } from '#models/game-result';
 import type { FrozenParkContext } from '#models/park';
@@ -85,7 +86,13 @@ function timeline(event: GameEvent, context?: FrozenParkContext) {
   }
 
   // Supporting shifts end at the original position and never replace recorded touches.
-  const endTime = Math.max(catcherTime, ...steps.map(({ at }) => at));
+  const endTime = Math.max(
+    catcherTime,
+    ...steps.map(({ at }) => at),
+    ...[...tracks.values(), ...runners.map(({ track }) => track)].flatMap(({ steps }) =>
+      steps.map(({ at }) => at),
+    ),
+  );
   const supporting = new Map<FieldingPosition, MotionTrack>();
   for (const position of Object.keys(starts) as FieldingPosition[]) {
     if (tracks.has(position)) continue;
@@ -114,6 +121,16 @@ function appendContact(
   context?: FrozenParkContext,
 ): ContactTrail {
   const defense = event.play?.defense ?? [];
+  if (contact.motion?.length)
+    return recordedContact(
+      contact,
+      plate,
+      steps,
+      arrivals,
+      starts,
+      defense,
+      event.play?.liveBallRulings,
+    );
   const flight = contactFlight(contact, plate, defense[0], context);
   steps.push(...flight.steps);
   appendDefense(defense, flight.pickup, steps, arrivals, pitchTime, {
@@ -136,6 +153,111 @@ function appendContact(
           }
         : undefined,
   };
+}
+
+function recordedContact(
+  contact: BattedBall,
+  plate: FieldPoint,
+  steps: MotionStep[],
+  arrivals: TouchArrival[],
+  starts: typeof fielders,
+  defense: readonly DefensiveTouch[],
+  rulings?: readonly LiveBallRuling[],
+): ContactTrail {
+  const [first, ...later] = contact.motion!;
+  const shallowRoll = first.kind === 'flight' && later[0]?.kind === 'roll' ? later[0] : undefined;
+  const touchSegments = shallowRoll ? later.slice(1) : later;
+  const point = projectField(first.to);
+  const control = first.kind === 'flight' ? flightControl(contact) : undefined;
+  const landing = { point, control, at: timedFielding(first.endMs) };
+  steps.push(landing);
+  if (shallowRoll)
+    steps.push({ point: projectField(shallowRoll.to), at: timedFielding(shallowRoll.endMs) });
+  appendRecordedSegments(touchSegments, defense, rulings, steps);
+  const firstTouch = defense[0];
+  if (firstTouch)
+    arrivals.push({
+      touch: firstTouch,
+      point: shallowRoll ? projectField(shallowRoll.to) : touchPoint(firstTouch, point, starts),
+      departure: firstDeparture(pitchTime, landing.at, contact.fielding, first.kind === 'roll'),
+      arrival: timedFielding(contact.fielding?.possessionMs ?? first.endMs),
+      movementEnd: shallowRoll
+        ? timedFielding(shallowRoll.endMs)
+        : contact.fielding
+          ? timedFielding(contact.fielding.arrivalMs)
+          : undefined,
+    });
+  recordTouchArrivals(defense, touchSegments, rulings, arrivals);
+  const afterContact = trailAfterContact(landing, steps);
+  const path = control
+    ? `M${plate.x} ${plate.y} Q${control.x} ${control.y} ${point.x} ${point.y}`
+    : `M${plate.x} ${plate.y} L${point.x} ${point.y}`;
+  return {
+    path,
+    start: pitchTime,
+    duration: (landing.at - pitchTime) / contactSpeed,
+    ...(afterContact && { afterContact }),
+    ...(shallowRoll && {
+      bounce: { point, at: pitchTime + (landing.at - pitchTime) / contactSpeed },
+    }),
+  };
+}
+
+function recordTouchArrivals(
+  defense: readonly DefensiveTouch[],
+  touchSegments: NonNullable<BattedBall['motion']>,
+  rulings: readonly LiveBallRuling[] | undefined,
+  arrivals: TouchArrival[],
+) {
+  for (const [index, touch] of defense.slice(1).entries()) {
+    const segment = touchSegments[index];
+    if (!segment) break;
+    const ruling =
+      touch.retires &&
+      rulings?.find(
+        ({ playerId, kind }) => playerId === touch.retires && (kind === 'tag' || kind === 'appeal'),
+      );
+    const arrival = timedFielding(ruling ? Math.max(segment.endMs, ruling.atMs) : segment.endMs);
+    arrivals.push({
+      touch,
+      point: projectField(segment.to),
+      departure:
+        segment.kind === 'carry'
+          ? timedFielding(segment.startMs)
+          : Math.max(pitchTime, arrival - 360),
+      arrival,
+      movementEnd: timedFielding(segment.endMs),
+    });
+  }
+}
+
+function appendRecordedSegments(
+  touchSegments: NonNullable<BattedBall['motion']>,
+  defense: readonly DefensiveTouch[],
+  rulings: readonly LiveBallRuling[] | undefined,
+  steps: MotionStep[],
+) {
+  for (const [index, segment] of touchSegments.entries()) {
+    if (segment.startMs > (steps.at(-1)!.at - pitchTime) / playTimeScale)
+      steps.push({ point: projectField(segment.from), at: timedFielding(segment.startMs) });
+    const from = projectField(segment.from);
+    const to = projectField(segment.to);
+    steps.push({
+      point: to,
+      at: timedFielding(segment.endMs),
+      ...(segment.kind === 'throw' && {
+        control: { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 - 14 },
+      }),
+    });
+    const retired = defense[index + 1]?.retires;
+    const ruling =
+      retired &&
+      rulings?.find(
+        ({ playerId, kind }) => playerId === retired && (kind === 'tag' || kind === 'appeal'),
+      );
+    if (ruling && ruling.atMs > segment.endMs)
+      steps.push({ point: to, at: timedFielding(ruling.atMs) });
+  }
 }
 
 function trailAfterContact(first: MotionStep, steps: readonly MotionStep[]) {
@@ -234,6 +356,7 @@ function appendPitchOrIncident(
 
 function eventRunnerTracks(event: GameEvent, arrivals: readonly TouchArrival[]) {
   const caught =
+    Boolean(event.play?.liveBallRulings?.some(({ kind }) => kind === 'secureCatch')) ||
     event.play?.outcome === 'flyout' ||
     event.play?.outcome === 'lineout' ||
     event.play?.outcome === 'sacrificeFly';
@@ -246,6 +369,7 @@ function eventRunnerTracks(event: GameEvent, arrivals: readonly TouchArrival[]) 
     event.play?.heldRunnerIds,
     event.runnerPlay,
     event.incident?.uncaughtThirdTiming,
+    event.play?.liveBallRulings,
   );
 }
 
@@ -310,11 +434,7 @@ function contactFlight(
   context?: FrozenParkContext,
 ) {
   const point = projectField(contact);
-  const angle = (Math.max(0, contact.launchAngle) * Math.PI) / 180;
-  const height = (Math.tan(angle) * Math.hypot(contact.x, contact.y)) / 2;
-  const projectedControl = projectField({ x: contact.x / 2, y: contact.y / 2 }, height);
-  // Keep high flies visible without changing their landing point or modeled carry.
-  const control = { ...projectedControl, y: Math.max(60, projectedControl.y) };
+  const control = flightControl(contact);
   const at = contact.fielding
     ? timedFielding(contact.fielding.ballArrivalMs)
     : pitchTime + (contact.kind === 'groundBall' ? 350 : 540);
@@ -333,6 +453,14 @@ function contactFlight(
   const pickupPoint = projectField(recovery.point);
   const pickup = { point: pickupPoint, at: timedFielding(recovery.time * 1000) };
   return { steps: [landing, pickup], pickup, path };
+}
+
+function flightControl(contact: BattedBall): FieldPoint {
+  const angle = (Math.max(0, contact.launchAngle) * Math.PI) / 180;
+  const height = (Math.tan(angle) * Math.hypot(contact.x, contact.y)) / 2;
+  const point = projectField({ x: contact.x / 2, y: contact.y / 2 }, height);
+  // Keep high flies visible without changing their landing point or modeled carry.
+  return { ...point, y: Math.max(60, point.y) };
 }
 
 function rescaleAfterContact(steps: MotionStep[]) {
@@ -522,18 +650,31 @@ function runnerTracks(
   heldRunnerIds: readonly string[] = [],
   steal?: GameEvent['runnerPlay'],
   third?: NonNullable<GameEvent['incident']>['uncaughtThirdTiming'],
+  rulings?: readonly LiveBallRuling[],
 ): RunnerTrack[] {
-  const tagStart =
-    contact?.fielder && contact.kind !== 'groundBall'
+  const touch = rulings?.find(({ kind }) => kind === 'firstTouch');
+  const tagStart = touch
+    ? timedFielding(touch.atMs)
+    : contact?.fielder && contact.kind !== 'groundBall'
       ? (arrivals[0]?.arrival ?? defaultStart)
       : defaultStart;
   return moves.map((move) => {
     const startTime = caught && move.from > 0 ? tagStart : defaultStart;
+    const appeal = retouchAppeal(rulings, move.playerId);
+    if (appeal && move.result === 'out' && move.from === move.to) {
+      return retouchTrack(move, defaultStart, tagStart, appeal.atMs, rulings);
+    }
     if (move.from === move.to && move.result === 'out')
       return pickoffTrack(move, arrivals, startTime);
     const bases = fieldBases.slice(move.from, move.to + 1);
     const retirement = arrivals.find(({ touch }) => touch.retires === move.playerId);
+    const baseTouch = rulings?.find(
+      ({ kind, playerId }) => kind === 'baseTouch' && playerId === move.playerId,
+    );
     const duration =
+      (baseTouch && move.result !== 'out'
+        ? timedFielding(baseTouch.atMs) - startTime
+        : undefined) ??
       timedRunnerDuration(move, startTime, retirement, steal, third) ??
       runnerDuration(move, retirement, startTime, bases.length, contact);
     const steps = [{ at: startTime, point: bases[0] }];
@@ -554,6 +695,44 @@ function runnerTracks(
     }
     return { move, track: { start: bases[0], steps } };
   });
+}
+
+function retouchAppeal(rulings: readonly LiveBallRuling[] | undefined, playerId: string) {
+  return rulings?.find(
+    (ruling) =>
+      ruling.kind === 'appeal' && ruling.playerId === playerId && ruling.reason === 'retouch',
+  );
+}
+
+function retouchTrack(
+  move: RunnerMove,
+  start: number,
+  firstTouch: number,
+  appealMs: number,
+  rulings?: readonly LiveBallRuling[],
+): RunnerTrack {
+  const base = fieldBases[move.from];
+  const next = fieldBases[move.from + 1];
+  const lead = { x: base.x + (next.x - base.x) * 0.12, y: base.y + (next.y - base.y) * 0.12 };
+  const departure = rulings?.find(
+    ({ kind, playerId }) => kind === 'earlyDeparture' && playerId === move.playerId,
+  );
+  const touch = rulings?.find(
+    ({ kind, playerId }) => kind === 'baseTouch' && playerId === move.playerId,
+  );
+  return {
+    move,
+    track: {
+      start: base,
+      steps: [
+        { at: start, point: base },
+        ...(departure ? [{ at: timedFielding(departure.atMs), point: base }] : []),
+        { at: firstTouch, point: lead },
+        ...(touch ? [{ at: timedFielding(touch.atMs), point: next }] : []),
+        { at: timedFielding(appealMs), point: lead },
+      ],
+    },
+  };
 }
 
 function timedRunnerDuration(

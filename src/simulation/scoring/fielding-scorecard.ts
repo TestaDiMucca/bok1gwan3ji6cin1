@@ -1,3 +1,4 @@
+import { isFieldingError } from '#helpers/fielding-errors';
 import type { FieldingPosition } from '#models/exhibition';
 import type {
   ActiveFielders,
@@ -152,7 +153,7 @@ function recordPlay(
     fielderAt(current, 'C').putouts++;
     participants.add('C');
   }
-  if (play?.outcome === 'reachedOnError') {
+  if (play && isFieldingError(play)) {
     const position = play.contact?.fielding?.fielder;
     if (!position) throw new Error('A fielding error requires the responsible defender.');
     fielderAt(current, position).errors++;

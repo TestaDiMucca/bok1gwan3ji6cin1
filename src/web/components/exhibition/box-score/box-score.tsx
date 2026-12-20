@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router';
 import { IdentityMark, JerseyColorContext } from '#components/portraits/appearance';
 import { Link } from 'react-router';
 import { useUrlTab } from '#hooks/use-url-tab';
@@ -25,6 +27,22 @@ export function BoxScore({ exhibition, league, worldPlayers, adminModifiers }: B
   const live = exhibition.status === 'playing';
   const scores = live ? exhibition.boxScore : exhibition.result;
   const [team] = useUrlTab<string>('team', undefined);
+  const [, setSearchParams] = useSearchParams();
+  const half = `${position.inning}/${position.batting}`;
+  const previousHalf = useRef(half);
+  useEffect(() => {
+    if (previousHalf.current !== half && live) {
+      setSearchParams(
+        (previous) => {
+          const next = new URLSearchParams(previous);
+          next.delete('team');
+          return next;
+        },
+        { replace: true },
+      );
+    }
+    previousHalf.current = half;
+  }, [half, live, setSearchParams]);
   const requested = sides.find((side) => exhibition[side].id === team);
   const selected = requested ?? position.batting;
 

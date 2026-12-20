@@ -753,6 +753,31 @@ export function createActiveClubs(
   function ejectManager(side: BattingSide) {
     const target = clubs[side];
     if (!target.managerPresent) return false;
+    const bench = target.team.coaching?.bench;
+    if (bench && !target.team.actingCoachId) {
+      target.team = {
+        ...target.team,
+        actingCoachId: bench.id,
+        managerAbsent: false,
+        managerStrategy: {
+          ...target.team.managerStrategy,
+          ...bench.strategy,
+          plan: target.team.managerStrategy?.plan ?? bench.strategy.plan,
+          pitchingPlan: target.team.managerStrategy?.pitchingPlan,
+        },
+        managerQuirks: undefined,
+        managerQuirkTuning: undefined,
+        managerPersonalityPolicy: undefined,
+        intentionalWalkCareful: 0,
+      };
+      target.staff = managerStaffTuning(
+        target.baseStaff,
+        undefined,
+        undefined,
+        bench.strategy.policy.game,
+      );
+      return true;
+    }
     target.managerPresent = false;
     target.team = { ...target.team, managerAbsent: true };
     target.staff = target.baseStaff;
@@ -773,6 +798,9 @@ export function createActiveClubs(
     ejectManager,
     managerPresent(side: BattingSide) {
       return clubs[side].managerPresent;
+    },
+    effectiveTeam(side: BattingSide) {
+      return clubs[side].team;
     },
     strikeoutBatterId(side: BattingSide, batterId: string) {
       const inherited = clubs[side].inheritedStrikeout;

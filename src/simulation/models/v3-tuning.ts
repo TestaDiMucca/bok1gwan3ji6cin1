@@ -29,6 +29,29 @@ export interface IncidentTuning {
 }
 
 export interface V3Tuning {
+  /** Record modeled ball routes for field playback. Omit to retain legacy events. */
+  readonly recordBallMotion?: boolean;
+  /** Omit to retain legacy catch and advancement decisions. */
+  readonly coordinatedAir?: {
+    /** Share of catches with a brief juggle before secure possession. */
+    readonly juggleChance: number;
+    /** Delay from first touch to secure possession on a juggle. */
+    readonly juggleMs: number;
+    /** Share of advancing runners who leave before first touch. */
+    readonly earlyDepartureChance: number;
+    /** Share of detected early departures that draw an appeal. */
+    readonly appealChance: number;
+    /** Time needed to apply a tag after receiving the ball. */
+    readonly tagMs: number;
+    /** Time from contact to first touch for a caught foul. */
+    readonly foulTouchMs: number;
+    /** Share of eligible runners who try to advance on a dropped infield fly. */
+    readonly droppedInfieldAdvance: number;
+    /** Share of eligible steal throws hindered by the live batter. */
+    readonly batterInterferenceChance?: number;
+    /** Share of advancing runners who miss their next base. */
+    readonly missedBaseChance?: number;
+  };
   /** Omit to retain the fixed uncaught third strike outcome. */
   readonly uncaughtThirdRace?: UncaughtThirdRaceTuning;
   /** Omit to retain the legacy steal outcome calculation. */

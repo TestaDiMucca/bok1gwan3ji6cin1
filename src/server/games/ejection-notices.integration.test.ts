@@ -142,3 +142,54 @@ it('retains the ejection when an exhausted roster forfeits before the next pitch
     expect.objectContaining({ ...event.ejection, sequence: event.sequence }),
   );
 });
+
+it('replays the frozen acting coach and shows the handoff in live and final views', () => {
+  const base = inputs(exhibitionFixture, true);
+  const manager = base.fixture.away.managerStrategy!;
+  const traits = { ...neutralManagerTraits, tactics: 1 };
+  const frozen = {
+    ...base,
+    fixture: {
+      ...base.fixture,
+      away: {
+        ...base.fixture.away,
+        coaching: {
+          bench: {
+            id: 'bench-coach',
+            name: 'Bench Coach',
+            strategy: {
+              ...manager,
+              managerId: null,
+              traits,
+              policy: strategyPolicy(standardV8.lineup, managerStrategyTuning, traits),
+            },
+          },
+        },
+      },
+    },
+  };
+  const { playback, event, snapshot, cursor } = findNonterminalEjection(frozen);
+  expect(event.managerEjection).toMatchObject({
+    actingCoachId: 'bench-coach',
+    actingCoachName: 'Bench Coach',
+  });
+  expect(renderToStaticMarkup(createElement(RecentPlays, { exhibition: snapshot }))).toContain(
+    'Bench Coach takes over',
+  );
+  const replay = createPlayback(
+    JSON.parse(
+      JSON.stringify({ ...frozen, fixture: { ...frozen.fixture, seed: snapshot.seed } }),
+    ) as FrozenGame,
+  );
+  for (let i = 0; i < cursor; i++) replay.advance();
+  expect(replay.snapshot()).toEqual(snapshot);
+  while (playback.snapshot().status === 'playing') {
+    expect(replay.advance()).toEqual(playback.advance());
+  }
+  const final = playback.snapshot();
+  expect(final.status).toBe('final');
+  if (final.status === 'final')
+    expect(final.result.managerEjections).toContainEqual(
+      expect.objectContaining({ managerId: 'manager', actingCoachId: 'bench-coach' }),
+    );
+});

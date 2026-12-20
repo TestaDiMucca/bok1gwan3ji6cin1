@@ -7,6 +7,7 @@ import type { ManagerIdentity } from '#models/league/manager';
 import { defaultArtwork } from '#server/management/portraits';
 import { rosterPlayerName } from '#server/seeding/players/localized-player-names';
 import { conflict } from '#server/management/errors';
+import { replenishManagers } from '#server/players/time/transitions';
 
 export function createClubManagers(
   db: DatabaseSync,
@@ -70,20 +71,46 @@ export function managerIdentity({ portrait, quirks, traits, ...row }: ManagerRow
   };
 }
 
-export function clubManagerOptions(
-  db: DatabaseSync,
-  clubId: string,
-): Pick<ManagerIdentity, 'id' | 'name'>[] {
-  return db
+export function clubManagerOptions(db: DatabaseSync, clubId: string) {
+  return clubManagerOptionsForClubs(db, [clubId]).get(clubId)!;
+}
+
+export function clubManagerOptionsForClubs(db: DatabaseSync, clubIds: readonly string[]) {
+  const result = new Map(clubIds.map((id) => [id, [] as Pick<ManagerIdentity, 'id' | 'name'>[]]));
+  if (!result.size) return result;
+  const timed = Boolean(
+    db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='manager_time'").get(),
+  );
+  const rows = db
     .prepare(
-      `SELECT m.id,m.name FROM managers m WHERE NOT EXISTS (
-    SELECT 1 FROM season_managers a JOIN seasons s ON s.id=a.season_id
-    LEFT JOIN season_playoffs p ON p.season_id=s.id
-    WHERE a.manager_id=m.id AND a.team_id<>? AND (s.schedule_published=0 OR (p.champion_team_id IS NULL AND
-      s.number=(SELECT max(current.number) FROM seasons current WHERE current.league_id=s.league_id AND current.schedule_published=1)))
-  ) ORDER BY m.name COLLATE NOCASE,m.id`,
+      `SELECT m.id,m.name,a.team_id FROM managers m
+    ${timed ? 'JOIN manager_time t ON t.manager_id=m.id' : ''}
+    LEFT JOIN (SELECT DISTINCT a.manager_id,a.team_id FROM season_managers a
+      JOIN seasons s ON s.id=a.season_id LEFT JOIN season_playoffs p ON p.season_id=s.id
+      WHERE s.schedule_published=0 OR (p.champion_team_id IS NULL AND
+        s.number=(SELECT max(current.number) FROM seasons current WHERE current.league_id=s.league_id AND current.schedule_published=1))
+    ) a ON a.manager_id=m.id
+    ${timed ? 'WHERE t.retired=0 AND t.retirement_pending=0' : ''}
+    ORDER BY m.name COLLATE NOCASE,m.id`,
     )
-    .all(clubId) as Pick<ManagerIdentity, 'id' | 'name'>[];
+    .all();
+  const managers = new Map<
+    string,
+    { identity: Pick<ManagerIdentity, 'id' | 'name'>; teams: Set<string> }
+  >();
+  for (const row of rows) {
+    const id = String(row.id);
+    const manager = managers.get(id) ?? {
+      identity: { id, name: String(row.name) },
+      teams: new Set<string>(),
+    };
+    if (row.team_id !== null) manager.teams.add(String(row.team_id));
+    managers.set(id, manager);
+  }
+  for (const [clubId, options] of result)
+    for (const { identity, teams } of managers.values())
+      if (!teams.size || (teams.size === 1 && teams.has(clubId))) options.push(identity);
+  return result;
 }
 
 export function readSeasonManager(
@@ -168,6 +195,7 @@ export function startSeasonManagers(
     ORDER BY coalesce(c.population,0) DESC,sc.team_id,sc.season_id`,
     )
     .all(...unstarted);
+  replenishManagers(db, now, vacancies.length);
   const insert = db.prepare(
     'INSERT INTO season_managers(season_id,team_id,manager_id) VALUES(?,?,?)',
   );

@@ -12,6 +12,10 @@ const mandatoryReasons = new Set<SubstitutionReason>([
 ]);
 const proceduralReasons = new Set<SubstitutionReason>(['reassignment', 'dhLost', 'pitcherSlot']);
 
+export function isMandatoryManagerChange(reason: SubstitutionReason) {
+  return mandatoryReasons.has(reason);
+}
+
 function finalOpeningChange(change: OpeningLineupChange, card: ExhibitionTeam) {
   if (change.position === 'P' && change.reason !== 'battingOrder')
     return change.player.id === card.startingPitcher.id;
@@ -59,15 +63,13 @@ export function managerMoveCredits(
   const opening = countOpeningChanges(result, card);
   let mandatoryChanges = opening.mandatoryChanges;
   let tacticalMoves = 0;
-  let substitutions = 0;
   if (result.forfeit?.stage !== 'pregame')
     for (const event of result.substitutions ?? []) {
       let doubleSwitch = false;
       for (const change of event.changes) {
         if (change.team !== side || change.incomingId === change.outgoingId) continue;
-        if (mandatoryReasons.has(change.reason)) mandatoryChanges++;
+        if (isMandatoryManagerChange(change.reason)) mandatoryChanges++;
         else if (!proceduralReasons.has(change.reason)) {
-          substitutions++;
           if (change.reason === 'doubleSwitch') doubleSwitch = true;
           else tacticalMoves++;
         }
@@ -79,7 +81,6 @@ export function managerMoveCredits(
     rotationChanges: opening.rotationChanges,
     openingChanges: opening.lineupChanges + opening.rotationChanges,
     tacticalMoves,
-    substitutions,
     mandatoryChanges,
   };
 }

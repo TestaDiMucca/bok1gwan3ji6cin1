@@ -8,6 +8,20 @@ import { createScorecard, type ScorerVersion } from '#simulation/scoring/score-g
 import { createNotablePlayTracker } from '#simulation/scoring/notable/notable-plays';
 
 export interface FrozenGame {
+  readonly honorContext?: Partial<
+    Record<
+      'away' | 'home',
+      {
+        readonly seasonId: string;
+        readonly leagueId: string;
+        readonly tier: import('#models/league/classification').LeagueClass;
+      }
+    >
+  >;
+  readonly injuryExposure?: {
+    readonly year: number;
+    readonly players: readonly import('#server/players/time/injury').InjuryExposure[];
+  };
   readonly awardClocks?: readonly { playerId: string; seasonId: string }[];
   readonly trackGrandSlams?: true;
   readonly readiness?: import('#server/players/readiness/repository').FrozenReadiness;

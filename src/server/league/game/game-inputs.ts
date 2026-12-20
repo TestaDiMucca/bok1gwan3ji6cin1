@@ -49,6 +49,7 @@ interface LeagueGame {
   readonly away: ClubGame;
   readonly home: ClubGame;
   readonly seed: number;
+  readonly lineupSeed?: number;
   readonly rules: LeagueRules;
   readonly phase: 'regular' | 'postseason';
   readonly tuningProfile: LeagueTuningId;
@@ -61,6 +62,7 @@ export function leagueGameInputs({
   away,
   home,
   seed,
+  lineupSeed = seed,
   rules,
   phase,
   tuningProfile,
@@ -84,7 +86,7 @@ export function leagueGameInputs({
     phase,
     leagueTuningProfiles[tuningProfile].staff!,
     lineupPolicy,
-    seed,
+    lineupSeed,
     rules.generalDesignatedHitter ?? false,
     rules.continuousBattingOrder ?? false,
   );
@@ -95,9 +97,14 @@ export function leagueGameInputs({
           ...card,
           club: tinkerBattingOrder(
             !dh && !rules.continuousBattingOrder
-              ? preferWeakestNinth(card.club, seed, tuning.lineup?.weakestNonDhNinthChance, tuning)
+              ? preferWeakestNinth(
+                  card.club,
+                  lineupSeed,
+                  tuning.lineup?.weakestNonDhNinthChance,
+                  tuning,
+                )
               : card.club,
-            seed,
+            lineupSeed,
             rules.continuousBattingOrder ?? false,
             dh ? undefined : tuning,
           ),

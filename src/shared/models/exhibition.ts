@@ -40,6 +40,8 @@ export interface CivicBoostDisplay {
 }
 
 export interface Player {
+  /** Frozen simulation input for future injury durations. */
+  readonly injuryDurationFactor?: number;
   /** Recorded player gender for interactions that depend on it. */
   readonly gender?: 'F' | 'M';
   /** Game-only fielding adjustment derived from the active player's quirks. */
@@ -125,6 +127,8 @@ export type AvailablePitcher = GamePitcher & {
 };
 
 export interface ExhibitionTeam extends ClubUniform {
+  readonly coaching?: import('#models/league/coach').FrozenCoaching;
+  readonly actingCoachId?: string;
   readonly classification?: import('#models/league/classification').LeagueClass;
   readonly record?: import('#models/league/league-stats').SeasonRecord;
   readonly manager?: import('#models/league/manager').ManagerIdentity | null;

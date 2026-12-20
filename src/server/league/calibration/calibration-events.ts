@@ -41,6 +41,18 @@ export function calibrationEventCounts() {
     intentionalPitches: 0,
     runnerOnBasePitches: 0,
     twoStrikePitches: 0,
+    airAdvanceOpportunities: 0,
+    coordinatedAirPlays: 0,
+    airAdvanceAttempts: 0,
+    airAdvanceSuccesses: 0,
+    tagOuts: 0,
+    forceOuts: 0,
+    infieldFlyCalls: 0,
+    droppedInfieldFlies: 0,
+    triplePlays: 0,
+    retouchAppeals: 0,
+    missedBaseAppeals: 0,
+    batterInterferences: 0,
   };
 }
 export type CalibrationEventCounts = ReturnType<typeof calibrationEventCounts>;
@@ -72,6 +84,7 @@ export function recordCalibrationEvent(
     counts.groundBalls += Number(event.contact.kind === 'groundBall');
   }
   const play = event.play;
+  if (play) recordLiveBallCounts(counts, before, play);
   if (!play || (!before.bases[1] && !before.bases[2])) return;
   if (
     play.outcome === 'walk' ||
@@ -82,6 +95,53 @@ export function recordCalibrationEvent(
     return;
   counts.rispAtBats++;
   counts.rispHits += Number(['single', 'double', 'triple', 'homeRun'].includes(play.outcome));
+}
+
+function recordLiveBallCounts(
+  counts: CalibrationEventCounts,
+  before: GamePosition,
+  play: NonNullable<GamePitchEvent['play']>,
+) {
+  const eligibleAir =
+    before.outs < 2 &&
+    Boolean(play.contact && play.contact.kind !== 'groundBall') &&
+    ['flyout', 'lineout', 'foulOut', 'sacrificeFly', 'infieldFly'].includes(play.outcome);
+  if (eligibleAir) counts.airAdvanceOpportunities += Number(before.bases.some(Boolean));
+  counts.infieldFlyCalls += Number(play.outcome === 'infieldFly');
+  counts.droppedInfieldFlies += Number(
+    play.outcome === 'infieldFly' && Boolean(play.contact?.infieldFlyDropped),
+  );
+  counts.triplePlays += Number(play.outcome === 'triplePlay');
+  counts.batterInterferences += Number(play.outcome === 'batterInterference');
+  counts.forceOuts +=
+    play.actions?.filter((action) => action.type === 'out' && action.kind === 'force').length ?? 0;
+  if (!play.liveBallRulings) {
+    if (eligibleAir)
+      for (const runner of play.runners) {
+        if (runner.from === 0) continue;
+        counts.airAdvanceAttempts++;
+        counts.airAdvanceSuccesses += Number(runner.result !== 'out');
+        counts.tagOuts += Number(runner.result === 'out');
+      }
+    return;
+  }
+  counts.coordinatedAirPlays += Number(
+    play.liveBallRulings.some(({ kind }) => kind === 'firstTouch'),
+  );
+  for (const ruling of play.liveBallRulings) {
+    if (ruling.kind === 'baseTouch' && before.bases.includes(ruling.playerId)) {
+      counts.airAdvanceAttempts++;
+      counts.airAdvanceSuccesses++;
+    }
+    if (ruling.kind === 'tag') {
+      counts.airAdvanceAttempts++;
+      counts.tagOuts++;
+    }
+    if (ruling.kind === 'appeal') {
+      counts.retouchAppeals += Number(ruling.reason === 'retouch');
+      counts.missedBaseAppeals += Number(ruling.reason === 'missedBase');
+    }
+  }
 }
 
 function recordIncidentCounts(

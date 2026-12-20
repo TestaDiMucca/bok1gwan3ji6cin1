@@ -196,7 +196,14 @@ export function RecentPlays({
                     {copy.gameEjection(players.get(ejection.playerId) ?? ejection.playerId)}
                   </div>
                 )}
-                {managerEjection && <div>{copy.gameManagerEjection}</div>}
+                {managerEjection && (
+                  <div>
+                    {copy.gameManagerEjection}
+                    {managerEjection.actingCoachName && (
+                      <> · {copy.actingCoach(managerEjection.actingCoachName)}</>
+                    )}
+                  </div>
+                )}
               </li>
             );
           })}

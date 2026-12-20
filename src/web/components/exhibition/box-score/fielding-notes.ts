@@ -1,3 +1,4 @@
+import { isFieldingError } from '#helpers/fielding-errors';
 import { scoreCopy as copy } from '#copy/en/exhibition';
 import { gamePlayers } from '#helpers/game-players';
 import { playerSurname } from '#helpers/generation/names';
@@ -125,15 +126,8 @@ function recordedErrors(context: BoxNoteContext | undefined, positions: Position
     if (id) errors.set(id, [...(errors.get(id) ?? []), kind]);
   };
   for (const play of context.result.plays ?? []) {
-    if (play.batting !== context.side && play.outcome === 'reachedOnError') {
-      const fielding = play.contact?.fielding;
-      const kind =
-        fielding?.misplay === 'muff'
-          ? 'fielding'
-          : fielding?.misplay === 'throw'
-            ? 'throw'
-            : undefined;
-      addError(fielding?.fielder, kind);
+    if (play.batting !== context.side && isFieldingError(play)) {
+      addError(play.contact?.fielding?.fielder, errorKind(play));
     }
   }
   for (const incident of context.result.incidents ?? []) {
@@ -144,6 +138,12 @@ function recordedErrors(context: BoxNoteContext | undefined, positions: Position
       addError(incident.defense?.[0]?.fielder, 'throw');
   }
   return errors;
+}
+
+function errorKind(play: PlateAppearanceEvent): ErrorKind {
+  const misplay = play.contact?.fielding?.misplay;
+  if (misplay === 'muff' || play.contact?.infieldFlyError) return 'fielding';
+  return misplay === 'throw' ? 'throw' : undefined;
 }
 
 function fieldingCounts(score: TeamBoxScore) {

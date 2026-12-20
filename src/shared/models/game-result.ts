@@ -15,6 +15,7 @@ export type PlayOutcome =
   | 'strikeout'
   | 'hitByPitch'
   | 'foulOut'
+  | 'batterInterference'
   | 'infieldFly'
   | 'sacrificeFly'
   | 'sacrificeBunt'
@@ -89,12 +90,30 @@ export interface PlateAppearanceEvent {
   readonly runners: readonly RunnerMove[];
   readonly defense: readonly DefensiveTouch[];
   readonly actions?: readonly PlayAction[];
+  /** Timed physical and appeal evidence for coordinated plays. */
+  readonly liveBallRulings?: readonly LiveBallRuling[];
   readonly coverage?: readonly DefensiveAssignment[];
   readonly heldRunnerIds?: readonly string[];
   readonly uncaughtThirdStrike?: {
     readonly batterReached: boolean;
     readonly charge?: 'wildPitch' | 'passedBall';
   };
+}
+
+export interface LiveBallRuling {
+  readonly kind:
+    | 'firstTouch'
+    | 'secureCatch'
+    | 'possession'
+    | 'earlyDeparture'
+    | 'retouch'
+    | 'baseTouch'
+    | 'tag'
+    | 'appeal';
+  readonly atMs: number;
+  readonly playerId: string;
+  readonly base?: BaseNumber;
+  readonly reason?: 'retouch' | 'missedBase';
 }
 
 export interface RunnerPlayEvent {
@@ -241,9 +260,12 @@ export interface GameManagerEjection {
   readonly side: BattingSide;
   readonly managerId: string;
   readonly reason: 'afterPlayerEjection';
+  readonly actingCoachId?: string;
+  readonly actingCoachName?: string;
 }
 
 export interface GameManagerEjectionEvent extends GameManagerEjection {
+  readonly actingCoachId?: string;
   readonly sequence: number;
   readonly inning: number;
   readonly batting: BattingSide;
@@ -328,7 +350,18 @@ export interface FieldPoint {
   readonly y: number;
 }
 
+/** Ball motion in field coordinates, measured in milliseconds from contact. */
+export interface BallMotionSegment {
+  readonly kind: 'flight' | 'roll' | 'throw' | 'carry';
+  readonly from: FieldPoint;
+  readonly to: FieldPoint;
+  readonly startMs: number;
+  readonly endMs: number;
+}
+
 export interface BattedBall extends FieldPoint {
+  /** Present only when the model can time the entire recorded defensive route. */
+  readonly motion?: readonly BallMotionSegment[];
   readonly exitSpeed?: number;
   /** Timings of a force at second and optional relay, relative to contact. */
   readonly forceRace?: {
@@ -342,6 +375,10 @@ export interface BattedBall extends FieldPoint {
   readonly kind: ContactKind;
   readonly fielder?: FieldingPosition;
   readonly infieldFlyDropped?: boolean;
+  /** The drop allowed a runner to advance. */
+  readonly infieldFlyError?: boolean;
+  /** A caught foul can also be scored as a sacrifice fly. */
+  readonly foul?: boolean;
   readonly fielding?: FieldingTiming;
 }
 

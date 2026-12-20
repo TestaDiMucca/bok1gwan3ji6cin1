@@ -4,6 +4,7 @@ import { standardV19 } from '#data/simulation/profiles/slice1/standard-v19';
 import { standardV20 } from '#data/simulation/profiles/slice1/standard-v20';
 import { standardV21 } from '#data/simulation/profiles/slice1/standard-v21';
 import { standardV22 } from '#data/simulation/profiles/slice1/standard-v22';
+import { standardV23 } from '#data/simulation/profiles/slice1/standard-v23';
 import { standardV15 } from '#data/simulation/profiles/slice1/standard-v15';
 import { standardV16 } from '#data/simulation/profiles/slice1/standard-v16';
 import {
@@ -52,6 +53,7 @@ export const leagueTuningProfiles = {
   'standard-v20': standardV20,
   'standard-v21': standardV21,
   'standard-v22': standardV22,
+  'standard-v23': standardV23,
   'pitch-study-a': pitchStudyA,
   'pitch-study-b': pitchStudyB,
   'pitch-study-c': pitchStudyC,

@@ -9,6 +9,7 @@ import { differentiationPolicy } from '#data/differentiation/policy';
 import { readClubAnalysis, freezeClubAnalysis, clubPlayers } from '#server/league/analysis/pregame';
 import { freezeMomentum, readPlayerMomentum } from '#server/league/analysis/momentum-history';
 import { readSeasonManager } from '#server/league/managers/assignments';
+import { seasonCoaches } from '#server/coaching/staff';
 import { managerPersonalityTuning } from '#data/simulation/managers/personalities';
 import { neutralManagerTraits } from '#models/league/manager';
 import { strategyPolicy } from '#simulation/decisions/managers/strategy/policy';
@@ -34,6 +35,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { DifferentiationSwitches } from '#models/differentiation';
 import type { GamePhase, LeagueRules } from '#models/league/league';
 import type { FrozenGame } from '#server/games/playback';
+import { freezeInjuryExposure } from '#server/players/time/injury';
 import { type StoredSeason, readSeason, readTeamRoster } from '#server/league/repository';
 
 interface AnalysisFixture {
@@ -49,10 +51,37 @@ interface AnalysisFixture {
 /** A short deferred read transaction gives both clubs one committed history boundary. */
 export function freezeGame(...args: Parameters<typeof freezeInputs>): FrozenGame {
   const [database] = args;
-  if (database.isTransaction) return { ...freezeInputs(...args), trackGrandSlams: true };
+  const freeze = () => {
+    const fixture = args[2];
+    const context = (id: string) => {
+      const row = database
+        .prepare(
+          `SELECT s.league_id,s.classification FROM seasons s
+        JOIN leagues l ON l.id=s.league_id WHERE s.id=? AND l.competition_kind='ordinary'`,
+        )
+        .get(id);
+      return row
+        ? {
+            seasonId: id,
+            leagueId: String(row.league_id),
+            tier: String(row.classification) as import('#models/league/classification').LeagueClass,
+          }
+        : undefined;
+    };
+    return {
+      ...freezeInputs(...args),
+      honorContext: {
+        away: context(fixture.awaySeasonId ?? fixture.seasonId),
+        home: context(fixture.seasonId),
+      },
+      injuryExposure: freezeInjuryExposure(database, fixture, args[6] ?? Date.now()),
+      trackGrandSlams: true as const,
+    };
+  };
+  if (database.isTransaction) return freeze();
   database.exec('BEGIN DEFERRED');
   try {
-    const frozen = { ...freezeInputs(...args), trackGrandSlams: true as const };
+    const frozen = freeze();
     database.exec('COMMIT');
     return frozen;
   } catch (error) {
@@ -85,10 +114,10 @@ function freezeInputs(
   const seed = Math.floor(randomFor(season.seed, fixture.id)() * 2 ** 32);
   const readiness: Record<string, FrozenReadiness['players'][string]> = {};
   const history = momentumHistory(database, [away, home], switches, tuning, fixture.id, frozenAt);
-  const inputs = (roster: typeof away, seasonId: string) =>
-    freezeClub(
+  const inputs = (roster: typeof away, seasonId: string) => {
+    const club = freezeClub(
       database,
-      momentumRoster(projectRoster(database, roster, seasonId, readiness), history),
+      momentumRoster(projectRoster(database, roster, seasonId, readiness, frozenAt), history),
       seasonId,
       slate,
       season.engine,
@@ -100,6 +129,49 @@ function freezeInputs(
       tuning.managerQuirkTuning,
       tuning.v3?.newQuirks,
     );
+    const ordinary = database
+      .prepare(
+        `SELECT 1 FROM seasons s JOIN leagues l ON l.id=s.league_id
+      WHERE s.id=? AND l.competition_kind='ordinary'`,
+      )
+      .get(seasonId);
+    if (!ordinary || season.engine < 7 || !lineupPolicy || !tuning.managerStrategy) return club;
+    const staff = seasonCoaches(database, seasonId, roster.team.id);
+    const bench = staff.bench;
+    const lineup = club.roster.lineup.map(({ id, position }) => ({ id, position }));
+    const coaching = {
+      ...(bench && {
+        bench: {
+          id: bench.id,
+          name: bench.name,
+          strategy: {
+            policy: strategyPolicy(lineupPolicy, tuning.managerStrategy, bench.traits),
+            managerId: null,
+            managerRevision: bench.revision,
+            traits: bench.traits,
+            plan: {
+              version: 1 as const,
+              baseline: bench.id,
+              managerId: null,
+              managerRevision: bench.revision,
+              completedGames: 0,
+              lineup,
+              rotation: [],
+              nextDue: [],
+              changedAt: {},
+            },
+          },
+        },
+      }),
+      ...(staff.batting && {
+        batting: { id: staff.batting.id, strength: staff.batting.strengths.batting },
+      }),
+      ...(staff.pitching && {
+        pitching: { id: staff.pitching.id, strength: staff.pitching.strengths.pitching },
+      }),
+    };
+    return { ...club, roster: { ...club.roster, team: { ...club.roster.team, coaching } } };
+  };
   const awayInput = inputs(away, fixture.awaySeasonId ?? season.id);
   const parkContext = frozenParkContext(database, home.team.parkId);
   const homeInput = { ...inputs(home, season.id), parkContext };
@@ -134,7 +206,15 @@ function freezeInputs(
   };
   const contextual = base.pregameForfeit
     ? game
-    : freezeGameContext(database, game, season.id, fixture.awaySeasonId, frozenAt, tuning);
+    : freezeGameContext(
+        database,
+        game,
+        season.id,
+        fixture.awaySeasonId,
+        frozenAt,
+        tuning,
+        fixture.scheduledAt ?? frozenAt,
+      );
   return {
     ...base,
     ...(awardClocks.length && { awardClocks }),
@@ -154,10 +234,11 @@ function freezeGameContext(
   awaySeasonId: string | null,
   at: number,
   tuning: SimulationTuning,
+  scheduledAt: number,
 ) {
   return freezeQuirkContext(
     database,
-    freezeCivicSupport(database, game, at),
+    freezeCivicSupport(database, game, at, scheduledAt),
     seasonId,
     awaySeasonId ?? seasonId,
     at,

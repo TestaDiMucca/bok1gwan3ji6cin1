@@ -58,7 +58,6 @@ it('counts final-net discretionary lineup and starter changes, excluding transie
     rotationChanges: 1,
     openingChanges: 2,
     tacticalMoves: 0,
-    substitutions: 0,
     mandatoryChanges: 2,
   });
 });
@@ -76,7 +75,7 @@ it('counts final batting-slot moves rather than intermediate ordering attempts',
   ).toBe(0);
 });
 
-it('retains overlapping substitution and tactical-decision counts, grouping a double switch once', () => {
+it('counts discretionary changes as tactics and groups a double switch once', () => {
   const move = (
     reason: GameSubstitution['reason'],
     id: string,
@@ -99,7 +98,6 @@ it('retains overlapping substitution and tactical-decision counts, grouping a do
     rotationChanges: 0,
     openingChanges: 0,
     tacticalMoves: 3,
-    substitutions: 4,
     mandatoryChanges: 1,
   });
 });
@@ -129,7 +127,6 @@ it('does not credit a pregame forfeit even if prepared changes or stale substitu
     rotationChanges: 0,
     openingChanges: 0,
     tacticalMoves: 0,
-    substitutions: 0,
     mandatoryChanges: 0,
   });
 });
@@ -150,7 +147,6 @@ it('does not credit discretionary opening-season lineup and rotation setup', () 
     rotationChanges: 0,
     openingChanges: 0,
     tacticalMoves: 0,
-    substitutions: 0,
     mandatoryChanges: 1,
   });
 });
@@ -176,7 +172,6 @@ it('credits ejection replacements as mandatory instead of tactical moves', () =>
     expect(managerMoveCredits(result(changes), side)).toMatchObject({
       mandatoryChanges: 1,
       tacticalMoves: 0,
-      substitutions: 0,
     });
   }
 });

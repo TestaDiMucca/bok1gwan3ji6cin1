@@ -9,9 +9,11 @@ export function createInjuryLog(
   tuning?: InjuryTuning,
   register?: (injury: GameInjury) => void,
   fatigueChance?: (side: BattingSide) => number,
+  durationFactor?: (playerId: string) => number,
 ) {
   const history: GameInjury[] = [];
   const injured = new Set<string>();
+  const duration = (games: number, id: string) => Math.ceil(games * (durationFactor?.(id) ?? 1));
 
   function record(
     event: GamePitchEvent,
@@ -34,7 +36,7 @@ export function createInjuryLog(
       inning: event.inning,
       batting: event.batting,
       afterPlateAppearances,
-      gamesOut: randomInteger(random, ...tuning.pitcher.gamesOut),
+      gamesOut: duration(randomInteger(random, ...tuning.pitcher.gamesOut), event.pitcherId),
     };
     injured.add(injury.playerId);
     history.push(injury);
@@ -60,7 +62,7 @@ export function createInjuryLog(
         inning: event.inning,
         batting: event.batting,
         afterPlateAppearances,
-        gamesOut: randomInteger(random, ...gamesOut),
+        gamesOut: duration(randomInteger(random, ...gamesOut), playerId),
       };
       injured.add(playerId);
       history.push(injury);

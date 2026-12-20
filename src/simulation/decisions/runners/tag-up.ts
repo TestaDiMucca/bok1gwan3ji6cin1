@@ -16,6 +16,20 @@ export interface TagUpAttempt {
   readonly result: 'safe' | 'out';
 }
 
+/** Shared risk of a throw beating a tag-up attempt. */
+export function sacrificeTagOutChance(
+  depth: number,
+  arm: number,
+  speed: number,
+  maxRareOdds: number,
+) {
+  return shiftRareOdds(
+    Math.max(0.018, 0.05 - (depth - 0.7) * 0.14),
+    0.65 * arm - 0.5 * speed,
+    maxRareOdds,
+  );
+}
+
 /** The lead eligible runner can try to take an unoccupied base after a catch. */
 export function chooseOtherTagUp(
   {

@@ -5,7 +5,6 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { LeaguePlaybackPacing } from '#models/admin';
 import { createWriteQueue } from '#server/storage/write-queue';
 import { readClock } from '#server/league/clock-repository';
-import { pruneHistoryWrites } from '#server/league/history/history-retention';
 import { nextPostseasonWrites } from '#server/league/scheduling/postseason-scheduling';
 import {
   regularScheduleLength,
@@ -308,7 +307,7 @@ async function prepareClocks(runtime: SlateRuntime, seasons: readonly StoredSeas
       sql: 'INSERT INTO league_clock (season_id, slate, resume_at) VALUES (?, 1, 0) ON CONFLICT(season_id) DO NOTHING',
       values: [id],
     })),
-    ...pruneHistoryWrites(),
+    { pruneHistory: true },
   ]);
 }
 
