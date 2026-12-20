@@ -1,4 +1,5 @@
-import { interestNames } from './interests.ts';
+import { readSnapshot } from '#server/storage/database';
+import { playerBiography } from '#server/players/biography/projection';
 import { readRetirementLikelihood } from '#server/offseason/pool/retirement';
 import { cityAffinity } from '#helpers/city-affinity';
 import type { WorldCity } from '#models/world-enrichment';
@@ -138,15 +139,13 @@ export function readPlayerCard(db: DatabaseSync, id: string) {
 }
 
 export function readWorldPlayer(db: DatabaseSync, id: string): WorldPlayer | undefined {
+  return readSnapshot(db, () => worldPlayer(db, id));
+}
+
+function worldPlayer(db: DatabaseSync, id: string): WorldPlayer | undefined {
   const row = db.prepare(`${query} WHERE p.id=? AND p.public_known=1`).get(id);
   if (!row) return undefined;
   const player = JSON.parse(String(row.player)) as Profile;
-  const { nickname, age, height, weight, interests, bats, throws, secondaryPositions } = player;
-  const hometown =
-    player.hometown ?? (player.birthplace?.kind === 'city' ? player.birthplace.cityId : undefined);
-  const city = hometown
-    ? db.prepare('SELECT name FROM world_cities WHERE id=?').get(hometown)?.name
-    : undefined;
   const league =
     row.leagueId ??
     db
@@ -155,6 +154,13 @@ export function readWorldPlayer(db: DatabaseSync, id: string): WorldPlayer | und
     JOIN seasons s ON s.id=c.season_id WHERE m.player_id=? ORDER BY m.id DESC,s.number DESC LIMIT 1`,
       )
       .get(id)?.league_id;
+  const careerLink = db
+    .prepare(
+      `SELECT 'manager' AS kind,id FROM managers WHERE source_player_id=?
+    UNION ALL SELECT 'civic',id FROM civic_figures WHERE source_player_id=?
+    UNION ALL SELECT 'coach',id FROM coaches WHERE source_player_id=? LIMIT 1`,
+    )
+    .get(id, id, id);
   return {
     ...cards(db, [row])[0],
     ...(!row.assignmentTeamId &&
@@ -163,24 +169,13 @@ export function readWorldPlayer(db: DatabaseSync, id: string): WorldPlayer | und
     traits: player.traits,
     quirks: player.quirks,
     favoriteCivicFigures: readPlayerCivicFavorites(db, id),
-    biography: {
-      nickname,
-      age,
-      height,
-      weight,
-      interests: interestNames(db, interests),
-      bats,
-      throws,
-      secondaryPositions,
-      hometown:
-        typeof city === 'string'
-          ? city
-          : player.birthplace?.kind === 'abroad'
-            ? player.birthplace.placeName
-            : undefined,
-      birthplace: player.birthplace,
-      hometownId: typeof city === 'string' ? hometown : undefined,
-    },
+    ...(careerLink && {
+      careerLink: {
+        kind: careerLink.kind as 'manager' | 'civic' | 'coach',
+        id: String(careerLink.id),
+      },
+    }),
+    biography: playerBiography(db, player),
     career: league ? readPlayerCareer(db, id, String(league)) : undefined,
   };
 }

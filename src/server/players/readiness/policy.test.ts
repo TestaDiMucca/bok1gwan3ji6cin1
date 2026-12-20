@@ -189,3 +189,19 @@ it('credits incident-only runners without counting batter actions or duplicating
     }).size,
   ).toBe(0);
 });
+
+it('boosts positive recovery only and respects the existing peak', () => {
+  const normal = advanceReadiness(state, 1, 'moon', {});
+  const coached = advanceReadiness(state, 1, 'moon', {}, undefined, 0, undefined, 1);
+  expect(coached.readiness - state.readiness).toBeCloseTo(
+    1.15 * (normal.readiness - state.readiness),
+  );
+  const high = { ...state, readiness: 0.8, peak: 0.8 };
+  expect(advanceReadiness(high, 1, 'moon', {}, undefined, 0, undefined, 1)).toEqual(
+    advanceReadiness(high, 1, 'moon', {}),
+  );
+  const recovering = { ...state, peak: -0.395 };
+  expect(
+    advanceReadiness(recovering, 1, 'moon', {}, undefined, 0, undefined, 1).readiness,
+  ).toBeLessThanOrEqual(recovering.peak);
+});

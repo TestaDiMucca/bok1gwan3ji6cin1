@@ -1,4 +1,8 @@
 export const playerCopy = {
+  laterCareer: 'Later career',
+  managerCareer: 'Manager profile',
+  civicCareer: 'Civic profile',
+  sourcePlayer: 'Player profile',
   position: 'Position',
   allPositions: 'All positions',
   tier: 'League tier',

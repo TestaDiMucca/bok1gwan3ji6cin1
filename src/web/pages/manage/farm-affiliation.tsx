@@ -13,9 +13,11 @@ export interface FarmClubChoice {
 export function FarmAffiliation({
   clubs,
   refresh,
+  changed,
 }: {
   clubs: FarmClubChoice[];
   refresh: () => void;
+  changed: (dirty: boolean) => void;
 }) {
   const [parent, setParent] = useState('');
   const [affiliate, setAffiliate] = useState('');
@@ -37,6 +39,7 @@ export function FarmAffiliation({
       revision: detail.data?.revision,
     });
     if (result.ok) {
+      changed(false);
       setPreview(false);
       refresh();
       detail.refresh();
@@ -55,6 +58,7 @@ export function FarmAffiliation({
         label={copy.parent}
         value={parent}
         onChange={(e) => {
+          changed(Boolean(e.target.value));
           setParent(e.target.value);
           setAffiliate('');
           setPreview(false);
@@ -73,6 +77,7 @@ export function FarmAffiliation({
         label={copy.farm}
         value={affiliate}
         onChange={(e) => {
+          changed(true);
           setAffiliate(e.target.value);
           setPreview(false);
         }}

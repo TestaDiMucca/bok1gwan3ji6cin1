@@ -5,7 +5,11 @@ import { cityCanHost, type LeagueClass } from '#models/league/classification';
 import { closeClubFinance } from '#server/offseason/finance/maintenance';
 import { changeClassification, parseClass, parseMotto } from './classification.ts';
 import { detachClubInjuries } from '#server/players/injury-membership';
-import { clubManagerOptions, createClubManagers } from '#server/league/managers/assignments';
+import {
+  clubManagerOptionsForClubs,
+  clubManagerOptions,
+  createClubManagers,
+} from '#server/league/managers/assignments';
 import { clubStyles } from '#data/generation/league-defaults';
 import { pickAbbreviation } from '#helpers/generation/abbreviation';
 import { generateClubColors } from '#data/generation/club-colors';
@@ -42,21 +46,25 @@ const clubQuery = `SELECT t.id,t.name,t.abbreviation,coalesce(p.name,'') AS park
   LEFT JOIN world_parks p ON p.id=t.park_id`;
 
 export function managedTeams(db: DatabaseSync, leagueId: string): ManagedTeam[] {
-  return db
+  const rows = db
     .prepare(`${clubQuery} WHERE d.league_id=? AND l.competition_kind='ordinary' ORDER BY t.name`)
-    .all(leagueId)
-    .map(
-      (row) =>
-        ({
-          ...row,
-          closure: readClosure(db, 'team', String(row.id)),
-          closed: Boolean(row.leagueArchived) || Boolean(row.financeClosed),
-          managerOptions: clubManagerOptions(db, String(row.id)),
-          portraitCaps: Boolean(row.portraitCaps),
-          defaultLetterLogos: Boolean(row.defaultLetterLogos),
-          setupOpen: Boolean(row.setupOpen),
-        }) as unknown as ManagedTeam,
-    );
+    .all(leagueId);
+  const options = clubManagerOptionsForClubs(
+    db,
+    rows.map(({ id }) => String(id)),
+  );
+  return rows.map(
+    (row) =>
+      ({
+        ...row,
+        closure: readClosure(db, 'team', String(row.id)),
+        closed: Boolean(row.leagueArchived) || Boolean(row.financeClosed),
+        managerOptions: options.get(String(row.id))!,
+        portraitCaps: Boolean(row.portraitCaps),
+        defaultLetterLogos: Boolean(row.defaultLetterLogos),
+        setupOpen: Boolean(row.setupOpen),
+      }) as unknown as ManagedTeam,
+  );
 }
 
 export function managedTeam(db: DatabaseSync, id: string): ManagedTeam {

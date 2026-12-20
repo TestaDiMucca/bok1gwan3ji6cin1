@@ -7,6 +7,18 @@ import type { LeagueClass } from '#models/league/classification';
 import type { ManagedPlayer } from '#models/management';
 import { inTransaction } from '#server/storage/database';
 
+export function farmsWithHiddenProspects(db: DatabaseSync) {
+  return db
+    .prepare(
+      `SELECT f.parent_team_id AS parentId,f.farm_team_id AS farmId FROM club_farm_links f
+     WHERE f.active=1 AND EXISTS(SELECT 1 FROM player_memberships m JOIN players p ON p.id=m.player_id
+     WHERE m.team_id=f.farm_team_id AND m.ended_at IS NULL AND p.public_known=0 AND p.retired=0)
+     ORDER BY f.parent_team_id`,
+    )
+    .all()
+    .map((row) => ({ parentId: String(row.parentId), farmId: String(row.farmId) }));
+}
+
 export function regenerateFarmProspects(db: DatabaseSync, parentId: string, farmId: string) {
   return inTransaction(db, () => {
     const farm = db

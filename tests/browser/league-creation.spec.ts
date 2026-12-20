@@ -59,6 +59,40 @@ const counts = (db: ReturnType<typeof openLeagueDatabase>) =>
     ]),
   );
 
+test('a delayed setup preview locks editing until the request completes', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.getByRole('button', { name: 'Create league', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started!: () => void;
+    const requestStarted = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let requests = 0;
+    await page.route('**/api/manage/league-creations/preview', async (route) => {
+      requests++;
+      started();
+      await gate;
+      await route.continue();
+    });
+    const preview = dialog.getByRole('button', { name: 'Generate setup preview', exact: true });
+    const locale = dialog.getByRole('combobox', { name: 'Locale', exact: true });
+    await preview.click();
+    await requestStarted;
+    await expect(preview).toBeDisabled();
+    await expect(locale).toBeDisabled();
+    release();
+    await expect(locale).toBeEnabled();
+    expect(requests).toBe(1);
+  } finally {
+    await world.close();
+  }
+});
+
 test('groups setup settings and exposes rule explanations in tooltips', async ({ page }) => {
   const world = await fixture(page);
   try {

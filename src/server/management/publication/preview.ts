@@ -15,6 +15,21 @@ export function previewSelectedPublication(
   now: number,
   period: PublicationPeriod | null,
 ): PublicationPreview {
+  const selection = publicationSelection(db, id, now, period);
+  const result = previewDraft(db, id, now, selection.openingDate ?? undefined);
+  return {
+    ...result,
+    ...selection,
+    preview: result.preview.map((game) => ({ ...game, timeZone: game.timeZone ?? hostTimeZone() })),
+  };
+}
+
+function publicationSelection(
+  db: DatabaseSync,
+  id: string,
+  now: number,
+  period: PublicationPeriod | null,
+) {
   const { draft, revision } = readDraft(db, id);
   const zone = hostTimeZone();
   const ids = [id, ...(draft.partner ? [draft.partner] : [])];
@@ -40,11 +55,8 @@ export function previewSelectedPublication(
       invalid((error as Error).message);
     }
   } else if (period !== null) invalid('This calendar does not use dated periods.');
-  const result = previewDraft(db, id, now, opening);
   const partnerRevision = draft.partner ? readDraft(db, draft.partner).revision : null;
   return {
-    ...result,
-    preview: result.preview.map((game) => ({ ...game, timeZone: game.timeZone ?? zone })),
     revision,
     partnerRevision,
     period,
@@ -69,6 +81,6 @@ export function checkPublicationPreview(
   period: PublicationPeriod | null,
   key: string,
 ) {
-  if (previewSelectedPublication(db, id, now, period).previewKey !== key)
+  if (publicationSelection(db, id, now, period).previewKey !== key)
     conflict('The calendar changed. Review a new preview before confirming scheduling.');
 }

@@ -119,6 +119,10 @@ function validateClub(db: DatabaseSync, club: TradeClub, now: number) {
 }
 
 export function tradeRoot(db: DatabaseSync, team: string) {
+  return tradeRoots(db, [team]).get(team)!;
+}
+
+export function tradeRoots(db: DatabaseSync, teams: readonly string[]) {
   const links = db
     .prepare('SELECT parent_team_id,farm_team_id,kind,active FROM club_farm_links')
     .all()
@@ -128,7 +132,7 @@ export function tradeRoot(db: DatabaseSync, team: string) {
       kind: r.kind as FarmLink['kind'],
       active: Boolean(r.active),
     }));
-  return farmOrganizationRoot(team, links);
+  return new Map(teams.map((team) => [team, farmOrganizationRoot(team, links)]));
 }
 
 function person(db: DatabaseSync, id: string, employer: string, revision: number): RosterPerson {

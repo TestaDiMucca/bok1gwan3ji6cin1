@@ -8,25 +8,29 @@ import type { FrozenReadiness } from '#server/players/readiness/repository';
 import { chooseGameModifier } from '#simulation/differentiation/game-modifiers';
 import { buildScrubFixture, type ScrubPerson, type ScrubLineupAssignments } from './roster.ts';
 
-/** The caller owns the start transaction; this read does not consume a slot or write a person. */
-export function readScrubPool(db: DatabaseSync): ScrubPerson[] {
-  return db
-    .prepare(
-      `SELECT p.role,p.player,coalesce(r.readiness,0) AS readiness FROM players p
-    LEFT JOIN player_readiness r ON r.player_id=p.id WHERE p.retired=0 AND p.public_known=1
+// Keep all scrub eligibility checks shared by full-pool and retirement reads.
+export const scrubPoolSource = `FROM players p
+    LEFT JOIN player_readiness r ON r.player_id=p.id LEFT JOIN player_time t ON t.player_id=p.id WHERE p.retired=0 AND p.public_known=1
     AND NOT EXISTS(SELECT 1 FROM player_contracts c WHERE c.player_id=p.id AND c.status='active')
     AND NOT EXISTS(SELECT 1 FROM player_memberships m WHERE m.player_id=p.id AND m.ended_at IS NULL)
     AND NOT EXISTS(SELECT 1 FROM player_injuries i WHERE i.player_id=p.id AND
       i.after_completed+i.games_out-
       (SELECT count(*) FROM scheduled_games g JOIN league_game_results final ON final.game_id=g.id WHERE g.home_team_id=i.club_id OR g.away_team_id=i.club_id)
-      - (i.originating_game_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM league_game_results final WHERE final.game_id=i.originating_game_id))>0)
-    ORDER BY p.id`,
+      - (i.originating_game_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM league_game_results final WHERE final.game_id=i.originating_game_id))>0)`;
+
+/** The caller owns the read transaction. An optional list limits the returned players. */
+export function readScrubPool(db: DatabaseSync, ids?: readonly string[]): ScrubPerson[] {
+  return db
+    .prepare(
+      `SELECT p.role,p.player,coalesce(r.readiness,0) AS readiness,t.overrides
+    ${scrubPoolSource} ${ids ? 'AND p.id IN (SELECT value FROM json_each(?))' : ''} ORDER BY p.id`,
     )
-    .all()
+    .all(...(ids ? [JSON.stringify(ids)] : []))
     .map((row) => ({
       role: row.role as ScrubPerson['role'],
       profile: JSON.parse(String(row.player)),
       readiness: Number(row.readiness),
+      timeOverrides: row.overrides ? JSON.parse(String(row.overrides)) : {},
     }));
 }
 

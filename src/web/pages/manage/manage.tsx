@@ -12,6 +12,7 @@ import { useEditorSession } from '#components/management/session';
 import { managementCopy as copy } from '#copy/en/management';
 import { useManagementRead, useManagementWrite, useUnsavedEdits } from '#hooks/use-management';
 import type { AccountSummary } from '#models/management';
+import { useState } from 'react';
 
 export function ManageHome() {
   const { session } = useEditorSession();
@@ -51,7 +52,7 @@ type AccountData = {
 };
 
 export function AccountsPage() {
-  const read = useManagementRead<AccountData>('/api/manage/accounts');
+  const read = useManagementRead<AccountData>('/api/manage/accounts', true);
   const changes = useUnsavedEdits();
   return (
     <ManagementPage title={copy.accounts}>
@@ -60,10 +61,11 @@ export function AccountsPage() {
         <ReadStatus error={read.error} retry={read.refresh} />
       ) : (
         <>
+          {read.error && <ReadStatus error={read.error} retry={read.refresh} />}
           <AccountForm changed={(dirty) => changes.mark('new', dirty)} refresh={read.refresh} />
           {read.data.accounts.map((account) => (
             <AccountForm
-              key={`${account.id}:${account.revision}`}
+              key={account.id}
               account={account}
               changed={(dirty) => changes.mark(account.id, dirty)}
               refresh={read.refresh}
@@ -97,6 +99,12 @@ function AccountForm({
 }) {
   const form = useManagementWrite();
   const { session, setSession } = useEditorSession();
+  const [draftBase, setDraftBase] = useState(account);
+  const [dirty, setDirty] = useState(false);
+  const [passwordReset, setPasswordReset] = useState(0);
+  const [awaitingRevision, setAwaitingRevision] = useState<number>();
+  const base = dirty ? draftBase : account;
+  const waiting = awaitingRevision !== undefined && account?.revision === awaitingRevision;
   async function submit(values: FormData) {
     const result = await form.write(
       account ? `/api/manage/accounts/${account.id}` : '/api/manage/accounts',
@@ -106,10 +114,13 @@ function AccountForm({
         role: values.get('role'),
         password: values.get('password') || undefined,
         disabled: values.has('disabled'),
-        revision: account?.revision,
+        revision: base?.revision,
       },
     );
     if (result.ok) {
+      setPasswordReset((value) => value + 1);
+      if (account) setAwaitingRevision(account.revision);
+      setDirty(false);
       changed(false);
       if (account?.id === session?.account.id) setSession(null);
       else refresh();
@@ -120,8 +131,12 @@ function AccountForm({
       title={account?.username ?? copy.createAccount}
       action={account ? copy.save : copy.createAccount}
       submit={(values) => void submit(values)}
-      change={() => changed(true)}
-      pending={form.pending}
+      change={() => {
+        if (!dirty) setDraftBase(account);
+        setDirty(true);
+        changed(true);
+      }}
+      pending={form.pending || waiting}
       status={<SaveStatus {...form} />}
     >
       {!account && (
@@ -132,7 +147,7 @@ function AccountForm({
       )}
       <label>
         {copy.accountRole}
-        <select name="role" defaultValue={account?.role ?? 'editor'}>
+        <select key={base?.revision} name="role" defaultValue={base?.role ?? 'editor'}>
           <option value="editor">{copy.editor}</option>
           <option value="admin">{copy.admin}</option>
         </select>
@@ -140,7 +155,7 @@ function AccountForm({
       <label>
         {account ? copy.resetPassword : copy.temporaryPassword}
         <input
-          key={String(form.saved)}
+          key={passwordReset}
           name="password"
           type="password"
           autoComplete="new-password"
@@ -152,7 +167,12 @@ function AccountForm({
       {account && (
         <label>
           {copy.disabled}
-          <input name="disabled" type="checkbox" defaultChecked={account.disabled} />
+          <input
+            key={base?.revision}
+            name="disabled"
+            type="checkbox"
+            defaultChecked={base?.disabled}
+          />
         </label>
       )}
     </FormPanel>

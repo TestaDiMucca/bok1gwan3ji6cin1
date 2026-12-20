@@ -227,6 +227,15 @@ it('freezes active automatic farm games and commits private summaries with readi
       )
       .get()?.count,
   ).toBe(farmTotals);
+  db.exec(`UPDATE league_game_results SET box_score=json_set(box_score,
+    '$.home.batting',json('[]'),'$.away.batting',json('[]'),
+    '$.home.pitchingAppearances',json('[]'),'$.away.pitchingAppearances',json('[]'),
+    '$.home.fielding',json('[]'),'$.away.fielding',json('[]'))
+    WHERE game_id IN (SELECT id FROM scheduled_games WHERE season_id LIKE 'farm-period:%')`);
+  const withoutDetails = readPlayerCareer(db, known)?.farm;
+  expect(withoutDetails?.seasons).toHaveLength(1);
+  expect(withoutDetails?.seasons[0]?.batting).toEqual(farmCareer?.seasons[0]?.batting);
+  expect(withoutDetails?.seasons[0]?.fieldingAvailability).toBe('unavailable');
 });
 
 it('blocks and clears a claimed batch when its automatic farm is replaced before preparation', () => {

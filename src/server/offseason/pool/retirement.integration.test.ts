@@ -1,4 +1,11 @@
 import { expect, it } from 'vitest';
+import type { LeagueBatter } from '#models/league/league';
+import { readScrubPool } from '#server/scrub/freeze';
+import {
+  canCover,
+  withTrainedPositions,
+} from '#simulation/rules/substitutions/position-eligibility';
+import { retirementPolicy } from '#data/offseason/retirement-policy';
 import {
   fixture,
   complete,
@@ -207,4 +214,90 @@ it('counts distinct completed markets, protects scarce positions and resets on s
       )
       .get()?.streak,
   ).toBe(1);
+});
+
+it('matches full-pool decisions across batches when the pool changes', () => {
+  using db = fixture();
+  const season = 'continental-1';
+  const seed = Number(db.prepare('SELECT seed FROM seasons WHERE id=?').get(season)!.seed);
+  const batter = JSON.parse(
+    String(db.prepare("SELECT player FROM players WHERE role='batter' LIMIT 1").get()!.player),
+  );
+  const pitcher = JSON.parse(
+    String(db.prepare("SELECT player FROM players WHERE role='pitcher' LIMIT 1").get()!.player),
+  );
+  const insert = db.prepare('INSERT INTO players(id,role,player) VALUES(?,?,?)');
+  const candidate = db.prepare(
+    'INSERT INTO market_pool_candidates(season_id,player_id) VALUES(?,?)',
+  );
+  const streak = db.prepare('INSERT INTO player_unsigned_streaks(player_id,count) VALUES(?,2)');
+  const field = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'P'] as const;
+  for (let i = 0; i < 140; i++) {
+    const id = 'test-pool-' + String(i).padStart(3, '0');
+    const position = field[i % field.length];
+    const role = position === 'P' ? 'pitcher' : 'batter';
+    insert.run(
+      id,
+      role,
+      JSON.stringify({
+        ...(role === 'pitcher' ? pitcher : batter),
+        id,
+        position,
+        secondaryPositions: [],
+        trainedPositions: i % 5 === 0 ? ['C', 'SS'] : undefined,
+        ...(i % 7 === 0 && {
+          superUtilityActive: true,
+          throws: 'left',
+          quirks: [{ key: 'superUtility', strength: 1 }],
+        }),
+      }),
+    );
+    candidate.run(season, id);
+    streak.run(id);
+  }
+  const covers = (
+    person: ReturnType<typeof readScrubPool>[number],
+    position: (typeof field)[number],
+  ) =>
+    position === 'P'
+      ? person.role === 'pitcher'
+      : person.role === 'batter' &&
+        canCover(withTrainedPositions(person.profile as LeagueBatter), position);
+  for (let batch = 0; batch < 3; batch++) {
+    const pool = new Map(readScrubPool(db).map((person) => [person.profile.id, person]));
+    const pending = db
+      .prepare(
+        `SELECT player_id FROM market_pool_candidates c WHERE season_id=?
+      AND NOT EXISTS(SELECT 1 FROM player_market_exposures e WHERE e.season_id=c.season_id AND e.player_id=c.player_id)
+      ORDER BY player_id LIMIT 64`,
+      )
+      .all(season);
+    const expected: [string, string][] = [];
+    for (const row of pending) {
+      const id = String(row.player_id);
+      const person = pool.get(id)!;
+      const protectedPosition = field.some(
+        (position) =>
+          covers(person, position) &&
+          [...pool.values()].filter((entry) => covers(entry, position)).length <=
+            retirementPolicy.minimumPerPosition,
+      );
+      const retire =
+        pool.size > retirementPolicy.minimumScrubPlayers &&
+        !protectedPosition &&
+        randomFor(seed, `retirement/${season}/${id}`)() < retirementChance(3, person, pool.size);
+      expected.push([id, retire ? 'retired' : 'exposed']);
+      if (retire) pool.delete(id);
+    }
+    inTransaction(db, () => finishPoolMarket(db, season, batch + 1));
+    for (const [id, outcome] of expected)
+      expect(
+        db
+          .prepare('SELECT outcome FROM player_market_exposures WHERE season_id=? AND player_id=?')
+          .get(season, id)?.outcome,
+      ).toBe(outcome);
+    if (batch === 0) {
+      insert.run('new-pitcher', 'pitcher', JSON.stringify({ ...pitcher, id: 'new-pitcher' }));
+    }
+  }
 });

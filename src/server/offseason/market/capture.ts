@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { readBurdenBatch } from '#server/players/time/injury';
 import { marketPolicy } from '#data/offseason/market-policy';
 import { initialFinancialPolicy } from '#data/offseason/financial-policy';
 import { randomFor } from '#helpers/generation/selection';
@@ -77,6 +78,10 @@ function captureEvidence(db: DatabaseSync, tick: number) {
     .all(tick)
     .map((row) => String(row.player_id));
   const evidence = freezeCompletedEvidenceSources(db, people);
+  const saveBurden = db.prepare(
+    'UPDATE offseason_tick_players SET time_burden=? WHERE tick_id=? AND player_id=?',
+  );
+  for (const [id, burden] of readBurdenBatch(db, people)) saveBurden.run(burden, tick, id);
   const saveEvidence = db.prepare(
     'UPDATE offseason_tick_players SET evidence=? WHERE tick_id=? AND player_id=?',
   );
@@ -88,12 +93,12 @@ function capturePlayers(db: DatabaseSync, tick: number) {
     `WITH last_contract AS (
       SELECT player_id,max(rowid) AS contract_row FROM player_contracts GROUP BY player_id
     )
-    INSERT INTO offseason_tick_players(tick_id,player_id,ordinal,player_revision,role,source_team_id,last_team_id,employer_team_id,source_slot,base,readiness)
+    INSERT INTO offseason_tick_players(tick_id,player_id,ordinal,player_revision,role,source_team_id,last_team_id,employer_team_id,source_slot,base,readiness,time_overrides)
     SELECT $tick,p.id,row_number() OVER(ORDER BY p.id),p.revision,p.role,m.team_id,
       coalesce(c.team_id,previous.team_id,
         (SELECT old.team_id FROM player_memberships old WHERE old.player_id=p.id ORDER BY old.started_at DESC,old.rowid DESC LIMIT 1)),c.team_id,m.slot,p.player,
-      CASE WHEN r.player_id IS NOT NULL THEN json_object('readiness',r.readiness,'potential',r.potential,'peak',r.peak,'policyVersion',r.policy_version,'revision',r.revision) END
-    FROM players p LEFT JOIN player_memberships m ON m.player_id=p.id AND m.ended_at IS NULL
+      CASE WHEN r.player_id IS NOT NULL THEN json_object('readiness',r.readiness,'potential',r.potential,'peak',r.peak,'policyVersion',r.policy_version,'revision',r.revision) END,coalesce(t.overrides,'{}')
+    FROM players p LEFT JOIN player_time t ON t.player_id=p.id LEFT JOIN player_memberships m ON m.player_id=p.id AND m.ended_at IS NULL
     LEFT JOIN player_readiness r ON r.player_id=p.id
     LEFT JOIN player_contracts c ON c.player_id=p.id AND c.status='active'
     LEFT JOIN last_contract lc ON lc.player_id=p.id

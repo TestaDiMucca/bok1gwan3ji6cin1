@@ -1,6 +1,7 @@
 import type { LineupPlayer } from '#models/exhibition';
 import type { PitcherProfile } from '#models/player-profile';
 import type { PlayerSnapshot } from '#server/offseason/snapshots/player';
+import { projectTimeSkills } from '#server/players/time/projection';
 import type { PrivateFarmPerformance } from '#server/farms/evidence/summaries';
 import { projectedRoleRating } from '#server/farms/evidence/projection';
 import { battingValue, defenseValue } from '#simulation/decisions/managers/manager';
@@ -273,5 +274,21 @@ function termFor(
     weights.need * bounded(need.need ?? 0.5) +
     weights.affinity * affinity +
     weights.opportunity * opportunity;
-  return 1 + Math.round((policy.maximumTerm - 1) * bounded(compatibility));
+  const preferred = 1 + Math.round((policy.maximumTerm - 1) * bounded(compatibility));
+  if (!snapshot.timeOverrides || snapshot.base.age == null) return preferred;
+  const current = roleStrength(roleProfile(snapshot, need), need, policy);
+  const availability = 1 - 0.5 * (snapshot.timeBurden ?? 0);
+  // Shorten new offers when projected role value falls. Strong club fit can retain one extra year.
+  const floor = (current.raw + 1) * 0.8;
+  for (let year = 1; year < preferred; year++) {
+    const projected = projectTimeSkills(
+      { ...snapshot.base, age: snapshot.base.age + year },
+      snapshot.readiness?.readiness ?? 0,
+      snapshot.timeOverrides,
+    );
+    const future = roleStrength(roleProfile({ ...snapshot, projected }, need), need, policy);
+    if (!future.legal || (future.raw + 1) * availability < floor)
+      return Math.min(preferred, year + (fit > 0.8 && opportunity > 0.8 ? 1 : 0));
+  }
+  return preferred;
 }

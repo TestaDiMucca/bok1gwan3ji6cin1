@@ -9,6 +9,7 @@ import { marketPolicy } from '#data/offseason/market-policy';
 import { initialFinancialPolicy } from '#data/offseason/financial-policy';
 import { cityAffinity } from '#helpers/city-affinity';
 import { projectGameSkills } from '#server/players/readiness/policy';
+import { projectTimeSkills } from '#server/players/time/projection';
 import {
   materializeFrozenEvidence,
   type CompletedEvidence,
@@ -159,7 +160,7 @@ function evaluateCandidate(
     playerRevision: row.player_revision,
     teamRevision: club.team_revision,
     base,
-    projected: projectGameSkills(base, readiness?.readiness ?? 0),
+    ...marketTimeProjection(row, base, readiness?.readiness ?? 0),
     readiness,
     affinity: {
       player: { hometown: base.hometown, birthplace: base.birthplace, interests: base.interests },
@@ -231,6 +232,20 @@ function evaluateCandidate(
     snapshot,
   });
   return candidate;
+}
+
+function marketTimeProjection(
+  row: TickPlayer,
+  base: Candidate['snapshot']['base'],
+  readiness: number,
+) {
+  if (row.time_overrides == null) return { projected: projectGameSkills(base, readiness) };
+  const overrides = JSON.parse(row.time_overrides);
+  return {
+    projected: projectTimeSkills(base, readiness, overrides),
+    timeOverrides: overrides,
+    timeBurden: row.time_burden ?? 0,
+  };
 }
 
 function organizationClaim(db: DatabaseSync, club: TickClub, data: ClubData, playerId: string) {

@@ -9,9 +9,11 @@ import {
   withTrainedPositions,
 } from '#simulation/rules/substitutions/position-eligibility';
 import { pitchingStrength } from '#server/offseason/evaluation/valuation';
-import { readScrubPool } from '#server/scrub/freeze';
+import { readScrubPool, scrubPoolSource } from '#server/scrub/freeze';
 import type { ScrubPerson } from '#server/scrub/roster';
 import { recordMarketActivity } from './report.ts';
+import { transitionRetiredPlayer } from '#server/players/time/transitions';
+import { worldYear } from '#server/players/time/clock';
 
 type PoolPosition = Position | 'P';
 const positions: readonly PoolPosition[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'P'];
@@ -36,7 +38,12 @@ function protectedByPool(
   );
 }
 
-export function retirementChance(streak: number, person: ScrubPerson, poolSize: number) {
+export function retirementChance(
+  streak: number,
+  person: ScrubPerson,
+  poolSize: number,
+  aging = true,
+) {
   if (streak <= policy.protectedMarkets) return 0;
   const ability =
     person.role === 'pitcher'
@@ -50,7 +57,7 @@ export function retirementChance(streak: number, person: ScrubPerson, poolSize: 
     policy.initialChance +
     (streak - policy.protectedMarkets - 1) * policy.chancePerMarket +
     (streak > policy.increasedChanceAfter ? policy.lateBonus : 0) +
-    Math.max(0, age - policy.ageReference) * policy.ageWeight -
+    (aging ? Math.max(0, age - policy.ageReference) * policy.ageWeight : 0) -
     ability * policy.abilityWeight +
     surplus * policy.surplusWeight;
   return Math.max(0, Math.min(policy.maximumChance, chance));
@@ -74,6 +81,35 @@ export function readRetirementLikelihood(db: DatabaseSync, playerId: string): nu
     : retirementChance(streak + 1, person, pool.length);
 }
 
+/** Count equivalent coverage profiles in SQLite and read full profiles only for candidates. */
+function poolCoverage(db: DatabaseSync) {
+  const groups = db
+    .prepare(
+      `SELECT p.role,min(p.player) AS player,count(*) AS n
+    ${scrubPoolSource}
+    GROUP BY p.role,json_extract(p.player,'$.position'),json_extract(p.player,'$.secondaryPositions'),
+      json_extract(p.player,'$.trainedPositions'),json_extract(p.player,'$.throws'),
+      json_extract(p.player,'$.superUtilityActive'),
+      CASE WHEN json_extract(p.player,'$.superUtilityActive') THEN json_extract(p.player,'$.quirks') END`,
+    )
+    .all();
+  const counts = new Map<PoolPosition, number>(positions.map((position) => [position, 0]));
+  let size = 0;
+  for (const group of groups) {
+    const n = Number(group.n);
+    const person: ScrubPerson = {
+      role: group.role as ScrubPerson['role'],
+      profile: JSON.parse(String(group.player)),
+      readiness: 0,
+      timeOverrides: {},
+    };
+    size += n;
+    for (const position of positions)
+      if (covers(person, position)) counts.set(position, counts.get(position)! + n);
+  }
+  return { size, counts };
+}
+
 /** Process a bounded, stable batch after the last market round. */
 export function finishPoolMarket(db: DatabaseSync, seasonId: string, now: number): boolean {
   db.prepare('INSERT OR IGNORE INTO market_pool_runs(season_id,completed_at) VALUES(?,?)').run(
@@ -89,13 +125,15 @@ export function finishPoolMarket(db: DatabaseSync, seasonId: string, now: number
     )
     .all(seasonId, policy.batchSize);
   if (!candidates.length) return false;
-  const pool = new Map(readScrubPool(db).map((person) => [person.profile.id, person]));
-  const counts = new Map(
-    positions.map((position) => [
-      position,
-      [...pool.values()].filter((person) => covers(person, position)).length,
-    ]),
+  const pool = new Map(
+    readScrubPool(
+      db,
+      candidates.map((candidate) => String(candidate.player_id)),
+    ).map((person) => [person.profile.id, person]),
   );
+  const coverage = poolCoverage(db);
+  let size = coverage.size;
+  const { counts } = coverage;
   const available =
     db.prepare(`SELECT 1 FROM players p WHERE p.id=? AND p.retired=0 AND p.public_known=1
     AND NOT EXISTS(SELECT 1 FROM player_memberships m WHERE m.player_id=p.id AND m.ended_at IS NULL)
@@ -106,6 +144,9 @@ export function finishPoolMarket(db: DatabaseSync, seasonId: string, now: number
   const receipt = db.prepare(
     'INSERT INTO player_market_exposures(season_id,player_id,outcome,streak) VALUES(?,?,?,?)',
   );
+  const aging = Boolean(
+    db.prepare('SELECT aging_enabled FROM world_settings WHERE id=1').get()?.aging_enabled,
+  );
   for (const candidate of candidates) {
     const id = String(candidate.player_id);
     if (!available.get(id)) {
@@ -114,15 +155,30 @@ export function finishPoolMarket(db: DatabaseSync, seasonId: string, now: number
     }
     const streak = Number(increment.get(id)!.count);
     const person = pool.get(id);
+    const intent =
+      aging && db.prepare('SELECT 1 FROM player_career_intents WHERE player_id=?').get(id);
+    const reviewed =
+      aging &&
+      db
+        .prepare(
+          "SELECT 1 FROM career_year_reviews WHERE person_kind='player' AND person_id=? AND world_year=?",
+        )
+        .get(id, worldYear(now));
     const retire =
       person &&
-      !protectedByPool(person, pool.size, counts) &&
-      randomFor(Number(candidate.seed), `retirement/${seasonId}/${id}`)() <
-        retirementChance(streak, person, pool.size);
+      streak > policy.protectedMarkets &&
+      !protectedByPool(person, size, counts) &&
+      (reviewed
+        ? Boolean(intent)
+        : randomFor(Number(candidate.seed), `retirement/${seasonId}/${id}`)() <
+          retirementChance(streak, person, size, aging));
     if (retire) {
       db.prepare('UPDATE players SET retired=1,revision=revision+1 WHERE id=?').run(id);
+      transitionRetiredPlayer(db, id, now);
+      db.prepare('DELETE FROM player_career_intents WHERE player_id=?').run(id);
       recordMarketActivity(db, seasonId, `retirement/${id}`, 'retired');
       pool.delete(id);
+      size--;
       for (const position of positions)
         if (covers(person, position)) counts.set(position, counts.get(position)! - 1);
     }

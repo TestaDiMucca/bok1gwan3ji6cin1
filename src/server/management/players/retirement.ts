@@ -13,6 +13,7 @@ import { ManagementError } from '#errors/custom-errors';
 import type { ManagedPlayer } from '#models/management';
 import { firstOpenRosterSlot } from '#server/players/roster-slots';
 import { farmRosterPolicy } from '#data/farm-policy';
+import { transitionRetiredPlayer } from '#server/players/time/transitions';
 
 export function requestPlayerRetirement(
   db: DatabaseSync,
@@ -35,11 +36,17 @@ export function requestPlayerRetirement(
   });
 }
 
-function tryRetireClubPlayer(db: DatabaseSync, teamId: string, playerId: string, now: number) {
+export function tryRetireClubPlayer(
+  db: DatabaseSync,
+  teamId: string,
+  playerId: string,
+  now: number,
+) {
   db.exec('SAVEPOINT retire_player');
   try {
     const filled = retireClubPlayer(db, teamId, playerId, now);
     if (!filled) db.exec('ROLLBACK TO retire_player');
+    if (filled) transitionRetiredPlayer(db, playerId, now);
     db.exec('RELEASE retire_player');
     return filled;
   } catch (error) {

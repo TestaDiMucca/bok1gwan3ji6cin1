@@ -2,6 +2,7 @@ import type { LeagueClass } from '#models/league/classification';
 import type { PlayerTraits } from '#models/player-profile';
 import type { Player } from '#models/exhibition';
 import type { NewQuirkTuning } from '#data/differentiation/new-quirk-tuning';
+import { coachRecoveryPolicy } from '#data/coaching/policy';
 
 export type CompetitionClass = LeagueClass | 'scrub';
 export interface ReadinessState {
@@ -35,6 +36,7 @@ export function advanceReadiness(
   policy: typeof readinessPolicy = readinessPolicy,
   diligence = 0,
   expanded?: NewQuirkTuning,
+  coachStrength = 0,
 ): ReadinessState {
   const potential = clamp(state.potential, 0, 1);
   const ceiling = policy.ceiling * potential;
@@ -59,8 +61,13 @@ export function advanceReadiness(
       ? 1 + diligence * expanded.diligenceRate
       : 1 / (1 + diligence * expanded.diligenceRate)
     : 1;
+  // A specialist adds up to 15% to positive recovery without changing its bounds.
+  const coaching = positive
+    ? 1 + coachRecoveryPolicy.readinessShare * clamp(coachStrength, 0, 1)
+    : 1;
   const next =
-    readiness + (target - readiness) * clamp(rate * adjustment * clamp(exposure, 0, 1), 0, 1);
+    readiness +
+    (target - readiness) * clamp(rate * adjustment * coaching * clamp(exposure, 0, 1), 0, 1);
   const value = recovering ? Math.min(next, peak, target) : next;
   return { ...state, potential, readiness: value, peak: Math.max(peak, value) };
 }

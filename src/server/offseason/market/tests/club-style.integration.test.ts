@@ -46,6 +46,7 @@ function firstOffer(style: 'balanced' | 'power', seed: number) {
       JSON.stringify({
         ...base,
         id,
+        age: 20,
         name: `Style Prospect ${index}`,
         firstName: `Style ${index}`,
         lastName: 'Prospect',
@@ -113,6 +114,7 @@ function firstPitcherOffer(style: 'balanced' | 'strikeout', seed: number) {
       JSON.stringify({
         ...base,
         id,
+        age: 20,
         name: `Strikeout ${index} Prospect`,
         firstName: `Strikeout ${index}`,
         lastName: 'Prospect',

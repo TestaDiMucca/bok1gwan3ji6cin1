@@ -80,7 +80,7 @@ test('admin, editor, and spectator sessions have separate access and disabling r
     'page',
   );
   await page.goto('/manage/world');
-  const map = page.getByRole('img', { name: 'World map' });
+  const map = page.getByRole('group', { name: 'World map' });
   const point = async (x: number, y: number) => {
     await map.scrollIntoViewIfNeeded();
     const location = await map.evaluate(

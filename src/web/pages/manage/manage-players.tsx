@@ -14,6 +14,8 @@ import {
 } from '#models/management';
 import { Notify } from '#components/ui/notify';
 import { playerDisplayName } from '#helpers/player-display-name';
+import { PlayerQuirkBadges } from '#components/management/list-indicators';
+import { RosterModifiers, RosterModifierBadge } from '#components/league/teams/roster-modifiers';
 
 const path = '/api/manage/players';
 
@@ -57,25 +59,31 @@ export function ManagePlayersPage() {
           <ReadStatus error={read.error} retry={read.refresh} />
         ) : (
           <>
-            <ul className="management-list">
-              {read.data.entries.map((player) => (
-                <li key={player.id}>
-                  <Link
-                    to={
-                      player.club
-                        ? `/manage/teams/${player.club.id}/players/${player.id}`
-                        : `/manage/players/${player.id}`
-                    }
-                  >
-                    {playerDisplayName(player)}
-                  </Link>
-                  <span className="management-subtext">
-                    {player.position} · {player.club?.name ?? copy.unsigned}
-                    {player.retired ? ` · ${copy.retired}` : ''}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <RosterModifiers ids={read.data.entries.map(({ id }) => id)}>
+              <ul className="management-list">
+                {read.data.entries.map((player) => (
+                  <li key={player.id} className="management-entity-row">
+                    <Link
+                      to={
+                        player.club
+                          ? `/manage/teams/${player.club.id}/players/${player.id}`
+                          : `/manage/players/${player.id}`
+                      }
+                    >
+                      {playerDisplayName(player)}
+                    </Link>
+                    <span className="management-subtext">
+                      {player.position} · {player.club?.name ?? copy.unsigned}
+                      {player.retired ? ` · ${copy.retired}` : ''}
+                    </span>
+                    <PlayerQuirkBadges quirks={player.quirks} />
+                    <span className="management-row-indicators">
+                      <RosterModifierBadge id={player.id} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </RosterModifiers>
             {read.data.entries.length === 0 && (
               <p className="management-subtext">{copy.noPlayers}</p>
             )}

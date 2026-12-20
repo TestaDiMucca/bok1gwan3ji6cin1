@@ -16,12 +16,15 @@ import type { PlayerArtwork } from '#models/artwork';
 import { managementCopy as copy } from '#copy/en/management';
 import { editorCopy } from '#copy/en/editors';
 import { useManagementRead } from '#hooks/use-management';
+import { useEditorSession } from '#components/management/session';
+import { TimeEditor } from '#components/management/player/time-editor';
 
 export function ManagePlayerPage() {
   const { id, player } = useParams();
   const path = id ? `/api/manage/teams/${id}/players/${player}` : `/api/manage/players/${player}`;
   const read = useManagementRead<PlayerEditorData>(path, true);
   const data = read.data;
+  const { session } = useEditorSession();
   const refresh = read.refresh;
   useEffect(() => {
     if (!data?.player.retirementPending) return;
@@ -126,6 +129,9 @@ export function ManagePlayerPage() {
                 refresh={read.refresh}
               />
             </EditorSection>
+          )}
+          {session?.account.role === 'admin' && !session.account.mustChange && (
+            <TimeEditor key={data.player.id} id={data.player.id} />
           )}
         </>
       )}

@@ -2,11 +2,17 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { LeagueBatter, LeaguePitcher } from '#models/league/league';
 import { cityAffinity } from '#helpers/city-affinity';
 import { readCity } from '#server/cities/repository';
-import { projectGameSkills } from '#server/players/readiness/policy';
+import {
+  projectTimeSkills,
+  readSkillOverrides,
+  type SkillOverrides,
+} from '#server/players/time/projection';
+import { readBurden } from '#server/players/time/injury';
 import { readReadiness } from '#server/players/readiness/repository';
 import { latestCompletedEvidence } from './evidence.ts';
 import { inTransaction } from '#server/storage/database';
 import { readAwardEffect, type AwardEffect } from '#server/awards/modifiers';
+import { conflict } from '#server/management/errors';
 
 /** Private immutable observations for one operation and destination; no offer decision lives here. */
 export function freezePlayerSnapshot(
@@ -47,6 +53,7 @@ export function capturePlayerSnapshot(
     throw new Error('A player snapshot requires an existing person and destination club.');
   const base = JSON.parse(String(row.player)) as LeagueBatter | LeaguePitcher;
   const readiness = readReadiness(db, playerId) ?? null;
+  const timeOverrides = readSkillOverrides(db, playerId);
   const city = team.city_id ? readCity(db, String(team.city_id)) : undefined;
   const affinityPlayer = {
     hometown: base.hometown,
@@ -62,7 +69,9 @@ export function capturePlayerSnapshot(
     playerRevision: Number(row.revision),
     teamRevision: Number(team.revision),
     base,
-    projected: projectGameSkills(base, readiness?.readiness ?? 0),
+    projected: projectTimeSkills(base, readiness?.readiness ?? 0, timeOverrides),
+    timeOverrides,
+    timeBurden: readBurden(db, playerId).effective,
     readiness,
     affinity: {
       player: affinityPlayer,
@@ -84,6 +93,8 @@ export interface PlayerSnapshot {
   readonly teamRevision: number;
   readonly base: LeagueBatter | LeaguePitcher;
   readonly projected: LeagueBatter | LeaguePitcher;
+  readonly timeOverrides?: SkillOverrides;
+  readonly timeBurden?: number;
   readonly readiness: ReturnType<typeof readReadiness> | null;
   readonly affinity: {
     readonly player: Parameters<typeof cityAffinity>[0];
@@ -109,5 +120,8 @@ export function readPlayerSnapshot(
       'SELECT snapshot FROM offseason_player_snapshots WHERE operation_key=? AND player_id=? AND team_id=?',
     )
     .get(operationKey, playerId, teamId);
-  return row ? (JSON.parse(String(row.snapshot)) as PlayerSnapshot) : undefined;
+  if (!row) return undefined;
+  const snapshot = JSON.parse(String(row.snapshot)) as PlayerSnapshot | { version: number };
+  if (snapshot.version !== 1) conflict('This operation snapshot has been archived.');
+  return snapshot as PlayerSnapshot;
 }

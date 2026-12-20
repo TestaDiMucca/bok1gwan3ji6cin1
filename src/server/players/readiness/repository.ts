@@ -7,13 +7,16 @@ import type { FrozenGame } from '#server/games/playback';
 import type { GameEvent, GameResult } from '#models/game-result';
 import {
   advanceReadiness,
-  projectGameSkills,
   readinessPolicy,
   type ReadinessState,
   type CompetitionClass,
 } from './policy.ts';
 import { actualExposures } from './exposure.ts';
 import { quirkStrength } from '#simulation/differentiation/quirks';
+import { projectPlayerSkills } from '#server/players/time/projection';
+import { durationFactor, readBurden } from '#server/players/time/injury';
+import { projectedAge, worldYear } from '#server/players/time/clock';
+import { coachRecovery } from '#server/coaching/recovery';
 
 export interface FrozenReadiness {
   readonly policyVersion: 1;
@@ -23,6 +26,7 @@ export interface FrozenReadiness {
       {
         readonly competition: CompetitionClass;
         readonly traits: Pick<PlayerTraits, 'reads' | 'composure'>;
+        readonly state?: ReadinessState;
       }
     >
   >;
@@ -65,15 +69,29 @@ export function projectRoster<
   roster: T,
   seasonId: string,
   frozen: Record<string, FrozenReadiness['players'][string]>,
+  at = Date.now(),
 ): T {
   const competition = (db.prepare('SELECT classification FROM seasons WHERE id=?').get(seasonId)
     ?.classification ?? 'sun') as LeagueClass;
+  const year = worldYear(at);
   const project = <P extends Player>(player: P): P => {
+    const state = readReadiness(db, player.id);
     frozen[player.id] = {
       competition,
       traits: { reads: player.traits?.reads, composure: player.traits?.composure },
+      ...(state && { state }),
     };
-    return projectGameSkills(player, readReadiness(db, player.id)?.readiness ?? 0);
+    const aged = player as P & { age?: number };
+    const age = aged.age === undefined ? undefined : projectedAge(db, player.id, aged.age, year);
+    const projected = projectPlayerSkills(
+      db,
+      age === undefined ? player : { ...player, age },
+      state?.readiness ?? 0,
+    );
+    const burden = readBurden(db, player.id).effective;
+    return burden
+      ? { ...projected, injuryDurationFactor: durationFactor(burden, age ?? 25) }
+      : projected;
   };
   return {
     ...roster,
@@ -106,6 +124,7 @@ export function applyGameReadiness(db: DatabaseSync, gameId: string) {
   );
   const players = readinessPlayers(frozen);
   const expanded = frozen.fixture.differentiation?.quirks ? frozen.tuning.v3?.newQuirks : undefined;
+  const coaching = coachRecovery(frozen, result);
   const events = function* () {
     if (
       result.away.fielding &&
@@ -132,6 +151,7 @@ export function applyGameReadiness(db: DatabaseSync, gameId: string) {
       readinessPolicy,
       player ? quirkStrength(player, 'diligence') : 0,
       expanded,
+      coaching.get(id)?.kind === 'readiness' ? coaching.get(id)!.strength : 0,
     );
     save.run(next.readiness, next.peak, id);
   }

@@ -194,7 +194,7 @@ it.each(['constant', 'monthly', 'real-time'])(
         ),
       );
       db.prepare(
-        `UPDATE players SET player=json_set(player,'$.battingProfile',json(?),'$.fieldingProfile',json(?),'$.traits',json(?))
+        `UPDATE players SET player=json_set(player,'$.age',20,'$.battingProfile',json(?),'$.fieldingProfile',json(?),'$.traits',json(?))
       WHERE role='batter'`,
       ).run(
         JSON.stringify(reference.battingProfile),

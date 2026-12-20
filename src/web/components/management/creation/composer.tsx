@@ -81,6 +81,7 @@ export function CreationComposer({
   );
   const [uploading, setUploading] = useState(false);
   const submitting = useRef(false);
+  const generation = useRef(0);
   const form = useManagementWrite(),
     editor = useEditorNavigation(),
     navigate = useNavigate();
@@ -88,6 +89,7 @@ export function CreationComposer({
   const pending = form.pending || uploading;
   const visible = (index: number) => mode === 'direct' || step === index;
   function patch(next: Partial<LeagueCreation>) {
+    generation.current++;
     setValue((current) => {
       const updated = { ...current, ...next };
       const clearedMoonRules =
@@ -128,6 +130,7 @@ export function CreationComposer({
     patch({ teams: value.teams.map((entry) => (entry.id === team.id ? team : entry)) });
   async function generate() {
     if (value.teams.length && !window.confirm(copy.confirmGenerate)) return;
+    const submitted = generation.current;
     const result = await form.write<LeagueCreation>(`${path}/preview`, 'POST', {
       id,
       seed: value.seed,
@@ -138,7 +141,7 @@ export function CreationComposer({
       partnerLeagueId: value.season.partner || undefined,
       partnerRevision: value.partnerRevision,
     });
-    if (result.ok)
+    if (result.ok && generation.current === submitted)
       patch({
         ...result.result,
         motto: value.motto,
@@ -186,8 +189,9 @@ export function CreationComposer({
     }
   }
   async function refreshChoices() {
+    const submitted = generation.current;
     const result = await form.write<CreationOptions>(`${path}/options`, 'GET', undefined);
-    if (!result.ok) return;
+    if (!result.ok || generation.current !== submitted) return;
     setOptions(result.result);
     patch({
       worldRevision: result.result.worldRevision,
@@ -203,6 +207,7 @@ export function CreationComposer({
   }
   async function addTeam() {
     if (value.divisions.length === 1 && value.teams.length >= 6) return;
+    const submitted = generation.current;
     const teamId = crypto.randomUUID();
     const team: CreationTeam = {
       id: teamId,
@@ -226,7 +231,8 @@ export function CreationComposer({
       teamId,
       configuration: candidate,
     });
-    if (result.ok) patch({ teams: [...value.teams, result.result] });
+    if (result.ok && generation.current === submitted)
+      patch({ teams: [...value.teams, result.result] });
   }
   return (
     <FormPanel

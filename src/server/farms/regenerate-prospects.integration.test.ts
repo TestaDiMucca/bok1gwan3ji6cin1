@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { initializeLeague } from '#server/league/repository';
 import { openLeagueDatabase } from '#server/storage/database';
 import { provisionPendingDefaultFarms } from './provisioning/default-farms.ts';
-import { regenerateFarmProspects } from './regenerate-prospects.ts';
+import { farmsWithHiddenProspects, regenerateFarmProspects } from './regenerate-prospects.ts';
 
 it('regenerates only hidden active prospects on the selected farm', () => {
   using db = openLeagueDatabase();
@@ -19,6 +19,7 @@ it('regenerates only hidden active prospects on the selected farm', () => {
     .all(farm)
     .map((row) => String(row.id));
   expect(ids.length).toBeGreaterThan(1);
+  expect(farmsWithHiddenProspects(db)).toContainEqual({ parentId: parent, farmId: farm });
   db.prepare('UPDATE players SET public_known=1 WHERE id=?').run(ids[0]);
   const before = db.prepare('SELECT id,player,revision FROM players ORDER BY id').all();
   const memberships = db.prepare('SELECT * FROM player_memberships ORDER BY id').all();
@@ -36,4 +37,8 @@ it('regenerates only hidden active prospects on the selected farm', () => {
   }
   expect(db.prepare('SELECT * FROM player_memberships ORDER BY id').all()).toEqual(memberships);
   expect(() => regenerateFarmProspects(db, parent, 'another-farm')).toThrow();
+  db.prepare(
+    'UPDATE players SET public_known=1 WHERE id IN (SELECT player_id FROM player_memberships WHERE team_id=? AND ended_at IS NULL)',
+  ).run(farm);
+  expect(farmsWithHiddenProspects(db).some((entry) => entry.farmId === farm)).toBe(false);
 });

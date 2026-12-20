@@ -1,4 +1,10 @@
 export const farmCopy = {
+  regenerateAll: 'Regenerate all prospects',
+  confirmRegenerateAll:
+    'Regenerate hidden prospects on all active farms? Their player profiles will be replaced.',
+  regenerated: (count: number) => `Prospects regenerated: ${count}.`,
+  regenerationFailed: (count: number) =>
+    `Farm assignments that could not be regenerated: ${count}.`,
   regenerate: 'Regenerate prospects',
   confirmRegenerate:
     'Regenerate all hidden prospects on this farm? Their player profiles will be replaced.',

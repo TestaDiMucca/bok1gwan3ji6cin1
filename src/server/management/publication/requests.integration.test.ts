@@ -1,7 +1,21 @@
+import { createManagedLeague } from '#server/management/leagues/clubs';
+import { leagueGameInputs } from '#server/league/game/game-inputs';
+import { createLeaguePlayback } from '#server/league/running/league-playback';
+import { checkpointWrites, startGameWrite } from '#server/league/history/game-checkpoints';
+import { readTeamRoster } from '#server/league/repository';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createWriteQueue } from '#server/storage/write-queue';
 import { expect, it } from 'vitest';
 import { initializeLeague, initializeInterleague, readSeason } from '#server/league/repository';
 import { openLeagueDatabase, inTransaction } from '#server/storage/database';
-import { readDraft, writeDraft } from '#server/management/leagues/drafts';
+import {
+  readDraft,
+  writeDraft,
+  prepareDraftSchedule,
+  publishDraft,
+} from '#server/management/leagues/drafts';
 import { openOffseason } from '#server/offseason/windows/repository';
 import type { PublicationPeriod } from '#models/season-publication';
 import { applyPublicationWrite, readPublication, hasPublication } from './requests.ts';
@@ -174,4 +188,126 @@ it('guards both paired draft revisions and publishes both calendars with the sam
     { cutoff: confirmation },
   ]);
   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+});
+
+it('rechecks a prepared paired calendar before publishing either league', () => {
+  using db = openLeagueDatabase();
+  initializeInterleague(db, { seed: 24, preset: 'full', mode: 'monthly', openingDate: '2027-01' });
+  db.exec(
+    "UPDATE world_cities SET host_override='topLevel'; UPDATE player_contracts SET seasons=5",
+  );
+  retractSeason(db, 'continental', 'continental-1', confirmation);
+  const prepared = prepareDraftSchedule(db, 'continental', confirmation);
+  const draft = readDraft(db, 'continental');
+  const partner = readDraft(db, 'coastal');
+  expect(prepared.schedule.kind).toBe('paired');
+  expect(() =>
+    publishDraft(db, 'continental', draft.revision, partner.revision, confirmation, undefined, {
+      ...prepared,
+      key: 'stale',
+    }),
+  ).toThrow('calendar changed');
+  expect(readSeason(db, 'continental')).toBeUndefined();
+  expect(readSeason(db, 'coastal')).toBeUndefined();
+  publishDraft(
+    db,
+    'continental',
+    draft.revision,
+    partner.revision,
+    confirmation,
+    undefined,
+    prepared,
+  );
+  expect(db.prepare('SELECT count(*) AS n FROM scheduled_games').get()?.n).toBe(
+    prepared.schedule.games.length,
+  );
+  expect(readSeason(db, 'continental')?.partnerSeasonId).toBe(readSeason(db, 'coastal')?.id);
+});
+
+it('publishes paired calendars atomically while a reader retains its prior snapshot', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'paired-publication-'));
+  const db = openLeagueDatabase(directory);
+  const writer = createWriteQueue(join(directory, 'world.sqlite'));
+  try {
+    initializeInterleague(db, {
+      seed: 25,
+      preset: 'full',
+      mode: 'monthly',
+      openingDate: '2027-01',
+    });
+    db.exec(
+      "UPDATE world_cities SET host_override='topLevel'; UPDATE player_contracts SET seasons=5",
+    );
+    retractSeason(db, 'continental', 'continental-1', confirmation);
+    const independent = createManagedLeague(db, {
+      template: 'continental',
+      name: 'Independent',
+      seed: 26,
+    });
+    publishDraft(db, independent.id, readDraft(db, independent.id).revision, null, confirmation);
+    const season = readSeason(db, independent.id)!;
+    const game = db
+      .prepare('SELECT * FROM scheduled_games WHERE season_id=? ORDER BY slate,slot LIMIT 1')
+      .get(season.id)!;
+    const frozen = {
+      ...leagueGameInputs({
+        away: { roster: readTeamRoster(db, String(game.away_team_id))!, gameNumber: 1 },
+        home: { roster: readTeamRoster(db, String(game.home_team_id))!, gameNumber: 1 },
+        rules: JSON.parse(season.rules),
+        seed: 42,
+        phase: 'regular',
+        tuningProfile: 'standard-v8',
+        engine: 7,
+      }),
+      engine: 7 as const,
+    };
+    const playback = createLeaguePlayback(frozen);
+    await writer.write([startGameWrite(String(game.id), frozen, playback.snapshot())]);
+    const event = playback.advance()!;
+    const revision = readDraft(db, 'continental').revision;
+    const partnerRevision = readDraft(db, 'coastal').revision;
+    db.exec('BEGIN');
+    expect(db.prepare('SELECT count(*) AS n FROM seasons').get()?.n).toBe(1);
+    await writer.write([
+      {
+        publication: {
+          kind: 'request',
+          id: 'worker-paired',
+          leagueId: 'continental',
+          revision,
+          partnerRevision,
+          period: 'current',
+          actor: 'tester',
+          now: confirmation,
+        },
+      },
+      ...checkpointWrites(String(game.id), 0, [event], playback.snapshot(), confirmation),
+    ]);
+    expect(db.prepare('SELECT count(*) AS n FROM seasons').get()?.n).toBe(1);
+    db.exec('ROLLBACK');
+    expect(db.prepare('SELECT count(*) AS n FROM seasons').get()?.n).toBe(3);
+    expect(
+      db.prepare('SELECT cursor FROM league_game_runs WHERE game_id=?').get(game.id)?.cursor,
+    ).toBe(1);
+    expect(readSeason(db, 'continental')?.partnerSeasonId).toBe(readSeason(db, 'coastal')?.id);
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    await writer.close();
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it('keeps next-season publication queued while the offseason is active', () => {
+  using db = setup();
+  db.exec("INSERT INTO season_playoffs VALUES('continental-1','[]','north-1')");
+  inTransaction(db, () => openOffseason(db, 'continental-1', confirmation));
+  queue(db, 'next');
+  process(db);
+  expect(readPublication(db, 'continental')).toMatchObject({ state: 'queued', error: null });
+  expect(readSeason(db, 'continental')?.number).toBe(1);
+  db.exec("UPDATE offseason_windows SET phase='ready'");
+  process(db);
+  expect(readPublication(db, 'continental')?.state).toBe('published');
+  expect(readSeason(db, 'continental')?.number).toBe(2);
 });

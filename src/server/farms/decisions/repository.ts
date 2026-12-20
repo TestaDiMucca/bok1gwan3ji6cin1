@@ -19,7 +19,7 @@ import { pitcherProjection } from '#simulation/decisions/managers/strategy/rotat
 import type { LineupPlayer, Position } from '#models/exhibition';
 import type { LeagueBatter, LeaguePitcher } from '#models/league/league';
 import { rotationStrategyTuning } from '#data/simulation/managers/strategy';
-import { projectGameSkills } from '#server/players/readiness/policy';
+import { projectPlayerSkills } from '#server/players/time/projection';
 import { readReadiness } from '#server/players/readiness/repository';
 import { localDate } from '#server/scrub/runtime/slots';
 import { callupInactiveReserve } from './reserve-callups.ts';
@@ -682,7 +682,8 @@ export function effectiveRoleRating(
   player: Pick<RosterPlayer, 'id' | 'role' | 'profile'>,
   rotation: ReturnType<typeof pitchingTuning> = rotationStrategyTuning,
 ) {
-  const profile = projectGameSkills(
+  const profile = projectPlayerSkills(
+    db,
     JSON.parse(player.profile),
     readReadiness(db, player.id)?.readiness ?? 0,
   );

@@ -11,6 +11,7 @@ import {
   readDraft,
   publishDraft,
   previewDraft,
+  type PreparedDraftSchedule,
 } from '#server/management/leagues/drafts';
 import { readSeason } from '#server/league/repository';
 import { ManagementError } from '#errors/custom-errors';
@@ -91,12 +92,16 @@ export function publicationCandidates(db: DatabaseSync): string[] {
     .all()
     .map((row) => String(row.id));
 }
-export function applyPublicationWrite(db: DatabaseSync, command: PublicationWrite) {
+export function applyPublicationWrite(
+  db: DatabaseSync,
+  command: PublicationWrite,
+  prepared?: PreparedDraftSchedule,
+) {
   switch (command.kind) {
     case 'request':
-      return requestPublication(db, command);
+      return requestPublication(db, command, prepared);
     case 'process':
-      return processPublication(db, command.id, command.now);
+      return processPublication(db, command.id, command.now, prepared);
     case 'cancel':
       return cancelPublication(db, command.id, command.revision);
     case 'finish-catch-up':
@@ -114,6 +119,7 @@ export function applyPublicationWrite(db: DatabaseSync, command: PublicationWrit
 function requestPublication(
   db: DatabaseSync,
   command: Extract<PublicationWrite, { kind: 'request' }>,
+  prepared?: PreparedDraftSchedule,
 ) {
   if (db.prepare('SELECT 1 FROM season_publication_requests WHERE id=?').get(command.id)) return;
   if (command.previewKey !== undefined)
@@ -129,7 +135,7 @@ function requestPublication(
   } catch (error) {
     invalid((error as Error).message);
   }
-  previewDraft(db, command.leagueId, command.now, opening);
+  previewDraft(db, command.leagueId, command.now, opening, prepared);
   for (const [index, id] of ids.entries()) {
     if (managedLeague(db, id).archived) conflict('An archived league cannot queue a season.');
     if (readDraft(db, id).revision !== (index === 0 ? command.revision : command.partnerRevision))
@@ -155,9 +161,14 @@ function requestPublication(
       'INSERT INTO season_publication_targets(request_id,league_id,source_season_id,draft_revision) VALUES(?,?,?,?)',
     ).run(command.id, id, readSeason(db, id)?.id ?? null, readDraft(db, id).revision);
   }
-  processPublication(db, command.id, command.now);
+  processPublication(db, command.id, command.now, prepared);
 }
-function processPublication(db: DatabaseSync, id: string, now: number) {
+function processPublication(
+  db: DatabaseSync,
+  id: string,
+  now: number,
+  prepared?: PreparedDraftSchedule,
+) {
   const row = db
     .prepare("SELECT * FROM season_publication_requests WHERE id=? AND state='queued'")
     .get(id) as unknown as RequestRow | undefined;
@@ -182,6 +193,7 @@ function processPublication(db: DatabaseSync, id: string, now: number) {
       targets[1]?.draft_revision,
       now,
       resolved.openingDate,
+      prepared,
     );
     db.exec(
       'UPDATE stats_progress SET revision=revision+1,ordinary_revision=ordinary_revision+1 WHERE singleton=1',

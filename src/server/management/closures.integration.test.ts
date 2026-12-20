@@ -18,6 +18,10 @@ import {
 import { managedTeam } from './leagues/clubs.ts';
 import { applyClosureWrite, readClosure } from './closures.ts';
 import { seasonGameCount } from '#server/league/scheduling/season-game-count';
+import { readClubClosureAudit } from '#server/offseason/finance/maintenance';
+import { resetCurrentSeasons } from '#server/management/world/world-maintenance';
+import { backUpDatabase } from '#server/storage/world/world-backup';
+import { DatabaseSync } from 'node:sqlite';
 
 function champion(db: ReturnType<typeof openLeagueDatabase>, season: string, team: string) {
   db.prepare('INSERT INTO season_playoffs(season_id,seeds,champion_team_id) VALUES(?,?,?)').run(
@@ -278,6 +282,29 @@ it('rolls back closure writes and resumes safely after the writer restarts', asy
       db.prepare("SELECT count(*) AS n FROM contract_closures WHERE team_id='north-1'").get()?.n,
     ).toBe(1);
     expect(db.prepare("SELECT count(*) AS n FROM headlines WHERE kind='closure'").get()?.n).toBe(1);
+    const audit = readClubClosureAudit(db, 'north-1')!;
+    expect(audit.ledger).toMatchObject({
+      budget: { team_id: 'north-1', closed_reason: expect.any(String) },
+      contracts: expect.any(Array),
+      transactions: expect.any(Array),
+    });
+    expect((audit.ledger as { contracts: unknown[] }).contracts.length).toBeGreaterThan(0);
+    const backup = await backUpDatabase(db, directory);
+    using restored = new DatabaseSync(backup, { readOnly: true });
+    expect(readClubClosureAudit(restored, 'north-1')).toEqual(audit);
+    resetCurrentSeasons(db, 5);
+    const resetAudit = readClubClosureAudit(db, 'north-1')!;
+    expect(resetAudit).toMatchObject({
+      reason: audit.reason,
+      closedAt: audit.closedAt,
+      ledger: {
+        budget: (audit.ledger as { budget: unknown }).budget,
+        contracts: (audit.ledger as { contracts: unknown }).contracts,
+        obligations: expect.any(Array),
+        transactions: (audit.ledger as { transactions: unknown }).transactions,
+        credits: [],
+      },
+    });
   } finally {
     await writer.close();
     rmSync(directory, { recursive: true, force: true });

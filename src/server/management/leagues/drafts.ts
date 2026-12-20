@@ -32,6 +32,8 @@ import {
   publishRegularSchedule,
   validateCalendarOptions,
   calendarGameStart,
+  prepareSchedule,
+  type PreparedSchedule,
 } from '#server/league/season-publication';
 import type { DraftDivision, ManagedLeague, SeasonDraft } from '#models/management';
 import type { LeagueDivision, LeagueRules, SchedulingMode } from '#models/league/league';
@@ -552,19 +554,24 @@ export function previewDraft(
   id: string,
   now = Date.now(),
   openingOverride?: string,
+  prepared?: PreparedDraftSchedule,
 ) {
   const first = prepare(db, id, now, openingOverride);
   const second = preparePartner(db, first, now, openingOverride);
   const calendars = second ? [first, second] : [first];
-  const games = second
-    ? generateInterleagueSchedule(
-        [
-          { leagueId: first.league.id, divisions: first.divisions },
-          { leagueId: second.league.id, divisions: second.divisions },
-        ],
-        first.draft.seed,
-      )
-    : generateRegularSchedule(first.divisions, first.draft.seed, first.draft.preset);
+  if (prepared && prepared.key !== draftScheduleKey(calendars))
+    conflict('The calendar changed. Retry publication.');
+  const games = prepared
+    ? prepared.schedule.games
+    : second
+      ? generateInterleagueSchedule(
+          [
+            { leagueId: first.league.id, divisions: first.divisions },
+            { leagueId: second.league.id, divisions: second.divisions },
+          ],
+          first.draft.seed,
+        )
+      : generateRegularSchedule(first.divisions, first.draft.seed, first.draft.preset);
   const total = games.at(-1)?.slate ?? 0;
   const clubCount = first.divisions.flatMap(({ teams }) => teams).length;
   const byeCalendar = !second && clubCount % 2 !== 0;
@@ -614,6 +621,7 @@ export function publishDraft(
   partnerRevision: unknown,
   now = Date.now(),
   openingOverride?: string,
+  prepared?: PreparedDraftSchedule,
 ) {
   const publish = () => {
     if (readDraft(db, id).revision !== revision) conflict();
@@ -622,6 +630,8 @@ export function publishDraft(
     if (second && readDraft(db, second.league.id).revision !== partnerRevision)
       conflict('The partner draft changed. Refresh its preview before publishing.');
     const calendars = second ? [first, second] : [first];
+    if (prepared && prepared.key !== draftScheduleKey(calendars))
+      conflict('The calendar changed. Retry publication.');
     if (
       calendars.some(({ league }) => ['renewing', 'market'].includes(league.offseason?.phase ?? ''))
     )
@@ -656,14 +666,61 @@ export function publishDraft(
       freezeSeasonManagers(db, draft.season.id, selectionsFor(draft), true);
     for (const draft of calendars) freezeSeasonManagers(db, draft.season.id, selectionsFor(draft));
     if (second)
-      publishInterleague(db, [first.season, second.season], [first.divisions, second.divisions]);
-    else publishRegularSchedule(db, first.season, first.divisions);
+      publishInterleague(
+        db,
+        [first.season, second.season],
+        [first.divisions, second.divisions],
+        prepared?.schedule.kind === 'paired' ? prepared.schedule : undefined,
+      );
+    else
+      publishRegularSchedule(
+        db,
+        first.season,
+        first.divisions,
+        prepared?.schedule.kind === 'regular' ? prepared.schedule : undefined,
+      );
     calendars.forEach(({ league, draft }) =>
       writeDraft(db, league.id, readDraft(db, league.id).revision, draft),
     );
     return { season: first.season.number, partner: second?.league.id };
   };
   return db.isTransaction ? publish() : inTransaction(db, publish);
+}
+
+export interface PreparedDraftSchedule {
+  key: string;
+  schedule: PreparedSchedule;
+}
+
+function draftScheduleKey(calendars: readonly DraftSeason[]) {
+  return JSON.stringify(
+    calendars.map(({ league, draft, divisions }) => [
+      league.id,
+      draft.seed,
+      draft.preset,
+      divisions,
+    ]),
+  );
+}
+
+/** Prepare only the deterministic schedule. Publication rechecks the key and all gates. */
+export function prepareDraftSchedule(
+  db: DatabaseSync,
+  id: string,
+  now: number,
+): PreparedDraftSchedule {
+  const first = prepare(db, id, now);
+  const second = preparePartner(db, first, now);
+  const calendars = second ? [first, second] : [first];
+  return {
+    key: draftScheduleKey(calendars),
+    schedule: prepareSchedule(
+      calendars.map(({ divisions }) => divisions),
+      calendars.map(({ league }) => league.id),
+      first.draft.seed,
+      first.draft.preset,
+    ),
+  };
 }
 
 function publishDivisionCatalog(db: DatabaseSync, { league, divisions }: DraftSeason) {

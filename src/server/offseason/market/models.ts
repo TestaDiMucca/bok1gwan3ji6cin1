@@ -150,6 +150,8 @@ export interface TickPlayer {
   last_team_id: string | null;
   base: string;
   readiness: string | null;
+  time_overrides?: string | null;
+  time_burden?: number | null;
   evidence: string | null;
 }
 export interface Candidate {

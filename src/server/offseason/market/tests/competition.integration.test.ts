@@ -8,6 +8,8 @@ import { inTransaction } from '#server/storage/database';
 import { draftPlayer } from '#server/management/players/player-directory';
 import { replaceAutomaticFarmWithAffiliate } from '#server/farms/provisioning/default-farms';
 import { fixture, complete, unsignedBatter, step, round, preferences } from './market-fixture.ts';
+import { compactMarketHistory } from '../retention.ts';
+import { reserveOffer } from '#server/offseason/finance/operations';
 
 function setup() {
   const db = fixture();
@@ -98,6 +100,29 @@ it('collects competing classes together, makes one public offer per club and com
     expect(new Set(proposals.map((p) => p.player_id)).size).toBe(1);
     expect(new Set(proposals.map((p) => p.team_id))).toEqual(new Set(['north-1', other]));
     const id = String(proposals[0].player_id);
+    const offers = db.prepare('SELECT * FROM offseason_offers ORDER BY id').all();
+    expect(offers).toHaveLength(2);
+    const frozen = new Map(
+      offers.map((offer) => [
+        String(offer.operation_key),
+        JSON.parse(
+          String(
+            db
+              .prepare('SELECT snapshot FROM offseason_player_snapshots WHERE operation_key=?')
+              .get(offer.operation_key)!.snapshot,
+          ),
+        ),
+      ]),
+    );
+    inTransaction(db, () => compactMarketHistory(db));
+    for (const offer of offers)
+      expect(
+        db
+          .prepare(
+            "SELECT json_extract(snapshot,'$.version') AS version FROM offseason_player_snapshots WHERE operation_key=?",
+          )
+          .get(offer.operation_key)?.version,
+      ).toBe(1);
     expect(
       db.prepare('SELECT 1 FROM player_memberships WHERE player_id=? AND ended_at IS NULL').get(id),
     ).toBeUndefined();
@@ -117,6 +142,42 @@ it('collects competing classes together, makes one public offer per club and com
     expect(
       db.prepare("SELECT count(*) AS n FROM offseason_offers WHERE status='live'").get()!.n,
     ).toBe(0);
+    const receipts = () =>
+      db.prepare('SELECT * FROM contract_operations ORDER BY operation_key').all();
+    const before = receipts();
+    expect(inTransaction(db, () => compactMarketHistory(db))).toBeGreaterThan(0);
+    expect(receipts()).toEqual(before);
+    for (const offer of offers) {
+      const receipt = db
+        .prepare('SELECT payload FROM contract_operations WHERE operation_key=?')
+        .get(offer.operation_key)!;
+      const [playerId, teamId, operationKey, salary, seasons, source, revision] = JSON.parse(
+        String(receipt.payload),
+      );
+      reserveOffer(db, playerId, teamId, { operationKey, salary, seasons, source }, revision);
+      expect(() =>
+        reserveOffer(
+          db,
+          playerId,
+          teamId,
+          { operationKey, salary: salary + 1, seasons, source },
+          revision,
+        ),
+      ).toThrow('different terms');
+      const snapshot = db
+        .prepare('SELECT snapshot FROM offseason_player_snapshots WHERE operation_key=?')
+        .get(operationKey)!;
+      expect(JSON.parse(String(snapshot.snapshot))).toMatchObject({ version: 2, playerId, teamId });
+      expect(JSON.parse(String(snapshot.snapshot))).not.toHaveProperty('base');
+      const original = frozen.get(operationKey);
+      expect(JSON.parse(String(snapshot.snapshot))).toMatchObject({
+        playerRevision: original.playerRevision,
+        teamRevision: original.teamRevision,
+        affinity: original.affinity.value,
+        evidence: original.evidence,
+        readiness: original.readiness,
+      });
+    }
     expect(
       db
         .prepare(
@@ -288,6 +349,10 @@ it('rejects a stale club proposal without rolling back another club, while readi
     expect(
       db.prepare("SELECT count(*) AS n FROM offseason_proposals WHERE status='accepted'").get()!.n,
     ).toBe(1);
+    expect(inTransaction(db, () => compactMarketHistory(db))).toBeGreaterThan(0);
+    expect(
+      db.prepare("SELECT status FROM offseason_proposals WHERE team_id='north-1'").get()!.status,
+    ).toBe('stale');
   } finally {
     db.close();
   }

@@ -13,6 +13,8 @@ import { insertRosterPlayers } from '#server/seeding/players/store-roster';
 import { initializeReadiness, readReadiness, projectRoster } from './repository.ts';
 import { advanceReadiness } from './policy.ts';
 import { actualExposures } from './exposure.ts';
+import { ageModifier } from '#server/players/time/projection';
+import { coachRecovery } from '#server/coaching/recovery';
 
 it('initializes class readiness through roster storage without altering raw profiles or generation streams', () => {
   const roster = generateRoster({ teamId: 'stable', seed: 12, style: 'balanced' });
@@ -67,7 +69,15 @@ it('freezes club-owned context and projections before selection and commits late
     const contexts = {};
     const projected = projectRoster(db, roster, season.id, contexts);
     expect(projected.lineup[0].battingProfile.contact).toBeCloseTo(
-      roster.lineup[0].battingProfile.contact - 0.4,
+      Math.max(
+        -1,
+        Math.min(
+          1,
+          roster.lineup[0].battingProfile.contact -
+            0.4 +
+            ageModifier(roster.lineup[0].id, roster.lineup[0].age ?? 27, 'contact'),
+        ),
+      ),
     );
     expect(Object.values(frozen.readiness!.players).every((p) => p.competition === 'moon')).toBe(
       true,
@@ -106,6 +116,7 @@ it('freezes club-owned context and projections before selection and commits late
       );
       await writer.write(writes);
       const after = db.prepare('SELECT * FROM player_readiness ORDER BY player_id').all();
+      const coaching = coachRecovery(frozen, result);
       for (const [id, exposure] of actualExposures(result)) {
         const context = frozen.readiness!.players[id];
         const expected = advanceReadiness(
@@ -113,6 +124,10 @@ it('freezes club-owned context and projections before selection and commits late
           exposure,
           context.competition,
           context.traits,
+          undefined,
+          0,
+          undefined,
+          coaching.get(id)?.kind === 'readiness' ? coaching.get(id)!.strength : 0,
         );
         expect(readReadiness(db, id)).toEqual({ ...expected, revision: expected.revision + 1 });
       }

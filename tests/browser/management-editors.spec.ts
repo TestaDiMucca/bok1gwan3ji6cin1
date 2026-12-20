@@ -587,3 +587,98 @@ test('team jersey styles save and restore with team colors', async ({ page }) =>
     await world.close();
   }
 });
+
+test('failed team refresh keeps the editor usable and retries without another write', async ({
+  page,
+}) => {
+  const world = await fixture(page);
+  try {
+    await page.goto(`${world.url}/manage/teams/north-1`);
+    await page.getByRole('button', { name: 'Edit Club identity' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Club identity' });
+    await dialog.getByLabel('Name', { exact: true }).fill('Updated North Club');
+    let writes = 0;
+    let fail = true;
+    await page.route('**/api/manage/teams/north-1', async (route) => {
+      if (route.request().method() === 'PUT') writes++;
+      else if (route.request().method() === 'GET' && fail) {
+        await route.fulfill({ status: 503, json: { error: 'Refresh unavailable' } });
+        return;
+      }
+      await route.continue();
+    });
+    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText('Refresh unavailable')).toBeVisible();
+    fail = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('heading', { name: 'Updated North Club', level: 1 })).toBeVisible();
+    expect(writes).toBe(1);
+  } finally {
+    await world.close();
+  }
+});
+
+test('a failed optional editor chunk leaves navigation and reload available', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.route('**/assets/manage-teams-*.js', (route) => route.abort());
+    await page.goto(`${world.url}/manage/teams/north-1`);
+    await expect(page.getByRole('alert')).toContainText(/could not|failed|reload/i);
+    await expect(page.getByRole('button', { name: /reload/i })).toBeVisible();
+    await page.unroute('**/assets/manage-teams-*.js');
+    await page.getByRole('button', { name: /reload/i }).click();
+    await expect(page.getByRole('button', { name: 'Edit Club identity' })).toBeVisible();
+  } finally {
+    await world.close();
+  }
+});
+
+for (const first of ['identity', 'roster'] as const) {
+  test(`team ${first} save waits for refresh before opening its sibling`, async ({ page }) => {
+    const world = await fixture(page);
+    try {
+      await page.goto(`${world.url}/manage/teams/north-1`);
+      const identity = page.getByRole('button', { name: 'Edit Club identity' });
+      const roster = page.getByRole('button', { name: 'Edit Lineup and rotation' });
+      await expect(identity).toBeEnabled();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let started!: () => void;
+      const refreshing = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      let hold = true;
+      await page.route('**/api/manage/teams/north-1', async (route) => {
+        if (route.request().method() === 'GET' && hold) {
+          started();
+          await gate;
+        }
+        await route.continue();
+      });
+      await (first === 'identity' ? identity : roster).click();
+      const dialog = page.getByRole('dialog');
+      if (first === 'identity')
+        await dialog.getByLabel('Name', { exact: true }).fill('North Updated');
+      await dialog.getByRole('button', { name: 'Save changes' }).click();
+      await refreshing;
+      await expect(first === 'identity' ? roster : identity).toBeDisabled();
+      hold = false;
+      release();
+      const sibling = first === 'identity' ? roster : identity;
+      await expect(sibling).toBeEnabled();
+      await sibling.click();
+      const saved = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'PUT' && response.url().includes('/manage/teams/north-1'),
+      );
+      await dialog.getByRole('button', { name: 'Save changes' }).click();
+      expect((await saved).ok()).toBe(true);
+      await expect(dialog).toHaveCount(0);
+    } finally {
+      await world.close();
+    }
+  });
+}

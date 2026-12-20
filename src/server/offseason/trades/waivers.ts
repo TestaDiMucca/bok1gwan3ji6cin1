@@ -169,5 +169,6 @@ export function resetTradeRounds(db: DatabaseSync, seasons: readonly string[], n
     )
       conflict('Finish games involving pending designations before resetting the season.');
     db.prepare('DELETE FROM trade_rounds WHERE season_id=?').run(season);
+    db.prepare('DELETE FROM trade_round_unavailable WHERE season_id=?').run(season);
   }
 }

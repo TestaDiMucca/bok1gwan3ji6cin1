@@ -169,7 +169,7 @@ export function RatingFields({
     <fieldset className="management-fields">
       <legend>{copy.profileGroups[group]}</legend>
       {Object.entries(fields).map(([rating, [min, max]]) => {
-        const field = rating as keyof typeof copy.ratingLabels;
+        const field = rating as keyof typeof copy.ratingHelp;
         return (
           <label key={rating}>
             <FieldTooltip label={copy.ratingLabels[field]} text={copy.ratingHelp[field]} />

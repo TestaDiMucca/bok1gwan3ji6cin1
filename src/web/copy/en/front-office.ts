@@ -21,6 +21,9 @@ export const frontOfficeManagementCopy = {
   cohesionPlayer: (name: string, c: CohesionFit) =>
     `${name} · ${c.fit.toFixed(2)} (interests ${c.interests.toFixed(2)}, Hothead ${c.hothead.toFixed(2)}, Jealousy ${c.jealousy.toFixed(2)}, leadership ${c.leadership.toFixed(2)})`,
   title: 'Front-office policy',
+  quirks: 'Front-office items',
+  selected: (count: number) => `${count} selected`,
+  strength: (name: string) => `${name} strength`,
   neutral: 'Neutral',
   budgetTitle: 'Club budget',
   annualBudget: 'Annual budget',

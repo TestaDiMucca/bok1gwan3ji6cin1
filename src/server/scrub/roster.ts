@@ -8,7 +8,7 @@ import type {
   LineupPlayer,
 } from '#models/exhibition';
 import type { LeagueBatter, LeaguePitcher } from '#models/league/league';
-import { projectGameSkills } from '#server/players/readiness/policy';
+import { projectTimeSkills, type SkillOverrides } from '#server/players/time/projection';
 import { emergencyPitcher } from '#simulation/decisions/managers/emergency-pitcher';
 import { assignDefense } from '#simulation/rules/substitutions/emergency-lineup';
 import {
@@ -20,6 +20,7 @@ export interface ScrubPerson {
   readonly role: 'batter' | 'pitcher';
   readonly profile: LeagueBatter | LeaguePitcher;
   readonly readiness: number;
+  readonly timeOverrides?: SkillOverrides;
 }
 export type ScrubLineupAssignments = Readonly<
   Record<'away' | 'home', readonly { readonly id: string; readonly position: FieldingPosition }[]>
@@ -136,7 +137,7 @@ function plannedFixture(
   };
 }
 
-function projectPerson({ role, profile, readiness }: ScrubPerson): ProjectedPerson {
+function projectPerson({ role, profile, readiness, timeOverrides }: ScrubPerson): ProjectedPerson {
   const base = battingPerson(role, profile);
   const arm: AvailablePitcher =
     role === 'pitcher'
@@ -150,8 +151,8 @@ function projectPerson({ role, profile, readiness }: ScrubPerson): ProjectedPers
         }
       : emergencyPitcher(base, { throws: profile.throws });
   return {
-    batter: projectGameSkills(base, readiness),
-    pitcher: projectGameSkills(arm, readiness),
+    batter: projectTimeSkills(base, readiness, timeOverrides),
+    pitcher: projectTimeSkills(arm, readiness, timeOverrides),
     trained: role === 'pitcher' || profile.twoWay?.role === 'pitcher',
   };
 }

@@ -13,6 +13,8 @@ import { associatePlayer, assignContractedPlayer } from '#server/players/members
 import { placeOnInjuredList, readInjuredList } from '#server/league/workload/injured-list';
 import { initializeLeague } from '#server/league/repository';
 import { ensureFrontOfficePolicyRecord } from '#server/offseason/windows/repository';
+import { compactMarketHistory } from '#server/offseason/market/retention';
+import { freezePlayerSnapshot } from '#server/offseason/snapshots/player';
 
 function player(db: DatabaseSync, team: string, farm = false) {
   const row = db
@@ -492,6 +494,39 @@ it('runs one bounded trade round before the normal market tick and resumes witho
     db.prepare('SELECT count(*) AS n FROM club_trades').get()?.n,
     String(receipt.evidence),
   ).toBeGreaterThan(0);
+  const snapshots = db
+    .prepare("SELECT * FROM offseason_player_snapshots WHERE operation_key LIKE 'trade/%'")
+    .all();
+  expect(snapshots.length).toBeGreaterThan(0);
+  const legacy = snapshots[0];
+  db.prepare(
+    `INSERT INTO offseason_player_snapshots(operation_key,player_id,team_id,snapshot)
+    VALUES('legacy/orphan',?,?,json_set(?,'$.operationKey','legacy/orphan'))`,
+  ).run(legacy.player_id, legacy.team_id, legacy.snapshot);
+  for (let batch = 0; batch < 100; batch++)
+    if (!inTransaction(db, () => compactMarketHistory(db))) break;
+  expect(
+    db
+      .prepare(
+        "SELECT json_extract(snapshot,'$.version') AS version FROM offseason_player_snapshots WHERE operation_key=? AND player_id=?",
+      )
+      .get(legacy.operation_key, legacy.player_id)?.version,
+  ).toBe(2);
+  expect(
+    db
+      .prepare(
+        "SELECT json_extract(snapshot,'$.version') AS version FROM offseason_player_snapshots WHERE operation_key='legacy/orphan'",
+      )
+      .get()?.version,
+  ).toBe(1);
+  expect(() =>
+    freezePlayerSnapshot(
+      db,
+      String(legacy.operation_key),
+      String(legacy.player_id),
+      String(legacy.team_id),
+    ),
+  ).toThrow('archived');
   step(db, 30000);
   expect(db.prepare('SELECT * FROM trade_rounds WHERE season_id=?').get(season)).toEqual(receipt);
   expect(db.prepare('SELECT active_tick FROM offseason_clock').get()?.active_tick).not.toBeNull();

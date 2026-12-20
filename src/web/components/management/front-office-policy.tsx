@@ -12,6 +12,8 @@ import { FormPanel, ReadStatus, SaveStatus } from '#components/management/forms'
 import { useManagementRead, useManagementWrite } from '#hooks/use-management';
 import type { ManagedCohesion } from '#models/cohesion';
 import type { EffectiveFrontOfficePolicy } from '#models/front-office';
+import { MultiSelectDropdown } from '#components/ui/menu-controls';
+import { useEditorNavigation } from '#components/management/editors/editor-dialog';
 
 type FrontOfficeRead = {
   revision: number;
@@ -42,20 +44,12 @@ export function FrontOfficePolicySection({ teamId }: { teamId: string }) {
       disabled={!read.data || read.refreshing || Boolean(read.error)}
     >
       {read.data ? (
-        <>
-          {read.data.cohesion && (
-            <ManagedCohesionDetails
-              data={read.data.cohesion}
-              preference={read.data.effective.cohesionPreference ?? 0}
-            />
-          )}
-          <FrontOfficeEditor
-            key={read.data.revision}
-            path={path}
-            data={read.data}
-            saved={read.refresh}
-          />
-        </>
+        <FrontOfficeEditor
+          key={read.data.revision}
+          path={path}
+          data={read.data}
+          saved={read.refresh}
+        />
       ) : (
         <ReadStatus error={read.error} retry={read.refresh} />
       )}
@@ -71,7 +65,7 @@ function ManagedCohesionDetails({
   preference: number;
 }) {
   return (
-    <section className="management-panel">
+    <section className="management-wide">
       <h3>{frontOfficeManagementCopy.cohesionEstimate}</h3>
       <p>{frontOfficeManagementCopy.cohesionSummary(data.band, data.average, preference)}</p>
       <details>
@@ -96,70 +90,81 @@ function FrontOfficeEditor({
   saved: () => void;
 }) {
   const write = useManagementWrite();
-  const [selected, setSelected] = useState<FrontOfficeQuirk[]>([...data.quirks]);
+  const editor = useEditorNavigation();
+  const [selected, setSelected] = useState<FrontOfficeQuirk[]>(
+    data.quirks.filter(({ strength }) => strength > 0),
+  );
   async function save() {
     const result = await write.write(path, 'PUT', { revision: data.revision, quirks: selected });
-    if (result.ok) saved();
+    if (result.ok) {
+      saved();
+      editor?.saved();
+    }
   }
-  function toggle(key: FrontOfficeQuirkKey, enabled: boolean) {
-    setSelected((current) =>
-      enabled
-        ? [
-            ...current.filter(
-              (quirk) =>
-                quirk.key !== key &&
-                (quirk.strength === 0 || !frontOfficeQuirksConflict(key, quirk.key)),
-            ),
-            { key, strength: 0.5 },
-          ]
-        : current.filter((quirk) => quirk.key !== key),
-    );
-  }
+  const keys = selected.map(({ key }) => key);
   return (
     <FormPanel
       submit={() => void save()}
       pending={write.pending}
       status={<SaveStatus {...write} />}
     >
-      {frontOfficeQuirkKeys.map((key) => {
-        const quirk = selected.find((item) => item.key === key);
+      <div className="management-dropdown-field management-wide">
+        <span>{frontOfficeManagementCopy.quirks}</span>
+        <MultiSelectDropdown
+          label={frontOfficeManagementCopy.quirks}
+          summary={frontOfficeManagementCopy.selected(keys.length)}
+          name="frontOfficeQuirks"
+          options={frontOfficeQuirkKeys}
+          selected={keys}
+          optionLabel={(key) => frontOfficeCopy[key as FrontOfficeQuirkKey]}
+          disabledOption={(key) =>
+            !keys.includes(key as FrontOfficeQuirkKey) &&
+            keys.some((other) => frontOfficeQuirksConflict(key as FrontOfficeQuirkKey, other))
+          }
+          change={(keys) => {
+            setSelected(
+              keys.map(
+                (key) =>
+                  selected.find((item) => item.key === key) ?? {
+                    key: key as FrontOfficeQuirkKey,
+                    strength: 0.5,
+                  },
+              ),
+            );
+            editor?.mark(true);
+          }}
+        />
+      </div>
+      {selected.map((quirk) => {
+        const key = quirk.key;
         const range = frontOfficeQuirkCatalog.find((item) => item.key === key)!.strength;
         return (
-          <label key={key} className="form-field">
-            <span>
-              <input
-                type="checkbox"
-                checked={Boolean(quirk && quirk.strength > 0)}
-                disabled={
-                  (!quirk || quirk.strength === 0) &&
-                  selected.some(
-                    (item) => item.strength > 0 && frontOfficeQuirksConflict(key, item.key),
-                  )
-                }
-                onChange={(event) => toggle(key, event.target.checked)}
-              />{' '}
-              {frontOfficeCopy[key]}
-            </span>
-            {quirk && quirk.strength > 0 && (
-              <input
-                aria-label={`${frontOfficeCopy[key]} strength`}
-                type="range"
-                min={range[0]}
-                max={range[1]}
-                step="0.05"
-                value={quirk.strength}
-                onChange={(event) =>
-                  setSelected((current) =>
-                    current.map((item) =>
-                      item.key === key ? { ...item, strength: Number(event.target.value) } : item,
-                    ),
-                  )
-                }
-              />
-            )}
+          <label key={key}>
+            {frontOfficeManagementCopy.strength(frontOfficeCopy[key])} · {quirk.strength.toFixed(2)}
+            <input
+              aria-label={frontOfficeManagementCopy.strength(frontOfficeCopy[key])}
+              type="range"
+              min={range[0]}
+              max={range[1]}
+              step="0.05"
+              value={quirk.strength}
+              onChange={(event) =>
+                setSelected((current) =>
+                  current.map((item) =>
+                    item.key === key ? { ...item, strength: Number(event.target.value) } : item,
+                  ),
+                )
+              }
+            />
           </label>
         );
       })}
+      {data.cohesion && (
+        <ManagedCohesionDetails
+          data={data.cohesion}
+          preference={data.effective.cohesionPreference ?? 0}
+        />
+      )}
     </FormPanel>
   );
 }

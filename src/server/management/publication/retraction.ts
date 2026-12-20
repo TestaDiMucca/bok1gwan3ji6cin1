@@ -102,6 +102,7 @@ function removeSeason(db: DatabaseSync, id: string) {
     'league_clock',
     'season_playoffs',
     'club_season_ordinals',
+    'coach_assignments',
     'season_clubs',
     'season_divisions',
   ])

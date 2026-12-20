@@ -39,7 +39,7 @@ export function listPlayers(
   const results = db
     .prepare(
       `SELECT id,player ->> '$.name' AS name,player ->> '$.firstName' AS firstName,
-    player ->> '$.lastName' AS lastName,player ->> '$.nickname' AS nickname,
+    player ->> '$.lastName' AS lastName,player ->> '$.nickname' AS nickname,player -> '$.quirks' AS quirks,
     coalesce(player ->> '$.position','P') AS position,retired,clubId,clubName,leagueId
     FROM (${directory}) WHERE (instr(lower(player ->> '$.name'),lower(?))>0 OR ?='')
     AND (?='[]' OR coalesce(player ->> '$.position','P') IN (SELECT value FROM json_each(?)))
@@ -57,6 +57,7 @@ export function listPlayers(
       offset,
     );
   const entries: PlayerDirectoryEntry[] = results.slice(0, 50).map((row) => ({
+    quirks: row.quirks ? JSON.parse(String(row.quirks)) : [],
     id: String(row.id),
     name: String(row.name),
     firstName: row.firstName ? String(row.firstName) : undefined,
