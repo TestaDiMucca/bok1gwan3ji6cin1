@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { buildApp } from '#server/app';
-import { initializeLeague } from '#server/league/repository';
-import { openLeagueDatabase } from '#server/storage/database';
-import { hashPassword } from '#server/management/passwords';
+import { initializeLeague } from '#server/baseball/league/repository';
+import { openLeagueDatabase } from '#server/infrastructure/storage/database';
+import { hashPassword } from '#server/application/management/passwords';
 
 async function startFarmWorld() {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-farms-browser-'));

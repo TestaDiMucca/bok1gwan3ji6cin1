@@ -170,6 +170,12 @@
 .management-actions p {
   margin: 0;
 }
+.disabled-action-tooltip {
+  display: inline-flex;
+}
+.disabled-action-tooltip > button:disabled {
+  pointer-events: none;
+}
 .management-dialog {
   max-width: min(90vw, 28rem);
 }

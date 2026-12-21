@@ -4,6 +4,8 @@ import { MultiSelectDropdown } from '#components/ui/menu-controls';
 import { statsCopy as copy } from '#copy/en/statistics';
 import { statsPositions, type StatsMetadata, type StatsQuery } from '#models/statistics';
 import { sortLeagueEntries } from '#helpers/league-order';
+import { ecosystemLabels, leagueEcosystems } from '#models/league/ecosystem';
+import { governanceCopy } from '#copy/en/governance';
 
 export function StatsFilters({
   query,
@@ -42,6 +44,21 @@ export function StatsFilters({
           <option value="career">{copy.career}</option>
         </SelectField>
         <ScopePickers query={query} metadata={metadata} update={update} />
+        <SelectField
+          hideLabel
+          label={governanceCopy.ecosystem}
+          value={query.ecosystem ?? ''}
+          onChange={(e) =>
+            update({ ecosystem: e.target.value, league: '', team: '', season: 'latest' })
+          }
+        >
+          <option value="">{copy.all}</option>
+          {leagueEcosystems.map((e) => (
+            <option key={e} value={e}>
+              {ecosystemLabels[e]}
+            </option>
+          ))}
+        </SelectField>
         <button
           type="button"
           className="ui-control stats-reset"
@@ -53,7 +70,24 @@ export function StatsFilters({
         </button>
       </FilterBar>
       <FilterBar>
-        {query.view === 'players' && (
+        {query.discipline === 'fielding' && (
+          <SelectField
+            hideLabel
+            label={copy.positions}
+            value={query.positions[0] ?? ''}
+            onChange={(e) => update({ positions: e.target.value })}
+          >
+            <option value="">{copy.allPositions}</option>
+            {statsPositions
+              .filter((p) => !['OF', 'DH', 'PH', 'PR'].includes(p))
+              .map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+          </SelectField>
+        )}
+        {query.view === 'players' && query.discipline !== 'fielding' && (
           <>
             <MultiSelectDropdown
               label={copy.positions}
@@ -116,7 +150,13 @@ function ScopePickers({
       >
         {career && <option value="">{copy.allLeagues}</option>}
         {!career && !metadata?.leagues.length && <option value="">{copy.noLeagues}</option>}
-        {sortLeagueEntries(metadata?.leagues ?? []).map((l) => (
+        {sortLeagueEntries(
+          (metadata?.leagues ?? []).filter(
+            (l) =>
+              !query.ecosystem ||
+              metadata?.seasons.some((s) => s.leagueId === l.id && s.ecosystem === query.ecosystem),
+          ),
+        ).map((l) => (
           <option key={l.id} value={l.id}>
             {l.name}
           </option>
@@ -160,7 +200,10 @@ function SeasonPicker({
   metadata?: StatsMetadata;
   update: (fields: Record<string, string>) => void;
 }) {
-  const seasons = metadata?.seasons.filter((s) => s.leagueId === query.league) ?? [];
+  const seasons =
+    metadata?.seasons.filter(
+      (s) => s.leagueId === query.league && (!query.ecosystem || s.ecosystem === query.ecosystem),
+    ) ?? [];
   const career = query.timeframe === 'career';
   return (
     <SelectField

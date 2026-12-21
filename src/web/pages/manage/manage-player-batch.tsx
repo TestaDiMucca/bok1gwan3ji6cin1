@@ -8,18 +8,21 @@ import {
 } from '#data/generation/secondary-positions';
 import { useManagementRead, useManagementWrite } from '#hooks/use-management';
 import type { Position } from '#models/exhibition';
+import type { PlayerGender } from '#models/player-directory';
 import type { PlayerDraft, PlayerDraftPreview, PlayerDraftResult } from '#models/management';
 
 const path = '/api/manage/players/bulk';
 
 export function BatchDraftEditor({
   count,
+  gender,
   saved,
 }: {
   count: number;
+  gender: PlayerGender | 'random';
   saved: (count: number) => void;
 }) {
-  const read = useManagementRead<PlayerDraftPreview>(`${path}?count=${count}`);
+  const read = useManagementRead<PlayerDraftPreview>(`${path}?count=${count}&gender=${gender}`);
   return (
     <>
       {read.data ? (
@@ -89,6 +92,7 @@ function reviewedPlayer(fields: FormData, player: PlayerDraft): PlayerDraft {
       ...defense,
       firstName: read('firstName'),
       lastName: read('lastName'),
+      gender: read('gender'),
       age: age ? Number(age) : undefined,
       bats: read('bats'),
       throws,

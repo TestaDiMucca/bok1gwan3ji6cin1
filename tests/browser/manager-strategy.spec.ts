@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '#server/app';
-import { initializeLeague, readTeamRoster } from '#server/league/repository';
-import { readSeasonManager } from '#server/league/managers/assignments';
+import { initializeLeague, readTeamRoster } from '#server/baseball/league/repository';
+import { readSeasonManager } from '#server/baseball/league/managers/assignments';
 import type { ManagerWorkingPlan } from '#models/league/manager-strategy';
-import { openLeagueDatabase } from '#server/storage/database';
-import { hashPassword } from '#server/management/passwords';
+import { openLeagueDatabase } from '#server/infrastructure/storage/database';
+import { hashPassword } from '#server/application/management/passwords';
 
 test('shows the four manager counters and preserves frozen trait values during identity editing', async ({
   page,

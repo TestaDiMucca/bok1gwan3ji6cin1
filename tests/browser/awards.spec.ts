@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '#server/app';
-import { initializeLeague } from '#server/league/repository';
-import { openLeagueDatabase } from '#server/storage/database';
-import { openCompletedMarketSeason } from '#server/offseason/fixtures/market';
+import { initializeLeague } from '#server/baseball/league/repository';
+import { openLeagueDatabase } from '#server/infrastructure/storage/database';
+import { openCompletedMarketSeason } from '#server/baseball/offseason/fixtures/market';
 
 test('award history groups, previews and pages with keyboard and narrow layouts', async ({
   page,

@@ -317,7 +317,10 @@ function FieldPlayers({
 }) {
   const sequence = latest?.sequence;
   const timeline = latest ? playTimeline(latest, parkContext) : undefined;
-  const starts = projectedFielders(parkContext);
+  const starts = projectedFielders(
+    parkContext,
+    latest && 'defensivePlan' in latest ? latest.defensivePlan : undefined,
+  );
   const ballHandlers = new Set(
     (latest?.play?.defense ?? latest?.runnerPlay?.defense)?.map(({ fielder }) => fielder),
   );

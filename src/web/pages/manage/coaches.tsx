@@ -1,5 +1,6 @@
+import { CharacterManagementNavigation } from '#components/management/character-navigation';
 import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import {
   EditPrompt,
   ManagementPage,
@@ -11,11 +12,13 @@ import { useManagementRead, useManagementWrite, useUnsavedEdits } from '#hooks/u
 import { useFormChanges } from '#hooks/use-form-changes';
 import { useEditorNavigation } from '#components/management/editors/editor-dialog';
 import { EditorSection } from '#components/management/editors/editor-section';
-import { LayerControls } from '#components/portraits/layer-controls';
+import { NonPlayerControls } from '#components/portraits/non-player-controls';
 import { DeferredPortrait as PlayerPortrait } from '#components/portraits/deferred-portrait';
 import { MultiSelectDropdown } from '#components/ui/menu-controls';
 import { TraitRatingFields } from '#components/management/trait-rating-fields';
-import { coachRoles, type Coach, type CoachRole } from '#models/league/coach';
+import { coachRoles, type Coach, type CoachRole, type ManagedCoach } from '#models/league/coach';
+import { CoachCard } from '#components/coaching/coach-card';
+import { DisciplineHistory } from '#components/league/discipline-history';
 import { managerTraitKeys } from '#models/league/manager';
 import { traitRating, traitScale } from '#helpers/trait-scale';
 import { managerCopy } from '#copy/en/manager';
@@ -37,50 +40,26 @@ interface Directory {
 export function ManageCoachesPage() {
   const read = useManagementRead<Directory>('/api/manage/coaches', true);
   const changes = useUnsavedEdits();
-  const write = useManagementWrite();
-  const [name, setName] = useState('');
   return (
     <ManagementPage title={copy.coaches}>
+      <CharacterManagementNavigation active="coaches" />
       <EditPrompt blocker={changes.blocker} />
       {read.data && read.error && <ReadStatus error={read.error} retry={read.refresh} />}
-      <FormPanel
-        action={copy.create}
-        pending={write.pending}
-        status={<SaveStatus error={write.error} />}
-        submit={async () => {
-          const r = await write.write('/api/manage/coaches', 'POST', { name });
-          if (r.ok) {
-            setName('');
-            changes.mark('name', false);
-            read.refresh();
-          }
-        }}
-      >
-        <label>
-          {copy.name}
-          <input
-            required
-            maxLength={120}
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              changes.mark('name', Boolean(e.target.value));
-            }}
-          />
-        </label>
-      </FormPanel>
+      <EditorSection title={copy.create} action={copy.create}>
+        <CreateCoach refresh={read.refresh} />
+      </EditorSection>
       {read.data ? (
         <>
           <section className="league-panel">
             <h2>{copy.coaches}</h2>
-            <ul className="management-list">
+            <ul className="player-card-grid">
               {read.data.coaches.map((c) => (
-                <li key={c.id} className="management-entity-row">
-                  <Link to={'/manage/coaches/' + encodeURIComponent(c.id)}>{c.name}</Link>
-                  <span className="management-subtext">
-                    {c.qualifications.map((r) => copy[r]).join(' · ')}
-                    {c.retired && ' · ' + copy.retired}
-                  </span>
+                <li key={c.id}>
+                  <CoachCard
+                    coach={c}
+                    detail={c.qualifications.map((r) => copy[r]).join(' · ')}
+                    to={'/manage/coaches/' + encodeURIComponent(c.id)}
+                  />
                 </li>
               ))}
             </ul>
@@ -95,6 +74,15 @@ export function ManageCoachesPage() {
         <ReadStatus error={read.error} retry={read.refresh} />
       )}
     </ManagementPage>
+  );
+}
+
+function CreateCoach({ refresh }: { refresh: () => void }) {
+  const read = useManagementRead<Coach>('/api/manage/coaches/preview');
+  return read.data ? (
+    <CoachForm coach={read.data} path="/api/manage/coaches" refresh={refresh} creating />
+  ) : (
+    <ReadStatus error={read.error} retry={read.refresh} />
   );
 }
 
@@ -186,21 +174,25 @@ function AssignmentForm({
 export function ManageCoachPage() {
   const { id = '' } = useParams();
   const path = '/api/manage/coaches/' + encodeURIComponent(id);
-  const read = useManagementRead<Coach>(path);
+  const read = useManagementRead<ManagedCoach>(path);
   return (
     <ManagementPage
       title={read.data?.name ?? copy.coach}
       trail={[{ href: '/manage/coaches', label: copy.coaches }]}
     >
+      <CharacterManagementNavigation active="coaches" />
       {read.data ? (
-        <EditorSection title={copy.coach} summary={<p>{read.data.name}</p>}>
-          <CoachForm
-            key={id + '/' + read.data.revision}
-            coach={read.data}
-            path={path}
-            refresh={read.refresh}
-          />
-        </EditorSection>
+        <>
+          <EditorSection title={copy.coach} summary={<p>{read.data.name}</p>}>
+            <CoachForm
+              key={id + '/' + read.data.revision}
+              coach={read.data}
+              path={path}
+              refresh={read.refresh}
+            />
+          </EditorSection>
+          <DisciplineHistory entries={read.data.disciplineHistory} management />
+        </>
       ) : (
         <ReadStatus error={read.error} retry={read.refresh} />
       )}
@@ -208,7 +200,17 @@ export function ManageCoachPage() {
   );
 }
 
-function CoachForm({ coach, path, refresh }: { coach: Coach; path: string; refresh: () => void }) {
+function CoachForm({
+  coach,
+  path,
+  refresh,
+  creating = false,
+}: {
+  coach: Coach;
+  path: string;
+  refresh: () => void;
+  creating?: boolean;
+}) {
   const write = useManagementWrite();
   const changes = useFormChanges();
   const editor = useEditorNavigation();
@@ -221,10 +223,12 @@ function CoachForm({ coach, path, refresh }: { coach: Coach; path: string; refre
   return (
     <>
       <FormPanel
+        action={creating ? copy.create : undefined}
+        change={mark}
         pending={write.pending}
         status={<SaveStatus error={write.error} saved={write.saved} />}
         submit={async () => {
-          const result = await write.write(path, 'PUT', draft);
+          const result = await write.write(path, creating ? 'POST' : 'PUT', draft);
           if (result.ok) {
             changes.mark('coach', false);
             refresh();
@@ -260,7 +264,7 @@ function CoachForm({ coach, path, refresh }: { coach: Coach; path: string; refre
           <div className="portrait-stage">
             <PlayerPortrait recipe={draft.portrait} ageLines={draft.ageLines} />
           </div>
-          <LayerControls
+          <NonPlayerControls
             managed
             recipe={draft.portrait}
             change={(portrait) => update({ portrait })}

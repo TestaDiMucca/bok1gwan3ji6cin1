@@ -6,7 +6,7 @@ import { usePollingRead } from '#hooks/use-polling-read';
 import { BreadcrumbPageHeader, PageLayout } from '#components/layout/page';
 import { ProfileBio } from '#components/layout/profile-bio';
 import { EntityAdminTitle } from '#components/management/entity-admin-menu';
-import { civicFigurePath } from '#components/management/worlds/world-management-navigation';
+import { civicFigurePath } from '#components/management/character-navigation';
 import { ReadError } from '#components/league/read-error';
 import { LoadingStatus } from '#components/ui/loading-status';
 import { CivicPortrait } from '#components/civic/civic-portrait';

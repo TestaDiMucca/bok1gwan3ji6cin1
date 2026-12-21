@@ -1,6 +1,6 @@
 import { baseCoordinates, startingFieldCoordinates } from '#helpers/field-layout';
 import type { FieldingPosition } from '#models/exhibition';
-import type { FieldPoint } from '#models/game-result';
+import type { DefensivePlan, FieldPoint } from '#models/game-result';
 import type { FrozenParkContext } from '#models/park';
 import { parkFielderPoint } from '#helpers/parks/geometry';
 
@@ -31,12 +31,15 @@ export const fielders = Object.fromEntries(
   ]),
 ) as Readonly<Record<FieldingPosition, FieldPoint>>;
 
-export function projectedFielders(context?: FrozenParkContext): typeof fielders {
-  if (!context) return fielders;
+export function projectedFielders(
+  context?: FrozenParkContext,
+  plan?: DefensivePlan,
+): typeof fielders {
+  if (!context && !plan) return fielders;
   return Object.fromEntries(
     (Object.keys(fielders) as FieldingPosition[]).map((position) => [
       position,
-      projectField(parkFielderPoint(position, context)),
+      projectField(plan?.starts[position] ?? parkFielderPoint(position, context)),
     ]),
   ) as typeof fielders;
 }

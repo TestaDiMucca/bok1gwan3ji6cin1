@@ -321,3 +321,10 @@
     animation: none;
   }
 }
+
+.field-ground-rules path {
+  fill: none;
+  stroke: var(--field-marking);
+  stroke-width: 3;
+  pointer-events: none;
+}

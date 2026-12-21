@@ -1,6 +1,6 @@
 import type {
   LeagueDirectoryEntry,
-  LeagueOverview,
+  LeagueScoreSlates,
   LeagueScheduledGame,
   LeagueSlate,
 } from '#models/league/league';
@@ -10,12 +10,11 @@ export interface ScoresLeagueCard {
   readonly league: LeagueDirectoryEntry;
   readonly slate: LeagueSlate;
   readonly games: readonly LeagueScheduledGame[];
-  readonly hasMore: boolean;
 }
 
 export function scoresLeagueCards(
   leagues: readonly LeagueDirectoryEntry[],
-  overviews: ReadonlyMap<string, LeagueOverview | null>,
+  overviews: ReadonlyMap<string, LeagueScoreSlates | null>,
 ): ScoresLeagueCard[] {
   const sorted = sortLeagueEntries(leagues).flatMap((league) => {
     const overview = overviews.get(league.id);
@@ -34,16 +33,13 @@ export function scoresLeagueCards(
     );
     const chosen = hasLiveGames ? slate : (overview.upcoming ?? overview.previous);
     if (!chosen) return [];
-    const games = chosen.games
-      .filter(({ status }) => !hasLiveGames || status?.state === 'live')
-      .sort((a, b) => combinedWins(b) - combinedWins(a));
+    const games = [...chosen.games].sort((a, b) => combinedWins(b) - combinedWins(a));
     if (games.length === 0) return [];
     return [
       {
         league,
         slate: chosen,
-        games: games.slice(0, 6),
-        hasMore: games.length > 6,
+        games,
       },
     ];
   });

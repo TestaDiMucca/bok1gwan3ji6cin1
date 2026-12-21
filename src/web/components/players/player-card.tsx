@@ -8,6 +8,26 @@ import '#styles/players.css';
 import { PlayerStatusIcons } from './player-status.tsx';
 import type { ReactNode } from 'react';
 import { playerDisplayName } from '#helpers/player-display-name';
+import { PlayerDisciplineBadge } from '#components/league/discipline-badge';
+
+function PlayerCardName({ player }: { player: PlayerCardData }) {
+  const name = playerDisplayName(player);
+  const { firstName, lastName } = player;
+  const lastPart =
+    firstName && lastName && player.name === `${firstName} ${lastName}`
+      ? lastName
+      : firstName && lastName && player.name === `${lastName} ${firstName}`
+        ? firstName
+        : name.slice(name.lastIndexOf(' ') + 1);
+  const prefix = name.slice(0, -lastPart.length).trimEnd();
+
+  return (
+    <strong className="player-summary-name player-card-name" title={name}>
+      {prefix && <span className="player-card-name-part">{prefix} </span>}
+      <span className="player-card-name-part">{lastPart}</span>
+    </strong>
+  );
+}
 
 export function PlayerCard({
   player,
@@ -42,8 +62,9 @@ export function PlayerCard({
       </div>
       <div className="player-summary-details">
         <span className="player-summary-heading">
-          <strong className="player-summary-name">{playerDisplayName(player)}</strong>
+          <PlayerCardName player={player} />
           {modifierBadges}
+          <PlayerDisciplineBadge id={player.id} />
           {compact && positionBadge}
           {compact && <PlayerStatusIcons player={player} />}
         </span>

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import type { StatsQuery, StatsResponse } from '#models/statistics';
-import { parseStatsQuery } from '#server/statistics/query';
+import { parseStatsQuery } from '#server/baseball/statistics/query';
 import { StatisticsTable } from './table.tsx';
 
 vi.mock('#components/players/player-preview', () => ({ PlayerPreview: () => null }));

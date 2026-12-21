@@ -1,4 +1,5 @@
 import { TeamModifierBadges } from '#components/league/teams/team-modifier-badges';
+import { EcosystemIcon } from '#components/league/ecosystem-icon';
 import { ClassBadge } from '#components/league/class-badge';
 import { BreadcrumbPageHeader, PageLayout, PageHeader } from '#components/layout/page';
 import { IdentityMark } from '#components/portraits/appearance';
@@ -53,7 +54,7 @@ export type LeagueRoute =
 
 export function LeaguePage({ route }: { route: LeagueRoute }) {
   const leagueId = useLeagueId();
-  const { result, retry, current } = useLeague();
+  const { result, retry, current } = useLeague(route.kind === 'overview');
 
   if (result.status !== 'ready' || (!current && result.value?.id !== (leagueId ?? 'continental'))) {
     return (
@@ -191,6 +192,7 @@ function LeagueHeading({ league, route }: { league: LeagueOverview; route: Leagu
           <h1 className="portrait-identity">
             <IdentityMark kind="league" identity={league} />
             {league.name}
+            <EcosystemIcon ecosystem={league.ecosystem} />
             <ClassBadge classification={league.classification} />
           </h1>
         </EntityAdminTitle>
@@ -282,7 +284,8 @@ export function TeamContent({
   mode: SchedulingMode;
   standalone: boolean;
 }) {
-  const { result, retry } = useLeagueTeam(teamId);
+  const [query] = useSearchParams();
+  const { result, retry } = useLeagueTeam(teamId, query.get('tab') === 'schedule');
   const detail = result.status === 'ready' ? result.value : undefined;
   const name = detail?.team.name;
   const breadcrumbCurrent =
@@ -378,18 +381,20 @@ export function TeamContent({
       content: (
         <div className="league-sections">
           <OffseasonActivity teamId={teamId} />
-          <section className="league-panel">
-            <h2>{copy.frontOffice}</h2>
-            {detail.frontOfficeQuirks?.length ? (
-              <ul className="quirk-badges">
-                {detail.frontOfficeQuirks.map((key) => (
-                  <li key={key}>{frontOfficeCopy[key]}</li>
-                ))}
-              </ul>
-            ) : (
-              <p>{copy.neutralOffice}</p>
-            )}
-          </section>
+          {detail.frontOfficeQuirks && (
+            <section className="league-panel">
+              <h2>{copy.frontOffice}</h2>
+              {detail.frontOfficeQuirks?.length ? (
+                <ul className="quirk-badges">
+                  {detail.frontOfficeQuirks.map((key) => (
+                    <li key={key}>{frontOfficeCopy[key]}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p>{copy.neutralOffice}</p>
+              )}
+            </section>
+          )}
         </div>
       ),
     },
@@ -489,6 +494,7 @@ function TeamPageHeader({
               </Heading>
             </EntityAdminTitle>
             <p className="team-venue">
+              <EcosystemIcon ecosystem={detail.ecosystem} />
               {detail.leagueLogo && <IdentityMark kind="league" identity={detail.leagueLogo} />}
               <span>
                 {detail.team.cityId ? (

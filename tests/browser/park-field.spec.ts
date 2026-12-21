@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import { exhibitionTuning } from '#data/simulation/exhibition-tuning';
 import { parkEffectPolicy } from '#data/simulation/park-effects';
-import { createPlayback } from '#server/games/playback';
+import { createPlayback } from '#server/baseball/simulation/games/playback';
 import type { FrozenParkContext, ParkWallDistances } from '#models/park';
 import type { GamePitchEvent } from '#models/game-result';
 import { mkdir } from 'node:fs/promises';
@@ -109,6 +109,12 @@ test('home park field examples retain home branding and expose comparable fly-ba
       `<figure><figcaption>${example.name}${example.walls ? ` · ${example.walls.leftField} / ${example.walls.centerField} / ${example.walls.rightField} ft` : ' · default field'}</figcaption><img src="data:image/png;base64,${screenshot.toString('base64')}"></figure>`,
     );
   }
+  context = {
+    ...park({ leftField: 330, centerField: 400, rightField: 330 }),
+    groundRules: [{ name: 'Center fence', from: -10, to: 10, award: 2 }],
+  };
+  await page.reload();
+  await expect(page.locator('.field-ground-rules title').first()).toHaveText('Center fence');
   const before = await page.locator('.field-wall').getAttribute('d');
   batting = 'home';
   await page.reload();

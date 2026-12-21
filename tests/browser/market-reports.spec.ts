@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '#server/app';
-import { openLeagueDatabase } from '#server/storage/database';
-import { initializeLeague } from '#server/league/repository';
-import { hashPassword } from '#server/management/passwords';
-import { recordMarketActivity } from '#server/offseason/pool/report';
+import { openLeagueDatabase } from '#server/infrastructure/storage/database';
+import { initializeLeague } from '#server/baseball/league/repository';
+import { hashPassword } from '#server/application/management/passwords';
+import { recordMarketActivity } from '#server/baseball/offseason/pool/report';
 
 test('shows aggregate market reports to administrators', async ({ page, request }) => {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-market-report-'));

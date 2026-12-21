@@ -4,6 +4,7 @@ export const civicCopy = {
   starred: 'Starred',
   locked: 'Save as template on departure',
   title: 'Civic figures',
+  create: 'Create civic figure',
   here: 'Visiting civic figures',
   empty: 'There are no civic figures in this world.',
   noVisits: 'There are no civic figures in this city today.',

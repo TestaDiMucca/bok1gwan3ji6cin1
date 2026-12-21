@@ -71,6 +71,19 @@
 .league-section-title {
   margin-bottom: var(--space-md);
 }
+.discipline-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.discipline-history-list > li {
+  padding-block: var(--space-sm);
+  border-block-start: 1px solid var(--border-subtle);
+}
+.discipline-history-list pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 .league-panel {
   padding: var(--space-md);
@@ -1046,6 +1059,12 @@
 
 .league-schedule-team-filter {
   margin: 0 0 var(--space-sm);
+  color: var(--muted-foreground);
+}
+
+.league-ecosystem-icon {
+  display: inline-flex;
+  align-items: center;
   color: var(--muted-foreground);
 }
 

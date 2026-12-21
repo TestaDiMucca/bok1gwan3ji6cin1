@@ -1,3 +1,4 @@
+import { CharacterManagementNavigation } from '#components/management/character-navigation';
 import { useParams } from 'react-router';
 import { PlayerQuirks, ScoutingReport } from '#components/league/player/player-profile';
 import type { PlayerTraits } from '#models/player-profile';
@@ -18,6 +19,7 @@ import { editorCopy } from '#copy/en/editors';
 import { useManagementRead } from '#hooks/use-management';
 import { useEditorSession } from '#components/management/session';
 import { TimeEditor } from '#components/management/player/time-editor';
+import { DisciplineHistory } from '#components/league/discipline-history';
 
 export function ManagePlayerPage() {
   const { id, player } = useParams();
@@ -51,6 +53,7 @@ export function ManagePlayerPage() {
       }
       trail={trail}
     >
+      {!id && <CharacterManagementNavigation active="players" />}
       {data && (
         <>
           <PlayerGeneral
@@ -133,6 +136,7 @@ export function ManagePlayerPage() {
           {session?.account.role === 'admin' && !session.account.mustChange && (
             <TimeEditor key={data.player.id} id={data.player.id} />
           )}
+          <DisciplineHistory entries={data.player.disciplineHistory} management />
         </>
       )}
       {(!data || read.error) && <ReadStatus error={read.error} retry={read.refresh} />}

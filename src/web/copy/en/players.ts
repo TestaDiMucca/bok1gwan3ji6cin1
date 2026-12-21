@@ -1,4 +1,7 @@
 export const playerCopy = {
+  gender: 'Gender',
+  allGenders: 'All genders',
+  genders: { M: 'Male', F: 'Female' },
   laterCareer: 'Later career',
   managerCareer: 'Manager profile',
   civicCareer: 'Civic profile',

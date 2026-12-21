@@ -19,6 +19,20 @@ import '#styles/management.css';
 import { LoadingStatus } from '#components/ui/loading-status';
 import { Notify } from '#components/ui/notify';
 import { farmCopy } from '#copy/en/farms';
+import { FieldTooltip, TooltipScope } from '#components/ui/menu-controls';
+
+export function ActionExplanation({ reason, children }: { reason?: string; children: ReactNode }) {
+  if (!reason) return children;
+  return (
+    <TooltipScope>
+      <FieldTooltip label="" text={reason}>
+        <span className="disabled-action-tooltip" tabIndex={0} aria-label={reason}>
+          {children}
+        </span>
+      </FieldTooltip>
+    </TooltipScope>
+  );
+}
 
 export function ManagementPage({
   title,
@@ -39,6 +53,13 @@ export function ManagementPage({
 }) {
   const { session } = useEditorSession();
   const { pathname } = useLocation();
+  const charactersActive = [
+    '/manage/players',
+    '/manage/managers',
+    '/manage/coaches',
+    '/manage/characters',
+    '/manage/world/civic',
+  ].some((path) => pathname === path || pathname.startsWith(path + '/'));
   const leaguesActive = pathname.startsWith('/manage/leagues') || pathname === '/manage/scrub';
   const links = trail ?? [];
   const ancestors =
@@ -62,16 +83,26 @@ export function ManagementPage({
           <NavLink to="/manage" end>
             {copy.manage}
           </NavLink>
-          {session?.account.role === 'admin' && <NavLink to="/manage/world">{copy.world}</NavLink>}
+          {session?.account.role === 'admin' && (
+            <Link
+              to="/manage/world"
+              aria-current={
+                (pathname === '/manage/world' || pathname.startsWith('/manage/world/')) &&
+                !charactersActive
+                  ? 'page'
+                  : undefined
+              }
+            >
+              {copy.world}
+            </Link>
+          )}
           <Link to="/manage/leagues" aria-current={leaguesActive ? 'page' : undefined}>
             {copy.leagues}
           </Link>
           <NavLink to="/manage/teams">{copy.teams}</NavLink>
-          <NavLink to="/manage/players">{copy.players}</NavLink>
-          {session?.account.role === 'admin' && (
-            <NavLink to="/manage/managers">{copy.managers}</NavLink>
-          )}
-          {session?.account.role === 'admin' && <NavLink to="/manage/coaches">Coaches</NavLink>}
+          <Link to="/manage/characters" aria-current={charactersActive ? 'page' : undefined}>
+            {copy.characters}
+          </Link>
           {session?.account.role === 'admin' && (
             <NavLink to="/manage/farms">{farmCopy.title}</NavLink>
           )}
@@ -158,6 +189,7 @@ export function FormPanel({
   action = copy.save,
   secondaryAction,
   submitDisabled = false,
+  submitDisabledReason,
   noValidate = false,
   status,
   formRef,
@@ -173,6 +205,7 @@ export function FormPanel({
   action?: string | false;
   secondaryAction?: ReactNode;
   submitDisabled?: boolean;
+  submitDisabledReason?: string;
   noValidate?: boolean;
   status?: ReactNode;
   formRef?: React.RefObject<HTMLFormElement | null>;
@@ -229,9 +262,13 @@ export function FormPanel({
         {!hideActions ? (
           <div className="management-actions">
             {action !== false && (
-              <button className="management-primary" disabled={pending || submitDisabled}>
-                {action}
-              </button>
+              <ActionExplanation
+                reason={submitDisabled || pending ? submitDisabledReason : undefined}
+              >
+                <button className="management-primary" disabled={pending || submitDisabled}>
+                  {action}
+                </button>
+              </ActionExplanation>
             )}
             {secondaryAction}
             {status}

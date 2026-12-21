@@ -11,16 +11,12 @@ import { ReadError } from '#components/league/read-error';
 import { DeferredPortrait as PlayerPortrait } from '#components/portraits/deferred-portrait';
 import { managerCopy as copy } from '#copy/en/manager';
 import { usePollingRead } from '#hooks/use-polling-read';
-import {
-  managerTraitKeys,
-  neutralManagerTraits,
-  type ManagerProfile,
-  type ManagerRecord,
-} from '#models/league/manager';
-import { TraitChart } from '#components/league/trait-chart';
+import type { ManagerProfile, ManagerRecord } from '#models/league/manager';
+import { ManagerTraitChart } from '#components/league/manager-trait-chart';
 import '#styles/league.css';
 import { LoadingStatus } from '#components/ui/loading-status';
 import { EntityAdminTitle } from '#components/management/entity-admin-menu';
+import { DisciplineHistory } from '#components/league/discipline-history';
 
 const fields = [
   'games',
@@ -103,16 +99,7 @@ function ManagerContent({ manager }: { manager: ManagerProfile }) {
           <h2 className="league-section-title" id="manager-traits-heading">
             {copy.traits}
           </h2>
-          <div className="scouting-report manager-traits-report">
-            <TraitChart
-              axes={managerTraitKeys.map((key) => ({
-                key,
-                label: copy.traitLabels[key],
-                rating: (manager.traits ?? neutralManagerTraits)[key],
-              }))}
-              label={copy.traitScale}
-            />
-          </div>
+          <ManagerTraitChart traits={manager.traits} label={copy.traitScale} />
         </section>
         {manager.assignments.length ? (
           <ManagerRecords assignments={manager.assignments} />
@@ -121,6 +108,7 @@ function ManagerContent({ manager }: { manager: ManagerProfile }) {
             <p>{copy.noAssignments}</p>
           </section>
         )}
+        <DisciplineHistory entries={manager.disciplineHistory} />
       </div>
     </>
   );

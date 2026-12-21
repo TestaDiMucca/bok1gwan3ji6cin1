@@ -22,14 +22,19 @@ export function CivicPortrait({
       label={label}
       colors={civicOutfitColors(recipe)}
       civilian={{
+        extended: true,
         body: `civic/clothes/${recipe.jersey}.svg`,
         includesNeck: recipe.jersey === 'dress',
         accessory:
           recipe.outfitAccessory === 'none'
             ? undefined
             : `civic/accessories/${recipe.outfitAccessory}.svg`,
-        hat: recipe.cap === 'none' ? undefined : `civic/hats/${recipe.cap}.svg`,
+        hat: recipe.cap === 'none' ? undefined : civilianHat(recipe.cap),
       }}
     />
   );
+}
+
+function civilianHat(id: string) {
+  return /^\d+$/.test(id) ? undefined : `civic/hats/${id}.svg`;
 }

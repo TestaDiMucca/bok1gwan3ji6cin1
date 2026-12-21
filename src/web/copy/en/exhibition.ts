@@ -55,6 +55,8 @@ export const exhibitionCopy = {
     aggressive: 'Aggressive approach',
     awareness: 'Improved awareness',
     award: 'Award',
+    indifferent: 'Indifferent',
+    doldrums: 'Doldrums',
   },
   modifierEffects: {
     contactScale: 'contact',

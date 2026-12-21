@@ -4,12 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '#server/app';
-import { initializeLeague, readSeason } from '#server/league/repository';
-import { fastForwardLeague } from '#server/league/running/slate-runner';
-import { openLeagueDatabase } from '#server/storage/database';
-import { hashPassword } from '#server/management/passwords';
-import { draftPlayer } from '#server/management/players/player-directory';
-import { associatePlayer } from '#server/players/memberships';
+import { initializeLeague, readSeason } from '#server/baseball/league/repository';
+import { fastForwardLeague } from '#server/baseball/league/running/slate-runner';
+import { openLeagueDatabase } from '#server/infrastructure/storage/database';
+import { hashPassword } from '#server/application/management/passwords';
+import { draftPlayer } from '#server/application/management/players/player-directory';
+import { associatePlayer } from '#server/baseball/players/memberships';
 
 async function fixture(page: Page, constant = false) {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-creation-'));
@@ -88,6 +88,55 @@ test('a delayed setup preview locks editing until the request completes', async 
     release();
     await expect(locale).toBeEnabled();
     expect(requests).toBe(1);
+  } finally {
+    await world.close();
+  }
+});
+
+test('explains unsaved club edits after returning from the editor', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.getByRole('button', { name: 'Create league', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Generate setup preview' }).click();
+    const club = dialog.getByRole('region', { name: 'Teams and cities' }).locator('li').first();
+    await club.getByRole('button', { name: 'Edit Club setup' }).click();
+    const editor = dialog.locator('.editor-screen:not([hidden])');
+    await editor.getByLabel('Motto', { exact: true }).fill('Unsaved motto');
+    await dialog.getByRole('button', { name: 'Back', exact: true }).click();
+    const complete = dialog.getByRole('button', { name: 'Complete setup' });
+    const save = dialog.getByRole('button', { name: 'Save draft' });
+    await expect(complete).toBeDisabled();
+    await expect(save).toBeDisabled();
+    await dialog.getByRole('combobox', { name: 'Setup view' }).selectOption('wizard');
+    await dialog.getByRole('button', { name: '3. Teams and cities' }).click();
+    await expect(complete).toBeDisabled();
+    await expect(save).toBeDisabled();
+    await complete.locator('..').focus();
+    await expect(page.getByRole('tooltip')).toContainText(
+      'Choose Done in these editors first: Club setup',
+    );
+    await club.getByRole('button', { name: 'Edit Club setup' }).click();
+    await dialog.getByRole('button', { name: 'Back', exact: true }).click();
+    const second = dialog.getByRole('region', { name: 'Teams and cities' }).locator('li').nth(1);
+    await second.getByRole('button', { name: 'Edit Club setup' }).click();
+    await dialog
+      .locator('.editor-screen:not([hidden])')
+      .getByLabel('Motto', { exact: true })
+      .fill('Second edit');
+    await dialog.getByRole('button', { name: 'Back', exact: true }).click();
+    await second.getByRole('button', { name: 'Edit Club setup' }).click();
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(complete).toBeDisabled();
+    await expect(save).toBeDisabled();
+    await club.getByRole('button', { name: 'Edit Club setup' }).click();
+    await expect(editor.getByLabel('Motto', { exact: true })).toHaveValue('Unsaved motto');
+    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(complete).toBeEnabled();
+    await expect(save).toBeEnabled();
+    await dialog.getByRole('combobox', { name: 'Setup view' }).selectOption('direct');
+    await expect(complete).toBeEnabled();
+    await expect(save).toBeEnabled();
   } finally {
     await world.close();
   }
@@ -617,6 +666,47 @@ test('creates the Isles setup with four teams in one division', async ({ page })
       .locator('.editor-row');
     await expect(divisionRows).toHaveCount(1);
     await expect(divisionRows.first()).toContainText('Isles');
+  } finally {
+    await world.close();
+  }
+});
+
+test('changes the ecosystem of a staged league and displays its icon', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.getByRole('button', { name: 'Create league', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(page.getByRole('heading', { name: 'Shared competitions' })).toHaveCount(0);
+    await dialog.getByRole('combobox', { name: 'Template' }).selectOption('isles');
+    await dialog.getByRole('button', { name: 'Generate setup preview' }).click();
+    await expect(dialog.getByRole('button', { name: 'Edit staff' }).first()).toBeVisible();
+    page.once('dialog', (confirmation) => void confirmation.accept());
+    await dialog.getByRole('combobox', { name: 'Ecosystem' }).selectOption('women');
+    await expect(dialog.getByRole('combobox', { name: 'Ecosystem' })).toHaveValue('women');
+    await dialog.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await expect
+      .poll(() => {
+        const row = world.db.prepare('SELECT configuration FROM league_creation_drafts').get();
+        return row ? JSON.parse(String(row.configuration)).ecosystem : undefined;
+      })
+      .toBe('women');
+    const row = world.db.prepare('SELECT configuration FROM league_creation_drafts').get()!;
+    const config = JSON.parse(String(row.configuration));
+    expect(
+      config.teams
+        .flatMap((team: { players: { profile?: { gender: string } }[] }) =>
+          team.players.map((player) => player.profile?.gender),
+        )
+        .every((gender: string | undefined) => gender === 'F'),
+    ).toBe(true);
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole('button', { name: 'Resume', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Complete setup' }).click();
+    await expect(page).toHaveURL(/\/manage\/leagues\/[^/]+$/);
+    await page.goto(`${world.url}/manage/leagues`);
+    await expect(page.getByRole('img', { name: 'Women’s' }).first()).toBeVisible();
+    await page.goto(`${world.url}/leagues`);
+    await expect(page.getByRole('img', { name: 'Men’s' }).first()).toBeVisible();
   } finally {
     await world.close();
   }

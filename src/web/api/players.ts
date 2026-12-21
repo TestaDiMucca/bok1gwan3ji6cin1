@@ -7,6 +7,7 @@ import type {
 } from '#models/player-directory';
 import type { PublicPlayerContracts } from '#models/offseason';
 import type { TemporaryModifier } from '#models/differentiation';
+import type { Tactic } from '#models/discipline';
 async function read<T>(path: string, signal: AbortSignal): Promise<T | null> {
   const response = await worldFetch(path, { signal });
   if (response.status === 404) return null;
@@ -38,6 +39,18 @@ export function readPlayerModifiers(id: string, signal: AbortSignal) {
     `/api/players/${encodeURIComponent(id)}/modifiers`,
     signal,
   );
+}
+
+export async function readPlayerDiscipline(ids: readonly string[], signal: AbortSignal) {
+  const result: Record<string, readonly Tactic[]> = {};
+  for (let offset = 0; offset < ids.length; offset += 100) {
+    const query = new URLSearchParams({ ids: ids.slice(offset, offset + 100).join(',') });
+    Object.assign(
+      result,
+      await read<Record<string, readonly Tactic[]>>(`/api/players/discipline?${query}`, signal),
+    );
+  }
+  return result;
 }
 export function readTeamModifiers(id: string, signal: AbortSignal) {
   return read<readonly TemporaryModifier[]>(

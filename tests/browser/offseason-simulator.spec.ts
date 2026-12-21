@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'vite';
 import { buildApp } from '#server/app';
-import { initializeLeague } from '#server/league/repository';
-import { hashPassword } from '#server/management/passwords';
-import { openLeagueDatabase } from '#server/storage/database';
+import { initializeLeague } from '#server/baseball/league/repository';
+import { hashPassword } from '#server/application/management/passwords';
+import { openLeagueDatabase } from '#server/infrastructure/storage/database';
 
 test('admin generates, steps, inspects and finishes an isolated offseason', async ({ page }) => {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-simulator-browser-'));

@@ -1,6 +1,6 @@
 import type {
   LeagueDirectoryEntry,
-  LeagueOverview,
+  LeagueScoreSlates,
   LeagueScheduledGame,
 } from '#models/league/league';
 import { randomFor } from '#helpers/generation/selection';
@@ -15,7 +15,7 @@ export interface HomeScoreGame {
 /** Default to four games; fill missing live slots from scheduled, then completed games. */
 export function selectHomeGames(
   leagues: readonly LeagueDirectoryEntry[],
-  overviews: ReadonlyMap<string, LeagueOverview | null>,
+  overviews: ReadonlyMap<string, LeagueScoreSlates | null>,
   seed: number,
   limit = 4,
 ): HomeScoreGame[] {
@@ -42,7 +42,7 @@ export function selectHomeGames(
 export function refreshHomeGames(
   selected: readonly HomeScoreGame[],
   leagues: readonly LeagueDirectoryEntry[],
-  overviews: ReadonlyMap<string, LeagueOverview | null>,
+  overviews: ReadonlyMap<string, LeagueScoreSlates | null>,
 ): HomeScoreGame[] {
   const available = availableHomeGames(leagues, overviews);
   return selected.map((entry) => available.get(entry.game.id) ?? entry);
@@ -50,7 +50,7 @@ export function refreshHomeGames(
 
 function availableHomeGames(
   leagues: readonly LeagueDirectoryEntry[],
-  overviews: ReadonlyMap<string, LeagueOverview | null>,
+  overviews: ReadonlyMap<string, LeagueScoreSlates | null>,
 ): Map<string, HomeScoreGame> {
   const leagueById = new Map(leagues.map((league) => [league.id, league]));
   const unique = new Map<string, HomeScoreGame>();

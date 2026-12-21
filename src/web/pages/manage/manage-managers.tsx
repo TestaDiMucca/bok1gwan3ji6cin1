@@ -1,3 +1,4 @@
+import { CharacterManagementNavigation } from '#components/management/character-navigation';
 import { Link } from 'react-router';
 import { ManagementPage, ReadStatus } from '#components/management/forms';
 import { CreateManager } from '#components/management/managers/create-manager';
@@ -13,6 +14,7 @@ export function ManageManagersPage() {
   const read = useManagementRead<Directory>('/api/manage/managers');
   return (
     <ManagementPage title={copy.directory}>
+      <CharacterManagementNavigation active="managers" />
       <CreateManager refresh={read.refresh} />
       {read.data ? (
         <section className="league-panel">

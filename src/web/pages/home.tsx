@@ -6,6 +6,7 @@ import { Headlines } from '#components/news/headlines';
 import { SlateGames } from '#components/league/league-schedule';
 import { LoadingStatus } from '#components/ui/loading-status';
 import { ReadError } from '#components/league/read-error';
+import { PollingNotice } from '#components/league/polling-notice';
 import { LeagueScope } from '#hooks/use-league-scope';
 import { usePollingRead } from '#hooks/use-polling-read';
 import { readHomeStreakLeaders, readLeagueSchedule } from '#api/league';
@@ -26,7 +27,7 @@ export function HomePage() {
   const selection = useRef<HomeScoreGame[]>([]);
   const readScores = useCallback(
     async (signal: AbortSignal) => {
-      const { leagues, overviews } = await readScoresOverview(signal);
+      const { leagues, overviews } = await readScoresOverview(signal, true);
       if (signal.aborted) return selection.current;
       const previous = selection.current;
       const next = previous.length
@@ -44,20 +45,14 @@ export function HomePage() {
   return (
     <PageLayout className="home-page">
       <h1 className="visually-hidden">{copy.home}</h1>
-      {(scoreState.stale || streakState.stale) && (
-        <p role="status">
-          {leagueCopy.staleRead}{' '}
-          <button
-            type="button"
-            onClick={() => {
-              if (scoreState.stale) scoreState.retry();
-              if (streakState.stale) streakState.retry();
-            }}
-          >
-            {leagueCopy.retry}
-          </button>
-        </p>
-      )}
+      <PollingNotice
+        stale={scoreState.stale || streakState.stale}
+        lastUpdated={scoreState.stale ? scoreState.lastUpdated : streakState.lastUpdated}
+        retry={() => {
+          if (scoreState.stale) scoreState.retry();
+          if (streakState.stale) streakState.retry();
+        }}
+      />
       <HomeScores state={scoreState.result.status} scores={scores} retry={scoreState.retry} />
       <div className="home-activity-grid">
         <Headlines initialScope="world" scopeOptions={['world', 'league', 'all']} />

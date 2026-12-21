@@ -9,6 +9,7 @@ export const coachCopy = {
   qualifications: 'Qualifications',
   strengths: 'Coaching strengths',
   traits: 'Strategy traits',
+  traitScale: 'Coach traits on a scale from 1 to 10',
   age: 'Age',
   retired: 'Retired',
   portrait: 'Portrait',

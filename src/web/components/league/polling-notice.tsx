@@ -1,17 +1,21 @@
 import { leagueCopy as copy } from '#copy/en/league';
 import { managementCopy } from '#copy/en/management';
 import '#styles/controls/polling-notice.css';
+import { useSiteConnection } from '#hooks/use-site-connection';
 
 export function PollingNotice({
   stale,
   lastUpdated,
   retry,
+  global = false,
 }: {
   stale?: boolean;
   lastUpdated?: number;
   retry: () => void;
+  global?: boolean;
 }) {
-  if (!stale) return null;
+  const connection = useSiteConnection();
+  if (!stale || (!global && connection?.stale)) return null;
   return (
     <div className="polling-notice" role="status">
       <span>{copy.staleRead}</span>{' '}

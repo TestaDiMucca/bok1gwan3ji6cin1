@@ -45,6 +45,7 @@ export const quirkCopy = {
     goBig: 'Go big',
     toxic: 'Toxic',
     diligence: 'Diligence',
+    sloth: 'Sloth',
     distracted: 'Distracted',
     flaunter: 'Flaunter',
     overexertion: 'Overexertion',
@@ -56,6 +57,7 @@ export const quirkCopy = {
     longWindup: 'Long windup',
     shutdown: 'Shutdown',
     downer: 'Downer',
+    lapsing: 'Lapsing',
   } satisfies Record<PlayerQuirkKey, string>,
   descriptions: {
     homesick: 'Gets a hot-streak boost when playing at home.',
@@ -95,6 +97,7 @@ export const quirkCopy = {
       'May play an untrained fielding position in Moon or Earth leagues, or get a short streak in Sun leagues.',
     bullet:
       'Runs faster, makes more contact, hits for less power, and covers more ground on defense.',
+    sloth: 'Swings freely and runs slowly on ground balls when the game is not tied.',
     lazyGlove: 'Moves slowly on defense and makes substantially more fielding errors.',
     starGlove: 'Covers more ground and makes fewer errors as their Read increases.',
     overconfident: 'Plays at a cold-streak level after earning an A scouting grade last season.',
@@ -115,6 +118,7 @@ export const quirkCopy = {
     longWindup: 'Allows more steal attempts and successful steals.',
     shutdown: 'Improves command with runners in scoring position.',
     downer: 'Can end teammates’ hot streaks after a game. Composure protects the target.',
+    lapsing: 'Sometimes loses focus while fielding, throwing, or returning on a pickoff.',
   } satisfies Record<PlayerQuirkKey, string>,
   selected: (count: number) => `${count} selected`,
   manager: {
@@ -135,5 +139,6 @@ export const quirkCopy = {
     momentum: 'Momentum',
     regrouping: 'Regrouping',
     enforcer: 'Enforcer',
+    signCoordinator: 'Sign coordinator',
   } satisfies Record<ManagerQuirkKey, string>,
 };

@@ -9,8 +9,8 @@ import type { ExhibitionSnapshot, ExhibitionUpdate } from '#models/exhibition';
 import type { ExhibitionSetup } from '#models/exhibition-setup';
 import type { BattingSide, GamePitchEvent, GamePosition, TeamBoxScore } from '#models/game-result';
 import { buildApp } from '#server/app';
-import { initializeLeague } from '#server/league/repository';
-import { openLeagueDatabase } from '#server/storage/database';
+import { initializeLeague } from '#server/baseball/league/repository';
+import { openLeagueDatabase } from '#server/infrastructure/storage/database';
 import { readRenderMetrics, trackRenderMetrics } from './render-metrics.ts';
 
 const fixtureTest = test.extend<{ fixtureUrl: string }>({
@@ -293,13 +293,13 @@ test('shows intentional balls and box-score notes at narrow and wide widths', as
     );
     const matchup = page.locator('.live-matchup > div');
     await expect(
-      matchup.nth(0).locator('[data-asset="jerseys/1/piece.svg"] [data-fill="primary"]').first(),
+      matchup.nth(0).locator('[data-asset="jerseys/1.svg"] [data-fill="primary"]').first(),
     ).toHaveCSS('fill', 'rgb(228, 238, 237)');
     await expect(
-      matchup.nth(0).locator('[data-asset="caps/1/piece.svg"] [data-fill="primary"]').first(),
+      matchup.nth(0).locator('[data-asset="caps/1.svg"] [data-fill="primary"]').first(),
     ).toHaveCSS('fill', 'rgb(18, 52, 86)');
     await expect(
-      matchup.nth(1).locator('[data-asset="jerseys/1/piece.svg"] [data-fill="primary"]').first(),
+      matchup.nth(1).locator('[data-asset="jerseys/1.svg"] [data-fill="primary"]').first(),
     ).toHaveCSS('fill', 'rgb(170, 68, 0)');
     await expect(page.locator('.game-box-notes dt').filter({ hasText: 'IBB' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Baserunning notes' })).toBeVisible();

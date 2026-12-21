@@ -1,5 +1,18 @@
 import { expect, test } from '@playwright/test';
 
+test('a direct team link avoids directory and overview requests', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', (request) => requests.push(new URL(request.url()).pathname));
+  await page.goto('/teams/north-1');
+  await expect(page.getByRole('region', { name: 'Manager' })).toBeVisible();
+  expect(requests).toContain('/api/teams/north-1/context');
+  expect(requests).not.toContain('/api/teams');
+  expect(requests).not.toContain('/api/leagues/continental');
+  expect(requests).not.toContain('/api/teams/modifiers');
+  const detail = requests.filter((path) => path === '/api/leagues/continental/teams/north-1');
+  expect(detail).toHaveLength(1);
+});
+
 test('team performance and transactions are available from the team tabs', async ({ page }) => {
   await page.goto('/teams/north-1?league=continental');
   await page
@@ -50,7 +63,7 @@ test('team performance and transactions are available from the team tabs', async
     .getByRole('navigation', { name: 'Team sections' })
     .getByRole('link', { name: 'Office' })
     .click();
-  await expect(page.getByRole('heading', { name: 'Front office' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Front office' })).toHaveCount(0);
   const previous = page.getByRole('button', { name: 'Previous', exact: true });
   await expect(previous).toBeDisabled();
   await expect(previous).toHaveCSS('cursor', 'not-allowed');
@@ -162,14 +175,12 @@ test('teams are grouped by league and division, with identity and season details
   const manager = page.getByRole('region', { name: 'Manager' });
   await expect(manager.locator('.team-manager-identity .player-portrait')).toBeVisible();
   await expect(manager.locator('.team-manager-identity')).toHaveAttribute('href', /\/managers\//);
-  await expect(manager.getByText('Tactical change stats')).toBeVisible();
+  await expect(manager.getByText('Manager change stats')).toBeVisible();
   await expect(manager.getByText('Lineup changes')).toBeVisible();
   await expect(manager.getByText('Rotation changes')).toBeVisible();
-  await expect(manager.getByText('Substitutions')).toBeVisible();
+  await expect(manager.getByText('Mandatory changes')).toBeVisible();
   await expect(manager.getByText('In-game tactics')).toBeVisible();
-  await expect(page.locator('.league-sections').last().locator(':scope > *').last()).toHaveClass(
-    /team-manager/,
-  );
+  await expect(page.getByRole('region', { name: 'Coaching staff' })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.goto('/teams');

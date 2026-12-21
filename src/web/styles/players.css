@@ -79,6 +79,20 @@
   font-size: var(--font-size-subheading);
   overflow-wrap: anywhere;
 }
+.player-card-name {
+  display: inline-flex;
+  gap: 0.25em;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.player-card-name-part {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .player-summary-positions {
   position: absolute;
   inset-inline-start: 0;
@@ -162,9 +176,12 @@
 }
 .player-card-grid .player-summary-heading {
   display: flex;
-  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
   gap: var(--space-xs);
+}
+.player-card-grid .player-summary-heading > :not(.player-card-name) {
+  flex-shrink: 0;
 }
 .player-card-grid .player-summary-name {
   font-size: inherit;

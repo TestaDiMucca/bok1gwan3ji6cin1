@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import { exhibitionTuning } from '#data/simulation/exhibition-tuning';
-import { createPlayback } from '#server/games/playback';
+import { createPlayback } from '#server/baseball/simulation/games/playback';
 
 test('shows civic support beside a player until the boost expires', async ({ page }) => {
   const [batter, ...lineup] = exhibitionFixture.away.lineup;

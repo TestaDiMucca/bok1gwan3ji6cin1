@@ -88,7 +88,7 @@ const slate = (games: LeagueScheduledGame[]) => ({
   games,
 });
 
-it('sorts leagues by directory order and games by combined team wins, capped at six', () => {
+it('sorts leagues by directory order and shows every game in the slate', () => {
   const leagues = [league('earth', 'earth', 5), league('sun', 'sun', 3), league('moon', 'moon', 8)];
   const overviews = new Map(
     leagues.map(({ id }) => [
@@ -107,11 +107,11 @@ it('sorts leagues by directory order and games by combined team wins, capped at 
     'game-3',
     'game-2',
     'game-1',
+    'game-0',
   ]);
-  expect(cards[0]?.hasMore).toBe(true);
 });
 
-it('shows only live games across leagues when any live game exists', () => {
+it('shows the entire active slate when only some games are live', () => {
   const leagues = [league('sun', 'sun', 1), league('earth', 'earth', 1)];
   const overviews = new Map([
     ['sun', overview('sun', slate([game('live', 1, 'live'), game('scheduled', 10)]))],
@@ -121,7 +121,7 @@ it('shows only live games across leagues when any live game exists', () => {
   const cards = scoresLeagueCards(leagues, overviews);
 
   expect(cards.map(({ league, games }) => [league.id, games.map(({ id }) => id)])).toEqual([
-    ['sun', ['live']],
+    ['sun', ['scheduled', 'live']],
   ]);
 });
 

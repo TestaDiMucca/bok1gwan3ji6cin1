@@ -154,9 +154,21 @@ const fieldingColumns = [
   'assists',
   'errors',
   'doublePlays',
-  'passedBalls',
   'totalChances',
   'fieldingPercentage',
+] as const;
+const extraFieldingColumns = [
+  'team',
+  'position',
+  'games',
+  'defensiveInnings',
+  'outsAboveAverage',
+  'rangeFactor',
+  'rangeFactorNine',
+  'passedBalls',
+  'stolenBasesAllowed',
+  'catcherCaughtStealing',
+  'catcherCaughtStealingPct',
 ] as const;
 
 export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
@@ -198,7 +210,7 @@ export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
       id: 'fielding',
       label: copy.fieldingStats,
       disabled: !available.fielding,
-      content: <FieldingHistory rows={rows} total={total} farm={farm} />,
+      content: <FieldingHistory rows={rows} total={total} farm={farm} extra={extra} />,
     },
     {
       id: 'pitching',
@@ -212,7 +224,7 @@ export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
     <div className="player-career">
       <div className="league-panel-heading">
         <h3>{copy.careerStats}</h3>
-        {selected !== 'fielding' && (
+        {selected && (
           <div className="player-career-controls">
             <SwitchField checked={extra} label={copy.extraStats} onChange={setExtra} />
           </div>
@@ -709,20 +721,26 @@ function FieldingHistory({
   rows,
   total,
   farm,
+  extra,
 }: {
   rows: readonly CareerSeasonStats[];
   total: CareerTotals;
   farm: boolean;
+  extra: boolean;
 }) {
   return (
-    <StatTable label={copy.fieldingStats} name={copy.seasonColumn} columns={fieldingColumns}>
+    <StatTable
+      label={copy.fieldingStats}
+      name={copy.seasonColumn}
+      columns={extra ? extraFieldingColumns : fieldingColumns}
+    >
       {rows.map((row) => (
-        <FieldingRows key={`${row.seasonId}/${row.team.id}`} row={row} line={row} />
+        <FieldingRows key={`${row.seasonId}/${row.team.id}`} row={row} line={row} extra={extra} />
       ))}
       {rows.length ? (
-        <FieldingRows line={total} farm={farm} />
+        <FieldingRows line={total} farm={farm} extra={extra} />
       ) : (
-        <EmptyRow columns={fieldingColumns.length} />
+        <EmptyRow columns={(extra ? extraFieldingColumns : fieldingColumns).length} />
       )}
     </StatTable>
   );
@@ -740,17 +758,19 @@ function FieldingRows({
   row,
   line,
   farm,
+  extra,
 }: {
   row?: CareerSeasonStats;
   line: CareerTotals;
   farm?: boolean;
+  extra: boolean;
 }) {
   const status = line.fieldingAvailability;
   if (line.fielding.length === 0) {
     return (
       <tr>
         <SeasonCells row={row} farm={farm} />
-        <td colSpan={fieldingColumns.length - 1}>
+        <td colSpan={(extra ? extraFieldingColumns : fieldingColumns).length - 1}>
           {status === 'recorded' ? copy.fieldingNoAppearances : copy.fieldingUnrecorded}
         </td>
       </tr>
@@ -763,12 +783,29 @@ function FieldingRows({
         farm={farm}
         note={status === 'partial' && index === 0 ? copy.fieldingPartial : undefined}
       />
-      <FieldingCells line={entry} />
+      <FieldingCells line={entry} extra={extra} />
     </tr>
   ));
 }
 
-function FieldingCells({ line: f }: { line: SeasonFielding }) {
+function FieldingCells({ line: f, extra }: { line: SeasonFielding; extra: boolean }) {
+  if (extra) {
+    const chances = (f.catcherCaughtStealing ?? 0) + (f.stolenBasesAllowed ?? 0);
+    return cells([
+      f.position,
+      f.games,
+      f.position === 'DH' ? '-' : formatInnings(f.outs),
+      f.fieldingOpportunities && f.outsAboveAverage != null ? f.outsAboveAverage.toFixed(2) : '-',
+      f.position !== 'DH' && f.games ? ((f.putouts + f.assists) / f.games).toFixed(2) : '-',
+      f.outs ? ((27 * (f.putouts + f.assists)) / f.outs).toFixed(2) : '-',
+      f.passedBalls,
+      f.stolenBasesAllowed,
+      f.catcherCaughtStealing,
+      chances && f.catcherCaughtStealing != null
+        ? `${((100 * f.catcherCaughtStealing) / chances).toFixed(1)}%`
+        : '-',
+    ]);
+  }
   if (f.position === 'DH')
     return cells([f.position, f.games, f.starts, '-', '-', '-', '-', '-', '-', '-', '-']);
   const chances = f.putouts + f.assists + f.errors;
@@ -782,7 +819,6 @@ function FieldingCells({ line: f }: { line: SeasonFielding }) {
     f.assists,
     f.errors,
     f.doublePlays,
-    f.passedBalls,
     chances,
     rate(percentage),
   ]);

@@ -14,6 +14,8 @@ import { managementCopy as copy } from '#copy/en/management';
 import { editorCopy } from '#copy/en/editors';
 import { randomFor } from '#helpers/generation/selection';
 import { generateParkProposal } from '#data/generation/park-venues';
+import { useManagementWrite } from '#hooks/use-management';
+import { SaveStatus } from '#components/management/forms';
 
 export function CreationTeamEditor({
   team,
@@ -27,6 +29,7 @@ export function CreationTeamEditor({
   save: (team: CreationTeam) => void;
 }) {
   const editor = useEditorNavigation();
+  const form = useManagementWrite();
   const [logoId, setLogoId] = useState(team.logoId),
     [uploading, setUploading] = useState(false);
   const [name, setName] = useState(team.name);
@@ -42,6 +45,18 @@ export function CreationTeamEditor({
     portraitCaps: config.portraitCaps,
     classification: config.classification,
   };
+  async function regenerate() {
+    if (!window.confirm(create.confirmClub)) return;
+    const result = await form.write<CreationTeam>(
+      '/api/manage/league-creations/club-preview',
+      'POST',
+      { teamId: team.id, configuration: config },
+    );
+    if (result.ok) {
+      save(result.result);
+      editor?.saved();
+    }
+  }
   function done(fields: FormData) {
     const cityId = String(fields.get('cityId'));
     const parkId = String(fields.get('parkId')) || null;
@@ -57,7 +72,12 @@ export function CreationTeamEditor({
       parkProposal:
         selectedPark || !city
           ? undefined
-          : generateParkProposal(city.tier, randomFor(config.seed, `park-walls/${team.id}`)),
+          : cityId === team.cityId && team.parkProposal
+            ? team.parkProposal
+            : generateParkProposal(city.tier, randomFor(config.seed, `park-walls/${team.id}`), {
+                world: String(config.seed),
+                park: team.id,
+              }),
       motto: String(fields.get('motto')),
       divisionId: String(fields.get('divisionId')),
       cityId,
@@ -71,7 +91,18 @@ export function CreationTeamEditor({
     editor?.saved();
   }
   return (
-    <FormPanel title={copy.clubSettings} action={editorCopy.done} submit={done} pending={uploading}>
+    <FormPanel
+      title={copy.clubSettings}
+      action={editorCopy.done}
+      submit={done}
+      pending={uploading || form.pending}
+      secondaryAction={
+        <button type="button" onClick={() => void regenerate()}>
+          {create.regenerateClub}
+        </button>
+      }
+      status={<SaveStatus error={form.error} pending={form.pending} />}
+    >
       <ClubFields
         club={managed}
         onNameChange={setName}

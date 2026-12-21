@@ -60,7 +60,10 @@ export function playTimeline(event: GameEvent, context?: FrozenParkContext) {
   return timeline(event, context);
 }
 function timeline(event: GameEvent, context?: FrozenParkContext) {
-  const starts = projectedFielders(context);
+  const starts = projectedFielders(
+    context,
+    'defensivePlan' in event ? event.defensivePlan : undefined,
+  );
   const plate = {
     x: homePlate.x + (event.pitch?.x ?? 0) * 3,
     y: homePlate.y - (event.pitch?.y ?? 0) * 1.5,
@@ -165,7 +168,12 @@ function recordedContact(
   rulings?: readonly LiveBallRuling[],
 ): ContactTrail {
   const [first, ...later] = contact.motion!;
-  const shallowRoll = first.kind === 'flight' && later[0]?.kind === 'roll' ? later[0] : undefined;
+  const shallowRoll =
+    first.kind === 'flight' &&
+    (later[0]?.kind === 'roll' ||
+      (contact.wall && !contact.wall.cleared && later[0]?.kind === 'flight'))
+      ? later[0]
+      : undefined;
   const touchSegments = shallowRoll ? later.slice(1) : later;
   const point = projectField(first.to);
   const control = first.kind === 'flight' ? flightControl(contact) : undefined;
@@ -287,15 +295,15 @@ function appendPitchOrIncident(
   starts: typeof fielders,
 ): undefined {
   if (!event.pitch) {
-    if (event.incident?.defense.length)
-      appendDefense(event.incident.defense, { at: 0, point: mound }, steps, arrivals, 0, {
-        starts,
-      });
+    appendDefense(event.incident?.defense ?? [], { at: 0, point: mound }, steps, arrivals, 0, {
+      starts,
+    });
     return undefined;
   }
-  if (event.pitch.outcome === 'foul' || event.pitch.outcome === 'hitByPitch') return undefined;
+  if (['foul', 'foulBunt', 'hitByPitch'].includes(event.pitch.outcome)) return undefined;
   const reception = { at: catcherTime, point: fielders.C };
   steps.push(reception);
+  if (appendHomeSteal(event, arrivals, starts)) return undefined;
   if (event.incident?.uncaughtThirdTiming) {
     const timing = event.incident.uncaughtThirdTiming;
     const [catcher, receiver] = event.incident.defense;
@@ -354,6 +362,20 @@ function appendPitchOrIncident(
   return undefined;
 }
 
+function appendHomeSteal(event: GameEvent, arrivals: TouchArrival[], starts: typeof fielders) {
+  const timing = event.incident?.homeStealTiming;
+  if (!timing) return false;
+  const touch = event.incident?.defense[0];
+  if (touch)
+    arrivals.push({
+      touch,
+      point: starts.C,
+      departure: catcherTime,
+      arrival: catcherTime + timing.tagMs * playTimeScale,
+    });
+  return true;
+}
+
 function eventRunnerTracks(event: GameEvent, arrivals: readonly TouchArrival[]) {
   const caught =
     Boolean(event.play?.liveBallRulings?.some(({ kind }) => kind === 'secureCatch')) ||
@@ -370,6 +392,7 @@ function eventRunnerTracks(event: GameEvent, arrivals: readonly TouchArrival[]) 
     event.runnerPlay,
     event.incident?.uncaughtThirdTiming,
     event.play?.liveBallRulings,
+    event.incident?.homeStealTiming,
   );
 }
 
@@ -416,6 +439,7 @@ function mergeIncidentMoves(
 
 function runnerStart(event: GameEvent) {
   if (!event.pitch) return 0;
+  if (event.incident?.homeStealTiming) return pitchTime;
   return event.runnerPlay ||
     event.pitch?.outcome === 'inPlay' ||
     event.pitch?.outcome === 'hitByPitch'
@@ -651,6 +675,7 @@ function runnerTracks(
   steal?: GameEvent['runnerPlay'],
   third?: NonNullable<GameEvent['incident']>['uncaughtThirdTiming'],
   rulings?: readonly LiveBallRuling[],
+  homeSteal?: NonNullable<GameEvent['incident']>['homeStealTiming'],
 ): RunnerTrack[] {
   const touch = rulings?.find(({ kind }) => kind === 'firstTouch');
   const tagStart = touch
@@ -675,7 +700,7 @@ function runnerTracks(
       (baseTouch && move.result !== 'out'
         ? timedFielding(baseTouch.atMs) - startTime
         : undefined) ??
-      timedRunnerDuration(move, startTime, retirement, steal, third) ??
+      timedRunnerDuration(move, startTime, retirement, steal, third, homeSteal) ??
       runnerDuration(move, retirement, startTime, bases.length, contact);
     const steps = [{ at: startTime, point: bases[0] }];
 
@@ -741,7 +766,13 @@ function timedRunnerDuration(
   retirement: TouchArrival | undefined,
   steal: GameEvent['runnerPlay'],
   third: NonNullable<GameEvent['incident']>['uncaughtThirdTiming'],
+  homeSteal: NonNullable<GameEvent['incident']>['homeStealTiming'],
 ) {
+  if (homeSteal)
+    return Math.max(
+      0,
+      (retirement?.arrival ?? catcherTime + homeSteal.runnerMs * playTimeScale) - start,
+    );
   if (third?.race && move.from === 0)
     return Math.max(
       0,

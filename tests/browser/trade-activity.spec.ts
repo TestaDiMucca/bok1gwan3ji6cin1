@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { buildApp } from '#server/app';
-import { createMarketFixture, openCompletedMarketSeason } from '#server/offseason/fixtures/market';
-import { inTransaction } from '#server/storage/database';
-import { settleTrade, tradeClub } from '#server/offseason/trades/settlement';
+import { createMarketFixture, openCompletedMarketSeason } from '#server/baseball/offseason/fixtures/market';
+import { inTransaction } from '#server/infrastructure/storage/database';
+import { settleTrade, tradeClub } from '#server/baseball/offseason/trades/settlement';
 import { tradePolicy } from '#data/offseason/trade-policy';
 
 test('a committed farm trade appears in public activity and player history', async ({ page }) => {

@@ -43,7 +43,7 @@ function game(id: string): LeagueScheduledGame {
   };
 }
 
-it('shows a see-all link for a slate with more than six games', () => {
+it('renders every game in a slate with more than six games', () => {
   const league: LeagueDirectoryEntry = {
     id: 'sun',
     name: 'Sun League',
@@ -88,7 +88,5 @@ it('shows a see-all link for a slate with more than six games', () => {
   const markup = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(ScoresPage)));
 
   expect(markup).toContain('Round 4 of 20');
-  expect(markup).toContain('href="/leagues/sun/schedule?slate=4#slate-4"');
-  expect(markup).toContain('>See all</a>');
-  expect(markup.match(/class="slate-matchup"/g)).toHaveLength(6);
+  expect(markup.match(/class="slate-matchup"/g)).toHaveLength(7);
 });

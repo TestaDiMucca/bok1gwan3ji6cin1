@@ -1,3 +1,4 @@
+import { EcosystemField } from '#components/management/ecosystem-field';
 import { DeleteAction } from '#components/management/editors/icon-action';
 import { artworkCopy } from '#copy/en/artwork';
 import { editorCopy } from '#copy/en/editors';
@@ -23,10 +24,12 @@ export function CreationIdentity({
   value,
   patch,
   busy,
+  changeEcosystem,
 }: {
   value: LeagueCreation;
   patch: Patch;
   busy: (value: boolean) => void;
+  changeEcosystem: (ecosystem: NonNullable<LeagueCreation['ecosystem']>) => void;
 }) {
   return (
     <div
@@ -49,6 +52,7 @@ export function CreationIdentity({
           />
         </label>
         <ClassificationField value={value.classification} />
+        <EcosystemField value={value.ecosystem} change={changeEcosystem} />
         <MottoField value={value.motto} />
       </fieldset>
       <fieldset className="management-fields">

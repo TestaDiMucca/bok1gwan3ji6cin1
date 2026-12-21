@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '#server/app';
-import { initializeLeague } from '#server/league/repository';
-import { openLeagueDatabase } from '#server/storage/database';
-import { hashPassword } from '#server/management/passwords';
+import { initializeLeague } from '#server/baseball/league/repository';
+import { openLeagueDatabase } from '#server/infrastructure/storage/database';
+import { hashPassword } from '#server/application/management/passwords';
 
 for (const mode of ['monthly', 'real-time', 'constant'] as const) {
   test(`${mode} scheduling previews before confirmation and shows next game with retraction`, async ({

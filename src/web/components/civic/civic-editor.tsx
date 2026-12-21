@@ -21,6 +21,7 @@ import {
 import type { InterestOption } from '#models/world-enrichment';
 import {
   civilianAccessories,
+  civilianPortraitOptions,
   civicOutfitPalette,
   civicOutfitPalettes,
   civicPortraitPool,
@@ -28,24 +29,22 @@ import {
   generateCivicOutfitPalette,
 } from '#data/portraits/civilian';
 import { useManagementWrite } from '#hooks/use-management';
-import { portraitCatalogs } from '../../assets/portraits/catalog.ts';
+import { nonPlayerCatalogs } from '../../assets/portraits/catalog.ts';
 import { CivicPortrait } from './civic-portrait.tsx';
-
-const alternate = {
-  jersey: { label: copy.clothing, choices: copy.clothes },
-  cap: { label: copy.hat, choices: copy.hats },
-};
+import { portraitOptions } from '#data/portraits/catalog';
 
 export function CivicEditor({
   figure,
   cities,
   interests,
   saved,
+  creating = false,
 }: {
   figure: CivicFigure;
   cities: readonly CivicCity[];
   interests: readonly InterestOption[];
   saved: (figure: CivicFigure) => void;
+  creating?: boolean;
 }) {
   const [draft, setDraft] = useState({
     name: figure.name,
@@ -68,13 +67,15 @@ export function CivicEditor({
   function changeGender(gender: CivicGender) {
     change({
       gender,
-      portrait: fitCivilianPortrait(portraitCatalogs[civicPortraitPool(gender)], draft.portrait),
+      portrait: fitCivilianPortrait(nonPlayerCatalogs[civicPortraitPool(gender)], draft.portrait),
     });
   }
   async function submit() {
     const result = await form.write<CivicFigure>(
-      `/api/manage/world/civic/${encodeURIComponent(figure.id)}`,
-      'PUT',
+      creating
+        ? '/api/manage/world/civic'
+        : `/api/manage/world/civic/${encodeURIComponent(figure.id)}`,
+      creating ? 'POST' : 'PUT',
       { ...draft, revision: figure.revision },
     );
     if (result.ok) {
@@ -85,6 +86,7 @@ export function CivicEditor({
   }
   return (
     <FormPanel
+      action={creating ? copy.create : undefined}
       submit={() => void submit()}
       pending={form.pending}
       status={<SaveStatus {...form} />}
@@ -164,7 +166,30 @@ export function CivicEditor({
             <LayerControls
               recipe={draft.portrait}
               pool={pool}
-              alternate={alternate}
+              alternate={{
+                jersey: { label: copy.clothing, choices: copy.clothes },
+                cap: {
+                  label: copy.hat,
+                  choices: {
+                    ...copy.hats,
+                    ...Object.fromEntries(
+                      portraitOptions(nonPlayerCatalogs[pool], 'cap')
+                        .filter((id) => id !== 'none')
+                        .map((id) => [
+                          id,
+                          portraitCopy.options.cap[id as keyof typeof portraitCopy.options.cap] ??
+                            portraitCopy.variant(id),
+                        ]),
+                    ),
+                  },
+                },
+              }}
+              extended
+              optionsFor={(slot) => civilianPortraitOptions(nonPlayerCatalogs[pool], slot)}
+              optionLabels={{
+                hair: portraitCopy.nonPlayerHair,
+                cap: { ...copy.hats, ...portraitCopy.options.cap },
+              }}
               managed
               change={(portrait) => change({ portrait: { ...draft.portrait, ...portrait } })}
             >
@@ -208,7 +233,7 @@ export function CivicEditor({
             <button
               type="button"
               onClick={() => {
-                const base = generatePortrait(portraitCatalogs[pool], Math.random, draft.portrait);
+                const base = generatePortrait(nonPlayerCatalogs[pool], Math.random, draft.portrait);
                 change({
                   portrait: {
                     ...draft.portrait,

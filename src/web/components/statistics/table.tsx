@@ -8,6 +8,7 @@ import { statsCopy as copy } from '#copy/en/statistics';
 import {
   hittingStats,
   pitchingStats,
+  fieldingStats,
   type StatsResponse,
   type StatsMetric,
   type StatsQuery,
@@ -43,28 +44,45 @@ export function StatisticsTable({
         ? copy.league
         : copy.careerAffiliations
       : copy.team;
-  const columns: readonly StatsMetric[] = extra
-    ? query.discipline === 'hitting'
-      ? ['g', 'pa', 'ab', 'ops', 'lob', 'rispAvg', 'gidp', 'ph', 'sh', 'sf', 'tb']
-      : [
-          'g',
-          'outs',
-          'era',
-          'whip',
-          'wp',
-          'gf',
-          'pPerPa',
-          'strikePct',
-          'kPer9',
-          'bbPer9',
-          'cg',
-          'sho',
-          'nh',
-          'pg',
-        ]
-    : query.discipline === 'hitting'
-      ? hittingStats.slice(0, -7)
-      : pitchingStats.filter((key) => !(extraPitchingStats as readonly string[]).includes(key));
+  const columns: readonly StatsMetric[] =
+    query.discipline === 'fielding'
+      ? extra
+        ? fieldingStats.filter((key) =>
+            [
+              'g',
+              'defOuts',
+              'oaa',
+              'rf',
+              'rf9',
+              'pb',
+              'catcherSb',
+              'catcherCs',
+              'catcherCsPct',
+            ].includes(key),
+          )
+        : fieldingStats.slice(0, 7)
+      : extra
+        ? query.discipline === 'hitting'
+          ? ['g', 'pa', 'ab', 'ops', 'lob', 'rispAvg', 'gidp', 'ph', 'sh', 'sf', 'tb']
+          : [
+              'g',
+              'outs',
+              'era',
+              'whip',
+              'wp',
+              'gf',
+              'pPerPa',
+              'strikePct',
+              'kPer9',
+              'bbPer9',
+              'cg',
+              'sho',
+              'nh',
+              'pg',
+            ]
+        : query.discipline === 'hitting'
+          ? hittingStats.slice(0, -7)
+          : pitchingStats.filter((key) => !(extraPitchingStats as readonly string[]).includes(key));
   return (
     <div
       className="table-scroll stats-table-scroll"
@@ -179,7 +197,10 @@ export function StatisticsTable({
 }
 function formatStat(key: StatsMetric, value: number | null) {
   if (value === null) return '–';
-  if (key === 'outs') return formatInnings(value);
+  if (key === 'outs' || key === 'defOuts') return formatInnings(value);
+  if (key === 'catcherCsPct') return `${(value * 100).toFixed(1)}%`;
+  if (key === 'fpct') return value.toFixed(3).replace(/^0\./, '.');
+  if (key === 'rf' || key === 'rf9' || key === 'oaa') return value.toFixed(2);
   if (['era', 'whip', 'pPerPa', 'kPer9', 'bbPer9'].includes(key)) return value.toFixed(2);
   if (key === 'strikePct') return `${(value * 100).toFixed(1)}%`;
   if (['avg', 'obp', 'slg', 'ops', 'rispAvg'].includes(key))

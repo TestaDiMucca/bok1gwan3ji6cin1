@@ -48,6 +48,7 @@ import { AppToaster } from '#components/ui/notify';
 import { LoadingStatus } from '#components/ui/loading-status';
 import { ThemeProvider } from '#hooks/use-theme';
 import { SettingsPage } from '#pages/settings';
+import { SiteConnectionProvider } from '#hooks/use-site-connection';
 
 const ManageCivicPage = lazy(() =>
   import('#pages/world/manage-civic').then((module) => ({ default: module.ManageCivicPage })),
@@ -62,6 +63,9 @@ const ManageManagersPage = lazy(() =>
 );
 const ManageCoachesPage = lazy(() =>
   import('#pages/manage/coaches').then((module) => ({ default: module.ManageCoachesPage })),
+);
+const ManagePresidentsPage = lazy(() =>
+  import('#pages/manage/presidents').then((module) => ({ default: module.ManagePresidentsPage })),
 );
 const ManageCoachPage = lazy(() =>
   import('#pages/manage/coaches').then((module) => ({ default: module.ManageCoachPage })),
@@ -121,8 +125,10 @@ const router = createBrowserRouter(
       path: '*',
       element: (
         <SessionProvider>
-          <App />
-          <AppToaster />
+          <SiteConnectionProvider>
+            <App />
+            <AppToaster />
+          </SiteConnectionProvider>
         </SessionProvider>
       ),
     },
@@ -193,6 +199,7 @@ function App() {
               <Route path="/manage/scrub" element={<ManageScrubPage />} />
               <Route path="/manage/world" element={<WorldPage editing />} />
               <Route path="/manage/world/civic" element={<ManageCivicPage />} />
+              <Route path="/manage/characters/civic" element={<ManageCivicPage />} />
               <Route path="/manage/farms" element={<ManageFarmsPage />} />
               <Route path="/manage/world/cities/:id" element={<ManageCityPage />} />
               <Route path="/admin" element={<InstallationAdminPage />} />
@@ -203,6 +210,7 @@ function App() {
               <Route path="/manage/managers" element={<ManageManagersPage />} />
               <Route path="/manage/managers/:id" element={<ManageManagerPage />} />
               <Route path="/manage/coaches" element={<ManageCoachesPage />} />
+              <Route path="/manage/characters/presidents" element={<ManagePresidentsPage />} />
               <Route path="/manage/coaches/:id" element={<ManageCoachPage />} />
               <Route path="/admin/accounts" element={<AccountsPage />} />
             </Route>
@@ -210,6 +218,10 @@ function App() {
               <Route path="/manage" element={<ManageHome />} />
               <Route path="/manage/leagues" element={<ManageLeaguesPage />} />
               <Route path="/manage/leagues/:id" element={<ManageLeaguePage />} />
+              <Route
+                path="/manage/characters"
+                element={<Navigate to="/manage/players" replace />}
+              />
               <Route path="/manage/players" element={<ManagePlayersPage />} />
               <Route
                 path="/manage/players/bulk"

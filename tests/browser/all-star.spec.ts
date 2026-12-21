@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '#server/app';
-import { initializeLeague, readSeason } from '#server/league/repository';
-import { fastForwardLeague } from '#server/league/running/slate-runner';
-import { openLeagueDatabase } from '#server/storage/database';
+import { initializeLeague, readSeason } from '#server/baseball/league/repository';
+import { fastForwardLeague } from '#server/baseball/league/running/slate-runner';
+import { openLeagueDatabase } from '#server/infrastructure/storage/database';
 
 test('opens the isolated All-Star game from the league overview', async ({ page, request }) => {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-all-star-browser-'));

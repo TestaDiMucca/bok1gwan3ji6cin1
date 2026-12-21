@@ -12,6 +12,7 @@ import {
 import { editorCopy } from '#copy/en/editors';
 import { IdentityMark } from '#components/portraits/appearance';
 import { AccordionGroup, AccordionSection } from '#components/ui/accordion';
+import { EcosystemIcon } from '#components/league/ecosystem-icon';
 import { ClassBadge } from '#components/league/class-badge';
 import { LogoField, suggestedClubColors } from '#components/management/artwork/logo-field';
 import { useState } from 'react';
@@ -72,6 +73,7 @@ export function ManageTeamsPage() {
           <section key={league.id} className="league-panel management-panel">
             <div className="manage-league-heading">
               <h2>{league.name}</h2>
+              <EcosystemIcon ecosystem={league.ecosystem} />
               <ClassBadge classification={league.classification} />
             </div>
             <ul className="management-list">

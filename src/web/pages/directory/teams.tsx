@@ -1,12 +1,12 @@
 import { PollingNotice } from '#components/league/polling-notice';
-import { readTeamsDirectory } from '#api/league';
+import { readTeamContext, readTeamsDirectory } from '#api/league';
+import { useCallback } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { PageLayout, PageHeader } from '#components/layout/page';
 import { ReadError } from '#components/league/read-error';
 import { TeamDirectory } from '#components/league/teams/team-directory';
 import { leagueCopy as copy } from '#copy/en/league';
 import { usePollingRead } from '#hooks/use-polling-read';
-import { useLeague } from '#hooks/use-league';
 import { LeagueScope } from '#hooks/use-league-scope';
 import { Breadcrumb } from '#components/navigation/breadcrumb';
 import { TeamContent } from '#pages/league/league';
@@ -36,49 +36,29 @@ export function TeamsPage() {
 export function TeamPage() {
   const { id = '' } = useParams();
   const [query] = useSearchParams();
-  const { result, retry } = usePollingRead(readTeamsDirectory, 30_000);
-  const leagueId =
-    query.get('league') ??
-    (result.status === 'ready'
-      ? result.value?.find((league) =>
-          league.divisions.some((division) => division.teams.some((team) => team.id === id)),
-        )?.id
-      : undefined);
-  if (leagueId)
-    return (
-      <LeagueScope.Provider value={leagueId}>
-        <ScopedTeamPage id={id} />
-      </LeagueScope.Provider>
-    );
-  return (
-    <PageLayout className="league-page">
-      {result.status === 'loading' && <LoadingStatus>{copy.loadingTeam}</LoadingStatus>}
-      {result.status === 'error' && <ReadError message={copy.teamError} retry={retry} />}
-      {result.status === 'ready' && <h1>{copy.teamNotFound}</h1>}
-    </PageLayout>
-  );
-}
-
-function ScopedTeamPage({ id }: { id: string }) {
-  const { result, retry } = useLeague();
+  const contextQuery = new URLSearchParams();
+  for (const key of ['league', 'season']) {
+    const value = query.get(key);
+    if (value) contextQuery.set(key, value);
+  }
+  const key = contextQuery.toString();
+  const read = useCallback((signal: AbortSignal) => readTeamContext(id, key, signal), [id, key]);
+  const { result, retry } = usePollingRead(read, null, true);
+  const context = result.status === 'ready' ? result.value : null;
   return (
     <PageLayout className="league-page">
       <Breadcrumb
         links={[{ href: '/teams', label: copy.teams }]}
-        current={
-          result.status === 'ready'
-            ? (result.value?.divisions
-                .flatMap((division) => division.teams)
-                .find((team) => team.id === id)?.name ?? copy.loadingTeam)
-            : copy.loadingTeam
-        }
+        current={context?.name ?? copy.loadingTeam}
       />
       {result.status === 'loading' && <LoadingStatus>{copy.loadingTeam}</LoadingStatus>}
       {result.status === 'error' && <ReadError message={copy.teamError} retry={retry} />}
-      {result.status === 'ready' && result.value && (
-        <TeamContent teamId={id} mode={result.value.season.mode} standalone />
+      {context && (
+        <LeagueScope.Provider value={context.leagueId}>
+          <TeamContent teamId={id} mode={context.mode} standalone />
+        </LeagueScope.Provider>
       )}
-      {result.status === 'ready' && !result.value && <h1>{copy.teamNotFound}</h1>}
+      {result.status === 'ready' && !context && <h1>{copy.teamNotFound}</h1>}
     </PageLayout>
   );
 }

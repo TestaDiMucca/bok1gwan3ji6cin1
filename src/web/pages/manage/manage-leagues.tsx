@@ -8,6 +8,9 @@ import { useEditorNavigation } from '#components/management/editors/editor-dialo
 import { IdentityMark } from '#components/portraits/appearance';
 import { useFormChanges } from '#hooks/use-form-changes';
 import { ClassificationField, MottoField } from '#components/management/classification-fields';
+import { EcosystemField } from '#components/management/ecosystem-field';
+import { LeagueGovernance } from '#components/management/league-governance';
+import { EcosystemIcon } from '#components/league/ecosystem-icon';
 import { ClassBadge } from '#components/league/class-badge';
 import { LogoField } from '#components/management/artwork/logo-field';
 import { artworkCopy } from '#copy/en/artwork';
@@ -54,10 +57,11 @@ export function ManageLeaguesPage() {
           <ul className="management-list">
             {read.data
               .filter(({ archived }) => !archived)
-              .map(({ name, id, archived, season, classification, motto }) => (
+              .map(({ name, id, archived, season, classification, motto, ecosystem }) => (
                 <li key={id}>
                   <Link to={`/manage/leagues/${id}`}>{name}</Link>{' '}
                   {!archived && !season && <span className="league-draft-badge">{copy.draft}</span>}
+                  <EcosystemIcon ecosystem={ecosystem} />{' '}
                   <ClassBadge classification={classification} />
                   {motto && <p className="entity-motto">{motto}</p>}
                   {(archived || season) && (
@@ -177,7 +181,8 @@ function LeagueEditor({ id }: { id: string }) {
               <>
                 <p className="portrait-identity">
                   <IdentityMark kind="league" identity={data.league} />
-                  {data.league.name} <ClassBadge classification={data.league.classification} />
+                  {data.league.name} <EcosystemIcon ecosystem={data.league.ecosystem} />{' '}
+                  <ClassBadge classification={data.league.classification} />
                 </p>
                 {data.league.motto && <p className="entity-motto">{data.league.motto}</p>}
               </>
@@ -191,6 +196,7 @@ function LeagueEditor({ id }: { id: string }) {
               changed={(dirty) => changes.mark('league', dirty)}
             />
           </EditorSection>
+          <LeagueGovernance leagueId={id} />
           {!data.league.archived && <OffseasonControls leagueId={id} refresh={read.refresh} />}
           <MarketReports leagueId={id} />
           <SeasonDraftForm
@@ -328,6 +334,7 @@ function LeagueIdentity({
       <ClassBadge classification={league.classification} />
       {league.motto && <p className="entity-motto">{league.motto}</p>}
       <ClassificationField value={league.classification} locked={league.classLocked} />
+      <EcosystemField value={league.ecosystem} />
       <MottoField value={league.motto} />
       <label>
         {copy.leagueColor}

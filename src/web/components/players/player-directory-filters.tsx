@@ -1,4 +1,4 @@
-import { readTeamsDirectory } from '#api/league';
+import { readTeamFilterOptions } from '#api/league';
 import { FilterBar, SelectField } from '#components/ui/controls';
 import { ReadError } from '#components/league/read-error';
 import { usePollingRead } from '#hooks/use-polling-read';
@@ -8,6 +8,7 @@ import { leagueCopy } from '#copy/en/league';
 import { leagueClasses } from '#models/league/classification';
 import {
   playerDirectoryPositions,
+  playerGenders,
   type PlayerDirectoryFilters as Filters,
 } from '#models/player-directory';
 import '#styles/players.css';
@@ -21,24 +22,35 @@ export function PlayerDirectoryFilters({
   unsignedOnly: boolean;
   update: (fields: Record<string, string | undefined>) => void;
 }) {
-  const { result, retry } = usePollingRead(readTeamsDirectory, 30000);
+  const { result, retry } = usePollingRead(readTeamFilterOptions, 30000);
   const leagues = (result.status === 'ready' ? (result.value ?? []) : [])
     .filter((league) => !filters.tier || league.classification === filters.tier)
     .sort((a, b) => a.name.localeCompare(b.name));
   const teams = leagues
     .filter((league) => !filters.league || league.id === filters.league)
     .flatMap((league) =>
-      league.divisions.flatMap((division) =>
-        division.teams.map((team) => ({
-          id: team.id,
-          name: filters.league ? team.name : `${team.name} · ${league.name}`,
-        })),
-      ),
+      league.teams.map((team) => ({
+        id: team.id,
+        name: filters.league ? team.name : `${team.name} · ${league.name}`,
+      })),
     )
     .sort((a, b) => a.name.localeCompare(b.name));
   return (
     <div className="player-directory-filters">
       <FilterBar>
+        <SelectField
+          hideLabel
+          label={copy.gender}
+          value={filters.gender ?? ''}
+          onChange={(event) => update({ gender: event.target.value })}
+        >
+          <option value="">{copy.allGenders}</option>
+          {playerGenders.map((gender) => (
+            <option key={gender} value={gender}>
+              {copy.genders[gender]}
+            </option>
+          ))}
+        </SelectField>
         <SelectField
           hideLabel
           label={copy.position}

@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '#server/app';
-import { initializeLeague } from '#server/league/repository';
-import { openLeagueDatabase } from '#server/storage/database';
-import { hashPassword } from '#server/management/passwords';
-import { draftPlayer } from '#server/management/players/player-directory';
+import { initializeLeague } from '#server/baseball/league/repository';
+import { openLeagueDatabase } from '#server/infrastructure/storage/database';
+import { hashPassword } from '#server/application/management/passwords';
+import { draftPlayer } from '#server/application/management/players/player-directory';
 import { complementaryClubColor } from '#data/generation/club-colors';
 
 async function fixture(page: Page, preciseRatings = false) {
@@ -315,6 +315,25 @@ test('dialog traps focus, restores it, protects dirty values and retains failed 
   }
 });
 
+test('defensive positioning limits persist in the season draft', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.goto(`${world.url}/manage/leagues/continental`);
+    const edit = page.getByRole('button', { name: 'Edit Season draft' });
+    await edit.click();
+    const dialog = page.getByRole('dialog', { name: 'Season draft' });
+    const positioning = dialog.getByLabel('Defensive positioning');
+    await expect(positioning).toHaveValue('small-shifts');
+    await positioning.selectOption('standard');
+    await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await edit.click();
+    await expect(positioning).toHaveValue('standard');
+  } finally {
+    await world.close();
+  }
+});
+
 test('division drill-in retains parent values, child values and one dialog', async ({ page }) => {
   const world = await fixture(page);
   try {
@@ -575,7 +594,7 @@ test('team jersey styles save and restore with team colors', async ({ page }) =>
       await expect(
         editor
           .getByRole('img', { name: 'Club uniform preview' })
-          .locator(`[data-asset="jerseys/${style}/piece.svg"]`),
+          .locator(`[data-asset="jerseys/${style}.svg"]`),
       ).toBeVisible();
       await editor.getByRole('button', { name: 'Save changes', exact: true }).click();
       await expect(editor).not.toBeVisible();

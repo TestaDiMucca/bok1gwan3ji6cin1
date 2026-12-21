@@ -329,3 +329,29 @@
 .city-storefronts :is([data-window-glow], [data-backdrop-glow]) .street-glass {
   filter: drop-shadow(0 0 3px #ffd58c80);
 }
+
+.city-ground-rules {
+  display: grid;
+  gap: var(--space-sm);
+}
+.city-ground-track {
+  position: relative;
+  height: 0.6rem;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--border);
+}
+.city-ground-track span {
+  position: absolute;
+  height: 100%;
+  background: var(--accent);
+}
+.city-ground-zone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-sm);
+}
+.city-ground-zone label {
+  flex: 1 1 7rem;
+}

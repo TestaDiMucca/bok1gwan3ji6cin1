@@ -1,4 +1,4 @@
-import { Eye, Flame, Heart, Snowflake, Sparkles, Zap, Trophy } from 'lucide-react';
+import { Eye, Flame, Heart, Snowflake, Sparkles, Zap, Trophy, CloudRain, Meh } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { FieldTooltip, TooltipScope } from '#components/ui/menu-controls';
 import type { AdminGameModifiers } from '#models/game-modifiers';
@@ -14,6 +14,8 @@ const icons = {
   aggressive: Zap,
   awareness: Eye,
   award: Trophy,
+  indifferent: Meh,
+  doldrums: CloudRain,
 } as const;
 
 export function GameModifierBadge({

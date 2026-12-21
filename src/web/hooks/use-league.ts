@@ -49,17 +49,22 @@ export function useLeagueSeasons() {
   return usePollingRead(request, 30_000, true);
 }
 
-export function useLeague() {
-  return useScopedRead(readLeague, 5000, false);
-}
-
-export function useLeagueTeam(teamId: string) {
+export function useLeague(includeSlates = true) {
   const read = useCallback(
     (id: string | undefined, signal: AbortSignal, season?: string) =>
-      readLeagueTeam(id, teamId, signal, season),
-    [teamId],
+      readLeague(id, signal, season, includeSlates),
+    [includeSlates],
   );
-  return useScopedRead(read, 1000);
+  return useScopedRead(read, 5000, false);
+}
+
+export function useLeagueTeam(teamId: string, includeSchedule = true) {
+  const read = useCallback(
+    (id: string | undefined, signal: AbortSignal, season?: string) =>
+      readLeagueTeam(id, teamId, signal, season, includeSchedule),
+    [teamId, includeSchedule],
+  );
+  return useScopedRead(read, 15000);
 }
 
 export function useLeagueSchedule(

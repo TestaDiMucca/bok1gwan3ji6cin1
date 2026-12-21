@@ -9,8 +9,8 @@ import type {
   LeagueScheduleWindow,
 } from '#models/league/league';
 import { buildApp } from '#server/app';
-import { initializeInterleague } from '#server/league/repository';
-import { openLeagueDatabase } from '#server/storage/database';
+import { initializeInterleague } from '#server/baseball/league/repository';
+import { openLeagueDatabase } from '#server/infrastructure/storage/database';
 
 test('directory switches context and keeps cross-league links and team-local times', async ({
   page,

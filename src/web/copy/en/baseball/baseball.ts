@@ -41,6 +41,7 @@ export const baseballCopy = {
   pitchSpeed: (velocity: number) => `${velocity.toFixed(1)} mph`,
   intentionalBall: 'Intentional Ball',
   intentionalWalk: 'Intentional walk',
+  buntShown: 'Bunt shown',
   pitchDescription: (pitch: PitchEvent) =>
     `${pitchLabels[pitch.kind]} · ${baseballCopy.pitchSpeed(pitch.velocity)} · ${pitch.intentional ? baseballCopy.intentionalBall : pitchOutcomeLabels[pitch.outcome]}`,
 } as const;
@@ -64,6 +65,7 @@ export const playLabels: Record<PlayOutcome, string> = {
   hitByPitch: 'Hit by pitch',
   sacrificeFly: 'Sacrifice fly',
   batterInterference: 'Batter interference',
+  catcherInterference: 'Catcher interference',
   sacrificeBunt: 'Sacrifice bunt',
   reachedOnError: 'Reached on error',
 };
@@ -123,6 +125,8 @@ export const pitchOutcomeLabels: Record<PitchOutcome, string> = {
   calledStrike: 'Called strike',
   swingingStrike: 'Swinging strike',
   foul: 'Foul',
+  foulBunt: 'Foul bunt',
+  foulTip: 'Foul tip',
   inPlay: 'In play',
   hitByPitch: 'Hit by pitch',
 };
@@ -150,6 +154,7 @@ export function fieldPlayLabel(event: GameEvent): string | undefined {
 }
 
 export function incidentLabel(incident: IncidentDetail): string {
+  if (incident.kind === 'obstruction') return 'Obstruction at home';
   if (incident.kind === 'pickoff')
     return incident.actions.some((action) => action.type === 'out')
       ? 'Runner picked off'
@@ -158,6 +163,10 @@ export function incidentLabel(incident: IncidentDetail): string {
     return incident.batterReached
       ? 'Uncaught third strike · batter reaches'
       : 'Uncaught third strike';
+  if (incident.kind === 'stealHome')
+    return incident.actions.some((action) => action.type === 'out')
+      ? 'Caught stealing home'
+      : 'Steal of home';
   return (
     {
       pickoffError: 'Pickoff throwing error',

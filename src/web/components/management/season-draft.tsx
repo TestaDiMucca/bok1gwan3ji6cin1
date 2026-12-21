@@ -133,6 +133,24 @@ function SeasonDraftEditor({ data, changed, refresh, locked, createClub }: Seaso
                 value={rules.regularSeasonAutomaticRunner}
                 onChange={(value) => setRules({ ...rules, regularSeasonAutomaticRunner: value })}
               />
+              <label>
+                {copy.defensiveAlignment}
+                <select
+                  value={rules.defensiveAlignment ?? 'small-shifts'}
+                  onChange={(event) => {
+                    setRules({
+                      ...rules,
+                      defensiveAlignment:
+                        event.target.value === 'standard' ? 'standard' : 'small-shifts',
+                    });
+                    setDirty(true);
+                    changed(true);
+                  }}
+                >
+                  <option value="standard">{copy.standardAlignment}</option>
+                  <option value="small-shifts">{copy.smallShifts}</option>
+                </select>
+              </label>
               <Rule
                 name="postseasonAutomaticRunner"
                 label={copy.postseasonRunner}

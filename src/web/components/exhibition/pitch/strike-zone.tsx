@@ -77,6 +77,9 @@ export function StrikeZone({ atBat, batterName, throws, result }: StrikeZoneProp
                       : pitchOutcomeLabels[pitch.outcome]}
                     {index === pitches.length - 1 && resultLabel && <> ({resultLabel})</>}
                   </strong>
+                  {pitch.buntShown && (
+                    <small className="zone-caption">{baseballCopy.buntShown}</small>
+                  )}
                 </span>
               </li>
             ))}

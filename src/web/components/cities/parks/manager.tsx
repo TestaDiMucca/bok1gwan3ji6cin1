@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { parkVenueTuning, parkTierForCapacity } from '#data/generation/park-venues';
 import { parkQuirkCatalog, type ParkQuirk, type ParkQuirkKey } from '#models/park-quirks';
-import type { WorldPark } from '#models/park';
+import type { ParkGroundRule, WorldPark } from '#models/park';
 import type { WorldCity } from '#models/management';
 import { useManagementWrite } from '#hooks/use-management';
 import { FormPanel, SaveStatus } from '#components/management/forms';
@@ -91,6 +91,8 @@ function ParkEditor({
     park?.capacity ?? parkVenueTuning.capacity.defaults[city.tier],
   );
   const [walls, setWalls] = useState(defaultWalls);
+  const [heights, setHeights] = useState(park?.wallHeights);
+  const [groundRules, setGroundRules] = useState<ParkGroundRule[]>([...(park?.groundRules ?? [])]);
   const [quirks, setQuirks] = useState<ParkQuirk[]>([...(park?.quirks ?? [])]);
   const [teamId, setTeamId] = useState('');
   const endpoint = `/api/manage/world/cities/${encodeURIComponent(city.id)}/parks`;
@@ -142,6 +144,8 @@ function ParkEditor({
         name: values.get('name'),
         capacity,
         wallDistances: walls,
+        wallHeights: heights,
+        groundRules,
         quirks,
         revision: park?.revision ?? 0,
       },
@@ -247,6 +251,34 @@ function ParkEditor({
             </label>
           ))}
         </fieldset>
+        {heights && (
+          <fieldset className="city-park-walls">
+            <legend>{copy.parkWallHeights}</legend>
+            {(['leftField', 'centerField', 'rightField'] as const).map((field) => (
+              <label key={field}>
+                {copy[field]}
+                <input
+                  type="number"
+                  min="1"
+                  max="60"
+                  step="0.1"
+                  value={heights[field]}
+                  onChange={(event) =>
+                    setHeights(
+                      (current) =>
+                        current && {
+                          ...current,
+                          [field]: Number(event.currentTarget.value),
+                        },
+                    )
+                  }
+                  required
+                />
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <GroundRuleEditor rules={groundRules} change={setGroundRules} />
         <fieldset className="city-park-quirks">
           <legend>{copy.parkQuirks}</legend>
           {parkQuirkCatalog.map(({ key, eligibleTiers }) => (
@@ -356,5 +388,108 @@ function ParkAssignments({
         {copy.applyAssignment}
       </button>
     </>
+  );
+}
+
+function nextGroundZone(rules: readonly ParkGroundRule[]) {
+  let from = -45;
+  for (const rule of [...rules].sort((a, b) => a.from - b.from)) {
+    if (rule.from - from >= 1) return { from, to: Math.min(rule.from, from + 10) };
+    from = Math.max(from, rule.to);
+  }
+  return 45 - from >= 1 ? { from, to: Math.min(45, from + 10) } : undefined;
+}
+
+function GroundRuleEditor({
+  rules,
+  change,
+}: {
+  rules: ParkGroundRule[];
+  change: (rules: ParkGroundRule[]) => void;
+}) {
+  const next = nextGroundZone(rules);
+  function update(index: number, patch: Partial<ParkGroundRule>) {
+    change(rules.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)));
+  }
+  return (
+    <fieldset className="city-ground-rules">
+      <legend>{copy.groundRules}</legend>
+      <div className="city-ground-track" aria-hidden="true">
+        {rules.map((rule, index) => (
+          <span
+            key={index}
+            style={{
+              left: `${Math.max(0, Math.min(100, (rule.from + 45) / 0.9))}%`,
+              width: `${Math.max(0, Math.min(100, (rule.to - rule.from) / 0.9))}%`,
+            }}
+          />
+        ))}
+      </div>
+      {rules.map((rule, index) => (
+        <fieldset className="city-ground-zone" key={index}>
+          <legend>
+            {copy.groundZone} {index + 1}
+          </legend>
+          <label>
+            {copy.groundZoneName}
+            <input
+              value={rule.name}
+              required
+              onChange={(e) => update(index, { name: e.currentTarget.value })}
+            />
+          </label>
+          <label>
+            {copy.groundFrom}
+            <input
+              type="number"
+              min="-45"
+              max="44"
+              step="0.1"
+              required
+              value={rule.from}
+              onChange={(e) => update(index, { from: Number(e.currentTarget.value) })}
+            />
+          </label>
+          <label>
+            {copy.groundTo}
+            <input
+              type="number"
+              min="-44"
+              max="45"
+              step="0.1"
+              required
+              value={rule.to}
+              onChange={(e) => update(index, { to: Number(e.currentTarget.value) })}
+            />
+          </label>
+          <label>
+            {copy.groundResult}
+            <select
+              value={rule.award}
+              onChange={(e) => update(index, { award: Number(e.currentTarget.value) as 0 | 2 })}
+            >
+              <option value={0}>{copy.groundLive}</option>
+              <option value={2}>{copy.groundAward}</option>
+            </select>
+          </label>
+          <button type="button" onClick={() => change(rules.filter((_, i) => i !== index))}>
+            {copy.removeGroundZone}
+          </button>
+        </fieldset>
+      ))}
+      <button
+        type="button"
+        disabled={!next || rules.length >= 8}
+        onClick={() => {
+          if (next)
+            change([
+              ...rules,
+              { ...next, name: `${copy.groundZone} ${rules.length + 1}`, award: 2 },
+            ]);
+        }}
+      >
+        {copy.addGroundZone}
+      </button>
+    </fieldset>
   );
 }

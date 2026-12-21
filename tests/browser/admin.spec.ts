@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { currentSeasonEngine } from '#data/simulation/season-engine';
 import { buildApp } from '#server/app';
-import { initializeLeague } from '#server/league/repository';
-import { openLeagueDatabase } from '#server/storage/database';
+import { initializeLeague } from '#server/baseball/league/repository';
+import { openLeagueDatabase } from '#server/infrastructure/storage/database';
 
 test('admin can save pacing and confirm a backed-up reset and reseed while the host is running', async ({
   page,
@@ -212,7 +212,7 @@ test('commissioner can apply a new club palette and edit a capped or uncapped pl
     await identity.getByLabel('Cap style').selectOption('2');
     await identity.getByLabel('Jersey style').selectOption('3');
     const uniform = identity.getByRole('img', { name: 'Club uniform preview' });
-    const cap = uniform.locator('[data-asset="caps/2/piece.svg"]');
+    const cap = uniform.locator('[data-asset="caps/2.svg"]');
     await expect(cap.locator('[data-fill="primary"]').first()).toHaveCSS(
       'fill',
       'rgb(84, 50, 174)',
@@ -221,7 +221,7 @@ test('commissioner can apply a new club palette and edit a capped or uncapped pl
       'fill',
       'rgb(42, 173, 145)',
     );
-    await expect(uniform.locator('[data-asset="jerseys/3/piece.svg"]')).toBeVisible();
+    await expect(uniform.locator('[data-asset="jerseys/3.svg"]')).toBeVisible();
     await identity.getByRole('button', { name: 'Save changes' }).click();
     await expect
       .poll(() =>
@@ -236,7 +236,7 @@ test('commissioner can apply a new club palette and edit a capped or uncapped pl
     await expect(page.locator('h2 svg.portrait-sample-mark')).toBeVisible();
     await expect(page.locator('h2 img.portrait-sample-mark')).toHaveCount(0);
     await expect(
-      page.locator('.roster-portrait svg [data-asset="caps/1/piece.svg"]').first(),
+      page.locator('.roster-portrait svg [data-asset="caps/1.svg"]').first(),
     ).toBeVisible();
 
     await page.goto(`${url}/manage/leagues/continental`);
@@ -269,9 +269,9 @@ test('commissioner can apply a new club palette and edit a capped or uncapped pl
     await page.getByRole('button', { name: 'Artwork', exact: true }).click();
     const editor = page.getByRole('group', { name: 'Player portrait', exact: true });
     await editor.getByRole('combobox', { name: 'Face', exact: true }).selectOption('6');
-    await expect(editor.locator('[data-asset="faces/6/piece.svg"]')).toBeVisible();
+    await expect(editor.locator('[data-asset="faces/6.svg"]')).toBeVisible();
     await expect(editor.locator('[data-asset^="caps/"]')).toHaveCount(0);
-    await expect(editor.locator('[data-asset="jerseys/3/piece.svg"]')).toBeVisible();
+    await expect(editor.locator('[data-asset="jerseys/3.svg"]')).toBeVisible();
     await page.getByRole('button', { name: 'Save changes' }).click();
     await expect
       .poll(

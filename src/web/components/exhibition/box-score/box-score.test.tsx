@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import { exhibitionTuning } from '#data/simulation/exhibition-tuning';
-import { createPlayback } from '#server/games/playback';
+import { createPlayback } from '#server/baseball/simulation/games/playback';
 import { BoxScore } from './box-score.tsx';
 
 vi.mock('#components/portraits/appearance', () => ({

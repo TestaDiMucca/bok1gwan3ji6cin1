@@ -2,7 +2,7 @@ import { useFormChanges } from '#hooks/use-form-changes';
 import { useEditorNavigation } from '#components/management/editors/editor-dialog';
 import { useState } from 'react';
 import { FormPanel, SaveStatus } from '#components/management/forms';
-import { LayerControls } from '#components/portraits/layer-controls';
+import { NonPlayerControls } from '#components/portraits/non-player-controls';
 import { DeferredPortrait as PlayerPortrait } from '#components/portraits/deferred-portrait';
 import { MultiSelectDropdown } from '#components/ui/menu-controls';
 import { managerCopy as copy } from '#copy/en/manager';
@@ -98,7 +98,7 @@ export function ManagerForm({
           <div className="portrait-stage">
             <PlayerPortrait recipe={portrait} ageLines={ageLines} label={copy.portrait} />
           </div>
-          <LayerControls
+          <NonPlayerControls
             ageOverlay={{
               value: ageLines,
               change: (value) => {

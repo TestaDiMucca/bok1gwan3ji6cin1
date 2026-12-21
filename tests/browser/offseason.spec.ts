@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '#server/app';
-import { initializeLeague } from '#server/league/repository';
-import { openLeagueDatabase, inTransaction } from '#server/storage/database';
-import { openOffseason } from '#server/offseason/windows/repository';
-import { hashPassword } from '#server/management/passwords';
+import { initializeLeague } from '#server/baseball/league/repository';
+import { openLeagueDatabase, inTransaction } from '#server/infrastructure/storage/database';
+import { openOffseason } from '#server/baseball/offseason/windows/repository';
+import { hashPassword } from '#server/application/management/passwords';
 
 test('controls one paused offseason round by keyboard and keeps controls mounted during refresh', async ({
   page,

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import { exhibitionTuning } from '#data/simulation/exhibition-tuning';
-import { createPlayback } from '#server/games/playback';
+import { createPlayback } from '#server/baseball/simulation/games/playback';
 import { plateAppearanceLabel } from '#copy/en/baseball/baseball';
 import { gamePlayers } from '#helpers/game-players';
 

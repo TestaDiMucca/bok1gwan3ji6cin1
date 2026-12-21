@@ -4,15 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '#server/app';
-import { openLeagueDatabase, inTransaction } from '#server/storage/database';
-import { initializeLeague } from '#server/league/repository';
-import { generateRoster } from '#server/seeding/players/roster';
-import { initializeReadiness } from '#server/players/readiness/repository';
-import { hashPassword } from '#server/management/passwords';
-import { hostTimeZone } from '#server/worlds/host-time-zone';
-import { applyScrubWrite, readScrubGame } from '#server/scrub/runtime/repository';
-import { slotAt } from '#server/scrub/runtime/slots';
-import { createPlayback } from '#server/games/playback';
+import { openLeagueDatabase, inTransaction } from '#server/infrastructure/storage/database';
+import { initializeLeague } from '#server/baseball/league/repository';
+import { generateRoster } from '#server/world/seeding/players/roster';
+import { initializeReadiness } from '#server/baseball/players/readiness/repository';
+import { hashPassword } from '#server/application/management/passwords';
+import { hostTimeZone } from '#server/world/lifecycle/host-time-zone';
+import { applyScrubWrite, readScrubGame } from '#server/baseball/simulation/scrub/runtime/repository';
+import { slotAt } from '#server/baseball/simulation/scrub/runtime/slots';
+import { createPlayback } from '#server/baseball/simulation/games/playback';
 
 async function fixture(final = false, ordinary = true, minutesBefore = 0) {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-scrub-browser-'));

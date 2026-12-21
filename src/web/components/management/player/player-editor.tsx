@@ -3,6 +3,8 @@ import { useEditorNavigation } from '#components/management/editors/editor-dialo
 import { AccordionGroup, AccordionSection } from '#components/ui/accordion';
 import { editorCopy } from '#copy/en/editors';
 import { QuirkEditor } from './quirk-editor.tsx';
+import { DisciplineEditor } from './discipline-editor.tsx';
+import type { Tactic } from '#models/discipline';
 import type { PlayerQuirk } from '#models/differentiation';
 import {
   neutralPlayerArtwork,
@@ -17,6 +19,7 @@ import type { PlayerTraits } from '#models/player-profile';
 import { managementCopy as copy } from '#copy/en/management';
 import { useManagementRead, useManagementWrite } from '#hooks/use-management';
 import type { ManagedPlayer, ManagedTeam, WorldCity } from '#models/management';
+import { ecosystemLabels, leagueEcosystems } from '#models/league/ecosystem';
 import {
   IdentityFields,
   RatingFields,
@@ -130,6 +133,8 @@ export function PlayerForm({
   const changes = useFormChanges();
   const editor = useEditorNavigation();
   const [quirksEdited, setQuirksEdited] = useState(false);
+  const [tactics, setTactics] = useState<readonly Tactic[]>(player.disciplineTactics ?? []);
+  const discipline = disciplineFormValues(player.disciplineTactics, tactics);
   const [quirks, setQuirks] = useState((player.profile.quirks as PlayerQuirk[] | undefined) ?? []);
   const [pitches, setPitches] = useState(
     (player.profile.repertoire as PitchFields[] | undefined) ?? [],
@@ -171,6 +176,7 @@ export function PlayerForm({
       onStageSave({
         ...player.profile,
         ...input,
+        ...discipline,
         quirks,
         quirksEdited,
         portrait: artwork,
@@ -182,8 +188,13 @@ export function PlayerForm({
     }
     const result = await form.write(path, 'PUT', {
       revision: player.revision,
+      ...(section !== 'skills' &&
+        !onStageSave && {
+          eligibleEcosystems: fields.getAll('eligibleEcosystems'),
+        }),
       profile: {
         ...input,
+        ...discipline,
         quirks,
         quirksEdited,
         portrait: artwork,
@@ -218,6 +229,7 @@ export function PlayerForm({
         >
           {section !== 'skills' && (
             <AccordionSection title={editorCopy.identity}>
+              <EligibilityFields enabled={!onStageSave} player={player} />
               <IdentityFields
                 player={player}
                 cities={cities}
@@ -266,6 +278,14 @@ export function PlayerForm({
                   changes.mark('profile', true);
                 }}
               />
+              <DisciplineEditor
+                role={player.role}
+                selected={discipline.disciplineTactics}
+                change={(next) => {
+                  setTactics(next);
+                  changes.mark('profile', true);
+                }}
+              />
               {pitching && (
                 <PitchEditor
                   pitches={pitches}
@@ -281,4 +301,28 @@ export function PlayerForm({
       </FormPanel>
     </>
   );
+}
+
+function EligibilityFields({ enabled, player }: { enabled: boolean; player: ManagedPlayer }) {
+  if (!enabled) return null;
+  return (
+    <fieldset className="management-fields">
+      <legend>Eligible ecosystems</legend>
+      {leagueEcosystems.map((ecosystem) => (
+        <label key={ecosystem}>
+          <input
+            type="checkbox"
+            name="eligibleEcosystems"
+            value={ecosystem}
+            defaultChecked={(player.eligibleEcosystems ?? ['men']).includes(ecosystem)}
+          />{' '}
+          {ecosystemLabels[ecosystem]}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function disciplineFormValues(existing: readonly Tactic[] | undefined, tactics: readonly Tactic[]) {
+  return existing === undefined ? {} : { disciplineTactics: tactics };
 }

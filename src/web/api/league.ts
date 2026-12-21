@@ -1,4 +1,4 @@
-import type { DirectoryLeague } from '#models/league/team-directory';
+import type { DirectoryLeague, TeamFilterLeague } from '#models/league/team-directory';
 import { worldFetch } from './world-scope.ts';
 import type { ManagerProfile } from '#models/league/manager';
 import type {
@@ -46,6 +46,18 @@ export function readTeamsDirectory(signal: AbortSignal): Promise<DirectoryLeague
   return read('/api/teams', signal);
 }
 
+export function readTeamFilterOptions(signal: AbortSignal): Promise<TeamFilterLeague[] | null> {
+  return read('/api/teams/options', signal);
+}
+
+export function readTeamContext(id: string, query: string, signal: AbortSignal) {
+  return read<{
+    leagueId: string;
+    mode: import('#models/league/league').SchedulingMode;
+    name: string;
+  }>(`/api/teams/${encodeURIComponent(id)}/context${query ? `?${query}` : ''}`, signal);
+}
+
 export function readLeagueDirectory(signal: AbortSignal): Promise<LeagueDirectoryEntry[] | null> {
   return read('/api/leagues', signal);
 }
@@ -58,8 +70,9 @@ export function readLeague(
   leagueId: string | undefined,
   signal: AbortSignal,
   season?: string,
+  includeSlates = true,
 ): Promise<LeagueOverview | null> {
-  return read(leagueApiPath(leagueId), signal, season);
+  return read(leagueApiPath(leagueId, includeSlates ? '' : '?slates=0'), signal, season);
 }
 
 export function readLeagueTeam(
@@ -67,8 +80,16 @@ export function readLeagueTeam(
   teamId: string,
   signal: AbortSignal,
   season?: string,
+  includeSchedule = true,
 ): Promise<LeagueTeamDetail | null> {
-  return read(leagueApiPath(leagueId, `/teams/${encodeURIComponent(teamId)}`), signal, season);
+  return read(
+    leagueApiPath(
+      leagueId,
+      `/teams/${encodeURIComponent(teamId)}${includeSchedule ? '' : '?schedule=0'}`,
+    ),
+    signal,
+    season,
+  );
 }
 
 export function readTeamPerformance(

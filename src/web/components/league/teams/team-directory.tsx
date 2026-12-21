@@ -10,6 +10,7 @@ import { Hourglass } from 'lucide-react';
 import { FieldTooltip, TooltipScope } from '#components/ui/menu-controls';
 import { TeamModifierBadges, TeamModifierList } from './team-modifier-badges.tsx';
 import { TeamRecord } from '#components/league/league-labels';
+import { EcosystemIcon } from '#components/league/ecosystem-icon';
 import { ClassBadge } from '#components/league/class-badge';
 
 export function TeamDirectory({ leagues }: { leagues: readonly DirectoryLeague[] }) {
@@ -29,6 +30,7 @@ export function TeamDirectory({ leagues }: { leagues: readonly DirectoryLeague[]
             <h2 id={`teams-league-${league.id}`} className="portrait-identity">
               <IdentityMark kind="league" identity={league} />
               <Link to={leaguePath(league.id)}>{league.name}</Link>
+              <EcosystemIcon ecosystem={league.ecosystem} />
               {league.classification && <ClassBadge classification={league.classification} />}
             </h2>
             {league.divisions.map((division) => (

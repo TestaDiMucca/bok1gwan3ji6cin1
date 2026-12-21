@@ -4,6 +4,7 @@ import { FormPanel, ManagementPage, ReadStatus, SaveStatus } from '#components/m
 import { useManagementRead, useManagementWrite } from '#hooks/use-management';
 import { scrubCopy as copy } from '#copy/en/scrub';
 import { managementCopy } from '#copy/en/management';
+import { EcosystemField } from '#components/management/ecosystem-field';
 
 export function ManageScrubPage() {
   const read = useManagementRead<ManagedScrubSettings>('/api/manage/scrub', true);
@@ -14,6 +15,7 @@ export function ManageScrubPage() {
       revision: read.data.revision,
       enabled: fields.get('enabled') === 'on',
       time: fields.get('time'),
+      ecosystem: fields.get('ecosystem'),
       pitchMs:
         fields.get('leaguePitchMs') === ''
           ? null
@@ -47,6 +49,7 @@ export function ManageScrubPage() {
             <input type="time" name="time" defaultValue={read.data.time} required />
           </label>
           <p>{read.data.timeZone}</p>
+          <EcosystemField value={read.data.ecosystem} />
           <PlaybackDelayField
             field="leaguePitchMs"
             value={read.data.pitchMs}

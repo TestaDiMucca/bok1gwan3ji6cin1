@@ -4,15 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '#server/app';
-import { initializeLeague } from '#server/league/repository';
-import { openLeagueDatabase } from '#server/storage/database';
+import { initializeLeague } from '#server/baseball/league/repository';
+import { openLeagueDatabase } from '#server/infrastructure/storage/database';
 import {
   addCatalogWorld,
   ensureDefaultWorld,
   openWorldCatalog,
   worldDirectory,
-} from '#server/worlds/catalog';
-import { hashPassword } from '#server/management/passwords';
+} from '#server/world/lifecycle/catalog';
+import { hashPassword } from '#server/application/management/passwords';
 
 async function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-world-browser-'));

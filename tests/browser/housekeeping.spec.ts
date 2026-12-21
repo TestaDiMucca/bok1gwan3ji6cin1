@@ -70,6 +70,41 @@ test('polling keeps the last directory on failure and resumes when visible', asy
   await expect(page.getByText('Updates could not be loaded.', { exact: false })).toHaveCount(0);
 });
 
+test('the site notice suppresses duplicate page notices until the site reconnects', async ({
+  page,
+}) => {
+  await page.clock.install();
+  let failing = false;
+  await page.route('**/api/worlds', (route) =>
+    failing ? route.fulfill({ status: 503 }) : route.continue(),
+  );
+  await page.route('**/api/teams', (route) =>
+    failing ? route.fulfill({ status: 503 }) : route.continue(),
+  );
+  await page.goto('/teams');
+  await expect(page.getByRole('heading', { name: 'Teams', exact: true })).toBeVisible();
+  await expect(
+    page.locator('.team-directory').or(page.getByText('No teams are available yet.')),
+  ).toBeVisible();
+  failing = true;
+  await page.clock.fastForward(30_000);
+  const notices = page.getByRole('status').filter({ hasText: 'Updates could not be loaded.' });
+  await expect(page.locator('.site-header + .polling-notice')).toBeVisible();
+  await expect(notices).toHaveCount(1);
+  await expect.poll(() => page.locator('.polling-notice').count()).toBe(1);
+  failing = false;
+  await page
+    .locator('.site-header + .polling-notice')
+    .getByRole('button', { name: 'Try again' })
+    .click();
+  await expect(page.locator('.site-header + .polling-notice')).toHaveCount(0);
+  await expect(page.locator('main .polling-notice')).toBeVisible();
+  await notices.getByRole('button', { name: 'Try again' }).click();
+  await expect(notices).toHaveCount(0);
+  await page.clock.fastForward(60_000);
+  await expect(notices).toHaveCount(0);
+});
+
 test('player filters retain keyboard focus across URL changes and history', async ({ page }) => {
   await page.goto('/players');
   const position = page.getByRole('combobox', { name: 'Position', exact: true });

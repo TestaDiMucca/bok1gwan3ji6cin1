@@ -71,13 +71,22 @@ export function StatsPage() {
       label={copy.discipline}
       selected={query.discipline}
       updateQuery={(next, discipline) => {
-        next.set('sort', discipline === 'hitting' ? 'hr' : 'so');
+        next.set(
+          'sort',
+          discipline === 'hitting' ? 'hr' : discipline === 'pitching' ? 'so' : 'fpct',
+        );
+        if (discipline === 'fielding' || query.discipline === 'fielding') {
+          next.delete('pool');
+          next.delete('positions');
+          next.delete('hideNoStats');
+        }
         next.set('direction', 'desc');
         next.delete('page');
       }}
       tabs={[
         { id: 'hitting', label: copy.hitting, content },
         { id: 'pitching', label: copy.pitching, content },
+        { id: 'fielding', label: copy.fielding, content },
       ]}
     />
   );

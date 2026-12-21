@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '#server/app';
-import { initializeLeague, provisionStandaloneLeague } from '#server/league/repository';
-import { inTransaction, openLeagueDatabase } from '#server/storage/database';
-import { saveCandidates } from '#server/records/store';
+import { initializeLeague, provisionStandaloneLeague } from '#server/baseball/league/repository';
+import { inTransaction, openLeagueDatabase } from '#server/infrastructure/storage/database';
+import { saveCandidates } from '#server/baseball/records/store';
 
 async function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-statistics-'));

@@ -1,6 +1,12 @@
+import { EcosystemIcon } from '#components/league/ecosystem-icon';
 import { PollingNotice } from '#components/league/polling-notice';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HonorsSection } from '#components/coaching/honors';
+import { DisciplineHistory } from '#components/league/discipline-history';
+import {
+  PlayerDisciplineBadge,
+  PlayerDisciplineProvider,
+} from '#components/league/discipline-badge';
 import { playerDisplayName } from '#helpers/player-display-name';
 import { Link, useLocation, useParams } from 'react-router';
 import { readPlayerContracts, readPlayerModifiers, readWorldPlayer } from '#api/players';
@@ -111,6 +117,7 @@ function PlayerContent({ player }: { player: WorldPlayer }) {
         </section>
         <AwardHistory type="player" id={player.id} />
         <HonorsSection playerId={player.id} />
+        <DisciplineHistory entries={player.disciplineHistory} />
       </div>
     </>
   );
@@ -172,6 +179,9 @@ function PlayerHeadingContent({ player }: { player: WorldPlayer }) {
         <h1 className="player-name-heading">
           {playerDisplayName(player)}
           {admin && <PlayerHeadingModifiers id={player.id} />}
+          <PlayerDisciplineProvider ids={[player.id]}>
+            <PlayerDisciplineBadge id={player.id} />
+          </PlayerDisciplineProvider>
           <PlayerAwardBadge id={player.id} />
           <PlayerStatusIcons
             player={{
@@ -193,6 +203,7 @@ function PlayerHeadingContent({ player }: { player: WorldPlayer }) {
       <div className="player-profile-summary-row">
         <div className="player-profile-portrait portrait-identity">
           <PortraitAppearance player={player} identity={player.team ?? { portraitCaps: false }} />
+          <PlayerEcosystemIcon player={player} />
           {!(player.career && player.team) &&
             (player.team ? (
               <TeamIdentity team={player.team} />
@@ -301,4 +312,9 @@ function TransactionList({ entries }: { entries: readonly PublicOffseasonTransac
       </AccordionSection>
     </AccordionGroup>
   );
+}
+
+function PlayerEcosystemIcon({ player }: { player: WorldPlayer }) {
+  const ecosystem = player.team?.ecosystem;
+  return ecosystem ? <EcosystemIcon ecosystem={ecosystem} /> : null;
 }

@@ -110,6 +110,7 @@ export function CreationRosterEditor({
         </button>
         <EditorDrillIn id={`unsigned-add-${team.id}`} title={create.select} label={create.select}>
           <UnsignedPicker
+            ecosystem={config.ecosystem}
             save={(player) =>
               save({
                 ...team,
@@ -204,6 +205,7 @@ export function CreationRosterEditor({
                       label={create.replace}
                     >
                       <UnsignedPicker
+                        ecosystem={config.ecosystem}
                         expected={player}
                         save={(selected) =>
                           replace({ ...selected, key: player.key, slot: player.slot })
@@ -230,16 +232,18 @@ export function CreationRosterEditor({
   );
 }
 function UnsignedPicker({
+  ecosystem,
   expected,
   save,
 }: {
+  ecosystem?: LeagueCreation['ecosystem'];
   expected?: CreationPlayer;
   save: (player: CreationPlayer) => void;
 }) {
   const [search, setSearch] = useState(''),
     [error, setError] = useState('');
   const read = useManagementRead<{ entries: PlayerDirectoryEntry[] }>(
-    `/api/manage/players?unsigned=1&search=${encodeURIComponent(search)}`,
+    `/api/manage/players?unsigned=1&ecosystem=${ecosystem ?? 'men'}&search=${encodeURIComponent(search)}`,
   );
   const form = useManagementWrite(),
     editor = useEditorNavigation();

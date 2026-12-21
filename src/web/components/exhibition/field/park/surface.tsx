@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { artworkUrl } from '#components/portraits/appearance';
 import { SampleMark } from '#components/portraits/sample-mark';
 import { parkWallRadius } from '#helpers/parks/geometry';
+import { groundRuleAt } from '#helpers/parks/ground-rules';
 import type { ExhibitionTeam } from '#models/exhibition';
 import type { FieldPoint } from '#models/game-result';
 import type { FrozenParkContext } from '#models/park';
@@ -69,6 +70,22 @@ export function ParkSurface({
             : 'M96 245Q343 64 592 245V229Q343 48 96 229Z'
         }
       />
+      {context && wall && Boolean(context.groundRules?.length) && (
+        <g className="field-ground-rules" aria-label="Ground rules">
+          {wall.slice(0, -1).map((point, index) => {
+            const angle = -Math.PI / 4 + ((index + 0.5) / 64) * (Math.PI / 2);
+            const rule = groundRuleAt(context.groundRules, {
+              x: Math.sin(angle),
+              y: Math.cos(angle),
+            });
+            return rule ? (
+              <path key={index} d={path([point, wall[index + 1]])}>
+                <title>{rule.name}</title>
+              </path>
+            ) : null;
+          })}
+        </g>
+      )}
       <path
         className="field-warning-track"
         d={wall ? fan(wall) : 'M320 454 96 245Q343 64 592 245Z'}

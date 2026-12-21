@@ -4,6 +4,7 @@ import { AdminModifierBadges } from '#components/exhibition/modifier-badges';
 import { useEditorSession } from '#components/management/session';
 import { usePollingRead } from '#hooks/use-polling-read';
 import type { TemporaryModifier } from '#models/differentiation';
+import { PlayerDisciplineBadge } from '#components/league/discipline-badge';
 
 const Context = createContext<Record<string, readonly TemporaryModifier[]>>({});
 
@@ -40,5 +41,10 @@ function LoadedRosterModifiers({ ids, children }: { ids: readonly string[]; chil
 
 export function RosterModifierBadge({ id }: { id: string }) {
   const modifiers = useContext(Context);
-  return <AdminModifierBadges modifiers={modifiers[id]} level="P" />;
+  return (
+    <>
+      <AdminModifierBadges modifiers={modifiers[id]} level="P" />
+      <PlayerDisciplineBadge id={id} />
+    </>
+  );
 }

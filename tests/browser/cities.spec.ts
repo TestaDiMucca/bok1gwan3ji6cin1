@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '#server/app';
-import { initializeLeague } from '#server/league/repository';
-import { openLeagueDatabase } from '#server/storage/database';
-import { readCity } from '#server/cities/repository';
-import { readParks } from '#server/cities/parks/repository';
-import { saveEnrichedCity } from '#server/cities/editor';
+import { initializeLeague } from '#server/baseball/league/repository';
+import { openLeagueDatabase } from '#server/infrastructure/storage/database';
+import { readCity } from '#server/world/cities/repository';
+import { readParks } from '#server/world/cities/parks/repository';
+import { saveEnrichedCity } from '#server/world/cities/editor';
 import { generationLocales } from '#models/generation-locales';
 import { landscapeKinds } from '#models/world-enrichment';
 

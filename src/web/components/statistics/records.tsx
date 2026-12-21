@@ -17,6 +17,8 @@ import {
 } from '#models/records';
 import type { GamePhase } from '#models/league/league';
 import { IdentityMark } from '#components/portraits/appearance';
+import { ecosystemLabels, isLeagueEcosystem, leagueEcosystems } from '#models/league/ecosystem';
+import { governanceCopy } from '#copy/en/governance';
 
 const most = new Set<RecordKind>([
   'inningRuns',
@@ -48,16 +50,18 @@ export function Records() {
   const tier: RecordTier =
     params.get('tier') === 'earth' ? 'earth' : params.get('tier') === 'moon' ? 'moon' : 'sun';
   const phase: GamePhase = params.get('recordPhase') === 'postseason' ? 'postseason' : 'regular';
+  const selectedEcosystem = params.get('recordEcosystem');
+  const ecosystem = isLeagueEcosystem(selectedEcosystem) ? selectedEcosystem : 'men';
   const read = useCallback(
     async (signal: AbortSignal): Promise<RecordResponse> => {
       const response = await worldFetch(
-        `/api/stats/records?${new URLSearchParams({ tier, phase })}`,
+        `/api/stats/records?${new URLSearchParams({ tier, phase, ecosystem })}`,
         { signal },
       );
       if (!response.ok) throw new Error('Records request failed.');
       return response.json();
     },
-    [tier, phase],
+    [tier, phase, ecosystem],
   );
   const { result, retry } = usePollingRead(read, 30000, true);
   function select(key: string, value: string) {
@@ -73,6 +77,17 @@ export function Records() {
   return (
     <div className="league-sections">
       <FilterBar>
+        <SelectField
+          label={governanceCopy.ecosystem}
+          value={ecosystem}
+          onChange={(e) => select('recordEcosystem', e.target.value)}
+        >
+          {leagueEcosystems.map((e) => (
+            <option key={e} value={e}>
+              {ecosystemLabels[e]}
+            </option>
+          ))}
+        </SelectField>
         <SelectField
           label={copy.recordTier}
           value={tier}

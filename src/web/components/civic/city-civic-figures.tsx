@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import { SignalHigh, SignalLow, SignalMedium } from 'lucide-react';
 import { EntityAdminTitle } from '#components/management/entity-admin-menu';
-import { civicFigurePath } from '#components/management/worlds/world-management-navigation';
+import { civicFigurePath } from '#components/management/character-navigation';
 import { civicCopy as copy } from '#copy/en/civic';
 import type { PublicCivicFigure } from '#models/world/civic';
 import type { InterestOption } from '#models/world-enrichment';

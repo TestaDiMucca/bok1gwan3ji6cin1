@@ -12,7 +12,7 @@ import type { ManagedLeague } from '#models/management';
 import { emptyLeagueCreation } from '#data/generation/creation-defaults';
 import { generateClubColors } from '#data/generation/club-colors';
 import { useManagementWrite } from '#hooks/use-management';
-import { FormPanel, SaveStatus } from '#components/management/forms';
+import { ActionExplanation, FormPanel, SaveStatus } from '#components/management/forms';
 import { EditorDrillIn, useEditorNavigation } from '#components/management/editors/editor-dialog';
 import { ControlRow, SelectField } from '#components/ui/controls';
 import { creationCopy as copy } from '#copy/en/creation';
@@ -24,6 +24,13 @@ import { CreationRosterEditor } from './roster-editor.tsx';
 import { normalizeSeasonOptions } from '#helpers/league-season-eligibility';
 
 const path = '/api/manage/league-creations';
+
+function actionBlockReason(uploading: boolean, pending: boolean, sections: string[]) {
+  if (uploading) return copy.waitForUpload;
+  if (pending) return copy.waitForRequest;
+  return sections.length ? copy.finishSections(sections) : undefined;
+}
+
 export function CreationComposer({
   initial,
   options: initialOptions,
@@ -87,6 +94,8 @@ export function CreationComposer({
     navigate = useNavigate();
   const childDirty = editor?.hasOtherEdits('root') ?? false;
   const pending = form.pending || uploading;
+  const dirtySections = editor?.dirtySections('root') ?? [];
+  const disabledReason = actionBlockReason(uploading, form.pending, dirtySections);
   const visible = (index: number) => mode === 'direct' || step === index;
   function patch(next: Partial<LeagueCreation>) {
     generation.current++;
@@ -128,6 +137,20 @@ export function CreationComposer({
   }
   const teamSaved = (team: CreationTeam) =>
     patch({ teams: value.teams.map((entry) => (entry.id === team.id ? team : entry)) });
+  async function changeEcosystem(ecosystem: NonNullable<LeagueCreation['ecosystem']>) {
+    if (ecosystem === value.ecosystem) return;
+    if (!value.teams.length) {
+      patch({ ecosystem });
+      return;
+    }
+    if (!window.confirm(copy.confirmRoster)) return;
+    const submitted = generation.current;
+    const result = await form.write<LeagueCreation>(`${path}/rosters-preview`, 'POST', {
+      configuration: { ...value, ecosystem },
+    });
+    if (result.ok && generation.current === submitted)
+      patch({ ecosystem, teams: result.result.teams });
+  }
   async function generate() {
     if (value.teams.length && !window.confirm(copy.confirmGenerate)) return;
     const submitted = generation.current;
@@ -138,6 +161,7 @@ export function CreationComposer({
       locale: value.locale,
       name: value.name,
       classification: value.classification,
+      ecosystem: value.ecosystem,
       partnerLeagueId: value.season.partner || undefined,
       partnerRevision: value.partnerRevision,
     });
@@ -240,13 +264,16 @@ export function CreationComposer({
       noValidate
       submit={() => void complete()}
       submitDisabled={childDirty}
+      submitDisabledReason={disabledReason}
       action={copy.complete}
       pending={pending}
       secondaryAction={
         <>
-          <button type="button" disabled={pending || childDirty} onClick={() => void saveDraft()}>
-            {copy.saveDraft}
-          </button>
+          <ActionExplanation reason={disabledReason}>
+            <button type="button" disabled={pending || childDirty} onClick={() => void saveDraft()}>
+              {copy.saveDraft}
+            </button>
+          </ActionExplanation>
           {mode === 'wizard' && (
             <>
               <button
@@ -293,14 +320,16 @@ export function CreationComposer({
             <option value="isles">{managementCopy.isles}</option>
             <option value="empty">{managementCopy.empty}</option>
           </SelectField>
-          <button type="button" disabled={childDirty} onClick={() => void generate()}>
-            {copy.generate}
-          </button>
+          <ActionExplanation reason={childDirty ? disabledReason : undefined}>
+            <button type="button" disabled={childDirty} onClick={() => void generate()}>
+              {copy.generate}
+            </button>
+          </ActionExplanation>
         </ControlRow>
       </fieldset>
       {childDirty && (
         <p className="management-wide" role="status">
-          {copy.finishChild}
+          {copy.finishSections(dirtySections)}
         </p>
       )}
       {mode === 'wizard' && (
@@ -323,7 +352,12 @@ export function CreationComposer({
         hidden={!visible(0)}
       >
         <h3>{copy.steps[0]}</h3>
-        <CreationIdentity value={value} patch={patch} busy={setUploading} />
+        <CreationIdentity
+          value={value}
+          patch={patch}
+          busy={setUploading}
+          changeEcosystem={(ecosystem) => void changeEcosystem(ecosystem)}
+        />
       </section>
       <section
         className="management-wide creation-section"
@@ -370,12 +404,23 @@ export function CreationComposer({
                   )}
                 </span>
               </span>
-              <EditorDrillIn id={`setup-team-${team.id}`} title={copy.editTeam}>
-                <CreationTeamEditor team={team} config={value} options={options} save={teamSaved} />
+              <EditorDrillIn
+                id={`setup-team-${team.id}`}
+                title={copy.editTeam}
+                detail={copy.clubSection(copy.editTeam, team.name || copy.unnamed)}
+              >
+                <CreationTeamEditor
+                  key={team.generation}
+                  team={team}
+                  config={value}
+                  options={options}
+                  save={teamSaved}
+                />
               </EditorDrillIn>
               <EditorDrillIn
                 id={`setup-roster-${team.id}`}
                 title={copy.editRoster}
+                detail={copy.clubSection(copy.editRoster, team.name || copy.unnamed)}
                 label={copy.editStaff}
               >
                 <CreationRosterEditor
@@ -385,13 +430,16 @@ export function CreationComposer({
                   save={teamSaved}
                 />
               </EditorDrillIn>
-              <DeleteAction
-                label={copy.remove}
-                onClick={() => {
-                  if (window.confirm(copy.confirmRemove))
-                    patch({ teams: value.teams.filter((entry) => entry.id !== team.id) });
-                }}
-              />
+              <ActionExplanation reason={childDirty ? disabledReason : undefined}>
+                <DeleteAction
+                  label={copy.remove}
+                  disabled={childDirty}
+                  onClick={() => {
+                    if (window.confirm(copy.confirmRemove))
+                      patch({ teams: value.teams.filter((entry) => entry.id !== team.id) });
+                  }}
+                />
+              </ActionExplanation>
             </li>
           ))}
         </ul>

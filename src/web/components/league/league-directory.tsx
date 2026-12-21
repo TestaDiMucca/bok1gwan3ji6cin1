@@ -1,5 +1,6 @@
 import { scrubCopy } from '#copy/en/scrub';
 import { ScrubEntry } from './scrub-entry.tsx';
+import { EcosystemIcon } from './ecosystem-icon.tsx';
 import { ClassBadge } from './class-badge.tsx';
 import { IdentityMark } from '#components/portraits/appearance';
 import { Link } from 'react-router';
@@ -16,13 +17,16 @@ export function DirectoryLeagues({ leagues }: { leagues: readonly LeagueDirector
   return (
     <ul className="league-list league-division-grid league-directory-list">
       {orderedLeagues.map(
-        ({ id, name, clubCount, season, accent, color, logoId, classification }) => (
+        ({ id, name, clubCount, season, accent, color, logoId, classification, ecosystem }) => (
           <li className="league-panel league-directory-card" key={id} data-accent={accent}>
             <h2 className="portrait-identity">
               <IdentityMark kind="league" identity={{ logoId, accent, color }} />
               <Link to={leaguePath(id)}>{name}</Link>
             </h2>
-            <ClassBadge classification={classification} />
+            <div className="portrait-identity">
+              <EcosystemIcon ecosystem={ecosystem} />
+              <ClassBadge classification={classification} />
+            </div>
             <p>
               {copy.modes[season.mode]} · {copy.teamCount(clubCount)}
             </p>

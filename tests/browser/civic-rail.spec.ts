@@ -79,12 +79,16 @@ test('visits a rail station and saves a civilian portrait from management', asyn
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await page.getByLabel('New password').fill('civilian portrait test password');
     await page.getByRole('button', { name: 'Save changes', exact: true }).click();
-    const worldNav = page.getByRole('navigation', { name: 'World', exact: true });
-    const civicLink = worldNav.getByRole('link', { name: 'Civic figures' });
-    await expect(worldNav.getByRole('link', { name: 'World settings' })).toHaveAttribute(
+    const manageNav = page.getByRole('navigation', { name: 'Manage', exact: true });
+    await manageNav.getByRole('link', { name: 'Characters' }).click();
+    const characterNav = page.getByRole('navigation', { name: 'Characters', exact: true });
+    await expect(characterNav.getByRole('link', { name: 'Players' })).toHaveAttribute(
       'aria-current',
       'page',
     );
+    await expect(characterNav.getByRole('link', { name: 'Managers' })).toBeVisible();
+    await expect(characterNav.getByRole('link', { name: 'Coaches' })).toBeVisible();
+    const civicLink = characterNav.getByRole('link', { name: 'Civic figures' });
     await civicLink.click();
     await expect(civicLink).toHaveAttribute('aria-current', 'page');
 
@@ -92,7 +96,10 @@ test('visits a rail station and saves a civilian portrait from management', asyn
       await page.request.get(url + '/api/manage/world/civic')
     ).json();
     const figure = directory.figures[0];
-    await expect(page.locator('.management-list a').first()).toHaveText(figure.name);
+    const card = page.locator('.player-card-link').first();
+    await expect(card).toContainText(figure.name);
+    await expect(card).toContainText(figure.hometown.name);
+    await expect(card.locator('.player-card-portrait')).toBeAttached();
     await page.goto(url + '/cities/' + encodeURIComponent(figure.currentCity.id));
     await expect(
       civicPanel.getByRole('img', { name: /^(Low|Medium|High) influence$/ }).first(),
@@ -127,11 +134,20 @@ test('visits a rail station and saves a civilian portrait from management', asyn
     const mouth = profile.getByRole('combobox', { name: 'Mouth', exact: true });
     const mouthId = await mouth.locator('option').last().getAttribute('value');
     await mouth.selectOption(mouthId!);
-    await expect(portrait.locator(`[data-asset="mouths/${mouthId}/piece.svg"]`)).toBeVisible();
+    await expect(portrait.locator(`[data-asset="mouths/${mouthId}.svg"]`)).toBeVisible();
     const hairstyle = profile.getByRole('combobox', { name: 'Hairstyle', exact: true });
-    await hairstyle.selectOption({ label: 'Long curls' });
-    await expect(portrait.locator('[data-asset="hair/3/front.svg"]')).toBeVisible();
+    await gender.selectOption('M');
+    await hairstyle.selectOption({ label: 'Combover' });
+    await expect(
+      portrait.locator('[data-asset="non-player/m/hair/combover.front.svg"]'),
+    ).toBeVisible();
     const hat = profile.getByRole('combobox', { name: 'Hat', exact: true });
+    await hat.selectOption('2');
+    await expect(portrait.locator('[data-asset="caps/2.svg"]')).toBeVisible();
+    await hat.selectOption('none');
+    await gender.selectOption('F');
+    await hairstyle.selectOption({ label: 'Long curls' });
+    await expect(portrait.locator('[data-asset="hair/3.front.svg"]')).toBeVisible();
     const clothing = profile.getByRole('combobox', { name: 'Clothing', exact: true });
     const outfitColors = profile.getByRole('group', { name: 'Outfit colors' });
     const previousPalette = await outfitColors
@@ -150,10 +166,10 @@ test('visits a rail station and saves a civilian portrait from management', asyn
     await expect(dress.locator('[data-fill="primary"]')).toHaveCSS('fill', 'rgb(83, 115, 106)');
     await expect(dress.locator('[data-fill="secondary"]')).toHaveCSS('fill', 'rgb(222, 212, 183)');
     const neckline = dress.locator('[data-fill="skin"]');
-    await expect(portrait.locator('[data-asset="necks/1/piece.svg"]')).toHaveCount(0);
+    await expect(portrait.locator('[data-asset="necks/1.svg"]')).toHaveCount(0);
     await expect(portrait.locator('[data-asset]').first()).toHaveAttribute(
       'data-asset',
-      'hair/3/back.svg',
+      'hair/3.back.svg',
     );
     const skinPalette = profile.getByRole('group', { name: 'Skin tone' });
     await skinPalette.getByRole('radio', { name: 'Porcelain' }).check();
@@ -180,7 +196,7 @@ test('visits a rail station and saves a civilian portrait from management', asyn
     const outfitLayers = portrait.locator('[data-asset^="civic/accessories/"]');
     const faceAccessory = profile.getByRole('combobox', { name: 'Accessory', exact: true });
     await faceAccessory.selectOption('3');
-    const glasses = portrait.locator('[data-asset="accessories/3/piece.svg"]');
+    const glasses = portrait.locator('[data-asset="accessories/3.svg"]');
     await expect(outfitAccessory).toHaveValue('none');
     await expect(outfitLayers).toHaveCount(0);
     await hat.selectOption('none');
@@ -213,7 +229,7 @@ test('visits a rail station and saves a civilian portrait from management', asyn
       .locator('[data-asset]')
       .evaluateAll((elements) => elements.map((element) => element.getAttribute('data-asset')));
     const bow = layers.indexOf('civic/accessories/bow-tie.svg');
-    expect(bow).toBeGreaterThan(layers.indexOf('necks/1/piece.svg'));
+    expect(bow).toBeGreaterThan(layers.indexOf('necks/1.svg'));
     expect(bow).toBeLessThan(layers.findIndex((layer) => layer?.startsWith('faces/')));
     await hat.selectOption('headphones');
     await hairstyle.selectOption('3');

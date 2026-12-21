@@ -4,10 +4,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { buildApp } from '#server/app';
-import { initializeLeague } from '#server/league/repository';
-import { openLeagueDatabase } from '#server/storage/database';
-import { defaultArtwork } from '#server/management/portraits';
-import { generatedManagerTraits } from '#server/league/managers/strategy/traits';
+import { initializeLeague } from '#server/baseball/league/repository';
+import { openLeagueDatabase } from '#server/infrastructure/storage/database';
+import { defaultArtwork } from '#server/application/management/portraits';
+import { generatedManagerTraits } from '#server/baseball/league/managers/strategy/traits';
 
 test('admin opens a manager editor, saves identity and personalities, and sees them on the public profile', async ({
   page,
@@ -60,6 +60,22 @@ test('admin opens a manager editor, saves identity and personalities, and sees t
       'Forehead wrinkles',
     ]);
     await age.selectOption('3');
+    await page.getByRole('combobox', { name: 'Portrait pool', exact: true }).selectOption('m');
+    await layers.getByRole('combobox', { name: 'Hairstyle', exact: true }).selectOption('receding');
+    await expect(
+      page
+        .getByRole('img', { name: 'Manager portrait' })
+        .locator('[data-asset="non-player/m/hair/receding.front.svg"]'),
+    ).toBeVisible();
+    await page.getByRole('combobox', { name: 'Portrait pool', exact: true }).selectOption('f');
+    await layers
+      .getByRole('combobox', { name: 'Hairstyle', exact: true })
+      .selectOption('double-bob');
+    await expect(
+      page
+        .getByRole('img', { name: 'Manager portrait' })
+        .locator('[data-asset="non-player/f/hair/double-bob.front.svg"]'),
+    ).toBeVisible();
     const order = await page
       .getByRole('img', { name: 'Manager portrait' })
       .evaluate((svg) =>
@@ -74,7 +90,7 @@ test('admin opens a manager editor, saves identity and personalities, and sees t
       if (feature >= 0) expect(feature).toBeGreaterThan(overlay);
     }
     expect(
-      order.findIndex((asset) => asset.startsWith('hair/') && asset.endsWith('/front.svg')),
+      order.findIndex((asset) => asset.includes('hair/') && asset.endsWith('.front.svg')),
     ).toBeGreaterThan(overlay);
     await page.getByRole('button', { name: 'Quirks', exact: true }).focus();
     await page.keyboard.press('Enter');
@@ -92,6 +108,9 @@ test('admin opens a manager editor, saves identity and personalities, and sees t
     await page.getByRole('button', { name: 'Edit Manager', exact: true }).click();
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Test Manager');
     await expect(page.getByLabel('Age overlay', { exact: true })).toHaveValue('3');
+    await expect(page.getByRole('combobox', { name: 'Hairstyle', exact: true })).toHaveValue(
+      'double-bob',
+    );
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       390,
     );

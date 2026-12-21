@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from '#server/app';
-import { openLeagueDatabase } from '#server/storage/database';
-import { initializeLeague } from '#server/league/repository';
-import { hashPassword } from '#server/management/passwords';
-import { placeOnInjuredList } from '#server/league/workload/injured-list';
+import { openLeagueDatabase } from '#server/infrastructure/storage/database';
+import { initializeLeague } from '#server/baseball/league/repository';
+import { hashPassword } from '#server/application/management/passwords';
+import { placeOnInjuredList } from '#server/baseball/league/workload/injured-list';
 
 async function fixture(page: Page, mode: 'real-time' | 'constant' = 'real-time') {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-ui-consistency-'));
@@ -219,14 +219,54 @@ test('player cards and headings show an injured status icon', async ({ page }) =
   }
 });
 
+test('character creation uses editor dialogs for presidents, coaches and civic figures', async ({
+  page,
+}) => {
+  const world = await fixture(page);
+  try {
+    for (const entry of [
+      {
+        path: '/manage/characters/presidents',
+        action: 'Create president',
+        name: 'Test President',
+        table: 'league_presidents',
+      },
+      { path: '/manage/coaches', action: 'Create coach', name: 'Test Coach', table: 'coaches' },
+      {
+        path: '/manage/characters/civic',
+        action: 'Create civic figure',
+        name: 'Test Civic',
+        table: 'civic_figures',
+      },
+    ]) {
+      await page.goto(`${world.url}${entry.path}`);
+      await page.getByRole('button', { name: entry.action, exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: entry.action });
+      await dialog.getByLabel('Name', { exact: true }).fill(entry.name);
+      await dialog.getByRole('button', { name: entry.action, exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(
+        world.db.prepare(`SELECT 1 FROM ${entry.table} WHERE name=?`).get(entry.name),
+      ).toBeTruthy();
+    }
+  } finally {
+    await world.close();
+  }
+});
+
 test('bulk drafting opens directly and preserves edits after a failed save', async ({ page }) => {
   const world = await fixture(page);
   try {
     await page.goto(`${world.url}/manage/players`);
     await page.getByRole('spinbutton', { name: 'Number of players' }).fill('2');
+    await page.getByRole('combobox', { name: 'Gender' }).selectOption('F');
     await page.getByRole('button', { name: 'Draft bulk' }).click();
     const dialog = page.getByRole('dialog', { name: 'Draft bulk' });
     const first = dialog.getByRole('group', { name: 'Player 1 · Position player' });
+    await expect(first.getByLabel('Gender')).toHaveValue('F');
+    await expect(
+      dialog.getByRole('group', { name: 'Player 2 · Pitcher' }).getByLabel('Gender'),
+    ).toHaveValue('F');
     await first.getByLabel('First name').fill('Review');
     await first.getByLabel('Surname').fill('Prospect');
     await page.route(
@@ -239,7 +279,7 @@ test('bulk drafting opens directly and preserves edits after a failed save', asy
     await expect(first.getByLabel('First name')).toHaveValue('Review');
     await dialog.getByRole('button', { name: 'Add batch to world pool' }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole('status')).toContainText('Added 2 players');
+    await expect(page.getByText('Added 2 players to the world pool.')).toBeVisible();
     await expect(page).toHaveURL(`${world.url}/manage/players`);
   } finally {
     await world.close();

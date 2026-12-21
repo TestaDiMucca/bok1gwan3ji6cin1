@@ -1,8 +1,9 @@
 import {
   civicDirectoryPath,
   civicFigurePath,
-  WorldManagementNavigation,
-} from '#components/management/worlds/world-management-navigation';
+  CharacterManagementNavigation,
+} from '#components/management/character-navigation';
+import { CharacterCard } from '#components/management/character-card';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ManagementPage, ReadStatus } from '#components/management/forms';
@@ -14,10 +15,12 @@ import { managementCopy } from '#copy/en/management';
 import { civicCopy as copy } from '#copy/en/civic';
 import { useManagementRead } from '#hooks/use-management';
 import type { CivicCity, CivicDirectory, CivicFigure, CivicVisitPage } from '#models/world/civic';
+import { generatePortrait } from '#data/portraits/catalog';
+import { nonPlayerCatalogs } from '../../assets/portraits/catalog.ts';
 import '#styles/civic.css';
 
 const path = '/api/manage/world/civic';
-const worldTrail = [{ href: '/manage/world', label: managementCopy.world }];
+const characterTrail = [{ href: '/manage/characters', label: managementCopy.characters }];
 
 export function ManageCivicPage() {
   const read = useManagementRead<CivicDirectory>(path, true);
@@ -27,9 +30,11 @@ export function ManageCivicPage() {
   return (
     <ManagementPage
       title={selected?.name ?? copy.title}
-      trail={id ? [...worldTrail, { href: civicDirectoryPath, label: copy.title }] : worldTrail}
+      trail={
+        id ? [...characterTrail, { href: civicDirectoryPath, label: copy.title }] : characterTrail
+      }
     >
-      <WorldManagementNavigation active="civic" />
+      <CharacterManagementNavigation active="civic" />
       {read.data && read.error && <ReadStatus error={read.error} retry={read.refresh} />}
       {!read.data ? (
         <ReadStatus error={read.error} retry={read.refresh} />
@@ -46,9 +51,52 @@ export function ManageCivicPage() {
           <p>{copy.missing}</p>
         )
       ) : (
-        <CivicList figures={read.data.figures} />
+        <>
+          {read.data.cities.length > 0 && (
+            <CreateCivicFigure directory={read.data} refresh={read.refresh} />
+          )}
+          <CivicList figures={read.data.figures} />
+        </>
       )}
     </ManagementPage>
+  );
+}
+
+function CreateCivicFigure({
+  directory,
+  refresh,
+}: {
+  directory: CivicDirectory;
+  refresh: () => void;
+}) {
+  const [figure] = useState<CivicFigure>(() => ({
+    id: '',
+    name: '',
+    gender: 'M',
+    hometown: directory.cities[0],
+    currentCity: directory.cities[0],
+    arrival: '',
+    interests: [],
+    favorites: [],
+    influence: 50,
+    revision: 0,
+    portrait: {
+      ...generatePortrait(nonPlayerCatalogs.m, Math.random),
+      pool: 'm',
+      jersey: 'shirt',
+      outfitAccessory: 'none',
+    },
+  }));
+  return (
+    <EditorSection title={copy.create} action={copy.create}>
+      <CivicEditor
+        figure={figure}
+        cities={directory.cities}
+        interests={directory.interests}
+        creating
+        saved={refresh}
+      />
+    </EditorSection>
   );
 }
 
@@ -56,11 +104,15 @@ function CivicList({ figures }: { figures: readonly CivicFigure[] }) {
   return (
     <section className="league-panel">
       {figures.length ? (
-        <ul className="management-list">
-          {figures.map(({ id, name, currentCity }) => (
+        <ul className="player-card-grid">
+          {figures.map(({ id, name, hometown, portrait, gender }) => (
             <li key={id}>
-              <Link to={civicFigurePath(id)}>{name}</Link>
-              <span className="management-subtext">{currentCity.name}</span>
+              <CharacterCard
+                name={name}
+                portrait={<CivicPortrait recipe={portrait} gender={gender} />}
+                detail={hometown.name}
+                to={civicFigurePath(id)}
+              />
             </li>
           ))}
         </ul>

@@ -30,10 +30,42 @@ import { useExhibitionSetup } from '#hooks/use-exhibition-setup';
 import { useEditorSession } from '#components/management/session';
 import { GameModifierBadge } from '#components/exhibition/modifier-badges';
 import { LeagueGamePreview } from '#components/exhibition/league-game-preview';
+import { OppositionReport } from '#components/exhibition/opposition-report';
 import type { ExhibitionPreview } from '#models/exhibition-setup';
 import { IdentityMark } from '#components/portraits/appearance';
 
 export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
+  const view = useExhibition(game);
+  const { exhibition } = view;
+  const { session } = useEditorSession();
+  const admin = session?.account.role === 'admin' && !session.account.mustChange;
+  const setup = useExhibitionSetup(!game && exhibition?.status === 'waiting');
+
+  return (
+    <PageLayout wide>
+      <GameIntro view={view} game={game} admin={admin} />
+      {exhibition && (
+        <ExhibitionBody
+          view={view}
+          exhibition={exhibition}
+          game={game}
+          setup={setup}
+          admin={admin}
+        />
+      )}
+    </PageLayout>
+  );
+}
+
+function GameIntro({
+  view,
+  game,
+  admin,
+}: {
+  view: ReturnType<typeof useExhibition>;
+  game?: SavedGameRoute;
+  admin: boolean;
+}) {
   const {
     exhibition,
     adminModifiers,
@@ -41,6 +73,50 @@ export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
     seasonNumber,
     leagueLogo,
     gamePreview,
+    connectionError,
+    missing,
+    scheduled,
+  } = view;
+  return (
+    <>
+      <GameHeading
+        game={game}
+        phase={phase}
+        season={seasonNumber}
+        leagueLogo={leagueLogo}
+        exhibition={exhibition}
+        preview={gamePreview?.projected}
+        adminModifiers={admin ? adminModifiers : undefined}
+      />
+      {connectionError && <ConnectionOverlay />}
+      {!exhibition && gamePreview && <LeagueGamePreview preview={gamePreview} />}
+      {admin && (gamePreview?.adminOpposition || adminModifiers?.opposition) && (
+        <OppositionReport
+          reports={adminModifiers?.opposition ?? gamePreview?.adminOpposition ?? []}
+        />
+      )}
+      {!exhibition && !gamePreview && !connectionError && (
+        <GamePlaceholder saved={Boolean(game)} missing={missing} scheduled={scheduled} />
+      )}
+    </>
+  );
+}
+
+function ExhibitionBody({
+  view,
+  exhibition,
+  game,
+  setup,
+  admin,
+}: {
+  view: ReturnType<typeof useExhibition>;
+  exhibition: NonNullable<ReturnType<typeof useExhibition>['exhibition']>;
+  game?: SavedGameRoute;
+  setup: ReturnType<typeof useExhibitionSetup>;
+  admin: boolean;
+}) {
+  const {
+    adminModifiers,
     animation,
     pitchInterval,
     fieldReady,
@@ -53,62 +129,37 @@ export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
     start,
     resetError,
     reset,
-    missing,
-    scheduled,
     historyAvailable,
-  } = useExhibition(game);
-  const { session } = useEditorSession();
-  const admin = session?.account.role === 'admin' && !session.account.mustChange;
-  const setup = useExhibitionSetup(!game && exhibition?.status === 'waiting');
-
+  } = view;
   return (
-    <PageLayout wide>
-      <GameHeading
-        game={game}
-        phase={phase}
-        season={seasonNumber}
-        leagueLogo={leagueLogo}
+    <>
+      <ExhibitionSummary
         exhibition={exhibition}
-        preview={gamePreview?.projected}
-        adminModifiers={admin ? adminModifiers : undefined}
+        game={game}
+        setup={setup}
+        starting={starting}
+        startError={startError}
+        connectionError={connectionError}
+        start={start}
+        resetError={resetError}
+        reset={reset}
       />
-      {connectionError && <ConnectionOverlay />}
-      {!exhibition && gamePreview && <LeagueGamePreview preview={gamePreview} />}
-      {!exhibition && !gamePreview && !connectionError && (
-        <GamePlaceholder saved={Boolean(game)} missing={missing} scheduled={scheduled} />
-      )}
 
-      {exhibition && (
-        <>
-          <ExhibitionSummary
-            exhibition={exhibition}
-            game={game}
-            setup={setup}
-            starting={starting}
-            startError={startError}
-            connectionError={connectionError}
-            start={start}
-            resetError={resetError}
-            reset={reset}
-          />
-
-          <ExhibitionContent
-            exhibition={exhibition}
-            adminModifiers={admin ? adminModifiers : undefined}
-            animation={animation}
-            pitchInterval={pitchInterval}
-            fieldReady={fieldReady}
-            fieldInactiveDelayMs={fieldInactiveDelayMs}
-            fieldNotices={fieldNotices}
-            onFieldNoticeExpire={expireFieldNotice}
-            historyAvailable={historyAvailable}
-            league={game?.source === 'league' ? game : undefined}
-            hideLineups={hideWaitingLineups(game, exhibition, setup)}
-            fixtureMatchup={!game && setup.state.status === 'ready' && !setup.state.value.away}
-          />
-        </>
-      )}
-    </PageLayout>
+      <ExhibitionContent
+        exhibition={exhibition}
+        adminModifiers={admin ? adminModifiers : undefined}
+        animation={animation}
+        pitchInterval={pitchInterval}
+        fieldReady={fieldReady}
+        fieldInactiveDelayMs={fieldInactiveDelayMs}
+        fieldNotices={fieldNotices}
+        onFieldNoticeExpire={expireFieldNotice}
+        historyAvailable={historyAvailable}
+        league={game?.source === 'league' ? game : undefined}
+        hideLineups={hideWaitingLineups(game, exhibition, setup)}
+        fixtureMatchup={!game && setup.state.status === 'ready' && !setup.state.value.away}
+      />
+    </>
   );
 }
 

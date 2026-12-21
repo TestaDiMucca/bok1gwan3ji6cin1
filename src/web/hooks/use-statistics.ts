@@ -43,7 +43,11 @@ export function useStatistics() {
   };
 }
 function controlsQuery(params: URLSearchParams): StatsQuery {
-  const discipline = params.get('discipline') === 'pitching' ? 'pitching' : 'hitting';
+  const requestedDiscipline = params.get('discipline');
+  const discipline =
+    requestedDiscipline === 'pitching' || requestedDiscipline === 'fielding'
+      ? requestedDiscipline
+      : 'hitting';
   return {
     view: params.get('view') === 'teams' ? 'teams' : 'players',
     discipline,
@@ -60,7 +64,12 @@ function controlsQuery(params: URLSearchParams): StatsQuery {
       .filter((p) => (statsPositions as readonly string[]).includes(p)),
     qualified: params.get('pool') === 'qualified',
     hideNoStats: params.get('hideNoStats') === 'true',
-    sort: (params.get('sort') ?? (discipline === 'hitting' ? 'hr' : 'so')) as StatsQuery['sort'],
+    sort: (params.get('sort') ??
+      (discipline === 'hitting'
+        ? 'hr'
+        : discipline === 'pitching'
+          ? 'so'
+          : 'fpct')) as StatsQuery['sort'],
     direction: params.get('direction') === 'asc' ? 'asc' : 'desc',
     page: Number(params.get('page') ?? 1),
     limit: Number(params.get('limit') ?? 25) as StatsQuery['limit'],

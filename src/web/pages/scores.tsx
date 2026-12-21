@@ -35,7 +35,7 @@ export function ScoresPage() {
       {result.status === 'ready' &&
         (cards.length ? (
           <div className="league-sections">
-            {cards.map(({ league, slate, games, hasMore }) => (
+            {cards.map(({ league, slate, games }) => (
               <LeagueScope.Provider key={league.id} value={league.id}>
                 <section className="league-panel scores-league-card">
                   <div className="league-panel-heading">
@@ -57,18 +57,6 @@ export function ScoresPage() {
                     </div>
                   </div>
                   <SlateGames games={games} paused={league.season.progress?.state === 'paused'} />
-                  {hasMore && (
-                    <div className="scores-see-all">
-                      <Link
-                        to={leaguePath(
-                          league.id,
-                          `/schedule?slate=${slate.number}#slate-${slate.number}`,
-                        )}
-                      >
-                        {copy.seeAll}
-                      </Link>
-                    </div>
-                  )}
                 </section>
               </LeagueScope.Provider>
             ))}

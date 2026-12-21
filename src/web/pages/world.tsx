@@ -8,7 +8,6 @@ import type { CivicMapFigure } from '#models/world/civic';
 import { civicCopy } from '#copy/en/civic';
 import type { RailMapData } from '#models/world/rail';
 import { railCopy } from '#copy/en/rail';
-import { WorldManagementNavigation } from '#components/management/worlds/world-management-navigation';
 import { MapCityPopover } from '#components/management/worlds/map-city-popover';
 import { WorldPlaybackSettings } from '#components/management/worlds/playback-settings';
 import { RegionSettings } from '#components/management/worlds/region-settings';
@@ -69,7 +68,6 @@ export function WorldPage({ editing = false }: { editing?: boolean }) {
         !editing ? <EntityAdminMenu editTo="/manage/world" entity={copy.world} /> : null
       }
     >
-      {editing && <WorldManagementNavigation active="settings" />}
       {!read.data ? (
         <ReadStatus error={read.error} retry={read.refresh} />
       ) : editing ? (

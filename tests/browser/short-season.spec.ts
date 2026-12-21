@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { buildApp } from '#server/app';
-import { placeOnInjuredList } from '#server/league/workload/injured-list';
-import { initializeLeague, readTeamRoster } from '#server/league/repository';
-import { openLeagueDatabase } from '#server/storage/database';
+import { placeOnInjuredList } from '#server/baseball/league/workload/injured-list';
+import { initializeLeague, readTeamRoster } from '#server/baseball/league/repository';
+import { openLeagueDatabase } from '#server/infrastructure/storage/database';
 
 test('the short league crowns a champion and opens the clinching box score', async ({ page }) => {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-browser-champion-'));

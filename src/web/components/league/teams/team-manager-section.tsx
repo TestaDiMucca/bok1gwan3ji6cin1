@@ -10,7 +10,10 @@ export function TeamManagerSection({ manager }: { manager: TeamManager }) {
     <section className="league-panel team-manager" aria-labelledby="team-manager-title">
       <h2 id="team-manager-title">{copy.role}</h2>
       <div className="team-manager-layout">
-        <Link className="team-manager-identity" to={`/managers/${encodeURIComponent(manager.id)}`}>
+        <Link
+          className="team-manager-identity"
+          to={`/${manager.actingCoach ? 'coaches' : 'managers'}/${encodeURIComponent(manager.id)}`}
+        >
           <PlayerPortrait recipe={manager.portrait} ageLines={manager.ageLines} />
           <strong>{manager.name}</strong>
         </Link>

@@ -20,7 +20,7 @@ test('each featured exhibition play can start independently and shows its fieldi
     await expect(page.locator('.fielding-credit')).toContainText(description);
     if (id === 'double-play') {
       const field = page.getByRole('region', { name: 'On the field' });
-      await expect(field.getByRole('status', { name: 'Play result on the field' })).toHaveText(
+      await expect(field.getByRole('status', { name: 'Play result on the field' })).toContainText(
         'Double play',
       );
       await expect(page.locator('.scorebug-team abbr').first()).toHaveCSS(

@@ -2,7 +2,7 @@ import { artworkCopy as copy } from '#copy/en/artwork';
 import { generatePortrait, neutralPortrait } from '#data/portraits/catalog';
 import { portraitCopy } from '#copy/en/portraits';
 import type { PlayerArtwork } from '#models/artwork';
-import { portraitCatalog } from '../../../assets/portraits/catalog.ts';
+import { portraitCatalogs } from '../../../assets/portraits/catalog.ts';
 import { PortraitAppearance, type ArtworkIdentity } from '#components/portraits/appearance';
 import { LayerControls } from '#components/portraits/layer-controls';
 import { PortraitEditorLayout } from './portrait-editor-layout.tsx';
@@ -41,12 +41,17 @@ export function PlayerPortraitEditor({
             recipe={artwork.recipe}
             change={(recipe) => change({ ...artwork, recipe })}
             managed
+            pool={artwork.recipe.pool ?? 'm'}
             clubJersey={Boolean(identity?.jerseyStyle)}
           />
           <button
             type="button"
             onClick={() => {
-              const recipe = generatePortrait(portraitCatalog, Math.random, artwork.recipe);
+              const recipe = generatePortrait(
+                portraitCatalogs[artwork.recipe.pool ?? 'm'],
+                Math.random,
+                artwork.recipe,
+              );
               change({
                 recipe: {
                   ...recipe,

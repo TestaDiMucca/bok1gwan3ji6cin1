@@ -1,3 +1,4 @@
+import { CharacterManagementNavigation } from '#components/management/character-navigation';
 import { EditorSection } from '#components/management/editors/editor-section';
 import { Form, Link, useNavigate, useSearchParams } from 'react-router';
 import { useState } from 'react';
@@ -16,6 +17,7 @@ import { Notify } from '#components/ui/notify';
 import { playerDisplayName } from '#helpers/player-display-name';
 import { PlayerQuirkBadges } from '#components/management/list-indicators';
 import { RosterModifiers, RosterModifierBadge } from '#components/league/teams/roster-modifiers';
+import { playerGenders, type PlayerGender } from '#models/player-directory';
 
 const path = '/api/manage/players';
 
@@ -33,6 +35,7 @@ export function ManagePlayersPage() {
   const positions = query.getAll('position');
   const unsigned = query.get('unsigned') === '1';
   const team = unsigned ? 'unsigned' : (query.get('team') ?? '');
+  const gender = query.get('gender') ?? '';
   function link(number: number) {
     const next = new URLSearchParams(query);
     next.set('page', String(number));
@@ -40,6 +43,7 @@ export function ManagePlayersPage() {
   }
   return (
     <ManagementPage title={copy.players}>
+      <CharacterManagementNavigation active="players" />
       <BulkDraftLaunch
         onCreated={(count) => {
           setCreated(count);
@@ -49,10 +53,11 @@ export function ManagePlayersPage() {
       <section className="league-panel management-panel">
         <h2>{copy.playerDirectory}</h2>
         <PlayerDirectoryFilters
-          key={JSON.stringify([search, positions, team])}
+          key={JSON.stringify([search, positions, team, gender])}
           search={search}
           positions={positions}
           team={team}
+          gender={gender}
           teams={read.data?.teams ?? []}
         />
         {!read.data ? (
@@ -117,11 +122,13 @@ function PlayerDirectoryFilters({
   search,
   positions,
   team,
+  gender,
   teams,
 }: {
   search: string;
   positions: string[];
   team: string;
+  gender: string;
   teams: { id: string; name: string; league: string }[];
 }) {
   const [selected, select] = useState(positions);
@@ -141,6 +148,14 @@ function PlayerDirectoryFilters({
           selected={selected}
           change={select}
         />
+        <SelectField label={copy.gender} name="gender" defaultValue={gender}>
+          <option value="">{copy.allGenders}</option>
+          {playerGenders.map((value) => (
+            <option key={value} value={value}>
+              {value === 'F' ? copy.female : copy.male}
+            </option>
+          ))}
+        </SelectField>
         <SelectField
           label={copy.filterTeam}
           name="team"
@@ -163,6 +178,7 @@ function PlayerDirectoryFilters({
 
 function BulkDraftLaunch({ onCreated }: { onCreated: (count: number) => void }) {
   const [count, setCount] = useState(10);
+  const [gender, setGender] = useState<PlayerGender | 'random'>('random');
   return (
     <section className="league-panel management-panel">
       <h2>{copy.draftPlayers}</h2>
@@ -180,13 +196,25 @@ function BulkDraftLaunch({ onCreated }: { onCreated: (count: number) => void }) 
               required
             />
           </label>
+          <SelectField
+            label={copy.gender}
+            value={gender}
+            onChange={(event) => setGender(event.target.value as PlayerGender | 'random')}
+          >
+            <option value="random">{copy.randomGender}</option>
+            {playerGenders.map((value) => (
+              <option key={value} value={value}>
+                {value === 'F' ? copy.female : copy.male}
+              </option>
+            ))}
+          </SelectField>
           <EditorSection
             inline
             title={copy.reviewPlayerBatch}
             action={copy.reviewPlayerBatch}
             disabled={!Number.isInteger(count) || count < 1 || count > bulkPlayerDraftLimit}
           >
-            <BatchDraftEditor count={count} saved={onCreated} />
+            <BatchDraftEditor count={count} gender={gender} saved={onCreated} />
           </EditorSection>
         </ControlRow>
       </div>

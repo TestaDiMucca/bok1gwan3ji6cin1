@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { neutralPortrait } from '#data/portraits/catalog';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import { exhibitionTuning } from '#data/simulation/exhibition-tuning';
-import { createPlayback } from '#server/games/playback';
+import { createPlayback } from '#server/baseball/simulation/games/playback';
 import { gamePlayers } from '#helpers/game-players';
 
 test('field portraits persist and keep occupied bases visible with reduced motion', async ({

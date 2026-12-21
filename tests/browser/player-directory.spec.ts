@@ -6,6 +6,41 @@ import type { DirectoryLeague } from '#models/league/team-directory';
 import { exhibitionFixture } from '#fixtures/exhibition';
 import type { TeamBoxScore } from '#models/game-result';
 
+test('long player names stay on one line beside card badges', async ({ page, request }) => {
+  const directory = (await (await request.get('/api/players')).json()) as PlayerDirectory;
+  const player = directory.entries[0];
+  if (!player) throw new Error('Expected a player directory entry.');
+  const name = 'Juan Pablo Armenta Saavedra';
+  await page.route('**/api/players?*', (route) =>
+    route.fulfill({
+      json: {
+        ...directory,
+        entries: [{ ...player, name, firstName: 'Juan Pablo', lastName: 'Armenta Saavedra' }],
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('/players');
+  const cardName = page.locator('.player-card-name').first();
+  await expect(cardName).toHaveAttribute('title', name);
+  await expect(cardName).toHaveText(name);
+  const parts = cardName.locator('.player-card-name-part');
+  await expect(parts).toHaveCount(2);
+  await expect(parts.first()).toHaveCSS('white-space', 'nowrap');
+  await expect(parts.first()).toHaveCSS('text-overflow', 'ellipsis');
+  expect(
+    await parts.evaluateAll((elements) => elements.some((el) => el.scrollWidth > el.clientWidth)),
+  ).toBeTruthy();
+  expect(
+    await parts.evaluateAll((elements) =>
+      elements.every(
+        (element) =>
+          element.getBoundingClientRect().top === elements[0].getBoundingClientRect().top,
+      ),
+    ),
+  ).toBeTruthy();
+});
+
 test('player pagination uses the stats controls and preserves filters', async ({ page }) => {
   await page.route('**/api/players?*', async (route) => {
     const response = await route.fetch();
@@ -38,7 +73,12 @@ test('player filters keep focus, cascade and open a reloadable world profile', a
   await expect(page.getByRole('combobox', { name: 'Surname initial' })).toHaveCount(0);
   await expect(
     page.locator('.player-directory-filters .ui-select-field > .visually-hidden'),
-  ).toHaveCount(5);
+  ).toHaveCount(6);
+  await page.getByRole('combobox', { name: 'Gender' }).selectOption('F');
+  await expect(page).toHaveURL(/gender=F/);
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Gender' })).toHaveValue('F');
+  await page.getByRole('combobox', { name: 'Gender' }).selectOption('');
   const filter = page.getByRole('combobox', { name: 'Position', exact: true });
   await filter.focus();
   await filter.selectOption('P');

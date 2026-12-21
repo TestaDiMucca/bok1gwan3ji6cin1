@@ -18,6 +18,7 @@ import { editorCopy as copy } from '#copy/en/editors';
 interface Screen {
   id: string;
   title: string;
+  detail?: string;
 }
 interface EditorNavigation {
   active: string;
@@ -25,12 +26,14 @@ interface EditorNavigation {
   open: (screen: Screen) => void;
   back: () => void;
   mark: (dirty: boolean) => void;
+  markSection: (id: string, dirty: boolean) => void;
   markRoot: () => void;
   saved: () => void;
   finish: () => void;
   busy: (owner: string, value: boolean) => void;
   dirty: boolean;
   hasOtherEdits: (id: string) => boolean;
+  dirtySections: (except: string) => string[];
 }
 const Navigation = createContext<EditorNavigation | null>(null);
 export function useEditorNavigation() {
@@ -53,7 +56,11 @@ export function EditorDialog({
   const [stack, setStack] = useState<Screen[]>([{ id: 'root', title }]);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [dirty, setDirty] = useState<Record<string, boolean>>({});
+  const [titles, setTitles] = useState<Record<string, string>>({ root: title });
   const [busyOwners, setBusyOwners] = useState<Record<string, boolean>>({});
+  const markSection = useCallback((id: string, value: boolean) => {
+    setDirty((previous) => (previous[id] === value ? previous : { ...previous, [id]: value }));
+  }, []);
   const busy = Object.values(busyOwners).some(Boolean);
   const markBusy = useCallback((owner: string, value: boolean) => {
     setBusyOwners((previous) =>
@@ -88,9 +95,17 @@ export function EditorDialog({
     host,
     dirty: blocked,
     hasOtherEdits: (id) => Object.entries(dirty).some(([screen, value]) => screen !== id && value),
-    open: (screen) => setStack((previous) => [...previous, screen]),
+    dirtySections: (except) =>
+      Object.entries(dirty)
+        .filter(([id, value]) => id !== except && value)
+        .map(([id]) => titles[id] ?? id),
+    open: (screen) => {
+      setTitles((previous) => ({ ...previous, [screen.id]: screen.detail ?? screen.title }));
+      setStack((previous) => [...previous, screen]);
+    },
     back,
-    mark: (value) => setDirty((previous) => ({ ...previous, [active.id]: value })),
+    mark: (value) => markSection(active.id, value),
+    markSection,
     markRoot: () => setDirty((previous) => ({ ...previous, root: true })),
     busy: markBusy,
     saved: () => {
@@ -121,9 +136,11 @@ export function EditorDialog({
           onChangeCapture={(event) => {
             if ((event.target as HTMLElement).closest('[data-editor-navigation]')) return;
             const owner = (event.target as HTMLElement).closest('form');
-            const screen = owner?.closest<HTMLElement>('[data-editor-screen]');
+            // Controls outside forms apply their changes immediately through their handlers.
+            if (!owner) return;
+            const screen = owner.closest<HTMLElement>('[data-editor-screen]');
             const id = screen?.dataset.editorScreen ?? 'root';
-            setDirty((previous) => ({ ...previous, [id]: true }));
+            markSection(id, true);
           }}
         >
           <div className="editor-screen" data-editor-screen="root" hidden={active.id !== 'root'}>
@@ -143,6 +160,7 @@ export function EditorDrillIn({
   label = copy.edit,
   disabled = false,
   requiresClean = false,
+  detail,
 }: {
   id: string;
   title: string;
@@ -150,6 +168,7 @@ export function EditorDrillIn({
   label?: string;
   disabled?: boolean;
   requiresClean?: boolean;
+  detail?: string;
 }) {
   const editor = useEditorNavigation();
   const [visited, setVisited] = useState(false);
@@ -171,7 +190,7 @@ export function EditorDrillIn({
         aria-label={label === copy.edit ? copy.editSection(title) : label}
         onClick={() => {
           setVisited(true);
-          editor?.open({ id, title });
+          editor?.open({ id, title, detail });
         }}
       >
         <Pencil size={16} aria-hidden="true" />
@@ -208,7 +227,11 @@ export function EditorScreen({ id, children }: { id: string; children: ReactNode
   return editor?.host
     ? createPortal(
         <div ref={ref} className="editor-screen" data-editor-screen={id} hidden={!active}>
-          {children}
+          <Navigation.Provider
+            value={{ ...editor, mark: (value) => editor.markSection(id, value) }}
+          >
+            {children}
+          </Navigation.Provider>
         </div>,
         editor.host,
       )

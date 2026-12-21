@@ -1,10 +1,9 @@
 import { Baseball, Construction } from 'lucide-react';
 import { statsCopy } from '#copy/en/statistics';
-import { useCallback, useEffect } from 'react';
+import { useEffect } from 'react';
 import { usePollingRead } from '#hooks/use-polling-read';
 import { readAppStatus } from '#api/app-status';
 import { worldBasePath } from '#api/world-scope';
-import type { WorldSummary } from '#models/world';
 import { worldCopy } from '#copy/en/worlds';
 import { Link, useLocation } from 'react-router';
 import { managementCopy } from '#copy/en/management';
@@ -17,6 +16,7 @@ import '#styles/controls/site-header.css';
 import { Notify } from '#components/ui/notify';
 import { settingsCopy } from '#copy/en/settings';
 import { PollingNotice } from '#components/league/polling-notice';
+import { useSiteConnection } from '#hooks/use-site-connection';
 
 export function SiteHeader({
   exhibition,
@@ -28,12 +28,7 @@ export function SiteHeader({
   home?: boolean;
 }) {
   const { pathname } = useLocation();
-  const readWorlds = useCallback(async (signal: AbortSignal): Promise<WorldSummary[]> => {
-    const response = await fetch('/api/worlds', { signal });
-    if (!response.ok) throw new Error('Worlds could not be loaded.');
-    return response.json();
-  }, []);
-  const worlds = usePollingRead(readWorlds, 30000, true);
+  const worlds = useSiteConnection()!;
   const currentWorld = worldBasePath().split('/')[2] ?? 'default';
   const currentWorldName =
     worlds.result.status === 'ready'
@@ -145,7 +140,12 @@ export function SiteHeader({
           <Notify kind="error" message={form.error ?? undefined} />
         </div>
       </header>
-      <PollingNotice stale={worlds.stale} lastUpdated={worlds.lastUpdated} retry={worlds.retry} />
+      <PollingNotice
+        global
+        stale={worlds.stale}
+        lastUpdated={worlds.lastUpdated}
+        retry={worlds.retry}
+      />
     </>
   );
 }
