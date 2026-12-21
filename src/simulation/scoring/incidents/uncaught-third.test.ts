@@ -210,3 +210,68 @@ it('records a passed ball on a strikeout event without duplicating the putout', 
     ]),
   );
 });
+
+it('credits a committed home steal on an uncaught third strike once', () => {
+  const score = createScorecard(exhibitionFixture, 4);
+  const runner = next.id;
+  score.record(
+    {
+      ...thirdStrike('wildPitch'),
+      batterId: runner,
+      outcome: 'triple',
+      scoredPlayerIds: [],
+      uncaughtThirdStrike: undefined,
+    },
+    {
+      basesBefore: [null, null, null],
+      basesAfter: [null, null, runner],
+      outsBefore: 0,
+      reconstruct: () => ({ bases: [null, null, runner], outsRecorded: 0, scoredPlayerIds: [] }),
+    },
+    pitcher,
+  );
+  const play: PlateAppearanceEvent = {
+    ...thirdStrike('wildPitch'),
+    scoredPlayerIds: [runner],
+    uncaughtThirdStrike: { batterReached: true, charge: 'wildPitch', homeStealRunnerId: runner },
+  };
+  score.record(
+    play,
+    {
+      basesBefore: [null, null, runner],
+      basesAfter: [batter.id, null, null],
+      outsBefore: 0,
+      reconstruct: () => ({
+        bases: [batter.id, null, null],
+        outsRecorded: 0,
+        scoredPlayerIds: [runner],
+      }),
+    },
+    pitcher,
+  );
+  const box = score.boxScore();
+  expect(box.away.batting.find(({ playerId }) => playerId === runner)?.runs).toBe(1);
+  expect(box.away.details?.batting[runner]).toMatchObject({ stolenBases: 1, caughtStealing: 0 });
+  const fielding = createFieldingScorecard({ away: fielders, home: fielders }, undefined, true);
+  const event: GamePitchEvent = {
+    sequence: 1,
+    inning: 1,
+    batting: 'away',
+    batterId: batter.id,
+    pitcherId: pitcher,
+    fielders,
+    play,
+    pitch: {
+      kind: 'fastball',
+      velocity: 90,
+      x: 0,
+      y: 0,
+      outcome: 'swingingStrike',
+      countBefore: { balls: 0, strikes: 2 },
+    },
+  };
+  fielding.record(event);
+  expect(fielding.lines('home').find(({ position }) => position === 'C')?.stolenBasesAllowed).toBe(
+    1,
+  );
+});

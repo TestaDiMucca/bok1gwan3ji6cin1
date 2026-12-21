@@ -825,3 +825,31 @@ describe('optional park fielding effects', () => {
     expect(run(0.7, () => 0)?.outcome).toBe('double');
   });
 });
+
+it('keeps unraced evidence separate from the official defensive route', () => {
+  const contact = {
+    ...standardV2.contact,
+    profiles: {
+      ...standardV2.contact.profiles,
+      double: { angle: [25, 25], distance: [0.7, 0.7] },
+      single: { angle: [-5, -5], distance: [0.7, 0.7] },
+    },
+  } as const;
+  for (const quality of ['single', 'double'] as const) {
+    const run = (fieldingEvidence?: true) =>
+      resolveRangeFielding(
+        quality,
+        { defense: home, batter, firstOccupied: false, parkContext: deepPark, fieldingEvidence },
+        contact,
+        standardRangeFielding,
+        () => 0.5,
+        () => 0.5,
+      );
+    const ordinary = run();
+    const recorded = run(true);
+    expect(recorded?.outcome).toBe(ordinary?.outcome);
+    expect(recorded?.contact.fielding).toEqual(ordinary?.contact.fielding);
+    expect(recorded?.contact.fielder).toEqual(ordinary?.contact.fielder);
+    expect(recorded?.contact.fieldingOpportunity?.opportunity).toBeDefined();
+  }
+});

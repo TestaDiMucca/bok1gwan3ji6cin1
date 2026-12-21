@@ -1,26 +1,41 @@
+import { indifferentStrength } from '#simulation/differentiation/doldrums';
+import type { DoldrumsTuning } from '#data/differentiation/doldrums-tuning';
 import { randomFor } from '#helpers/generation/selection';
 import type { ExhibitionTeam, LineupPlayer, Player } from '#models/exhibition';
 import type { PitchRepertoire } from '#models/player-profile';
 import { quirkStrength } from '#simulation/differentiation/quirks';
 import type { NewQuirkTuning } from '#data/differentiation/new-quirk-tuning';
 
-export function fieldingQuirks<T extends Player>(player: T, tuning?: NewQuirkTuning): T {
+export function fieldingQuirks<T extends Player>(
+  player: T,
+  tuning?: NewQuirkTuning,
+  doldrums?: DoldrumsTuning,
+  inning = 1,
+  quirks = true,
+): T {
   if (!tuning) return player;
-  const lazy = quirkStrength(player, 'lazyGlove');
+  const indifferent = indifferentStrength(player, doldrums, inning);
+  const lazy = quirks ? quirkStrength(player, 'lazyGlove') : 0;
   const star =
-    quirkStrength(player, 'starGlove') *
+    (quirks ? quirkStrength(player, 'starGlove') : 0) *
     Math.max(0, Math.min(1, ((player.traits?.reads ?? 0) + 1) / 2));
-  if (!lazy && !star) return player;
+  if (!lazy && !star && !indifferent) return player;
   const shift = (value: number | undefined, delta: number) =>
     Math.max(-1, Math.min(1, (value ?? 0) + delta));
   return {
     ...player,
     traits: {
       ...player.traits,
-      speed: shift(player.traits?.speed, -tuning.lazySpeed * lazy),
+      speed: shift(
+        player.traits?.speed,
+        -tuning.lazySpeed * lazy - (doldrums?.speed ?? 0) * indifferent,
+      ),
       reads: shift(player.traits?.reads, tuning.starRange * star),
     },
-    fieldingErrorScale: (1 + tuning.lazyError * lazy) * (1 - tuning.starError * star),
+    fieldingErrorScale:
+      (1 + tuning.lazyError * lazy) *
+      (1 + (doldrums?.fieldingError ?? 0) * indifferent) *
+      (1 - tuning.starError * star),
   };
 }
 

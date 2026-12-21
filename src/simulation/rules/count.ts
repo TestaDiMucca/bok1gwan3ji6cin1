@@ -11,11 +11,16 @@ export function advanceCount(count: Count, outcome: PitchOutcome): CountResult {
         : { count: { ...count, balls: count.balls + 1 } };
     case 'calledStrike':
     case 'swingingStrike':
+    case 'foulTip':
       return count.strikes === 2
         ? { result: 'strikeout' }
         : { count: { ...count, strikes: count.strikes + 1 } };
     case 'foul':
       return { count: { ...count, strikes: Math.min(2, count.strikes + 1) } };
+    case 'foulBunt':
+      return count.strikes === 2
+        ? { result: 'strikeout' }
+        : { count: { ...count, strikes: count.strikes + 1 } };
     case 'inPlay':
       return { result: 'inPlay' };
     case 'hitByPitch':

@@ -4,6 +4,7 @@ import { catcherRace, type StealRaceInputs } from './catcher-race.ts';
 import { exhibitionFixture } from '#fixtures/exhibition';
 import { chooseSteal, resolveSteal } from '#simulation/decisions/stealing';
 import { openingState } from '#simulation/rules/game-flow';
+import { defensivePlan } from '#simulation/decisions/defense/alignment';
 
 const tuning = standardV22.v3.catcherRace;
 const neutral: StealRaceInputs = {
@@ -56,6 +57,22 @@ it('uses the batting side to select the receiving infielder and tag skill', () =
   expect(right.defense[1].fielder).toBe('2B');
   expect(left.defense[1].fielder).toBe('SS');
   expect(left.timing!.tagMs).toBeLessThan(right.timing!.tagMs);
+});
+
+it('uses the planned pivot for steals when the defense has an alignment', () => {
+  const offense = exhibitionFixture.away;
+  const state = { ...openingState, bases: [offense.lineup[0].id, null, null] as const };
+  const base = exhibitionFixture.home;
+  const plan = defensivePlan(state, base, 'right', 0);
+  const defense = {
+    ...base,
+    defensivePlan: { ...plan, coverage: { ...plan.coverage, 2: 'SS' as const } },
+  };
+  const intent = chooseSteal(state, offense, defense, standardV22.v3, () => 0)!;
+  const pitch = { kind: 'fastball', velocity: 90, x: 0, y: 0 } as const;
+  expect(
+    resolveSteal(intent, pitch, 'right', state, 0, standardV22.v3, () => 0.9).defense[1].fielder,
+  ).toBe('SS');
 });
 
 it('distinguishes a held throw from a late throw and responds to player skills', () => {

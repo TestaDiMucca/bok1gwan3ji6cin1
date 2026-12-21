@@ -40,6 +40,8 @@ export function catcherRace(
   inputs: StealRaceInputs,
   tuning: CatcherRaceTuning,
   random: Random,
+  leadMs = 0,
+  outOnTie = false,
 ) {
   const ms = (seconds: number) => Math.round(Math.max(0, seconds) * 1000);
   const runnerArrivalMs = ms(
@@ -47,7 +49,8 @@ export function catcherRace(
       inputs.speed * tuning.runnerSpeedSeconds -
       inputs.reads * tuning.runnerReadSeconds +
       (inputs.delivery - inputs.windup) * tuning.deliverySeconds +
-      (random() * 2 - 1) * tuning.runnerJitterSeconds,
+      (random() * 2 - 1) * tuning.runnerJitterSeconds -
+      Math.max(0, leadMs) / 1000,
   );
   const { exchangeMs, flightMs, tagMs } = catcherThrowTiming(
     inputs.exchange,
@@ -67,7 +70,8 @@ export function catcherRace(
         (wide ? tuning.wideNoThrowChance : 0) +
         (lead >= tuning.clearLeadSeconds * 1000 ? tuning.noThrowChance : 0);
   return {
-    caught: !noThrow && tagArrival < runnerArrivalMs,
+    caught:
+      !noThrow && (tagArrival < runnerArrivalMs || (outOnTie && tagArrival === runnerArrivalMs)),
     thrown: !noThrow,
     timing: { runnerArrivalMs, exchangeMs, flightMs, tagMs },
   };

@@ -3,7 +3,7 @@ import { standardV22 } from '#data/simulation/profiles/slice1/standard-v22';
 import { standardV23 } from '#data/simulation/profiles/slice1/standard-v23';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import { playGame, simulateGame } from './game.ts';
-import { createPlayback, type FrozenGame } from '#server/games/playback';
+import { createPlayback, type FrozenGame } from '#server/baseball/simulation/games/playback';
 
 it('resumes frozen coordinated games and matches accelerated scoring', () => {
   const frozen: FrozenGame = {

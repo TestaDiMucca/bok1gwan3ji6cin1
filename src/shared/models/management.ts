@@ -75,6 +75,7 @@ export interface SeasonDraft {
 }
 
 export interface ManagedLeague {
+  readonly ecosystem?: import('./league/ecosystem.ts').LeagueEcosystem;
   readonly closure?: ManagedClosure;
   readonly offseason?: OffseasonSummary | null;
   readonly classification?: LeagueClass;
@@ -138,6 +139,9 @@ export interface ManagedClosure {
 }
 
 export interface ManagedPlayer {
+  readonly eligibleEcosystems?: readonly import('./league/ecosystem.ts').LeagueEcosystem[];
+  readonly disciplineHistory?: readonly import('./discipline-history.ts').DisciplineHistory[];
+  readonly disciplineTactics?: readonly import('./discipline.ts').Tactic[];
   readonly retirementPending?: boolean;
   readonly id: string;
   readonly role: 'batter' | 'pitcher';

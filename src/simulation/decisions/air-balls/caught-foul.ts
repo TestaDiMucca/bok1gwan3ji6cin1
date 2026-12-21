@@ -7,7 +7,13 @@ export function caughtFoul(
   rate: number | undefined,
   random: Random,
 ): BattedBall | undefined {
-  if (outcome !== 'foul' || rate === undefined || rate <= 0 || random() >= rate) return undefined;
+  if (
+    (outcome !== 'foul' && outcome !== 'foulBunt') ||
+    rate === undefined ||
+    rate <= 0 ||
+    random() >= rate
+  )
+    return undefined;
   const location = random();
   if (location < 1 / 3) return { x: -0.12, y: 0.06, launchAngle: 60, kind: 'popup', fielder: 'C' };
   return location < 2 / 3

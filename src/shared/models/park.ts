@@ -9,6 +9,17 @@ export interface ParkWallDistances {
   readonly rightField: number;
 }
 
+export type ParkWallHeights = ParkWallDistances;
+
+export interface ParkGroundRule {
+  readonly name: string;
+  /** Wall section in degrees from center field. */
+  readonly from: number;
+  readonly to: number;
+  /** Zero keeps the section live. Two awards second base. */
+  readonly award: 0 | 2;
+}
+
 export interface WorldPark {
   readonly id: string;
   readonly revision: number;
@@ -17,6 +28,9 @@ export interface WorldPark {
   readonly capacity: number;
   readonly tier: ParkTier;
   readonly wallDistances: ParkWallDistances;
+  /** Heights in feet. Older frozen games omit this field. */
+  readonly wallHeights?: ParkWallHeights;
+  readonly groundRules?: readonly ParkGroundRule[];
   readonly quirks: readonly ParkQuirk[];
   readonly teams?: readonly { readonly id: string; readonly name: string }[];
 }
@@ -35,4 +49,7 @@ export interface FrozenParkContext extends Omit<WorldPark, 'teams'> {
   readonly policy: ParkEffectPolicy;
 }
 
-export type ParkProposal = Pick<WorldPark, 'capacity' | 'tier' | 'wallDistances' | 'quirks'>;
+export type ParkProposal = Pick<
+  WorldPark,
+  'capacity' | 'tier' | 'wallDistances' | 'wallHeights' | 'groundRules' | 'quirks'
+>;

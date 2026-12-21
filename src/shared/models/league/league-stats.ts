@@ -88,8 +88,17 @@ export interface LeagueLeadersResponse {
   readonly players: readonly PlayerSeasonStats[];
 }
 
-export type SeasonFielding = Omit<FieldingLine, 'playerId' | 'passedBalls'> & {
+export type SeasonFielding = Omit<
+  FieldingLine,
+  'playerId' | 'passedBalls' | 'opportunities' | 'stolenBasesAllowed' | 'catcherCaughtStealing'
+> & {
   readonly passedBalls?: number | null;
+  readonly fieldingOpportunities?: number | null;
+  readonly outsAboveAverage?: number | null;
+  readonly coveredFieldingChances?: number | null;
+  readonly coveredFieldingErrors?: number | null;
+  readonly stolenBasesAllowed?: number | null;
+  readonly catcherCaughtStealing?: number | null;
 };
 export type FieldingAvailability = 'recorded' | 'partial' | 'unavailable';
 

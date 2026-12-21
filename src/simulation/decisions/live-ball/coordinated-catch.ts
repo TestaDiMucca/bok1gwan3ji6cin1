@@ -56,7 +56,7 @@ export function coordinateCatch(input: CatchInput, tuning: V3Tuning, draw: Draw)
   const { contact } = input;
   const policy = tuning.coordinatedAir;
   const race = tuning.forceRace;
-  if (!policy || !race || !contact || !eligible(input)) return;
+  if (!policy || !race || !contact || contact.spectatorInterference || !eligible(input)) return;
   const fielder = contact.fielding?.fielder ?? contact.fielder!;
   const holder = fielderAt(input.defense, fielder);
   if (!holder) return;

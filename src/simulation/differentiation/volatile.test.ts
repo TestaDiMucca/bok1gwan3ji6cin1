@@ -97,3 +97,18 @@ it('suppresses rage while the player has an active Enforcer', () => {
     reason: 'rage',
   });
 });
+
+it('allows Indifferent to trigger Volatile only when the policy enables it', () => {
+  const batter = {
+    ...player,
+    modifiers: [{ kind: 'indifferent' as const, magnitude: 1, remainingInnings: 9 }],
+  };
+  expect(volatileEjection({ ...input, batter })).toBeUndefined();
+  expect(volatileEjection({ ...input, batter, doldrums: true })).toMatchObject({
+    playerId: player.id,
+    reason: 'rage',
+  });
+  expect(
+    volatileEjection({ ...input, batter, doldrums: true, event: { ...event, inning: 10 } }),
+  ).toBeUndefined();
+});

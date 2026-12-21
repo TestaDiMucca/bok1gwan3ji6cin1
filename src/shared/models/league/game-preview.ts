@@ -12,6 +12,7 @@ export interface GamePreviewTeam {
 }
 
 export interface LeagueGamePreview {
+  readonly adminOpposition?: readonly import('../opposition-report.ts').AdminOppositionSummary[];
   readonly projected: ExhibitionPreview;
   readonly teams: { readonly away: GamePreviewTeam; readonly home: GamePreviewTeam };
 }

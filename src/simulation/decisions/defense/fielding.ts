@@ -36,6 +36,18 @@ export function defensiveTouches(
 ): DefensiveTouch[] {
   if (!contact || play.outcome === 'homeRun') return [];
 
+  if (contact.fielding?.wrongThrowBase) {
+    const base = contact.fielding.wrongThrowBase;
+    const holder = firstFielder(contact);
+    return [
+      { fielder: holder, at: { kind: 'contact' } },
+      {
+        fielder: receiveAt(base, holder, contact, firstBaseCarryDistance),
+        at: { kind: 'base', base },
+      },
+    ];
+  }
+
   let holder = firstFielder(contact);
   const caught = contact.fielder && contact.kind !== 'groundBall';
   const touches: DefensiveTouch[] = [
@@ -105,7 +117,28 @@ export function advancedFielding(
   batterId: string,
   firstBaseCarryDistance?: number,
 ) {
-  if (!contact || play.outcome === 'homeRun') return { defense: [] };
+  if (!contact || contact.boundary) return { defense: [] };
+  if (contact.plateBlock && !contact.insidePark)
+    return recordAssignments(
+      [
+        { fielder: firstFielder(contact), at: { kind: 'contact' } },
+        { fielder: 'C', at: { kind: 'base', base: 4 } },
+      ],
+      contact,
+      undefined,
+      firstBaseCarryDistance,
+    );
+  if (contact.insidePark && (play.outcome === 'homeRun' || contact.plateBlock))
+    return recordAssignments(
+      [
+        { fielder: firstFielder(contact), at: { kind: 'contact' } },
+        { fielder: 'C', at: { kind: 'base', base: 4 } },
+      ],
+      contact,
+      undefined,
+      firstBaseCarryDistance,
+    );
+  if (play.outcome === 'homeRun') return { defense: [] };
 
   const holder = firstFielder(contact);
   if (contact.fielder || !isOutfielder(holder)) {
@@ -243,6 +276,8 @@ export function receiveAt(
   contact: BattedBall,
   firstBaseCarryDistance?: number,
 ): FieldingPosition {
+  const assigned = assignedReceiver(base, holder, contact.covering);
+  if (assigned) return assigned;
   if (firstBaseCarryDistance === undefined) return coverBase(base, holder, contact);
   if (base === 1) {
     // After feeding second, the first baseman also has to reverse direction in time for the return throw.
@@ -259,6 +294,19 @@ export function receiveAt(
   if (base === 4 && holder === 'C' && Math.hypot(contact.x, contact.y) > catcherReturnDistance)
     return 'P';
   return coverBase(base, holder, contact);
+}
+
+/** Keep the planned receiver unless that player already holds the ball. */
+export function assignedReceiver(
+  base: BaseNumber,
+  holder: FieldingPosition,
+  coverage: BattedBall['covering'],
+): FieldingPosition | undefined {
+  const assigned = coverage?.[base];
+  if (assigned && assigned !== holder) return assigned;
+  if (assigned === holder && base === 2) return holder === 'SS' ? '2B' : 'SS';
+  if (assigned === holder && base === 4) return 'P';
+  return undefined;
 }
 
 function coverBase(

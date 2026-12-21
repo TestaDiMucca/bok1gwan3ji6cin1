@@ -1,5 +1,10 @@
 import type { Random } from '#helpers/random';
-import type { ExhibitionTeam, LineupPlayer, ThrowingHand } from '#models/exhibition';
+import type {
+  ExhibitionTeam,
+  FieldingPosition,
+  LineupPlayer,
+  ThrowingHand,
+} from '#models/exhibition';
 import type { DefensiveTouch, Pitch, RunnerPlayEvent } from '#models/game-result';
 import type { V3Tuning } from '#simulation/models/v3-tuning';
 import type { GameState } from '#simulation/rules/game-flow';
@@ -16,6 +21,7 @@ import {
 import { fielderAt } from '#simulation/rules/assignments';
 import { quirkStrength } from '#simulation/differentiation/quirks';
 import { catcherRace, type StealRaceInputs } from './runners/incidents/catcher-race.ts';
+import { assignedReceiver } from './defense/fielding.ts';
 
 interface StealIntent {
   readonly runnerId: string;
@@ -24,6 +30,8 @@ interface StealIntent {
   readonly baseline: number;
   readonly ratingDelta: number;
   readonly windup?: number;
+  readonly leadMs?: number;
+  readonly receiver?: FieldingPosition;
   readonly race?: Omit<StealRaceInputs, 'receiver'> & {
     readonly receivers: Readonly<Record<'3B' | 'SS' | '2B', number>>;
   };
@@ -65,8 +73,46 @@ export function chooseSteal(
   if (random() >= shiftRareOdds(attempt, ratingIntent, tuning.maxRareOdds)) return undefined;
   if (!tuning.catcherRace)
     return { ...opportunity, baseline: rates.safe, ratingDelta, ...(windup && { windup }) };
-  const race = stealRaceInputs(runner, defense, windup);
-  return { ...opportunity, baseline: rates.safe, ratingDelta, ...(windup && { windup }), race };
+  return {
+    ...opportunity,
+    baseline: rates.safe,
+    ratingDelta,
+    ...(windup && { windup }),
+    ...plannedRace(runner, defense, windup, opportunity.to),
+  };
+}
+
+function plannedRace(runner: LineupPlayer, defense: ExhibitionTeam, windup: number, to: 2 | 3) {
+  const receiver = assignedReceiver(to, 'C', defense.defensivePlan?.coverage);
+  return { race: stealRaceInputs(runner, defense, windup), ...(receiver && { receiver }) };
+}
+
+/** Build one runner intent for a coordinated play without a second attempt roll. */
+export function plannedSteal(
+  state: GameState,
+  offense: ExhibitionTeam,
+  defense: ExhibitionTeam,
+  tuning: V3Tuning,
+  leadMs = 0,
+  quirksEnabled = false,
+) {
+  const opportunity = eligibleStealRunner(state.bases);
+  if (!opportunity) return;
+  const runner = offense.lineup.find(({ id }) => id === opportunity.runnerId);
+  if (!runner) return;
+  const rates = opportunity.from === 1 ? tuning.stealSecond : tuning.stealThird;
+  const windup =
+    quirksEnabled && tuning.newQuirks ? quirkStrength(defense.startingPitcher, 'longWindup') : 0;
+  const receiver = assignedReceiver(opportunity.to, 'C', defense.defensivePlan?.coverage);
+  return {
+    ...opportunity,
+    baseline: rates.safe,
+    ratingDelta: stealDelta(runner, defense),
+    ...(leadMs > 0 && { leadMs }),
+    ...(windup && { windup }),
+    ...(tuning.catcherRace && { race: stealRaceInputs(runner, defense, windup) }),
+    ...(receiver && { receiver }),
+  };
 }
 
 function stealRaceInputs(runner: LineupPlayer, defense: ExhibitionTeam, windup: number) {
@@ -109,7 +155,14 @@ export function resolveSteal(
   random: Random,
 ): RunnerPlayEvent {
   const wide = Math.abs(pitch.x) > 1.45 || Math.abs(pitch.y) > 1.48;
-  const receiver = intent.to === 3 ? '3B' : hand === 'right' ? '2B' : 'SS';
+  const receiver =
+    intent.receiver === '3B' || intent.receiver === 'SS' || intent.receiver === '2B'
+      ? intent.receiver
+      : intent.to === 3
+        ? '3B'
+        : hand === 'right'
+          ? '2B'
+          : 'SS';
   if (tuning.catcherRace && intent.race) {
     const race = catcherRace(
       intent.from,
@@ -117,6 +170,8 @@ export function resolveSteal(
       { ...intent.race, receiver: intent.race.receivers[receiver] },
       tuning.catcherRace,
       random,
+      intent.leadMs,
+      Boolean(tuning.homePlateTiming),
     );
     const defense: DefensiveTouch[] = [{ fielder: 'C', at: { kind: 'position' } }];
     if (race.thrown)

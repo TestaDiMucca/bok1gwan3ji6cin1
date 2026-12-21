@@ -27,6 +27,7 @@ import {
 } from './runtime.ts';
 import { quirkStrength } from './quirks.ts';
 import { shakenPitcher } from './composure.ts';
+import { slothStrength } from './doldrums.ts';
 import { momentumBatter, momentumPitcher } from './momentum.ts';
 import { batterAt, battingOrder, fieldingLineup, gamePlayers } from '#simulation/rules/assignments';
 
@@ -76,7 +77,7 @@ export function pitchContext(
     ...club,
     modifiers: switches?.modifiers ? club.modifiers : undefined,
   });
-  const batter = enabled
+  const rawBatter = enabled
     ? runtimeBatter(
         atHome(augment(original, offense), state.batting === 'home', offense),
         team(offense),
@@ -85,6 +86,8 @@ export function pitchContext(
         policy!,
       )
     : original;
+  const doldrums = activeDoldrums(fixture);
+  const batter = groundRunningBatter(rawBatter, state, doldrums, clock);
   const rawPitcher = shakenPitcher(defense.startingPitcher, shakenMagnitude);
   const basePitcher = enabled
     ? runtimePitcher(
@@ -104,8 +107,11 @@ export function pitchContext(
         )
       : basePitcher;
   const momentum = momentumPolicy(fixture, extended);
-  const newQuirks = switches?.quirks ? policy?.newQuirks : undefined;
-  const pitcher = momentumPitcher(fieldingQuirks(adjustedPitcher, newQuirks), momentum);
+  const newQuirks = switches?.quirks || doldrums ? policy?.newQuirks : undefined;
+  const pitcher = momentumPitcher(
+    fieldingQuirks(adjustedPitcher, newQuirks, doldrums, clock, Boolean(switches?.quirks)),
+    momentum,
+  );
   const lineup = battingOrder(offense).filter((player) => player !== null);
   const activeLineup = enabled
     ? lineup.map((player) =>
@@ -134,7 +140,8 @@ export function pitchContext(
         ...defense,
         lineup: utilityDefense(
           heroLineup(fieldersForContext(defense, enabled, switches?.quirks), fixture, extended).map(
-            (player) => fieldingQuirks(player, newQuirks),
+            (player) =>
+              fieldingQuirks(player, newQuirks, doldrums, clock, Boolean(switches?.quirks)),
           ),
           fixture,
           extended,
@@ -163,6 +170,23 @@ export function pitchContext(
         : repertoire;
     },
   };
+}
+
+function activeDoldrums(fixture: ExhibitionFixture) {
+  return fixture.differentiation?.quirks || fixture.differentiation?.modifiers
+    ? fixture.differentiationPolicy?.doldrums
+    : undefined;
+}
+
+function groundRunningBatter(
+  batter: import('#models/exhibition').LineupPlayer,
+  state: GameState,
+  tuning: import('#data/differentiation/doldrums-tuning').DoldrumsTuning | undefined,
+  clock: number,
+) {
+  if (!tuning || state.runs.away === state.runs.home) return batter;
+  const penalty = slothStrength(batter, tuning, clock) * tuning.speed;
+  return penalty ? { ...batter, groundSpeedPenalty: penalty } : batter;
 }
 
 function momentumPolicy(fixture: ExhibitionFixture, tuning?: ExtendedQuirkTuning) {

@@ -8,13 +8,17 @@ export const playerDirectoryPositions = statsPositions.filter(
   (position) => position !== 'PH' && position !== 'PR',
 );
 export type PlayerDirectoryPosition = (typeof playerDirectoryPositions)[number];
+export const playerGenders = ['M', 'F'] as const;
+export type PlayerGender = (typeof playerGenders)[number];
 export interface PlayerDirectoryFilters {
+  readonly gender?: PlayerGender;
   readonly position?: PlayerDirectoryPosition;
   readonly tier?: LeagueClass;
   readonly league?: string;
   readonly team?: string;
 }
 export interface PlayerClub extends ClubUniform {
+  readonly ecosystem?: import('./league/ecosystem.ts').LeagueEcosystem;
   readonly id: string;
   readonly name: string;
   readonly leagueId?: string;
@@ -41,6 +45,7 @@ export interface PlayerCardData extends PlayerAppearance {
   readonly onInjuredList?: boolean;
 }
 export interface WorldPlayer extends PlayerCardData {
+  readonly disciplineHistory?: readonly import('./discipline-history.ts').DisciplineHistory[];
   readonly careerLink?: { readonly kind: 'civic' | 'manager' | 'coach'; readonly id: string };
   readonly retirementLikelihood?: number;
   readonly favoriteCivicFigures?: readonly { readonly id: string; readonly name: string }[];

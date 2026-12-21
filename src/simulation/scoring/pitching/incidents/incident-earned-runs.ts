@@ -33,11 +33,21 @@ export function reconstructIncident(
       if (outsBefore + outsRecorded >= 3) break;
       const index = bases.indexOf(action.runnerId);
       if (index < 0) continue;
+      if (incident.plateBlock?.runnerId === action.runnerId && action.from === index + 1) {
+        bases[index] = null;
+        outsRecorded++;
+        continue;
+      }
       if (action.type === 'out') {
         // A pickoff at a different reconstructed base cannot retire that runner.
         if (action.from !== index + 1) continue;
         bases[index] = null;
         outsRecorded++;
+      } else if (incident.kind === 'stealHome' || incident.kind === 'obstruction') {
+        if (action.from === index + 1 && action.to === 4) {
+          bases[index] = null;
+          scoredPlayerIds.push(action.runnerId);
+        }
       } else if (
         incident.charge === 'wildPitch' ||
         (!incident.charge && (incident.kind === 'wildPitch' || incident.kind === 'passedBall'))

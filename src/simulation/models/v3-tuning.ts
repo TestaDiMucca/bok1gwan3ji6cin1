@@ -11,6 +11,8 @@ export interface TagUpTuning {
 
 export interface IncidentTuning {
   readonly pickoffAttempt: number;
+  /** Chance that a full-strength Lapsing runner fails to return after a safe pickoff race. */
+  readonly lapsingReturnChance?: number;
   readonly pickoffOut: number;
   readonly pickoffThrowError: number;
   readonly balk: number;
@@ -29,6 +31,76 @@ export interface IncidentTuning {
 }
 
 export interface V3Tuning {
+  /** Rare mistakes by a Lapsing defender. Omit to retain legacy play resolution. */
+  readonly lapsing?: {
+    readonly ordinaryOutThreshold: number;
+    readonly field: number;
+    readonly throw: number;
+  };
+  /** Resolve eligible forces at home on the live-ball clock. */
+  readonly homePlateTiming?: true;
+  /** Model a catcher blocking the runner before receiving a tag throw. */
+  readonly homePlateBlock?: {
+    readonly chance: number;
+    readonly windowMs: number;
+  };
+  /** Non-playing defender blocking a runner before a throw. */
+  readonly obstruction?: { readonly chance: number; readonly radius: number };
+  /** Bounded intentional hindrance of a close throw to second. */
+  readonly runnerInterference?: { readonly chance: number; readonly windowMs: number };
+  /** Share of swings with recorded catcher interference. */
+  readonly catcherInterferenceChance?: number;
+  /** Use manager-selected, legal starting positions for fielding races. */
+  readonly defensiveAlignment?: true;
+  /** Enable coordinated hit-and-run decisions. */
+  readonly coordinatedTactics?: {
+    readonly hitAndRunChance: number;
+    /** Chance of a safety squeeze with a lone runner on third. */
+    readonly safetySqueezeChance: number;
+    /** Share of viable home challenges selected on a safety squeeze. */
+    readonly squeezeHomeChallenge: number;
+    readonly runnerLeadMs: number;
+    /** Rare home attempts use a catcher tag on the pitch reception clock. */
+    readonly homeSteal?: {
+      readonly attempt: number;
+      readonly runnerSeconds: number;
+      readonly tagSeconds: number;
+      readonly suicideChance: number;
+    };
+  };
+  /** Enable pre-pitch bunt plans and visible shows. */
+  readonly buntStrategy?: {
+    /** Share of eligible bunt decisions that show before choosing a final action. */
+    readonly showChance: number;
+    /** Share of eligible fast, low-power hitters considered for a bunt hit. */
+    readonly buntHitChance: number;
+    /** Base chance of pulling back a show before the pitch arrives. */
+    readonly pullbackChance: number;
+    /** Maximum time in milliseconds between a visible show and pitch delivery. */
+    readonly showLeadMs?: number;
+    /** Time in milliseconds for the corners to respond to a visible show. */
+    readonly showReactionMs?: number;
+  };
+  /** Record neutral opportunity evidence for eligible fielding races. */
+  readonly fieldingEvidence?: true;
+  /** Rare dead-ball outcomes on a wall contact. */
+  readonly boundary?: {
+    readonly bouncedOut: number;
+    readonly lodged: number;
+    /** Chance of a spectator reaching into a legally catchable ball at the wall. */
+    readonly spectatorReachChance?: number;
+    /** Maximum distance in feet a spectator can reach from the wall top. */
+    readonly spectatorReachFeet?: number;
+  };
+  /** Omit to retain the legacy wall clearance rule. */
+  readonly wallPhysics?: true;
+  /** Omit to retain the legacy foul outcomes. */
+  readonly foulRules?: {
+    /** Share of non-bunt fouls caught directly by the catcher as live strikes. */
+    readonly tipChance: number;
+    /** Scale eligible bunt attempts with two strikes. Zero disables them. */
+    readonly twoStrikeBuntScale: number;
+  };
   /** Record modeled ball routes for field playback. Omit to retain legacy events. */
   readonly recordBallMotion?: boolean;
   /** Omit to retain legacy catch and advancement decisions. */
@@ -56,6 +128,7 @@ export interface V3Tuning {
   readonly uncaughtThirdRace?: UncaughtThirdRaceTuning;
   /** Omit to retain the legacy steal outcome calculation. */
   readonly catcherRace?: CatcherRaceTuning;
+  readonly doldrums?: import('#data/differentiation/doldrums-tuning').DoldrumsTuning;
   readonly newQuirks?: import('#data/differentiation/new-quirk-tuning').NewQuirkTuning;
   readonly pitchSelection?: import('./pitch-selection-tuning.ts').PitchSelectionTuning;
   readonly hothead?: import('#simulation/differentiation/hothead').HotheadTuning;

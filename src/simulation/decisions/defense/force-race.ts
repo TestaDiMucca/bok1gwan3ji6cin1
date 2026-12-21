@@ -12,6 +12,10 @@ import {
   resolveAdvancedPlay,
   type AdvancedPlayContext,
 } from '#simulation/rules/advanced-plays';
+import { finalizeLiveBall } from '#simulation/rules/live-ball-rulings';
+import { resolvePlateTag } from '#simulation/rules/home-plate-block';
+import type { V3Tuning } from '#simulation/models/v3-tuning';
+import { receiveAt } from './fielding.ts';
 
 /** Timings are relative to contact and use field-layout units and milliseconds. */
 
@@ -34,6 +38,26 @@ function wins(margin: number, spread: number, random: Random) {
 
 function visibleArrival(predicted: number, ball: number, out: boolean) {
   return out ? Math.max(predicted, ball + 1) : Math.min(predicted, Math.max(0, ball - 1));
+}
+
+function receptionTime(
+  defense: ExhibitionTeam,
+  base: 1 | 2 | 3 | 4,
+  holder: FieldingPosition,
+  throwArrival: number,
+  tuning: ForceRaceTuning,
+  contact: BattedBall,
+  carryDistance?: number,
+) {
+  const plan = defense.defensivePlan;
+  if (!plan) return throwArrival;
+  const receiver = receiveAt(base, holder, contact, carryDistance);
+  const player = fielderAt(defense, receiver);
+  const arrival =
+    tuning.reactionMs +
+    (1000 * distance(plan.starts[receiver], baseCoordinates[base])) /
+      (tuning.fieldingSpeed * (1 + tuning.speedEffect * boundedRating(player?.traits?.speed)));
+  return Math.max(throwArrival, arrival);
 }
 
 function eligible(input: ForceRaceInput, tuning: ForceRaceTuning | undefined) {
@@ -59,12 +83,225 @@ function missedForce(context: AdvancedPlayContext) {
   );
 }
 
+/** Resolve a selected force at home using the same contact clock as other throws. */
+export function resolveHomeForceRace(
+  input: ForceRaceInput,
+  tuning: ForceRaceTuning | undefined,
+  random: Random,
+  carryDistance?: number,
+  block?: { readonly policy: V3Tuning['homePlateBlock']; readonly roll: () => number },
+) {
+  const { contact, context, offense, defense } = input;
+  const [first, second, third] = context.bases;
+  if (!tuning || !contact?.fielder || !first || !second || !third || !homeForceEligible(input))
+    return;
+  const fielder = contact.fielder;
+  const { reaction, arrival, possession, release, reception } = homeThrow(
+    defense,
+    fielder,
+    contact,
+    tuning,
+    carryDistance,
+  );
+  const speed = (value: number | undefined) => 1 + tuning.speedEffect * boundedRating(value);
+  const runner = offense.lineup.find(({ id }) => id === third);
+  const arrivalHome = tuning.runnerMs / speed(runner?.traits?.speed);
+  const attemptedOut = wins(arrivalHome - reception, tuning.raceSpreadMs, random);
+  const runnerArrivalMs = visibleArrival(arrivalHome, reception, attemptedOut);
+  const receiver = receiveAt(4, fielder, contact, carryDistance);
+  const { tagged: out, plateBlock } = resolvePlateTag({
+    attempted: attemptedOut,
+    receiver,
+    runnerId: third,
+    runnerMs: runnerArrivalMs,
+    possessionMs: reception,
+    tagMs: reception,
+    block,
+  });
+  const atHome = out
+    ? { type: 'out' as const, playerId: third, kind: 'force' as const, base: 4 as const }
+    : { type: 'run' as const, playerId: third };
+  const play = finalizeLiveBall(
+    'fieldersChoice',
+    context,
+    [input.batter.id, first, second],
+    [{ atMs: out ? reception : runnerArrivalMs, action: atHome }],
+    [
+      {
+        kind: plateBlock ? 'obstruction' : 'baseTouch',
+        atMs: plateBlock?.blockMs ?? reception,
+        playerId: fielderAt(defense, receiver)?.id ?? receiver,
+        base: 4,
+      },
+    ],
+  );
+  return {
+    play,
+    fielding: {
+      fielder,
+      reactionMs: reaction,
+      arrivalMs: arrival,
+      possessionMs: possession,
+      releaseMs: release,
+    },
+    homeMs: reception,
+    runnerArrivalMs,
+    ...(plateBlock && { plateBlock }),
+  };
+}
+
+/** A safety runner breaks on a fair bunt and can be tagged at home. */
+export function resolveSqueezeRace(
+  input: ForceRaceInput,
+  tuning: ForceRaceTuning | undefined,
+  tagMs: number,
+  carryDistance?: number,
+  runnerLeadMs = 0,
+  block?: { readonly policy: V3Tuning['homePlateBlock']; readonly roll: () => number },
+) {
+  const { contact, context, offense, defense } = input;
+  const third = context.bases[2];
+  if (
+    !tuning ||
+    !third ||
+    context.bases[0] ||
+    context.bases[1] ||
+    context.outs >= 2 ||
+    input.outcome !== 'groundout' ||
+    !contact?.fielder
+  )
+    return;
+  const fielder = contact.fielder;
+  const timing = homeThrow(defense, fielder, contact, tuning, carryDistance);
+  const runner = offense.lineup.find(({ id }) => id === third);
+  const reads = boundedRating(runner?.traits?.reads);
+  const recognition = Math.max(0, tuning.reactionMs * (1 - 0.5 * reads));
+  const runnerArrivalMs =
+    recognition +
+    tuning.runnerMs / (1 + tuning.speedEffect * boundedRating(runner?.traits?.speed)) -
+    runnerLeadMs;
+  const receiver = receiveAt(4, fielder, contact, carryDistance);
+  const tagAt = timing.reception + tagMs;
+  const attemptedTag = tagAt <= runnerArrivalMs;
+  const { tagged, plateBlock } = resolvePlateTag({
+    attempted: attemptedTag,
+    receiver,
+    runnerId: third,
+    runnerMs: runnerArrivalMs,
+    possessionMs: timing.reception,
+    tagMs: tagAt,
+    block,
+  });
+  const play = finishSqueeze({
+    input,
+    third,
+    tagAt,
+    runnerArrivalMs,
+    tagged,
+    plateBlock,
+    receiver,
+  });
+  return {
+    play,
+    fielding: {
+      fielder,
+      reactionMs: timing.reaction,
+      arrivalMs: timing.arrival,
+      possessionMs: timing.possession,
+      releaseMs: timing.release,
+    },
+    homeMs: timing.reception,
+    runnerArrivalMs,
+    ...(plateBlock && { plateBlock }),
+  };
+}
+
+function finishSqueeze(input: {
+  input: ForceRaceInput;
+  third: string;
+  tagAt: number;
+  runnerArrivalMs: number;
+  tagged: boolean;
+  plateBlock: ReturnType<typeof resolvePlateTag>['plateBlock'];
+  receiver: FieldingPosition;
+}) {
+  const { input: playInput, third, tagAt, runnerArrivalMs, tagged, plateBlock, receiver } = input;
+  return finalizeLiveBall(
+    tagged ? 'fieldersChoice' : 'sacrificeBunt',
+    playInput.context,
+    [playInput.batter.id, null, null],
+    [
+      {
+        atMs: tagged ? tagAt : runnerArrivalMs,
+        action: tagged
+          ? { type: 'out', playerId: third, base: 4, kind: 'tag' }
+          : { type: 'run', playerId: third },
+      },
+    ],
+    [
+      {
+        kind: plateBlock ? 'obstruction' : 'tag',
+        atMs: plateBlock?.blockMs ?? tagAt,
+        playerId: fielderAt(playInput.defense, receiver)?.id ?? receiver,
+        base: 4,
+      },
+    ],
+  );
+}
+
+function homeThrow(
+  defense: ExhibitionTeam,
+  fielder: NonNullable<BattedBall['fielder']>,
+  contact: BattedBall,
+  tuning: ForceRaceTuning,
+  carryDistance?: number,
+) {
+  const player = fielderAt(defense, fielder);
+  const speed = (value: number | undefined) => 1 + tuning.speedEffect * boundedRating(value);
+  const throwSpeed =
+    tuning.throwSpeed * (1 + tuning.armEffect * boundedRating(player?.fieldingProfile?.arm));
+  const preparation = catcherPreparation(defense, fielder);
+  const reaction = Math.max(0, tuning.reactionMs - preparation);
+  const arrival =
+    reaction +
+    (1000 *
+      distance(
+        defense.defensivePlan?.starts[fielder] ?? startingFieldCoordinates[fielder],
+        contact,
+      )) /
+      (tuning.fieldingSpeed * speed(player?.traits?.speed));
+  const recorded = contact.fielding?.fielder === fielder ? contact.fielding : undefined;
+  const possession = Math.max(arrival, recorded?.possessionMs ?? recorded?.ballArrivalMs ?? 0);
+  const release = possession + tuning.pickupMs;
+  const reception = receptionTime(
+    defense,
+    4,
+    fielder,
+    release + (1000 * distance(contact, baseCoordinates[4])) / throwSpeed,
+    tuning,
+    contact,
+    carryDistance,
+  );
+  return { reaction, arrival, possession, release, reception };
+}
+
+function homeForceEligible(input: ForceRaceInput) {
+  const contact = input.contact;
+  return (
+    input.outcome === 'groundout' &&
+    contact?.kind === 'groundBall' &&
+    Boolean(contact.fielder && ['P', '1B', '2B', '3B', 'SS', 'C'].includes(contact.fielder))
+  );
+}
+
 /** Returns undefined for legacy tuning and plays outside the supported force-at-second model. */
 export function resolveForceRace(
   input: ForceRaceInput,
   tuning: ForceRaceTuning | undefined,
   forceRandom: Random,
   relayRandom: Random,
+  carryDistance?: number,
+  runnerLeadMs = 0,
 ) {
   const { contact, context, offense, defense, batter } = input;
   if (!eligible(input, tuning) || !tuning || !contact) return undefined;
@@ -78,13 +315,25 @@ export function resolveForceRace(
   const reaction = preparation ? Math.max(0, tuning.reactionMs - preparation) : tuning.reactionMs;
   const arrival =
     reaction +
-    (1000 * distance(startingFieldCoordinates[fielder], contact)) /
+    (1000 *
+      distance(
+        defense.defensivePlan?.starts[fielder] ?? startingFieldCoordinates[fielder],
+        contact,
+      )) /
       (tuning.fieldingSpeed * speed(player?.traits?.speed));
   // The ball is assumed available when the fielder arrives; rolling-ball timing is not modeled here.
   const possession = arrival;
   const release = possession + tuning.pickupMs;
-  const second = release + (1000 * distance(contact, baseCoordinates[2])) / throwSpeed;
-  const runnerSecond = tuning.runnerMs / speed(runner?.traits?.speed);
+  const second = receptionTime(
+    defense,
+    2,
+    fielder,
+    release + (1000 * distance(contact, baseCoordinates[2])) / throwSpeed,
+    tuning,
+    contact,
+    carryDistance,
+  );
+  const runnerSecond = Math.max(0, tuning.runnerMs / speed(runner?.traits?.speed) - runnerLeadMs);
   const batterFirst = tuning.runnerMs / speed(batter.traits?.speed);
   const force = wins(runnerSecond - second, tuning.raceSpreadMs, forceRandom);
   const visibleRunnerSecond = visibleArrival(runnerSecond, second, force);
@@ -104,8 +353,15 @@ export function resolveForceRace(
     };
   }
   const relayRelease = second + tuning.relayExchangeMs;
-  const relay =
-    relayRelease + (1000 * distance(baseCoordinates[2], baseCoordinates[1])) / tuning.throwSpeed;
+  const relay = receptionTime(
+    defense,
+    1,
+    receiveAt(2, fielder, contact, carryDistance),
+    relayRelease + (1000 * distance(baseCoordinates[2], baseCoordinates[1])) / tuning.throwSpeed,
+    tuning,
+    contact,
+    carryDistance,
+  );
   const double = wins(batterFirst - relay, tuning.raceSpreadMs, relayRandom);
   return {
     play: resolveAdvancedPlay('groundout', context, {

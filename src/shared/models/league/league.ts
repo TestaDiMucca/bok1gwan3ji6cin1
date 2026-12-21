@@ -7,7 +7,7 @@ import type { BattingSide, TeamLineScore } from '#models/game-result';
 import type { LineupPlayer, Player, Position, ThrowingHand } from '#models/exhibition';
 import type { BatterProfile, PitcherProfile, PitchRepertoire } from '#models/player-profile';
 import type { RosterMoveMetadata, TemporaryEvent } from '#models/temporary-event';
-import type { MercyRule } from './playing-rules.ts';
+import type { DefensiveAlignmentRule, MercyRule } from './playing-rules.ts';
 
 export type SeasonPreset = 'full' | 'short' | 'quarter';
 export const leaguePresets = ['continental', 'coastal'] as const;
@@ -46,6 +46,7 @@ export interface LeagueDivision {
 }
 
 export interface LeagueRules {
+  readonly defensiveAlignment?: DefensiveAlignmentRule;
   /** Enable the midseason All-Star exhibition for this season. */
   readonly allStarGame?: boolean;
   readonly monthlyCalendar?: 'recurring-v1' | 'isle-weekly-v1' | 'isle-full-v1';
@@ -69,6 +70,7 @@ export interface SeasonLabel {
 }
 
 export interface LeagueOverview {
+  readonly ecosystem?: import('./ecosystem.ts').LeagueEcosystem;
   readonly classification?: LeagueClass;
   readonly motto?: string;
   readonly color?: string;
@@ -80,6 +82,7 @@ export interface LeagueOverview {
   readonly upcoming?: LeagueSlate;
   readonly previous?: LeagueSlate;
   readonly season: {
+    readonly ecosystem?: import('./ecosystem.ts').LeagueEcosystem;
     readonly id: string;
     readonly number: number;
     readonly displayName?: string;
@@ -103,6 +106,8 @@ export interface LeagueOverview {
   };
 }
 
+export type LeagueScoreSlates = Pick<LeagueOverview, 'upcoming' | 'previous'>;
+
 export interface LeagueSortInfo {
   readonly classification?: LeagueClass;
   readonly currentSlate: number;
@@ -110,6 +115,7 @@ export interface LeagueSortInfo {
 }
 
 export interface LeagueDirectoryEntry extends LeagueSortInfo {
+  readonly ecosystem?: import('./ecosystem.ts').LeagueEcosystem;
   readonly motto?: string;
   readonly color?: string;
   readonly logoId?: string | null;
@@ -166,6 +172,7 @@ export interface LeaguePitcher extends NamedPlayer {
 }
 
 export interface LeagueTeamDetail {
+  readonly ecosystem?: import('./ecosystem.ts').LeagueEcosystem;
   readonly frontOfficeQuirks?: readonly import('../front-office.ts').FrontOfficeQuirkKey[];
   readonly cohesion?: import('../cohesion.ts').CohesionBand;
   readonly leagueName?: string;

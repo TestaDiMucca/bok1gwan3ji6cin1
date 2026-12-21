@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { standardV22 } from '#data/simulation/profiles/slice1/standard-v22';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import { playGame } from '#simulation/game';
-import { createPlayback, type FrozenGame } from '#server/games/playback';
+import { createPlayback, type FrozenGame } from '#server/baseball/simulation/games/playback';
 import * as scoreGame from '#simulation/scoring/score-game';
 
 function gameInputs(safe: boolean, failure: 'wildPitch' | 'passedBall'): FrozenGame {

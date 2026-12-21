@@ -50,7 +50,12 @@ export function personalRecovery(
     cold &&
     (randomFor(seed, player.id + '/resilient')() < tuning.resilientChance * resilient ||
       randomFor(seed, player.id + '/social-recovery')() < socialChance);
-  const modifiers = clears ? state.modifiers.filter((m) => !personalCold(m)) : state.modifiers;
+  const clearsIndifferent =
+    state.modifiers.some(({ kind }) => kind === 'indifferent') &&
+    randomFor(seed, player.id + '/resilient-indifferent')() < tuning.resilientChance * resilient;
+  const modifiers = state.modifiers.filter(
+    (m) => !(clears && personalCold(m)) && !(clearsIndifferent && m.kind === 'indifferent'),
+  );
   if (
     !clears &&
     !cold &&
@@ -65,20 +70,21 @@ export function personalRecovery(
       ],
     };
   }
-  return clears ? { ...state, modifiers } : state;
+  return clears || clearsIndifferent ? { ...state, modifiers } : state;
 }
 
 export function managerQuirkForm(
   state: SubjectForm,
   quirks: readonly ManagerQuirk[] | undefined,
   streak: { winning: boolean; games: number },
+  doldrums = false,
 ): SubjectForm {
   const modifiers = [...state.modifiers];
   const momentum = strength(quirks, 'momentum');
   if (streak.games === 5 && momentum) {
     const effect: TemporaryModifier = {
       source: 'momentum',
-      kind: streak.winning ? 'hot' : 'cold',
+      kind: streak.winning ? 'hot' : doldrums ? 'doldrums' : 'cold',
       magnitude: 0.15,
       remainingInnings: streak.winning ? 27 : 18,
     };

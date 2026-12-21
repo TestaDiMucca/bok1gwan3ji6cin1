@@ -65,6 +65,42 @@ function play(
 }
 
 describe('fielding scorecard', () => {
+  it('credits only the primary batter out for a double-play opportunity', () => {
+    const score = createFieldingScorecard({ home, away }, undefined, true);
+    score.record(
+      event({
+        play: {
+          ...play('doublePlay', 2, [
+            { fielder: 'SS', at: { kind: 'contact' } },
+            { fielder: '2B', at: { kind: 'base', base: 2 }, retires: 'lead' },
+            { fielder: '1B', at: { kind: 'base', base: 1 }, retires: 'batter' },
+          ]),
+          contact: {
+            x: 0,
+            y: 0.4,
+            kind: 'groundBall',
+            launchAngle: 0,
+            fielding: {
+              fielder: 'SS',
+              reactionMs: 100,
+              arrivalMs: 500,
+              ballArrivalMs: 500,
+              opportunity: { version: 1, expectedOuts: 0.75 },
+            },
+          },
+        },
+      }),
+    );
+    expect(score.lines('home').find((line) => line.position === 'SS')?.opportunities).toEqual({
+      version: 1,
+      count: 1,
+      expectedOuts: 0.75,
+      outs: 1,
+      chances: 1,
+      errors: 0,
+    });
+    expect(score.teamDoublePlays('home')).toBe(1);
+  });
   it('records designated hitter games and starts without defensive statistics', () => {
     const starter = exhibitionFixture.home.lineup.find(({ position }) => position === 'DH');
     if (!starter) throw new Error('The exhibition fixture must include a designated hitter.');

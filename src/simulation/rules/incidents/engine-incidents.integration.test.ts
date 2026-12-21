@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import { standardV10 } from '#data/simulation/profiles/slice1/standard-v10';
 import { playGame } from '#simulation/game';
-import { createPlayback } from '#server/games/playback';
+import { createPlayback } from '#server/baseball/simulation/games/playback';
 
 it('emits pre-pitch incidents without adding pitches and replays the same frames', () => {
   const fixture = {

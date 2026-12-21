@@ -49,6 +49,7 @@ export interface PitcherBattingTuning {
 }
 
 export interface SimulationTuning {
+  readonly discipline?: true;
   readonly catcher?: import('#simulation/decisions/catchers/guidance').CatcherGuidanceTuning;
   readonly managerStrategy?: import('#models/league/manager-strategy').ManagerStrategyTuning;
   readonly managerQuirkTuning?: import('#models/manager-quirks').ManagerQuirkTuning;

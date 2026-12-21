@@ -7,6 +7,7 @@ import type { FrozenParkContext } from '#models/park';
 import type { PitchingDecisions } from './game-result.ts';
 import type { ClubUniform, PlayerAppearance, PlayerArtwork } from './artwork.ts';
 import type {
+  BattingSide,
   GameBoxScore,
   GameLineScore,
   GamePitchEvent,
@@ -46,6 +47,8 @@ export interface Player {
   readonly gender?: 'F' | 'M';
   /** Game-only fielding adjustment derived from the active player's quirks. */
   readonly fieldingErrorScale?: number;
+  /** Frozen for the current batter while the score is untied. */
+  readonly groundSpeedPenalty?: number;
   readonly momentum?: PlayerMomentum;
   readonly throws?: ThrowingHand;
   readonly superUtilityActive?: boolean;
@@ -127,6 +130,8 @@ export type AvailablePitcher = GamePitcher & {
 };
 
 export interface ExhibitionTeam extends ClubUniform {
+  /** Game-only pre-pitch assignments. */
+  readonly defensivePlan?: import('./game-result.ts').DefensivePlan;
   readonly coaching?: import('#models/league/coach').FrozenCoaching;
   readonly actingCoachId?: string;
   readonly classification?: import('#models/league/classification').LeagueClass;
@@ -185,6 +190,12 @@ export interface ExhibitionTeam extends ClubUniform {
 }
 
 export interface ExhibitionFixture {
+  /** Reports are keyed by the batting side and frozen before the first pitch. */
+  readonly oppositionReports?: Partial<
+    Record<BattingSide, import('./opposition-report.ts').OppositionReport>
+  >;
+  /** Private inputs for fictional discipline rules. Remove from spectator views. */
+  readonly discipline?: import('./discipline.ts').FrozenDiscipline;
   readonly competitionPhase?: 'regular' | 'postseason';
   readonly gameModifier?: import('./game-modifiers.ts').GameModifier;
   readonly parkContext?: FrozenParkContext;
@@ -198,6 +209,7 @@ export interface ExhibitionFixture {
   readonly seed: number;
   readonly park: string;
   readonly rules: {
+    readonly defensiveAlignment?: import('#models/league/playing-rules').DefensiveAlignmentRule;
     readonly regulationInnings: number;
     readonly mercyRule?: MercyRule;
     readonly designatedHitter: boolean;

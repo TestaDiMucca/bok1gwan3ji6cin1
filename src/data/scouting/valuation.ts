@@ -1,7 +1,9 @@
 import type { PlayerQuirkKey } from '#models/differentiation';
 /** Controls player grades in scouting reports; it does not change game outcomes. */
 export const scoutingValuation = {
-  version: 'simplified-war-v1',
+  version: 'simplified-war-v2',
+  // Earlier reports retain the same batting and pitching valuation formulas.
+  compatibleBattingPitchingVersions: ['simplified-war-v1'],
   runsPerWin: 10,
   replacementRuns: 20,
   replacementPA: 600,
@@ -18,7 +20,14 @@ export const scoutingValuation = {
     caughtStealing: -0.4,
   },
   pitching: { homeRun: 13, walk: 3, hitByPitch: 3, strikeout: -2 },
-  fielding: { errorRuns: 0.75, priorChances: 100 },
+  fielding: {
+    errorRuns: 0.75,
+    priorChances: 100,
+    // Begin using OAA after 30 recorded opportunities to limit small-sample effects.
+    minimumOaaOpportunities: 30,
+    // Converts OAA to runs using matched safe and out plays in the v24 calibration. The pooled estimate is 0.48 runs per out.
+    runsPerOut: 0.48,
+  },
   minimum: { battingPA: 20, pitchingOuts: 9, fieldingOuts: 54, fieldingChances: 3, peers: 5 },
   gradeBins: [
     { minimum: 90, grade: 'A' },

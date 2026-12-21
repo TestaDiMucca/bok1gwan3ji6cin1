@@ -1,10 +1,18 @@
 import type { FieldingPosition, Position } from './exhibition.ts';
 import type { PitchKind } from './pitch-types.ts';
+import type { OppositionEvidence } from './opposition-report.ts';
 export type { PitchKind } from './pitch-types.ts';
 
 export type BattingSide = 'away' | 'home';
 export type PitchOutcome =
-  'ball' | 'calledStrike' | 'swingingStrike' | 'foul' | 'inPlay' | 'hitByPitch';
+  | 'ball'
+  | 'calledStrike'
+  | 'swingingStrike'
+  | 'foul'
+  | 'foulBunt'
+  | 'foulTip'
+  | 'inPlay'
+  | 'hitByPitch';
 export type Hit = 'single' | 'double' | 'triple' | 'homeRun';
 export type ContactOutcome = Hit | 'groundout' | 'flyout';
 export type FairBall =
@@ -16,6 +24,7 @@ export type PlayOutcome =
   | 'hitByPitch'
   | 'foulOut'
   | 'batterInterference'
+  | 'catcherInterference'
   | 'infieldFly'
   | 'sacrificeFly'
   | 'sacrificeBunt'
@@ -74,6 +83,15 @@ export interface PitchEvent extends Pitch {
   readonly outcome: PitchOutcome;
   readonly countBefore: Count;
   readonly intentional?: boolean;
+  /** Observable bunt cues, recorded independently of the hidden plan. */
+  readonly buntShown?: true;
+  /** Time available to react to the visible show before delivery, in milliseconds. */
+  readonly buntShowLeadMs?: number;
+  readonly buntAttempt?: true;
+  /** Runner observed breaking on delivery. */
+  readonly runnerBreakId?: string;
+  /** Whether the hindered swing also produced a playable batted ball. */
+  readonly catcherInterference?: 'swing' | 'contact';
 }
 
 export interface PlateAppearanceEvent {
@@ -96,6 +114,7 @@ export interface PlateAppearanceEvent {
   readonly heldRunnerIds?: readonly string[];
   readonly uncaughtThirdStrike?: {
     readonly batterReached: boolean;
+    readonly homeStealRunnerId?: string;
     readonly charge?: 'wildPitch' | 'passedBall';
   };
 }
@@ -109,11 +128,15 @@ export interface LiveBallRuling {
     | 'retouch'
     | 'baseTouch'
     | 'tag'
-    | 'appeal';
+    | 'appeal'
+    | 'runnerInterference'
+    | 'obstruction'
+    | 'spectatorInterference';
   readonly atMs: number;
   readonly playerId: string;
   readonly base?: BaseNumber;
   readonly reason?: 'retouch' | 'missedBase';
+  readonly affectedPlayerId?: string;
 }
 
 export interface RunnerPlayEvent {
@@ -158,7 +181,21 @@ export interface IncidentDetail {
   readonly sequence?: number;
   readonly afterPlateAppearances?: number;
   readonly kind:
-    'pickoff' | 'pickoffError' | 'balk' | 'wildPitch' | 'passedBall' | 'uncaughtThirdStrike';
+    | 'pickoff'
+    | 'pickoffError'
+    | 'balk'
+    | 'wildPitch'
+    | 'passedBall'
+    | 'uncaughtThirdStrike'
+    | 'stealHome'
+    | 'obstruction';
+  readonly homeStealTiming?: { readonly runnerMs: number; readonly tagMs: number };
+  readonly plateBlock?: {
+    readonly runnerId: string;
+    readonly blockMs: number;
+    readonly possessionMs: number;
+  };
+  readonly homeStealRunnerId?: string;
   readonly inning: number;
   readonly batting: BattingSide;
   readonly pitcherId: string;
@@ -323,6 +360,8 @@ export interface GameAutomaticOutEvent extends AutomaticOutEvent {
 export type GameEvent = GamePitchEvent | GamePrePitchEvent | GameAutomaticOutEvent;
 
 export interface GamePitchEvent {
+  /** Pre-pitch defensive positions and first responsibilities, when recorded. */
+  readonly defensivePlan?: DefensivePlan;
   readonly type?: 'pitch';
   readonly sequence: number;
   readonly inning: number;
@@ -345,6 +384,12 @@ export interface GamePitchEvent {
   readonly contact?: BattedBall;
 }
 
+export interface DefensivePlan {
+  readonly alignment: 'normal' | 'shade' | 'infieldIn' | 'guardLines' | 'noDoubles' | 'doublePlay';
+  readonly starts: Readonly<Record<FieldingPosition, FieldPoint>>;
+  readonly coverage: Readonly<Partial<Record<BaseNumber, FieldingPosition>>>;
+}
+
 export interface FieldPoint {
   readonly x: number;
   readonly y: number;
@@ -360,6 +405,57 @@ export interface BallMotionSegment {
 }
 
 export interface BattedBall extends FieldPoint {
+  /** A spectator prevented a catch by reaching across the wall. */
+  readonly spectatorInterference?: {
+    readonly point: FieldPoint;
+    readonly spectatorPoint: FieldPoint;
+    readonly atMs: number;
+    readonly fielder: FieldingPosition;
+    readonly fielderId: string;
+    readonly wouldClearWall: boolean;
+  };
+  /** A catcher impeded the runner before receiving the ball. */
+  readonly plateBlock?: {
+    readonly runnerId: string;
+    readonly blockMs: number;
+    readonly possessionMs: number;
+  };
+  /** A fair ball became dead at the boundary. */
+  readonly boundary?: {
+    readonly kind: 'parkRule' | 'bouncedOut' | 'lodged';
+    readonly award: 2;
+    readonly reference: 'timeOfPitch';
+    readonly ruleName?: string;
+  };
+  /** A wall pickup misplay materially allowed an additional base. */
+  readonly wallError?: { readonly ordinaryBases: 'single' | 'double' | 'triple' };
+  /** A live wall ball followed by the batter's attempt to reach home. */
+  readonly insidePark?: {
+    readonly runnerHomeMs: number;
+    readonly tagMs: number;
+    readonly result: 'safe' | 'out';
+    readonly runnerHomeTimes?: Readonly<Record<string, number>>;
+  };
+  /** First base responsibilities from the pre-pitch plan. */
+  readonly covering?: DefensivePlan['coverage'];
+  /** Force at home, timed from contact. */
+  readonly obstruction?: {
+    readonly fielder: FieldingPosition;
+    readonly runnerId: string;
+    readonly base: BaseNumber;
+  };
+  readonly homeRace?: {
+    readonly receptionMs: number;
+    readonly runnerArrivalMs: number;
+  };
+  /** Recorded wall interaction and clearance before any rebound. */
+  readonly wall?: {
+    readonly point: FieldPoint;
+    readonly heightFeet: number;
+    readonly wallFeet: number;
+    readonly cleared: boolean;
+    readonly robbed?: boolean;
+  };
   /** Present only when the model can time the entire recorded defensive route. */
   readonly motion?: readonly BallMotionSegment[];
   readonly exitSpeed?: number;
@@ -380,19 +476,38 @@ export interface BattedBall extends FieldPoint {
   /** A caught foul can also be scored as a sacrifice fly. */
   readonly foul?: boolean;
   readonly fielding?: FieldingTiming;
+  /** Evidence for a sampled outcome without a timed defensive race. */
+  readonly fieldingOpportunity?: {
+    readonly fielder: FieldingPosition;
+    readonly opportunity: FieldingOpportunity;
+    readonly rollMs?: number;
+  };
+}
+
+export interface FieldingOpportunity {
+  readonly version: 1;
+  readonly playerId?: string;
+  readonly expectedOuts: number;
+  readonly referenceKey?: string;
+  readonly baseExpectedOuts?: number;
 }
 
 /** Elapsed milliseconds from contact. */
 export interface FieldingTiming {
+  readonly opportunity?: FieldingOpportunity;
   readonly fielder: FieldingPosition;
   readonly reactionMs: number;
   readonly arrivalMs: number;
   readonly ballArrivalMs: number;
+  /** Full ground-roll duration before interception. */
+  readonly rollMs?: number;
   readonly possessionMs?: number;
   readonly releaseMs?: number;
   readonly throwArrivalMs?: number;
   readonly runnerArrivalMs?: number;
   readonly misplay?: 'muff' | 'throw';
+  /** Wrong base selected on a throwing error. */
+  readonly wrongThrowBase?: 2 | 3;
   readonly ordinaryOut?: 'groundout' | 'flyout' | 'lineout';
 }
 
@@ -456,6 +571,8 @@ export interface PitcherBoxDetails {
 }
 
 export interface TeamBoxScore extends TeamLineScore {
+  readonly fieldingReference?: 1;
+  readonly fieldingDoublePlays?: number;
   readonly fielding?: readonly FieldingLine[];
   readonly fairContacts: number;
   readonly groundBalls: number;
@@ -517,6 +634,9 @@ export interface NotableGameTracking {
 
 export interface GameResult extends GameBoxScore {
   readonly forfeit?: GameForfeit;
+  readonly oppositionEvidence?: Readonly<
+    Record<BattingSide, Readonly<Record<string, OppositionEvidence>>>
+  >;
   readonly plays: readonly PlateAppearanceEvent[];
   readonly automaticOuts?: readonly AutomaticOutEvent[];
   readonly runnerPlays?: readonly RunnerPlayEvent[];
@@ -535,6 +655,16 @@ export interface GameForfeit {
 }
 
 export interface FieldingLine {
+  readonly opportunities?: {
+    readonly version: 1;
+    readonly count: number;
+    readonly expectedOuts: number;
+    readonly outs: number;
+    readonly chances?: number;
+    readonly errors?: number;
+  };
+  readonly stolenBasesAllowed?: number;
+  readonly catcherCaughtStealing?: number;
   readonly playerId: string;
   readonly position: FieldingPosition | 'DH';
   readonly games: number;

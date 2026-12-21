@@ -71,10 +71,28 @@ export const pitchingStats = [
   'nh',
   'pg',
 ] as const;
-export type StatsMetric = (typeof hittingStats)[number] | (typeof pitchingStats)[number];
+export const fieldingStats = [
+  'g',
+  'defOuts',
+  'po',
+  'assists',
+  'errors',
+  'dp',
+  'fpct',
+  'oaa',
+  'rf',
+  'rf9',
+  'pb',
+  'catcherSb',
+  'catcherCs',
+  'catcherCsPct',
+] as const;
+export type StatsMetric =
+  (typeof hittingStats)[number] | (typeof pitchingStats)[number] | (typeof fieldingStats)[number];
 export interface StatsQuery {
+  readonly ecosystem?: import('./league/ecosystem.ts').LeagueEcosystem;
   readonly view: 'players' | 'teams';
-  readonly discipline: 'hitting' | 'pitching';
+  readonly discipline: 'hitting' | 'pitching' | 'fielding';
   readonly timeframe: 'season' | 'career';
   readonly season: 'latest' | number;
   readonly phase: 'regular' | 'postseason';
@@ -115,6 +133,7 @@ export interface StatsMetadata {
   readonly leagues: readonly ({ readonly id: string; readonly name: string } & LeagueSortInfo)[];
   readonly teams: readonly { id: string; name: string; leagueId: string; seasonNumber: number }[];
   readonly seasons: readonly {
+    readonly ecosystem?: import('./league/ecosystem.ts').LeagueEcosystem;
     id: string;
     leagueId: string;
     number: number;

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { standardV16 } from '#data/simulation/profiles/slice1/standard-v16';
 import { standardV17 } from '#data/simulation/profiles/slice1/standard-v17';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
-import { createPlayback } from '#server/games/playback';
+import { createPlayback } from '#server/baseball/simulation/games/playback';
 import { simulateGame } from './game.ts';
 import type { PitchDecisionObservation } from './game-v3.ts';
 

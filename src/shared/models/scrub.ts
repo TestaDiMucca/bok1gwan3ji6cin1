@@ -1,6 +1,7 @@
 import type { Player, LineupPlayer, ExhibitionTeam, ExhibitionSnapshot } from './exhibition.ts';
 
 export interface ScrubSettings {
+  readonly ecosystem?: import('./league/ecosystem.ts').LeagueEcosystem;
   readonly revision: number;
   readonly enabled: boolean;
   readonly pitchMs: number | null;

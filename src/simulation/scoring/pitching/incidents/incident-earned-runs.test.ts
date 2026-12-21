@@ -4,6 +4,21 @@ import { reconstructIncident } from './incident-earned-runs.ts';
 
 const base = { inning: 1, batting: 'away', pitcherId: 'p', catcherId: 'c', defense: [] } as const;
 
+it('reconstructs an obstructed home steal as the tag out', () => {
+  const incident: IncidentDetail = {
+    ...base,
+    kind: 'obstruction',
+    plateBlock: { runnerId: 'r', blockMs: 700, possessionMs: 800 },
+    actions: [{ type: 'advance', runnerId: 'r', from: 3, to: 4 }],
+  };
+  expect(reconstructIncident([null, null, 'r'], 2, incident)).toMatchObject({
+    bases: [null, null, null],
+    outsRecorded: 1,
+    scoredPlayerIds: [],
+  });
+  expect(reconstructIncident([null, 'r', null], 2, incident).outsRecorded).toBe(0);
+});
+
 it('reconstructs a passed-ball advance away, and preserves a wild-pitch advance', () => {
   const action = { type: 'advance', runnerId: 'r', from: 3, to: 4 } as const;
   const pb: IncidentDetail = {

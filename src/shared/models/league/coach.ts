@@ -25,8 +25,16 @@ export interface FrozenCoaching {
     readonly name: string;
     readonly strategy: import('./manager-strategy.ts').FrozenManagerStrategy;
   };
-  readonly batting?: { readonly id: string; readonly strength: number };
-  readonly pitching?: { readonly id: string; readonly strength: number };
+  readonly batting?: {
+    readonly id: string;
+    readonly strength: number;
+    readonly adaptability?: number;
+  };
+  readonly pitching?: {
+    readonly id: string;
+    readonly strength: number;
+    readonly adaptability?: number;
+  };
 }
 
 export type CoachIdentity = Pick<
@@ -42,7 +50,13 @@ export interface CoachAssignment {
   readonly endedAt: number | null;
 }
 export interface CoachProfile extends CoachIdentity {
+  readonly traits: ManagerTraits;
+  readonly disciplineHistory?: readonly import('../discipline-history.ts').DisciplineHistory[];
   readonly assignments: readonly CoachAssignment[];
+}
+
+export interface ManagedCoach extends Coach {
+  readonly disciplineHistory?: readonly import('../discipline-history.ts').DisciplineHistory[];
 }
 export interface ClubCoach extends CoachIdentity {
   readonly role: CoachRole;

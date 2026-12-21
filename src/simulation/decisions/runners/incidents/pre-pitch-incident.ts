@@ -13,7 +13,7 @@ import {
   resolvePickoff,
   type IncidentState,
 } from '#simulation/rules/incidents/incident-rules';
-import { fielderAt } from '#simulation/rules/assignments';
+import { fielderAt, gamePlayers } from '#simulation/rules/assignments';
 
 export interface PrePitchDecision {
   readonly detail?: IncidentDetail;
@@ -29,6 +29,7 @@ export function decidePrePitchIncident(
   tuning: IncidentTuning,
   draw: (key: string) => number,
   quirksEnabled = false,
+  offense?: ExhibitionTeam,
 ): PrePitchDecision {
   const occupied = state.bases.flatMap((runner, index) =>
     runner ? [(index + 1) as 1 | 2 | 3] : [],
@@ -50,7 +51,15 @@ export function decidePrePitchIncident(
   }
   if (draw('pickoff-attempt') >= tuning.pickoffAttempt) return { disengagement };
   const from = occupied[Math.floor(draw('pickoff-target') * occupied.length)];
-  const out = draw('pickoff-out') < tuning.pickoffOut;
+  const ordinaryOut = draw('pickoff-out') < tuning.pickoffOut;
+  const runner =
+    quirksEnabled && offense && tuning.lapsingReturnChance
+      ? gamePlayers(offense).find(({ id }) => id === state.bases[from - 1])
+      : undefined;
+  const lapse = runner ? quirkStrength(runner, 'lapsing') : 0;
+  const out =
+    ordinaryOut ||
+    Boolean(lapse && draw('lapsing-return') < (tuning.lapsingReturnChance ?? 0) * lapse);
   const counted = recordDisengagement(disengagement, {
     runnersPresent: true,
     outRecorded: out,

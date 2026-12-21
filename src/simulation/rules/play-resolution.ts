@@ -43,7 +43,12 @@ export function resolvePlay(
   groundBallPlan: GroundBallPlan = 'batterAtFirst',
 ): ResolvedPlay {
   if (isHit(outcome)) return advanceOnHit(outcome, batterId, bases);
-  if (outcome === 'walk' || outcome === 'hitByPitch' || outcome === 'reachedOnError') {
+  if (
+    outcome === 'walk' ||
+    outcome === 'hitByPitch' ||
+    outcome === 'reachedOnError' ||
+    outcome === 'catcherInterference'
+  ) {
     return advanceOnAward(outcome, batterId, bases);
   }
   if (outcome === 'groundout') return resolveGroundout(batterId, bases, groundBallPlan);
@@ -91,7 +96,7 @@ export function runnerMoves(bases: Bases, batterId: string, play: ResolvedPlay):
 }
 
 function advanceOnAward(
-  outcome: 'walk' | 'hitByPitch' | 'reachedOnError',
+  outcome: 'walk' | 'hitByPitch' | 'reachedOnError' | 'catcherInterference',
   batterId: string,
   [first, second, third]: Bases,
 ): ResolvedPlay {

@@ -8,7 +8,7 @@ it('selects the new profile at game freeze and leaves old tuning untouched', () 
   expect(currentSeasonEngine).toEqual({
     engine: 9,
     scorerVersion: 5,
-    tuningProfile: 'standard-v23',
+    tuningProfile: 'standard-v24',
   });
   expect(tuningForNewGame(7, 'standard-v8')).toBe('standard-v9');
   expect(tuningForNewGame(7, 'standard-v9')).toBe('standard-v9');

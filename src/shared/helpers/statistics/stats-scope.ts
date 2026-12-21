@@ -5,8 +5,12 @@ import { sortLeagueEntries } from '#helpers/league-order';
 export function resolveStatsScope(query: StatsQuery, metadata: StatsMetadata): StatsQuery {
   if (query.timeframe === 'career')
     return { ...query, season: 'latest', team: undefined, qualified: false };
-  const league = query.league ?? sortLeagueEntries(metadata.leagues)[0]?.id;
-  const seasons = metadata.seasons.filter((s) => s.leagueId === league);
+  const available = metadata.seasons.filter(
+    (s) => !query.ecosystem || s.ecosystem === query.ecosystem,
+  );
+  const leagues = metadata.leagues.filter((l) => available.some((s) => s.leagueId === l.id));
+  const league = query.league ?? sortLeagueEntries(leagues)[0]?.id;
+  const seasons = available.filter((s) => s.leagueId === league);
   const selected =
     seasons.find((s) => s.number === query.season) ?? seasons.find((s) => s.latest) ?? seasons[0];
   const season = selected?.number ?? 'latest';

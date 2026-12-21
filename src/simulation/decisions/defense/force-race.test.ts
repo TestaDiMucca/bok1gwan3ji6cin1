@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { exhibitionFixture } from '#fixtures/exhibition';
-import { resolveForceRace } from './force-race.ts';
+import { resolveForceRace, resolveHomeForceRace, resolveSqueezeRace } from './force-race.ts';
 import { forceRaceTestTuning as tuning } from './force-race.fixture.ts';
 
 const batter = exhibitionFixture.away.lineup[0];
@@ -13,6 +13,46 @@ const input = {
   defense: exhibitionFixture.home,
   batter,
 };
+
+it('times a bases-loaded force at home and keeps the other runners on a safe play', () => {
+  const loaded = {
+    ...input,
+    context: { ...input.context, bases: [first, 'second', 'third'] as const },
+  };
+  const uncertain = { ...tuning, raceSpreadMs: 100000 };
+  const out = resolveHomeForceRace(loaded, uncertain, () => 0)!;
+  const safe = resolveHomeForceRace(loaded, uncertain, () => 0.99)!;
+  expect(out.play).toMatchObject({
+    bases: [batter.id, first, 'second'],
+    outsRecorded: 1,
+    scoredPlayerIds: [],
+    retirements: [{ playerId: 'third', base: 4 }],
+  });
+  expect(out.runnerArrivalMs).toBeGreaterThan(out.homeMs);
+  expect(safe.play).toMatchObject({ outsRecorded: 0, scoredPlayerIds: ['third'] });
+  expect(safe.runnerArrivalMs).toBeLessThan(safe.homeMs);
+  expect(resolveHomeForceRace(input, tuning, () => 0)).toBeUndefined();
+});
+
+it('awards home when an illegal block prevents a close tag', () => {
+  const loaded = {
+    ...input,
+    context: { ...input.context, bases: [first, 'second', 'third'] as const },
+  };
+  const result = resolveHomeForceRace(
+    loaded,
+    { ...tuning, raceSpreadMs: 100000 },
+    () => 0,
+    undefined,
+    {
+      policy: { chance: 1, windowMs: 100000 },
+      roll: () => 0,
+    },
+  );
+  expect(result?.play.scoredPlayerIds).toEqual(['third']);
+  expect(result?.plateBlock?.runnerId).toBe('third');
+  expect(result?.play.liveBallRulings?.[0].kind).toBe('obstruction');
+});
 
 it('leaves legacy paths untouched and does not draw outside eligible plays', () => {
   const random = vi.fn(() => 0);
@@ -115,4 +155,25 @@ it('reports ordered ball timings and runner arrivals consistent with sampled out
   )!;
   expect(double.runnerSecondMs).toBeGreaterThan(double.secondMs);
   expect(double.batterFirstMs!).toBeGreaterThan(double.firstMs!);
+});
+
+it('tags a safety squeeze only when the home throw beats the runner', () => {
+  const squeeze = {
+    ...input,
+    context: { ...input.context, bases: [null, null, 'third'] as const },
+  };
+  const tag = resolveSqueezeRace(squeeze, tuning, 50)!;
+  expect(tag.play).toMatchObject({
+    outcome: 'fieldersChoice',
+    bases: [batter.id, null, null],
+    outsRecorded: 1,
+    retirements: [{ playerId: 'third', base: 4 }],
+  });
+  expect(resolveSqueezeRace(squeeze, { ...tuning, runnerMs: 1 }, 50)?.play).toMatchObject({
+    outcome: 'sacrificeBunt',
+    bases: [batter.id, null, null],
+    outsRecorded: 0,
+    scoredPlayerIds: ['third'],
+  });
+  expect(resolveSqueezeRace(input, tuning, 50)).toBeUndefined();
 });

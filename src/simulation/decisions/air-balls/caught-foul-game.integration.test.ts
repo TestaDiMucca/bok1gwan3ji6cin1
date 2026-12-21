@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import { standardV5 } from '#data/simulation/profiles/standard-v5';
 import { playGame } from '#simulation/game';
-import { createPlayback } from '#server/games/playback';
+import { createPlayback } from '#server/baseball/simulation/games/playback';
 
 it('records a caught foul as a pitch and an out, not a fair contact or strikeout', () => {
   const fixture = { ...exhibitionFixture, seed: 1 };

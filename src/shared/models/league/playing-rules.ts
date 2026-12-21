@@ -4,6 +4,8 @@ export interface MercyRule {
   readonly postseason: boolean;
 }
 
+export type DefensiveAlignmentRule = 'standard' | 'small-shifts';
+
 export function minimumNoHitterOuts(regulationInnings: number): number {
   return regulationInnings * 3;
 }

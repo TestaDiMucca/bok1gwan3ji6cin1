@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { LeagueDivision } from '#models/league/league';
-import { generateLeague } from '#server/seeding/league';
+import { generateLeague } from '#server/world/seeding/league';
 import { generateRegularSchedule } from './regular-schedule.ts';
 
 describe('fixed ten-club regular season', () => {

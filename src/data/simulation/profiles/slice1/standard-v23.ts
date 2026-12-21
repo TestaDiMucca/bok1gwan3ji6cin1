@@ -3,6 +3,7 @@ import type { SimulationTuning } from '#simulation/models/tuning';
 
 export const standardV23 = {
   ...standardV22,
+  discipline: true,
   v3: {
     ...standardV22.v3,
     recordBallMotion: true,

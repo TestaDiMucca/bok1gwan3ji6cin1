@@ -17,6 +17,7 @@ export const neutralManagerTraits: ManagerTraits = {
   leadership: 0,
 };
 export interface ManagedManager extends ManagerIdentity {
+  readonly disciplineHistory?: readonly import('../discipline-history.ts').DisciplineHistory[];
   readonly revision: number;
 }
 
@@ -47,10 +48,12 @@ export interface ManagerSeasonStats {
 }
 
 export interface TeamManager extends ManagerIdentity {
+  readonly actingCoach?: true;
   readonly seasonStats: ManagerSeasonStats;
 }
 
 export interface ManagerProfile extends ManagerIdentity {
+  readonly disciplineHistory?: readonly import('../discipline-history.ts').DisciplineHistory[];
   readonly sourcePlayer?: { readonly id: string; readonly name: string };
   readonly team?: { readonly id: string; readonly name: string };
   readonly league?: { readonly id: string; readonly name: string };

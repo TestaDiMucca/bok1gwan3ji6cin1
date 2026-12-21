@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import { standardV11 } from '#data/simulation/profiles/slice1/standard-v11';
 import { playGame } from '#simulation/game';
-import { createPlayback } from '#server/games/playback';
+import { createPlayback } from '#server/baseball/simulation/games/playback';
 
 it('records four real intentional balls and resumes the same frozen game between them', () => {
   const tuning = {

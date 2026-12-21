@@ -2,6 +2,7 @@ import type { DifferentiationPolicy } from '#models/differentiation';
 import type { TemporaryModifier } from '#models/differentiation';
 import type { ExhibitionTeam, GamePitcher, LineupPlayer, Player } from '#models/exhibition';
 import type { BatterTuning, PitchingTuning } from '#simulation/models/tuning';
+import { slothStrength } from './doldrums.ts';
 import { quirkStrength } from './quirks.ts';
 import { cohesionRecoveryLimit } from '#data/cohesion/policy';
 
@@ -105,7 +106,13 @@ export function runtimeBatter(
       ...player.battingProfile,
       contact: bound(
         (player.battingProfile?.contact ?? 0) +
-          budget(effect - aggressive * 0.3 + 0.03 * quirkStrength(player, 'finesse'), policy),
+          budget(
+            effect -
+              aggressive * 0.3 +
+              0.03 * quirkStrength(player, 'finesse') -
+              slothStrength(player, policy.doldrums, inning) * (policy.doldrums?.contact ?? 0),
+            policy,
+          ),
       ),
       power: bound(
         (player.battingProfile?.power ?? 0) +
@@ -164,10 +171,16 @@ export function batterDecisionTuning(
 ): BatterTuning {
   const { aggressive } = modifierEffect(player, team, inning, policy);
   const patience = quirkStrength(player, 'patient') * 0.025;
+  const sloth = slothStrength(player, policy.doldrums, inning);
   return {
     ...tuning,
-    zoneSwingRate: tuning.zoneSwingRate + aggressive * 0.12 - patience * 0.3,
-    chaseSwingRate: tuning.chaseSwingRate + aggressive * 0.18 - patience,
+    zoneSwingRate:
+      tuning.zoneSwingRate +
+      aggressive * 0.12 -
+      patience * 0.3 +
+      sloth * (policy.doldrums?.swing ?? 0),
+    chaseSwingRate:
+      tuning.chaseSwingRate + aggressive * 0.18 - patience + sloth * (policy.doldrums?.chase ?? 0),
   };
 }
 

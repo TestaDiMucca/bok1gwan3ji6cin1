@@ -5,7 +5,8 @@ import { smallBallerTuning } from '#data/simulation/managers/personalities';
 import type { SimulationTuning } from '#simulation/models/tuning';
 
 it('freezes pitch selection for new games while preserving older profile definitions', () => {
-  expect(currentSeasonEngine.tuningProfile).toBe('standard-v23');
+  expect(currentSeasonEngine.tuningProfile).toBe('standard-v24');
+  expect(tuningForNewGame(9, 'standard-v23')).toBe('standard-v23');
   expect(tuningForNewGame(9, 'standard-v14')).toBe('standard-v23');
   expect('game' in leagueTuningProfiles['standard-v14'].managerStrategy).toBe(false);
   expect(leagueTuningProfiles['standard-v15'].managerStrategy?.game).toBeDefined();

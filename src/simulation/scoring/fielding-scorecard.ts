@@ -1,3 +1,4 @@
+import { fieldingEvidence } from '#helpers/fielding-evidence';
 import { isFieldingError } from '#helpers/fielding-errors';
 import type { FieldingPosition } from '#models/exhibition';
 import type {
@@ -17,7 +18,7 @@ import type {
 
 type StartingFielders = Readonly<Record<BattingSide, ActiveFielders>>;
 
-function fieldingLine(playerId: string, position: FieldingLine['position'], started: boolean) {
+function baseFieldingLine(playerId: string, position: FieldingLine['position'], started: boolean) {
   return {
     playerId,
     position,
@@ -31,19 +32,40 @@ function fieldingLine(playerId: string, position: FieldingLine['position'], star
   };
 }
 
-type FieldingAccumulator = ReturnType<typeof fieldingLine> & { passedBalls?: number };
+type FieldingAccumulator = ReturnType<typeof baseFieldingLine> & {
+  passedBalls?: number;
+  opportunities?: {
+    version: 1;
+    count: number;
+    expectedOuts: number;
+    outs: number;
+    chances: number;
+    errors: number;
+  };
+  stolenBasesAllowed?: number;
+  catcherCaughtStealing?: number;
+};
+function fieldingLine(
+  playerId: string,
+  position: FieldingLine['position'],
+  started: boolean,
+): FieldingAccumulator {
+  return baseFieldingLine(playerId, position, started);
+}
 type CurrentFielders = ReadonlyMap<FieldingPosition, FieldingAccumulator>;
 type StartingDesignatedHitters = Readonly<Record<BattingSide, readonly string[]>>;
 
 export function createFieldingScorecard(
   starters: StartingFielders,
   designatedHitters: StartingDesignatedHitters = { away: [], home: [] },
+  evidence = false,
 ) {
   const clubs = {
     away: new Map<string, ReturnType<typeof fieldingLine>>(),
     home: new Map<string, ReturnType<typeof fieldingLine>>(),
   };
   const clubsOnDefense = new Set<BattingSide>();
+  const doublePlays = { away: 0, home: 0 };
 
   function recordAutomaticOut({ batting, inning, fielders }: GameAutomaticOutEvent) {
     if (!fielders) throw new Error('Fielding scoring requires the defenders on the automatic out.');
@@ -75,7 +97,7 @@ export function createFieldingScorecard(
     }
   }
 
-  function record({ batting, inning, fielders, play, runnerPlay }: GamePitchEvent) {
+  function record({ batting, inning, fielders, play, runnerPlay, runnerPlays }: GamePitchEvent) {
     if (!fielders)
       throw new Error('Fielding scoring requires the defenders on the recorded pitch.');
     const side = batting === 'away' ? 'home' : 'away';
@@ -94,11 +116,25 @@ export function createFieldingScorecard(
       current.set(position, line);
     }
 
+    const before = evidence ? opportunityCredits(current, play) : undefined;
     recordPlay(current, outs, play, runnerPlay);
+    if (outs === 2) doublePlays[side]++;
+    if (evidence) recordFieldingEvidence(current, { play, runnerPlay, runnerPlays }, before);
   }
 
   function lines(side: BattingSide): FieldingLine[] {
-    return [...clubs[side].values()].map((line) => ({ ...line }));
+    return [...clubs[side].values()].map((line) => ({
+      ...line,
+      ...(evidence &&
+        line.position === 'C' && {
+          stolenBasesAllowed: line.stolenBasesAllowed ?? 0,
+          catcherCaughtStealing: line.catcherCaughtStealing ?? 0,
+        }),
+    }));
+  }
+
+  function teamDoublePlays(side: BattingSide) {
+    return doublePlays[side];
   }
 
   function recordIncident(incident: IncidentDetail, fielders: ActiveFielders) {
@@ -123,6 +159,15 @@ export function createFieldingScorecard(
     const retired = new Set<string>();
     creditTouches(current, incident.defense, participants, retired);
     if (retired.size !== outs) throw new Error('Incident fielding putouts must match runner outs.');
+    if (incident.kind === 'stealHome' || incident.homeStealRunnerId)
+      creditHomeSteal(
+        current,
+        incident.actions.some(
+          (action) =>
+            action.type === 'out' &&
+            (!incident.homeStealRunnerId || action.runnerId === incident.homeStealRunnerId),
+        ),
+      );
     if (incident.charge === 'passedBall') {
       const catcher = fielderAt(current, 'C');
       catcher.passedBalls = (catcher.passedBalls ?? 0) + 1;
@@ -133,9 +178,77 @@ export function createFieldingScorecard(
       fielderAt(current, fielder).errors++;
     }
     if (outs === 2) for (const position of participants) fielderAt(current, position).doublePlays++;
+    if (outs === 2) doublePlays[side]++;
   }
 
-  return { record, recordAutomaticOut, recordIncident, recordDesignatedHitters, lines };
+  return {
+    record,
+    recordAutomaticOut,
+    recordIncident,
+    recordDesignatedHitters,
+    lines,
+    teamDoublePlays,
+  };
+}
+
+function creditHomeSteal(current: CurrentFielders, caught: boolean) {
+  const catcher = fielderAt(current, 'C');
+  if (caught) catcher.catcherCaughtStealing = (catcher.catcherCaughtStealing ?? 0) + 1;
+  else catcher.stolenBasesAllowed = (catcher.stolenBasesAllowed ?? 0) + 1;
+}
+
+function recordFieldingEvidence(
+  current: CurrentFielders,
+  { play, runnerPlay, runnerPlays }: Pick<GamePitchEvent, 'play' | 'runnerPlay' | 'runnerPlays'>,
+  before: { chances: number; errors: number } | undefined,
+) {
+  const evidence = fieldingEvidence(play?.contact);
+  const opportunity = evidence?.opportunity;
+  const position = evidence?.fielder;
+  if (opportunity && position && play && before)
+    recordOpportunity(current, play, position, opportunity.expectedOuts, before);
+  if (play?.uncaughtThirdStrike?.homeStealRunnerId) creditHomeSteal(current, false);
+  creditCatcherSteals(current, [...(runnerPlay ? [runnerPlay] : []), ...(runnerPlays ?? [])]);
+}
+
+function creditCatcherSteals(current: CurrentFielders, steals: readonly RunnerPlayEvent[]) {
+  const catcher = fielderAt(current, 'C');
+  for (const steal of steals) {
+    if (steal.outcome === 'stolenBase')
+      catcher.stolenBasesAllowed = (catcher.stolenBasesAllowed ?? 0) + 1;
+    else if (steal.thrown && steal.defense.some(({ fielder }) => fielder === 'C'))
+      catcher.catcherCaughtStealing = (catcher.catcherCaughtStealing ?? 0) + 1;
+  }
+}
+
+function opportunityCredits(current: CurrentFielders, play?: PlateAppearanceEvent) {
+  const evidence = fieldingEvidence(play?.contact);
+  if (!evidence) return undefined;
+  const line = fielderAt(current, evidence.fielder);
+  return { chances: line.putouts + line.assists + line.errors, errors: line.errors };
+}
+
+function recordOpportunity(
+  current: CurrentFielders,
+  play: PlateAppearanceEvent,
+  position: FieldingPosition,
+  expectedOuts: number,
+  before: { chances: number; errors: number },
+) {
+  const line = fielderAt(current, position);
+  const total = (line.opportunities ??= {
+    version: 1,
+    count: 0,
+    expectedOuts: 0,
+    outs: 0,
+    chances: 0,
+    errors: 0,
+  });
+  total.count++;
+  total.expectedOuts += expectedOuts;
+  total.outs += Number(play.defense.some(({ retires }) => retires === play.batterId));
+  total.chances += Math.min(1, line.putouts + line.assists + line.errors - before.chances);
+  total.errors += Math.min(1, line.errors - before.errors);
 }
 
 function recordPlay(
@@ -154,7 +267,10 @@ function recordPlay(
     participants.add('C');
   }
   if (play && isFieldingError(play)) {
-    const position = play.contact?.fielding?.fielder;
+    const position =
+      play.outcome === 'catcherInterference'
+        ? 'C'
+        : (play.contact?.obstruction?.fielder ?? play.contact?.fielding?.fielder);
     if (!position) throw new Error('A fielding error requires the responsible defender.');
     fielderAt(current, position).errors++;
   }
@@ -205,9 +321,10 @@ export function fieldingBoxScore(
   enabled: boolean | undefined,
   starters: StartingFielders,
   designatedHitters: StartingDesignatedHitters = { away: [], home: [] },
+  evidence = false,
 ): (box: GameBoxScore, event?: GameEvent) => GameBoxScore {
   if (!enabled) return (box) => box;
-  const fielding = createFieldingScorecard(starters, designatedHitters);
+  const fielding = createFieldingScorecard(starters, designatedHitters, evidence);
   return (box, event) => {
     if (event?.pitch) fielding.record(event);
     if (event?.type === 'automaticOut') fielding.recordAutomaticOut(event);
@@ -218,8 +335,22 @@ export function fieldingBoxScore(
     fielding.recordDesignatedHitters('away', box.away.battingOrder);
     fielding.recordDesignatedHitters('home', box.home.battingOrder);
     return {
-      away: { ...box.away, fielding: fielding.lines('away') },
-      home: { ...box.home, fielding: fielding.lines('home') },
+      away: {
+        ...box.away,
+        ...(evidence && {
+          fieldingReference: 1 as const,
+          fieldingDoublePlays: fielding.teamDoublePlays('away'),
+        }),
+        fielding: fielding.lines('away'),
+      },
+      home: {
+        ...box.home,
+        ...(evidence && {
+          fieldingReference: 1 as const,
+          fieldingDoublePlays: fielding.teamDoublePlays('home'),
+        }),
+        fielding: fielding.lines('home'),
+      },
     };
   };
 }

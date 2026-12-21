@@ -31,10 +31,11 @@ export function plateAppearanceCredits(
   const walks = Number(outcome === 'walk');
   const runs = scoredPlayerIds.length;
   const hitByPitch = Number(context !== undefined && outcome === 'hitByPitch');
+  const catcherInterference = Number(outcome === 'catcherInterference');
   const sacrificeFlies = Number(context !== undefined && outcome === 'sacrificeFly');
   const sacrificeBunts = Number(context !== undefined && outcome === 'sacrificeBunt');
   return {
-    atBats: 1 - walks - hitByPitch - sacrificeFlies - sacrificeBunts,
+    atBats: 1 - walks - hitByPitch - catcherInterference - sacrificeFlies - sacrificeBunts,
     hits: Number(isHit(outcome)),
     walks,
     strikeouts: Number(outcome === 'strikeout'),
@@ -51,6 +52,12 @@ export function plateAppearanceCredits(
 
 function runsBattedIn(play: PlateAppearanceEvent, context?: PlateAppearanceScoringContext): number {
   if (play.contact?.infieldFlyError) return 0;
+  if ((play.contact?.obstruction || play.contact?.plateBlock) && context) {
+    const clean = context.reconstruct(context.basesBefore, context.outsBefore);
+    return play.scoredPlayerIds.filter((id) => clean.scoredPlayerIds.includes(id)).length;
+  }
+  if (play.contact?.wallError && context)
+    return context.reconstruct(context.basesBefore, context.outsBefore).scoredPlayerIds.length;
   if (play.uncaughtThirdStrike) return 0;
   if (play.outcome === 'doublePlay' || play.outcome === 'triplePlay') return 0;
   if (!context || play.outcome !== 'reachedOnError') return play.scoredPlayerIds.length;

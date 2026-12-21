@@ -127,3 +127,33 @@ it('applies Air Mailer to errant pickoff throws only when quirks are enabled', (
     decidePrePitchIncident(runner, defense, { count: 0 }, 2, tuning, values, true).detail?.charge,
   ).toBe('throwingError');
 });
+
+it('catches a Lapsing runner who fails to return without changing the pitch count', () => {
+  const runner = exhibitionFixture.away.lineup[0];
+  const offense = {
+    ...exhibitionFixture.away,
+    lineup: [
+      { ...runner, quirks: [{ key: 'lapsing' as const, strength: 1 }] },
+      ...exhibitionFixture.away.lineup.slice(1),
+    ],
+  };
+  const state = { ...openingState, outs: 2, bases: [runner.id, null, null] as const };
+  const values = draws({ 'pickoff-attempt': 0, 'pickoff-target': 0, 'lapsing-return': 0 });
+  const run = (enabled: boolean, chance?: number) =>
+    decidePrePitchIncident(
+      state,
+      exhibitionFixture.home,
+      { count: 2 },
+      2,
+      { ...tuning, lapsingReturnChance: chance },
+      values,
+      enabled,
+      offense,
+    );
+  expect(run(true, 1).detail).toMatchObject({
+    kind: 'pickoff',
+    actions: [{ type: 'out', runnerId: runner.id }],
+  });
+  expect(run(false, 1).detail?.kind).toBe('balk');
+  expect(run(true).detail?.kind).toBe('balk');
+});

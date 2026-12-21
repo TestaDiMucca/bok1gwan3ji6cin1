@@ -37,6 +37,7 @@ export function volatileEjection(input: {
   readonly enabled: boolean;
   readonly seed: number;
   readonly tuning?: NewQuirkTuning;
+  readonly doldrums?: boolean;
   readonly offense?: ExhibitionTeam;
   readonly defense?: ExhibitionTeam;
 }): GameEjection | undefined {
@@ -66,7 +67,12 @@ export function volatileEjection(input: {
         (!m.source || m.source === 'quirk') &&
         event.inning - 1 < m.remainingInnings,
     );
-    if (!cold) continue;
+    const indifferent =
+      input.doldrums &&
+      player.modifiers?.some(
+        (m) => m.kind === 'indifferent' && event.inning - 1 < m.remainingInnings,
+      );
+    if (!cold && !indifferent) continue;
     const composure = Math.max(0, Math.min(1, ((player.traits?.composure ?? 0) + 1) / 2));
     const strength = team
       ? enforcedStrength(player, 'volatile', team)

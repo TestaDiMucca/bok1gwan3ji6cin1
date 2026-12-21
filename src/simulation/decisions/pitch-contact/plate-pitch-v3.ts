@@ -55,14 +55,15 @@ export function respondV3(
   random: Random,
   effects?: GameModifierEffects,
   hand?: ThrowingHand,
+  buntAdvice = 0,
 ): PitchOutcome {
-  const bodySide = hand === undefined ? Math.abs(pitch.x) : pitch.x * (hand === 'right' ? -1 : 1);
-  if (bodySide >= v3.bodyEdge && Math.abs(pitch.y) < v3.bodyHeight) return 'hitByPitch';
+  const taken = takenPitchOutcome(pitch, v3, hand);
+  if (taken === 'hitByPitch') return taken;
   if (bunt) {
     if (Math.abs(pitch.x) >= 1.17 || Math.abs(pitch.y) >= 1.17) return 'ball';
     const chance = shiftProbability(
       v3.buntContact,
-      boundedRating(batter.battingProfile?.contact) * 0.02,
+      boundedRating(batter.battingProfile?.contact) * 0.02 + boundedRating(buntAdvice) * 0.01,
       v3.maxCommonDelta,
     );
     return buntResponse(chance, random, effects);
@@ -80,4 +81,10 @@ export function respondV3(
     contactAdjustment,
     effects,
   );
+}
+
+export function takenPitchOutcome(pitch: Pitch, v3: V3Tuning, hand?: ThrowingHand): PitchOutcome {
+  const bodySide = hand === undefined ? Math.abs(pitch.x) : pitch.x * (hand === 'right' ? -1 : 1);
+  if (bodySide >= v3.bodyEdge && Math.abs(pitch.y) < v3.bodyHeight) return 'hitByPitch';
+  return Math.abs(pitch.x) <= 1 && Math.abs(pitch.y) <= 1 ? 'calledStrike' : 'ball';
 }

@@ -9,7 +9,7 @@ import { managerCohesionFit, managerQuirkForm, personalRecovery } from './expand
 import { modifierEffect } from './runtime.ts';
 import { evaluateTeamCold } from './manager-form.ts';
 import { neutralManagerTraits } from '#models/league/manager';
-import { advanceReadiness } from '#server/players/readiness/policy';
+import { advanceReadiness } from '#server/baseball/players/readiness/policy';
 
 const player = exhibitionFixture.away.lineup[0];
 const withQuirk = (key: NonNullable<typeof player.quirks>[number]['key']) => ({

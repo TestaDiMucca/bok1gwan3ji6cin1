@@ -42,6 +42,8 @@ export const managerQuirkCatalog = [
   entry('momentum', ['postgame']),
   entry('regrouping', ['pregame']),
   entry('enforcer', ['cohesion', 'postgame', 'ejection']),
+  // Encourages prohibited sign coordination among eligible batters.
+  entry('signCoordinator', ['discipline']),
 ] as const satisfies readonly ManagerQuirkDefinition[];
 
 export type ManagerQuirkKey = (typeof managerQuirkCatalog)[number]['key'];

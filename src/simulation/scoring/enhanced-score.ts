@@ -80,6 +80,12 @@ export function createEnhancedScoring(fixture: ExhibitionFixture, intentionalWal
     const batter = offense.batting.get(batterId);
     if (!batter) throw new Error(`Unknown batter ${batterId}.`);
 
+    const homeSteal = play.uncaughtThirdStrike?.homeStealRunnerId;
+    if (homeSteal) {
+      const runner = offense.batting.get(homeSteal);
+      if (!runner) throw new Error(`Unknown runner ${homeSteal}.`);
+      runner.stolenBases++;
+    }
     batter.plateAppearances++;
     if (batter.intentionalWalks !== undefined && play.outcome === 'walk' && play.intentionalWalk)
       batter.intentionalWalks++;
@@ -124,6 +130,12 @@ export function createEnhancedScoring(fixture: ExhibitionFixture, intentionalWal
     half.leftOnBase -= outs + scoredPlayerIds.length;
     const bases: [string | null, string | null, string | null] = [...half.bases];
     for (const action of incident.actions) {
+      if (incident.kind === 'stealHome' || incident.homeStealRunnerId === action.runnerId) {
+        const runner = teams[incident.batting].batting.get(action.runnerId);
+        if (!runner) throw new Error(`Unknown runner ${action.runnerId}.`);
+        if (action.type === 'advance') runner.stolenBases++;
+        else runner.caughtStealing++;
+      }
       if (action.from > 0) bases[action.from - 1] = null;
       if (action.type === 'advance' && action.to < 4) bases[action.to - 1] = action.runnerId;
     }

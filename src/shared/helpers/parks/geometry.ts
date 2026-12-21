@@ -1,6 +1,6 @@
 import type { FieldPoint } from '#models/game-result';
 import type { FieldingPosition } from '#models/exhibition';
-import type { FrozenParkContext, ParkWallDistances } from '#models/park';
+import type { FrozenParkContext, ParkWallDistances, ParkWallHeights } from '#models/park';
 import { startingFieldCoordinates } from '#helpers/field-layout';
 
 export const neutralParkWalls: ParkWallDistances = {
@@ -16,6 +16,11 @@ export function wallDistanceFeet(walls: ParkWallDistances, point: FieldPoint): n
   // Meet smoothly at center field instead of making a corner in the projected fence.
   const fraction = 2 * Math.sin(Math.min(Math.PI / 4, Math.abs(angle))) ** 2;
   return walls.centerField + (side - walls.centerField) * fraction;
+}
+
+/** Interpolates wall heights with the same direction as wall distances. */
+export function wallHeightFeet(heights: ParkWallHeights, point: FieldPoint): number {
+  return wallDistanceFeet(heights, point);
 }
 
 /** Uses the same normalized contact coordinates for field drawing and wall clearance. */

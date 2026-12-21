@@ -54,6 +54,7 @@ export const playerQuirkTuning = {
     goBig: 4,
     toxic: 2,
     diligence: 4,
+    sloth: 3,
     distracted: 3,
     flaunter: 3,
     overexertion: 3,
@@ -65,6 +66,7 @@ export const playerQuirkTuning = {
     longWindup: 4,
     shutdown: 3,
     downer: 3,
+    lapsing: 3,
     // Sets this UI-only quirk to unavailable.
     loveForTheGame: 0,
   } satisfies Record<PlayerQuirkKey, number>,

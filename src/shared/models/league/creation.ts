@@ -37,6 +37,7 @@ export interface CreationTeam extends Pick<
   readonly players: readonly CreationPlayer[];
 }
 export interface LeagueCreation {
+  readonly ecosystem?: import('./ecosystem.ts').LeagueEcosystem;
   readonly version: 1;
   readonly seed: number;
   readonly locale: string;

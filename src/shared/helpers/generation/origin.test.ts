@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { generationLocales, type GenerationLocale } from '#models/generation-locales';
 import { foreignPlaces } from '#data/generation/foreign-places';
-import { generateRoster } from '#server/seeding/players/roster';
+import { generateRoster } from '#server/world/seeding/players/roster';
 import { generateOrigin } from './origin.ts';
 const weights = (locale: GenerationLocale) => ({
   version: 1 as const,

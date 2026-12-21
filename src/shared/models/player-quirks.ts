@@ -89,6 +89,7 @@ export const playerQuirkCatalog: readonly QuirkDefinition[] = [
   entry('goBig', ['batting'], 'batter'),
   entry('toxic', ['cohesion', 'offseason']),
   entry('diligence', ['readiness']),
+  entry('sloth', ['batting', 'running']),
   entry('distracted', ['civic']),
   entry('flaunter', ['civic']),
   entry('overexertion', ['form', 'workload']),
@@ -100,6 +101,8 @@ export const playerQuirkCatalog: readonly QuirkDefinition[] = [
   entry('longWindup', ['stealing'], 'pitcher'),
   entry('shutdown', ['risp', 'command'], 'pitcher', 'rispCommand'),
   entry('downer', ['postgame']),
+  // Can lose focus while fielding, throwing, or returning on a pickoff.
+  entry('lapsing', ['fielding', 'throwing', 'running']),
   // Has no gameplay effect.
   { key: 'loveForTheGame', strength: [0, 0], hooks: [] },
 ];
@@ -109,6 +112,7 @@ const conflictingPairs: readonly (readonly [PlayerQuirkKey, PlayerQuirkKey])[] =
   ['lazyGlove', 'superUtility'],
   ['lazyGlove', 'starGlove'],
   ['inconsistent', 'streaky'],
+  ['sloth', 'diligence'],
 ];
 
 export function playerQuirksConflict(left: PlayerQuirkKey, right: PlayerQuirkKey): boolean {

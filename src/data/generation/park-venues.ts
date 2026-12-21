@@ -3,6 +3,7 @@ import type { ParkProposal, ParkTier, ParkWallDistances } from '#models/park';
 import { parkQuirkCatalog } from '#models/park-quirks';
 import { neutralParkWalls } from '#helpers/parks/geometry';
 import type { Random } from '#helpers/random';
+import { generateWallHeights } from './park-wall-heights.ts';
 
 type WallGenerationProfile = {
   readonly sideSpread: number;
@@ -77,7 +78,11 @@ export function parkTierForCapacity(capacity: number): ParkTier {
   return 'moon';
 }
 
-export function generateParkProposal(cityTier: CityTier, random: Random): ParkProposal {
+export function generateParkProposal(
+  cityTier: CityTier,
+  random: Random,
+  heightKey?: { readonly world: string; readonly park: string },
+): ParkProposal {
   const capacity = parkVenueTuning.capacity.defaults[cityTier];
   const tier = parkTierForCapacity(capacity);
   const profile = parkVenueTuning.wallGeneration[tier];
@@ -118,6 +123,7 @@ export function generateParkProposal(cityTier: CityTier, random: Random): ParkPr
   return {
     capacity,
     tier,
+    ...(heightKey && { wallHeights: generateWallHeights(heightKey.world, heightKey.park) }),
     wallDistances: {
       leftField: side(standard.leftField + sharedSideOffset + halfDifference),
       centerField,

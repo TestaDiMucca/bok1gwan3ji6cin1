@@ -18,7 +18,7 @@ import {
   type AdvancedPlayContext,
   type AdvancementPlan,
 } from '#simulation/rules/advanced-plays';
-import type { ResolvedPlay } from '#simulation/rules/play-resolution';
+import { resolvePlay, type ResolvedPlay } from '#simulation/rules/play-resolution';
 import { chooseAdvancement, extraBase } from '#simulation/decisions/advancement';
 import { resolveContact } from './contact-geometry.ts';
 import { selectFairBall, type FairBallBias } from './fair-ball.ts';
@@ -28,6 +28,7 @@ import { resolveRangeFielding } from '#simulation/decisions/defense/range-fieldi
 import { boundedRating, shiftProbability, shiftRareOdds } from './ratings.ts';
 import { infieldFly } from '#simulation/decisions/air-balls/infield-fly';
 import type { FrozenParkContext } from '#models/park';
+import { recordInsideParkRunners, settleInsidePark } from '#simulation/rules/inside-park';
 
 interface ContactDecision {
   readonly outcome: PlayOutcome;
@@ -46,6 +47,7 @@ interface ContactInputs {
   readonly context: AdvancedPlayContext;
   readonly effects: FairBallBias;
   readonly parkContext?: FrozenParkContext;
+  readonly runnerLeadMs?: number;
 }
 
 type V3ContactTuning = SimulationTuning & {
@@ -67,6 +69,7 @@ export function decideContact(
   throwRandom?: Random,
   parkGroundRandom?: Random,
   parkTripleRandom?: Random,
+  lapseDraws?: { readonly race: Random; readonly field: Random; readonly throw: Random },
 ): ContactDecision {
   if (bunt) return buntContact(inputs, tuning.v3, geometry, fielding);
   const quality = selectFairBall(tuning.fairBall, geometry, inputs.effects);
@@ -90,6 +93,13 @@ export function decideContact(
       batter,
       firstOccupied: context.bases[0] !== null,
       parkContext: inputs.parkContext,
+      wallPhysics: tuning.v3.wallPhysics,
+      boundary: tuning.v3.boundary,
+      fieldingEvidence: tuning.v3.fieldingEvidence,
+      lapsing:
+        errorQuirks && tuning.v3.lapsing && lapseDraws
+          ? { defense, bases: context.bases, tuning: tuning.v3.lapsing, ...lapseDraws }
+          : undefined,
     },
     tuning.contact,
     tuning.v3.range,
@@ -119,7 +129,7 @@ export function decideContact(
       : undefined;
   return {
     outcome,
-    contact,
+    contact: recordInsideParkRunners(contact, context, inputs.offense, tuning.v3.range),
     advancement,
     tagUp,
     tagUpOther,
@@ -182,6 +192,14 @@ export function resolveV3Play(
   clean = false,
   advanceForcedRunnersOnGroundout?: boolean,
 ): ResolvedPlay {
+  const choice = resolveWrongThrow(decision, context);
+  if (choice) return choice;
+  const boundary = resolveBoundaryContact(decision, context);
+  if (boundary) return boundary;
+  const ordinary = ordinaryInterferenceOrWall(decision, context, clean);
+  if (ordinary) return ordinary;
+  const insidePark = resolveInsidePark(decision, context, clean);
+  if (insidePark) return insidePark;
   const ordinaryOut = decision.contact?.fielding?.ordinaryOut;
   if (clean && decision.outcome === 'reachedOnError' && ordinaryOut) {
     return resolveAdvancedPlay(
@@ -211,6 +229,54 @@ export function resolveV3Play(
   );
 }
 
+function resolveWrongThrow(decision: ContactDecision, context: AdvancedPlayContext) {
+  if (decision.outcome !== 'fieldersChoice' || !decision.contact?.fielding?.wrongThrowBase) return;
+  // The throw goes to an empty base. The batter and forced runner advance safely.
+  return { ...resolvePlay('reachedOnError', context), outcome: 'fieldersChoice' as const };
+}
+
+function resolveBoundaryContact(decision: ContactDecision, context: AdvancedPlayContext) {
+  const interference = decision.contact?.spectatorInterference;
+  if (interference)
+    return {
+      ...resolvePlay('flyout', context),
+      liveBallRulings: [
+        {
+          kind: 'spectatorInterference' as const,
+          atMs: interference.atMs,
+          playerId: interference.fielderId,
+        },
+      ],
+    };
+  if (decision.contact?.boundary) return resolvePlay('double', context);
+}
+
+function ordinaryInterferenceOrWall(
+  decision: ContactDecision,
+  context: AdvancedPlayContext,
+  clean: boolean,
+) {
+  if (!clean) return;
+  if (decision.outcome === 'catcherInterference') return resolvePlay('groundout', context);
+  if (decision.contact?.wallError)
+    return resolveAdvancedPlay(decision.contact.wallError.ordinaryBases, context, {});
+}
+
+function resolveInsidePark(
+  decision: ContactDecision,
+  context: AdvancedPlayContext,
+  clean: boolean,
+) {
+  const contact = decision.contact;
+  if (!contact) return;
+  if (clean && contact.plateBlock && contact.insidePark)
+    return settleInsidePark(
+      { ...contact, plateBlock: undefined, insidePark: { ...contact.insidePark, result: 'out' } },
+      context,
+    );
+  return settleInsidePark(contact, context);
+}
+
 function needsOrdinaryPopout(
   decision: ContactDecision,
   context: AdvancedPlayContext,
@@ -224,7 +290,7 @@ function needsOrdinaryPopout(
 }
 
 function eligibleSacrifice({ bases, outs }: AdvancedPlayContext) {
-  return outs < 2 && Boolean(bases[0] || bases[1]);
+  return outs < 2 && Boolean(bases[0] || bases[1] || bases[2]);
 }
 
 function resolveOptionalTagUp(
@@ -239,7 +305,7 @@ function resolveOptionalTagUp(
 }
 
 function chooseV3Advancement(
-  { context, offense, defense }: ContactInputs,
+  { context, offense, defense, runnerLeadMs }: ContactInputs,
   outcome: PlayOutcome,
   contact: BattedBall,
   tuning: V3ContactTuning,
@@ -248,11 +314,17 @@ function chooseV3Advancement(
   if ((outcome !== 'single' && outcome !== 'double') || Math.hypot(contact.x, contact.y) < 0.45) {
     return chooseAdvancement(outcome, context, contact, tuning.advanced, random);
   }
-  return chooseOutfieldAdvancement({ context, offense, defense }, outcome, contact, tuning, random);
+  return chooseOutfieldAdvancement(
+    { context, offense, defense, runnerLeadMs },
+    outcome,
+    contact,
+    tuning,
+    random,
+  );
 }
 
 function chooseOutfieldAdvancement(
-  { context, offense, defense }: Omit<ContactInputs, 'batter' | 'effects'>,
+  { context, offense, defense, runnerLeadMs }: Omit<ContactInputs, 'batter' | 'effects'>,
   outcome: 'single' | 'double',
   contact: BattedBall,
   tuning: V3ContactTuning,
@@ -267,11 +339,15 @@ function chooseOutfieldAdvancement(
       ? 0
       : boundedRating((contact.fielding.possessionMs - contact.fielding.ballArrivalMs) / 750);
 
-  function attempt(runnerId: string, neutral: number) {
+  function attempt(runnerId: string, neutral: number, lead = 0) {
     const runner = offense.lineup.find(({ id }) => id === runnerId);
     const speed = boundedRating(runner?.traits?.speed);
     const risk = boundedRating(runner?.traits?.riskAppetite);
-    const go = shiftProbability(neutral + boost, 0.013 * risk + 0.007 * speed, v3.maxCommonDelta);
+    const go = shiftProbability(
+      Math.min(1, neutral + boost + Math.min(0.12, lead / 2500)),
+      0.013 * risk + 0.007 * speed,
+      v3.maxCommonDelta,
+    );
     const out = shiftRareOdds(
       advanced.outfieldAssist,
       0.5 * arm - 0.4 * speed - 0.3 * recovery,
@@ -286,6 +362,7 @@ function chooseOutfieldAdvancement(
       ? attempt(
           first,
           outcome === 'single' ? advanced.firstToThirdOnSingle : advanced.scoreFromFirstOnDouble,
+          runnerLeadMs,
         )
       : undefined,
     fromSecond:

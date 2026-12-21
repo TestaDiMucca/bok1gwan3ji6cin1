@@ -18,6 +18,7 @@ export function resolveLooseRaces(
   draw: (base: 1 | 2 | 3, decision: 'attempt' | 'extra' | 'out') => number,
   forced: readonly (1 | 2 | 3)[] = [],
   recovery?: FieldingPosition,
+  lead?: { readonly from: 1 | 2 | 3; readonly ms: number },
 ) {
   const bases: Bases = [...state.bases];
   const actions: Action[] = [];
@@ -33,7 +34,10 @@ export function resolveLooseRaces(
       destination++;
     const to = (destination + 1) as 2 | 3 | 4;
     bases[index] = null;
-    if (draw(from, 'out') < tuning.thrownOut) {
+    // A runner already moving gives the defense less time to make the play.
+    const outChance =
+      tuning.thrownOut * (lead?.from === from ? Math.max(0, 1 - lead.ms / 1000) : 1);
+    if (draw(from, 'out') < outChance) {
       recordRaceOut(actions, defense, runner, from, to, recovery);
       outs++;
     } else {

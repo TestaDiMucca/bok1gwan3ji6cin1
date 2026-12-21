@@ -39,6 +39,7 @@ export type PlayerQuirkKey =
   | 'resilient'
   | 'goBig'
   | 'toxic'
+  | 'sloth'
   | 'diligence'
   | 'distracted'
   | 'flaunter'
@@ -50,7 +51,8 @@ export type PlayerQuirkKey =
   | 'jitters'
   | 'longWindup'
   | 'shutdown'
-  | 'downer';
+  | 'downer'
+  | 'lapsing';
 
 export interface PlayerQuirk {
   readonly key: PlayerQuirkKey;
@@ -67,7 +69,7 @@ export type QuirkGeneration =
 export interface TemporaryModifier {
   readonly source?: 'manager' | 'civic' | 'momentum' | 'quirk' | 'context';
   readonly civicSupporter?: string;
-  readonly kind: 'hot' | 'cold' | 'aggressive' | 'awareness' | 'award';
+  readonly kind: 'hot' | 'cold' | 'aggressive' | 'awareness' | 'award' | 'indifferent' | 'doldrums';
   readonly magnitude: number;
   readonly remainingInnings: number;
 }
@@ -82,6 +84,7 @@ export interface DifferentiationSwitches {
 }
 
 export interface DifferentiationPolicy {
+  readonly doldrums?: import('#data/differentiation/doldrums-tuning').DoldrumsTuning;
   readonly newQuirks?: import('#data/differentiation/new-quirk-tuning').NewQuirkTuning;
   readonly id: string;
   readonly minimumOpportunities: number;

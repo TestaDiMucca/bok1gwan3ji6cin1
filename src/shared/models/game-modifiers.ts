@@ -41,6 +41,7 @@ export interface GameModifierPolicy {
   }[];
 }
 export interface AdminGameModifiers {
+  readonly opposition?: readonly import('./opposition-report.ts').AdminOppositionSummary[];
   readonly game?: GameModifier;
   readonly players: Readonly<Record<string, readonly TemporaryModifier[]>>;
   readonly teams: Partial<Record<BattingSide, readonly TemporaryModifier[]>>;

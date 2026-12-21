@@ -8,6 +8,7 @@ export interface DirectoryTeam extends LeagueTeamSummary {
 }
 
 export interface DirectoryLeague {
+  readonly ecosystem?: import('./ecosystem.ts').LeagueEcosystem;
   readonly id: string;
   readonly name: string;
   readonly classification?: LeagueClass;
@@ -18,4 +19,11 @@ export interface DirectoryLeague {
     readonly name: string;
     readonly teams: readonly DirectoryTeam[];
   }[];
+}
+
+export interface TeamFilterLeague {
+  readonly id: string;
+  readonly name: string;
+  readonly classification?: LeagueClass;
+  readonly teams: readonly { readonly id: string; readonly name: string }[];
 }

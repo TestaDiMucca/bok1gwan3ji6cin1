@@ -3,7 +3,7 @@ import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import { differentiationPolicy } from '#data/differentiation/policy';
 import { standardV9 } from '#data/simulation/profiles/slice1/standard-v9';
 import { openingState } from '#simulation/rules/game-flow';
-import { createPlayback, type FrozenGame } from '#server/games/playback';
+import { createPlayback, type FrozenGame } from '#server/baseball/simulation/games/playback';
 import { pitchContext } from './pitch-context.ts';
 import { momentumBatter, momentumPitcher } from './momentum.ts';
 
