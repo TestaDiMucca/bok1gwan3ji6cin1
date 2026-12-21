@@ -95,7 +95,7 @@ Sources include
 - Pregame form draws that use the club's recent batting and pitching performance.
 - Club form from the previous game, with remaining innings reduced after play.
 
-See [club analysis](../src/server/league/analysis/pregame.ts), [form review](../src/simulation/differentiation/review.ts), and [runtime effects](../src/simulation/differentiation/runtime.ts).
+See [club analysis](../src/server/baseball/league/analysis/pregame.ts), [form review](../src/simulation/differentiation/review.ts), and [runtime effects](../src/simulation/differentiation/runtime.ts).
 
 ### Player quirks
 
@@ -131,6 +131,7 @@ Player and manager generation choose zero to four quirks. The chances for each c
 | Jitters              | Reduces pitcher command with runners in scoring position. Composure reduces the penalty.                                                                                                                                             |
 | Journeyman           | Lowers generated ratings by 20–40%. After a game, has up to a 10% chance to receive a two-times hot form for 18 innings.                                                                                                             |
 | KB Specialist        | Favors knuckleballs and gives generated pitchers a knuckleball repertoire.                                                                                                                                                           |
+| Lapsing              | Can lose focus while fielding, throwing to a base, or returning on a pickoff.                                                                                                                                                        |
 | Late starter         | Reduces performance early in the season.                                                                                                                                                                                             |
 | Lazy glove           | Reduces fielding speed and raises errors more than Shaky hands. Conflicts with Bullet, Super utility, and Star glove.                                                                                                                |
 | Leader               | Helps teammates recover from cold streaks after games.                                                                                                                                                                               |
@@ -146,21 +147,24 @@ Player and manager generation choose zero to four quirks. The chances for each c
 | Patient              | Reduces swings, especially at pitches outside the strike zone.                                                                                                                                                                       |
 | Postseason Hero      | Strengthens performance boosts in the postseason.                                                                                                                                                                                    |
 | Prankster            | Can injure a teammate after a game and is less attractive to clubs.                                                                                                                                                                  |
-| Resilient            | Has a high chance to clear a personal cold streak after playing.                                                                                                                                                                     |
+| Resilient            | Has a high chance to clear a personal cold streak or Indifferent after playing.                                                                                                                                                      |
 | Shaky hands          | Increases the chance of a fielding error.                                                                                                                                                                                            |
 | Shutdown             | Improves pitcher command with runners in scoring position.                                                                                                                                                                           |
+| Sloth                | Swings freely and runs slowly on ground balls when the score is not tied. Conflicts with Diligence.                                                                                                                                  |
 | Social               | Shared interests, especially rare ones, help end personal cold streaks or start hot streaks after games.                                                                                                                             |
 | Star glove           | Improves range and reduces fielding errors by up to half. Read increases the effect.                                                                                                                                                 |
 | Streaky              | Makes hot and cold streaks more likely.                                                                                                                                                                                              |
 | Super utility        | Allows a batter to cover more defensive positions with a small fielding penalty.                                                                                                                                                     |
 | Toxic                | Reduces clubhouse cohesion and makes the player less attractive to clubs.                                                                                                                                                            |
 | Video room hermit    | Improves preparation for the starting pitcher but worsens performance against replacements.                                                                                                                                          |
-| Volatile             | A player in a personal cold streak can be ejected after a poor batting or pitching outcome. Composure reduces the chance.                                                                                                            |
+| Volatile             | A player in a personal cold streak or with Indifferent can be ejected after a poor batting or pitching outcome. Composure reduces the chance.                                                                                        |
 | Workhorse            | Reduces workload injury risk; generated pitchers have more stamina.                                                                                                                                                                  |
 
 A quirk's strength scales its generated-rating change and postgame chance. A two-times form uses twice the normal form magnitude, subject to the frozen decision-effect cap. The Journeyman and Born natural forms apply after a played game. Born natural requires below-average composure and a losing record. Experimental forms in Sun leagues choose hot or cold at random. A Hothead ejection requires a replacement. Momentum does not count a combined shutout.
 
 Situational effects use the city and prior scouting evidence recorded when the game starts. An active Enforcer manager suppresses player Toxic, Prankster, and Volatile effects. Lustful counts each distinct game teammate once. The city and teammate penalties share a cap.
+
+Doldrums gives each player a separate chance to become Indifferent for nine innings. Diligence prevents this effect. Composure reduces both the chance and the effect, with a minimum resistance based on league tier. Indifferent combines the effects of Sloth and Lazy glove, including any existing quirks. It clears after the game and can be rolled again for the next game.
 
 ### Manager quirks
 
@@ -182,7 +186,7 @@ Manager quirks affect decisions such as steals, pitcher hooks, substitutions, an
 | Wildcard        | Increases the game modifier selection chance by 20% relative.                                     |
 | Toxic           | Reduces signed cohesion effects. Generated managers have less Leadership and higher other traits. |
 | Uniter          | Improves cohesion effects on the field and dampens negative effects.                              |
-| Momentum        | Adds 27 innings of team hot form at W5 or 18 innings of team cold form at L5.                     |
+| Momentum        | Adds 27 innings of team hot form at W5 or 18 innings of Doldrums at L5.                           |
 | Regrouping      | Can clear team cold form before a game. Adaptability raises the chance from 20% to 70%.           |
 
 An ejected manager has no further effect during the game. Mandatory changes and pitcher safety take priority over a starter's record bid. Two Wildcard managers do not stack the increase.

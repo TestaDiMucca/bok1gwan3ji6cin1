@@ -6,20 +6,20 @@ Open [Portrait preview](http://127.0.0.1:5173/exhibition/portraits) in a running
 
 The M pool is in `assets/defaults/portraits/v1/m`. The F pool is in `assets/defaults/portraits/v1/f`. Civic figures use the pool for their gender and use the clothes and hats in `assets/defaults/portraits/v1/civic`. The neutral league and club marks are `assets/defaults/logos/league.svg` and `club.svg`. Rebuild the app after you edit bundled artwork.
 
-| Piece                               | Required files in a pool                                                                                                      |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Face, eyes, nose, mouth, and jersey | A neutral `1/piece.svg` under each of `faces`, `eyes`, `noses`, `mouths`, and `jerseys`.                                      |
-| Neck                                | One shared `necks/1/piece.svg`, aligned with every face and jersey.                                                           |
-| Hair                                | A neutral `hair/1/front.svg`. Add `back.svg` in the same numbered folder when hair passes behind the face or shoulders.       |
-| Cap, facial hair, and accessories   | Optional `piece.svg` files in numbered folders under `caps`, `facial-hair`, and `accessories`. The preview supplies **None**. |
+| Piece                               | Required files in a pool                                                                                   |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Face, eyes, nose, mouth, and jersey | A neutral `1.svg` under each of `faces`, `eyes`, `noses`, `mouths`, and `jerseys`.                         |
+| Neck                                | One `necks/1.svg`, aligned with every face and jersey.                                                     |
+| Hair                                | A neutral `hair/1.front.svg`. Add `hair/1.back.svg` when hair passes behind the face or shoulders.         |
+| Cap, facial hair, and accessories   | Optional numbered SVG files under `caps`, `facial-hair`, and `accessories`. The preview supplies **None**. |
 
-Copy an existing numbered folder to add a variant. For example, `m/eyes/9/piece.svg` appears as **Variant 9** automatically. Use `src/web/copy/en/portrait-options.json` for M labels and `src/web/copy/en/portrait-options-f.json` for F labels. Keep existing IDs stable so a portrait recipe can still find its pieces.
+Use one flat folder per piece type. Name each SVG by its variant ID, such as `m/eyes/9.svg`. Hair uses `9.front.svg` and optionally `9.back.svg`. Named variants use the same format, such as `non-player/m/hair/receding.front.svg` and `civic/hats/fedora.svg`. Keep existing IDs stable so a portrait recipe can still find its pieces. Use `src/web/copy/en/portrait-options.json` for M labels and `src/web/copy/en/portrait-options-f.json` for F labels.
 
 Put shared caps and jerseys in `assets/defaults/portraits/v1/shared` with their labels in `src/web/copy/en/portrait-options-shared.json`. Both pools load these styles. A piece in a pool takes precedence over a shared piece with the same ID. F uses its own cap and jersey for ID 1.
 
 ## Create a template piece
 
-Run `npm run portrait:piece`. Choose M or F, then select a piece type and enter its name. The script copies the first numbered piece in that category into a new numbered folder. It saves caps and jerseys with the shared styles. For other pieces, it saves the art and label in the selected pool. On macOS, it tries to open the new folder in Finder.
+Run `npm run portrait:piece`. Choose M or F, then select a piece type and enter its name. The script copies the first numbered variant to a new numbered ID in that category. It saves caps and jerseys with the shared styles. For other pieces, it saves the art and label in the selected pool. On macOS, it selects the new file in Finder.
 
 ## Edit in Inkscape
 
@@ -37,7 +37,7 @@ Add an entry by slot and variant ID in `portraitWeights` when a piece should app
 - Match the neutral face before changing silhouettes. Eye centers sit near **(44, 55)** and **(69, 55)**, the nose tip near **(57, 69)**, and the mouth center near **(56, 78)**. Keep the collar transition near **y = 100–110** and use the same shoulder footprint across uniforms.
 - Use simple fills, a shade, and selective outlines. Put fallback colors in `fill` and `stroke` as hex values or `none` so the files open on their own. Add `data-fill` or `data-stroke` with a matching color key to make the renderer apply the selected palette. Basic inline fill, stroke, and opacity styles from Inkscape are supported. Keep paint on the shapes or their groups.
 - Use groups, paths, circles, ellipses, rectangles, polygons, polylines, or lines. The renderer accepts basic geometry, transforms, opacity, fill rules, and stroke width, linecap, and linejoin. Convert text, clones, and complex effects to independent paths before saving. Avoid clipping masks, gradients, external references, and embedded images. Check that the background stays transparent and the pieces read at small sizes.
-- Use `back.svg` for strands behind the head and `front.svg` for fringe or other strands crossing it. The renderer draws rear hair, clothing, neck, civic outfit accessory, face, eyes, nose, mouth, facial hair, front hair, portrait accessory, and cap in that order. Test F hairstyles with face 1 first. Check the cap, glasses and other face shapes after that. The civilian dress includes a recolorable neck and neckline in its body piece.
+- Use `ID.back.svg` for strands behind the head and `ID.front.svg` for fringe or other strands crossing it. The renderer draws rear hair, clothing, neck, civic outfit accessory, face, eyes, nose, mouth, facial hair, front hair, portrait accessory, and cap in that order. Test F hairstyles with face 1 first. Check the cap, glasses and other face shapes after that. The civilian dress includes a recolorable neck and neckline in its body piece.
 - Put civic outfit accessories in `assets/defaults/portraits/v1/civic/accessories` and register their IDs in `src/data/portraits/civilian.ts`. Check the fit with the shared neck and the civilian dress neckline.
 
 | Area                 | Color keys                                               |

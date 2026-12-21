@@ -76,3 +76,26 @@ The report includes matched-seed differences, reference targets, raw counts and 
 The first profile is the comparison baseline. The 2025 targets use regular-season MLB data. The 2019 targets provide historical context and include both DH and non-DH games. Pitch diagnostics exclude intentional pitches. Pickoff attempts include holds and errors.
 
 Steal attempt rates use eligible taken pitches, including intentional pitches. The rates exclude trailing runners on double steals. Success rates include all recorded attempts. Loose-pitch rates show wild pitches and passed balls per pitch and per pitch with runners on base. The 2025 combined target comes from the [Inside Edge blocking report](https://inside-edge.com/inside-edge-2025-mlb-catcher-blocking-report/). The report also shows uncaught third strikes per strikeout and the share that end with the batter on base. Older games may lack the physical failure type when no charge applied.
+
+## Fielding reference
+
+Use the fielding command to measure neutral fielding opportunities and fit the
+versioned reference. It uses short schedules with quirks and game modifiers
+disabled. The default training seeds are 2025 and 4117.
+
+```bash
+npm run calibrate:fielding -- --write-reference
+npm run calibrate:fielding -- --seed 9321 --output calibration/fielding-reference-v1-fresh.json
+```
+
+Use a fresh seed to check the fitted reference. The JSON output includes counts,
+actual outs, and expected outs before and after the reference correction.
+The `--write-reference` option updates the source reference. Omit it for checks
+that must leave the source unchanged.
+
+| Option              | Input                           | Description                                                     |
+| ------------------- | ------------------------------- | --------------------------------------------------------------- |
+| `--seed`            | Nonnegative integer, repeatable | Select a seed for each short schedule.                          |
+| `--games`           | Integer from 1 to 810           | Limit games per seed. A short schedule may contain fewer games. |
+| `--output`          | File path                       | Select the JSON output file.                                    |
+| `--write-reference` | Flag                            | Write the fitted corrections to the source reference.           |

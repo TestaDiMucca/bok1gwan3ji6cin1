@@ -24,6 +24,8 @@ For slice plans, include:
 - Spec details
 - Verification plan
 - Work pack table with work, dependencies and acceptance criteria
+  - Work packages should be substantial and independently verifiable, resulting in tangible observable outcomes.
+  - Setup work and dependencies resulting in no observable changes should only be a package if substantially large and complex enough to warrant independent tracking.
 
 # Execution notes
 
