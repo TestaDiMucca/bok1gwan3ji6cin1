@@ -8,22 +8,23 @@ test('mixes portrait variants and palettes at all preview sizes', async ({ page 
     page.getByText(/options available · [\d,]+ non-clothing combinations/),
   ).toBeVisible();
   const art = page.getByRole('img', { name: 'Player portrait preview' });
-  await expect(
-    art.locator('[data-asset="faces/1/piece.svg"] [data-fill="skin"]').first(),
-  ).toHaveCSS('fill', 'rgb(211, 155, 123)');
-  await expect(art.locator('[data-asset="hair/1/front.svg"] [data-fill="hair"]')).toHaveCSS(
+  await expect(art.locator('[data-asset="faces/1.svg"] [data-fill="skin"]').first()).toHaveCSS(
+    'fill',
+    'rgb(211, 155, 123)',
+  );
+  await expect(art.locator('[data-asset="hair/1.front.svg"] [data-fill="hair"]')).toHaveCSS(
     'fill',
     'rgb(101, 72, 60)',
   );
   const neutral = await art.screenshot();
 
   await page.getByRole('combobox', { name: 'Eyes', exact: true }).selectOption('2');
-  await expect(art.locator('[data-asset="eyes/2/piece.svg"]')).toHaveCount(1);
-  await expect(art.locator('[data-asset="noses/1/piece.svg"]')).toHaveCount(1);
+  await expect(art.locator('[data-asset="eyes/2.svg"]')).toHaveCount(1);
+  await expect(art.locator('[data-asset="noses/1.svg"]')).toHaveCount(1);
   await page.getByRole('combobox', { name: 'Nose', exact: true }).selectOption('2');
   await page.getByRole('combobox', { name: 'Mouth', exact: true }).selectOption('2');
-  await expect(art.locator('[data-asset="noses/2/piece.svg"]')).toHaveCount(1);
-  await expect(art.locator('[data-asset="mouths/2/piece.svg"]')).toHaveCount(1);
+  await expect(art.locator('[data-asset="noses/2.svg"]')).toHaveCount(1);
+  await expect(art.locator('[data-asset="mouths/2.svg"]')).toHaveCount(1);
   await page.getByRole('combobox', { name: 'Face', exact: true }).selectOption('2');
   await page.getByRole('combobox', { name: 'Hairstyle', exact: true }).selectOption('2');
   await page.getByRole('combobox', { name: 'Facial hair', exact: true }).selectOption('1');
@@ -42,32 +43,32 @@ test('mixes portrait variants and palettes at all preview sizes', async ({ page 
   const layers = await art
     .locator('[data-asset]')
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-asset')));
-  expect(layers.indexOf('hair/2/back.svg')).toBeLessThan(layers.indexOf('faces/2/piece.svg'));
-  expect(layers.indexOf('faces/2/piece.svg')).toBeLessThan(layers.indexOf('hair/2/front.svg'));
-  expect(layers.indexOf('hair/2/front.svg')).toBeLessThan(layers.indexOf('caps/1/piece.svg'));
-  expect(layers).toContain('facial-hair/1/piece.svg');
-  expect(layers.indexOf('facial-hair/1/piece.svg')).toBe(layers.indexOf('mouths/2/piece.svg') + 1);
-  expect(layers.at(-1)).toBe('caps/1/piece.svg');
-  expect(layers.indexOf('accessories/1/piece.svg')).toBeLessThan(
-    layers.indexOf('caps/1/piece.svg'),
+  expect(layers.indexOf('hair/2.back.svg')).toBeLessThan(layers.indexOf('faces/2.svg'));
+  expect(layers.indexOf('faces/2.svg')).toBeLessThan(layers.indexOf('hair/2.front.svg'));
+  expect(layers.indexOf('hair/2.front.svg')).toBeLessThan(layers.indexOf('caps/1.svg'));
+  expect(layers).toContain('facial-hair/1.svg');
+  expect(layers.indexOf('facial-hair/1.svg')).toBe(layers.indexOf('mouths/2.svg') + 1);
+  expect(layers.at(-1)).toBe('caps/1.svg');
+  expect(layers.indexOf('accessories/1.svg')).toBeLessThan(layers.indexOf('caps/1.svg'));
+  await expect(page.locator('[data-asset="faces/2.svg"]')).toHaveCount(3);
+  await expect(art.locator('[data-asset="faces/2.svg"] [data-fill="skin"]').first()).toHaveCSS(
+    'fill',
+    'rgb(100, 63, 53)',
   );
-  await expect(page.locator('[data-asset="faces/2/piece.svg"]')).toHaveCount(3);
-  await expect(
-    art.locator('[data-asset="faces/2/piece.svg"] [data-fill="skin"]').first(),
-  ).toHaveCSS('fill', 'rgb(100, 63, 53)');
-  await expect(art.locator('[data-asset="hair/2/back.svg"] [data-fill="hair"]').first()).toHaveCSS(
+  await expect(art.locator('[data-asset="hair/2.back.svg"] [data-fill="hair"]').first()).toHaveCSS(
     'fill',
     'rgb(229, 197, 139)',
   );
-  await expect(art.locator('[data-asset="hair/2/front.svg"] [data-fill="hair"]').first()).toHaveCSS(
+  await expect(art.locator('[data-asset="hair/2.front.svg"] [data-fill="hair"]').first()).toHaveCSS(
     'fill',
     'rgb(229, 197, 139)',
   );
+  await expect(art.locator('[data-asset="caps/1.svg"] [data-fill="primary"]').first()).toHaveCSS(
+    'fill',
+    'rgb(118, 56, 66)',
+  );
   await expect(
-    art.locator('[data-asset="caps/1/piece.svg"] [data-fill="primary"]').first(),
-  ).toHaveCSS('fill', 'rgb(118, 56, 66)');
-  await expect(
-    art.locator('[data-asset="jerseys/3/piece.svg"] [data-fill="secondary"]').first(),
+    art.locator('[data-asset="jerseys/3.svg"] [data-fill="secondary"]').first(),
   ).toHaveCSS('fill', 'rgb(213, 171, 81)');
   await expect(page.locator('.portrait-matchup-example')).toHaveCSS(
     'border-left-color',
@@ -83,11 +84,12 @@ test('mixes portrait variants and palettes at all preview sizes', async ({ page 
   });
   await page.getByRole('combobox', { name: 'Accessory', exact: true }).selectOption('2');
   await page.getByRole('combobox', { name: 'Jersey', exact: true }).selectOption('2');
+  await expect(art.locator('[data-asset="accessories/2.svg"] [data-stroke="skinShade"]')).toHaveCSS(
+    'stroke',
+    'rgb(72, 41, 32)',
+  );
   await expect(
-    art.locator('[data-asset="accessories/2/piece.svg"] [data-stroke="skinShade"]'),
-  ).toHaveCSS('stroke', 'rgb(72, 41, 32)');
-  await expect(
-    art.locator('[data-asset="jerseys/2/piece.svg"] [data-fill="secondary"]').first(),
+    art.locator('[data-asset="jerseys/2.svg"] [data-fill="secondary"]').first(),
   ).toHaveCSS('fill', 'rgb(213, 171, 81)');
 
   await page.getByRole('button', { name: 'Randomize layers' }).click();
@@ -100,14 +102,14 @@ test('mixes portrait variants and palettes at all preview sizes', async ({ page 
   await page.getByRole('button', { name: 'Reset sample' }).press('Enter');
   await expect(page.getByRole('combobox', { name: 'Hairstyle', exact: true })).toHaveValue('1');
   await expect(page.getByRole('radio', { name: 'Chestnut' })).toBeChecked();
-  await expect(art.locator('[data-asset="caps/1/piece.svg"]')).toHaveCount(0);
+  await expect(art.locator('[data-asset="caps/1.svg"]')).toHaveCount(0);
   const pool = page.getByRole('combobox', { name: 'Portrait pool', exact: true });
   await pool.selectOption('f');
   await expect(art).toHaveAttribute('data-portrait-pool', 'f');
   await page
     .getByRole('combobox', { name: 'Hairstyle', exact: true })
     .selectOption({ label: 'High bun' });
-  await expect(art.locator('[data-asset="hair/2/front.svg"]')).toBeVisible();
+  await expect(art.locator('[data-asset="hair/2.front.svg"]')).toBeVisible();
   await pool.selectOption('m');
   await expect(art).toHaveAttribute('data-portrait-pool', 'm');
 });
@@ -116,31 +118,31 @@ test('renders every expanded facial feature and hairstyle in the preview', async
   await page.goto('/exhibition/portraits');
   const art = page.getByRole('img', { name: 'Player portrait preview' });
   const categories = [
-    { field: 'Face', folder: 'faces', file: 'piece.svg', count: 9 },
-    { field: 'Eyes', folder: 'eyes', file: 'piece.svg', count: 14 },
-    { field: 'Nose', folder: 'noses', file: 'piece.svg', count: 4 },
-    { field: 'Mouth', folder: 'mouths', file: 'piece.svg', count: 13 },
-    { field: 'Hairstyle', folder: 'hair', file: 'front.svg', count: 17 },
-    { field: 'Facial hair', folder: 'facial-hair', file: 'piece.svg', count: 10 },
-    { field: 'Accessory', folder: 'accessories', file: 'piece.svg', count: 10 },
+    { field: 'Face', folder: 'faces', suffix: '', count: 9 },
+    { field: 'Eyes', folder: 'eyes', suffix: '', count: 14 },
+    { field: 'Nose', folder: 'noses', suffix: '', count: 4 },
+    { field: 'Mouth', folder: 'mouths', suffix: '', count: 13 },
+    { field: 'Hairstyle', folder: 'hair', suffix: '.front', count: 17 },
+    { field: 'Facial hair', folder: 'facial-hair', suffix: '', count: 10 },
+    { field: 'Accessory', folder: 'accessories', suffix: '', count: 10 },
   ];
-  for (const { field, folder, file, count } of categories) {
+  for (const { field, folder, suffix, count } of categories) {
     const select = page.getByRole('combobox', { name: field, exact: true });
     for (let id = 1; id <= count; id++) {
       await select.selectOption(String(id));
-      await expect(art.locator(`[data-asset="${folder}/${id}/${file}"]`)).toHaveCount(1);
+      await expect(art.locator(`[data-asset="${folder}/${id}${suffix}.svg"]`)).toHaveCount(1);
     }
   }
 
   await page.getByRole('combobox', { name: 'Cap', exact: true }).selectOption('1');
   for (const id of ['8', '11', '12', '13', '14', '16']) {
     await page.getByRole('combobox', { name: 'Hairstyle', exact: true }).selectOption(id);
-    await expect(art.locator(`[data-asset="hair/${id}/back.svg"]`)).toBeVisible();
+    await expect(art.locator(`[data-asset="hair/${id}.back.svg"]`)).toBeVisible();
     const layers = await art
       .locator('[data-asset]')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-asset')));
-    expect(layers.indexOf(`hair/${id}/back.svg`)).toBeLessThan(layers.indexOf('faces/9/piece.svg'));
-    expect(layers.indexOf(`hair/${id}/front.svg`)).toBeLessThan(layers.indexOf('caps/1/piece.svg'));
+    expect(layers.indexOf(`hair/${id}.back.svg`)).toBeLessThan(layers.indexOf('faces/9.svg'));
+    expect(layers.indexOf(`hair/${id}.front.svg`)).toBeLessThan(layers.indexOf('caps/1.svg'));
   }
 });
 
@@ -211,15 +213,16 @@ test('new portrait pieces have clear labels and recolor with the palette', async
   await beard.selectOption({ label: 'Lumberjack' });
   await page.getByRole('radio', { name: 'Deep umber' }).check();
   await page.getByRole('radio', { name: 'Blonde' }).check();
-  await expect(
-    art.locator('[data-asset="faces/7/piece.svg"] [data-fill="skin"]').first(),
-  ).toHaveCSS('fill', 'rgb(100, 63, 53)');
-  await expect(art.locator('[data-asset="hair/14/back.svg"] [data-fill="hair"]').first()).toHaveCSS(
+  await expect(art.locator('[data-asset="faces/7.svg"] [data-fill="skin"]').first()).toHaveCSS(
+    'fill',
+    'rgb(100, 63, 53)',
+  );
+  await expect(art.locator('[data-asset="hair/14.back.svg"] [data-fill="hair"]').first()).toHaveCSS(
     'fill',
     'rgb(229, 197, 139)',
   );
   await expect(
-    art.locator('[data-asset="facial-hair/8/piece.svg"] [data-fill="hair"]').first(),
+    art.locator('[data-asset="facial-hair/8.svg"] [data-fill="hair"]').first(),
   ).toHaveCSS('fill', 'rgb(229, 197, 139)');
   await info.attach('New layered portrait', {
     body: await art.screenshot(),
@@ -237,7 +240,7 @@ test('new portrait pieces have clear labels and recolor with the palette', async
   await eyes.selectOption({ label: 'Browless' });
   await hair.selectOption({ label: 'None (bald)' });
   await beard.selectOption({ label: 'Handlebar' });
-  const scalp = art.locator('[data-asset="hair/15/front.svg"]');
+  const scalp = art.locator('[data-asset="hair/15.front.svg"]');
   await expect(scalp.locator('[data-fill="skin"]')).toHaveCount(1);
   await expect(scalp.locator('[data-fill="hair"], [data-fill="hairShade"]')).toHaveCount(0);
   await info.attach('New layered portrait 3', {
@@ -246,7 +249,7 @@ test('new portrait pieces have clear labels and recolor with the palette', async
   });
   await hair.selectOption({ label: 'Small afro' });
   await expect(
-    art.locator('[data-asset="hair/17/front.svg"] [data-fill="hair"]').first(),
+    art.locator('[data-asset="hair/17.front.svg"] [data-fill="hair"]').first(),
   ).toHaveCSS('fill', 'rgb(229, 197, 139)');
 });
 
@@ -316,9 +319,9 @@ test('additional portrait pieces can be selected and recolored', async ({ page }
     const select = page.getByRole('combobox', { name: label, exact: true });
     for (const [name, id] of variants) {
       await select.selectOption({ label: name });
-      const file = label === 'Hairstyle' ? 'front.svg' : 'piece.svg';
+      const suffix = label === 'Hairstyle' ? '.front' : '';
       await expect(
-        art.locator(`[data-asset="${folders[label]}/${id}/${file}"] > *`).first(),
+        art.locator(`[data-asset="${folders[label]}/${id}${suffix}.svg"] > *`).first(),
       ).toBeAttached();
     }
   }
@@ -327,11 +330,12 @@ test('additional portrait pieces can be selected and recolored', async ({ page }
     .selectOption({ label: 'Hair metal' });
   await page.getByRole('radio', { name: 'Deep umber' }).check();
   await page.getByRole('radio', { name: 'Blonde' }).check();
+  await expect(art.locator('[data-asset="faces/10.svg"] [data-fill="skin"]').first()).toHaveCSS(
+    'fill',
+    'rgb(100, 63, 53)',
+  );
   await expect(
-    art.locator('[data-asset="faces/10/piece.svg"] [data-fill="skin"]').first(),
-  ).toHaveCSS('fill', 'rgb(100, 63, 53)');
-  await expect(
-    art.locator('[data-asset="hair/18/front.svg"] [data-fill="hair"]').first(),
+    art.locator('[data-asset="hair/18.front.svg"] [data-fill="hair"]').first(),
   ).toHaveCSS('fill', 'rgb(229, 197, 139)');
   await art.screenshot({ path: info.outputPath('new-portrait.png') });
 });
@@ -349,7 +353,7 @@ test('new jersey styles use primary and secondary palette colors', async ({ page
     ['7', 'Collar'],
   ] as const) {
     await jersey.selectOption({ label });
-    const piece = portrait.locator(`[data-asset="jerseys/${style}/piece.svg"]`);
+    const piece = portrait.locator(`[data-asset="jerseys/${style}.svg"]`);
     await expect(piece).toBeVisible();
     if (style === '4' || style === '5') {
       await expect(
@@ -386,9 +390,9 @@ test('renders shared uniforms on F portraits', async ({ page }, info) => {
   const cap = page.getByRole('combobox', { name: 'Cap', exact: true });
   await expect(jersey.locator('option:checked')).toHaveText('V-neck jersey');
   await cap.selectOption({ label: 'Classic cap' });
-  await expect(portrait.locator('[data-asset="caps/1/piece.svg"]')).toBeVisible();
+  await expect(portrait.locator('[data-asset="caps/1.svg"]')).toBeVisible();
   await cap.selectOption({ label: 'Contrast bill' });
-  const bill = portrait.locator('[data-asset="caps/2/piece.svg"] [data-fill="secondary"]');
+  const bill = portrait.locator('[data-asset="caps/2.svg"] [data-fill="secondary"]');
   await page.getByLabel('Secondary', { exact: true }).fill('#d5ab51');
   await expect(bill.first()).toHaveCSS('fill', 'rgb(213, 171, 81)');
 
@@ -401,7 +405,7 @@ test('renders shared uniforms on F portraits', async ({ page }, info) => {
     ['7', 'Collar'],
   ]) {
     await jersey.selectOption({ label });
-    await expect(portrait.locator(`[data-asset="jerseys/${id}/piece.svg"]`)).toBeVisible();
+    await expect(portrait.locator(`[data-asset="jerseys/${id}.svg"]`)).toBeVisible();
     await portrait.screenshot({ path: info.outputPath(`f-uniform-${id}.png`) });
   }
 });
@@ -417,12 +421,12 @@ test('fits the new F hairstyles on face 1 and renders the added portrait pieces'
   const hair = page.getByRole('combobox', { name: 'Hairstyle', exact: true });
   for (const id of [4, 5, 6, 7, 8, 9]) {
     await hair.selectOption(String(id));
-    await expect(art.locator('[data-asset="faces/1/piece.svg"]')).toBeVisible();
-    await expect(art.locator(`[data-asset="hair/${id}/front.svg"]`)).toBeVisible();
+    await expect(art.locator('[data-asset="faces/1.svg"]')).toBeVisible();
+    await expect(art.locator(`[data-asset="hair/${id}.front.svg"]`)).toBeVisible();
     if (id !== 7) {
       await expect(art.locator('[data-asset]').first()).toHaveAttribute(
         'data-asset',
-        `hair/${id}/back.svg`,
+        `hair/${id}.back.svg`,
       );
     }
     await art.screenshot({ path: info.outputPath(`f-face-1-hair-${id}.png`) });
@@ -433,8 +437,8 @@ test('fits the new F hairstyles on face 1 and renders the added portrait pieces'
   for (const id of [7, 8, 9]) {
     await eyes.selectOption(String(id));
     await accessory.selectOption(String(id));
-    await expect(art.locator(`[data-asset="eyes/${id}/piece.svg"]`)).toBeVisible();
-    await expect(art.locator(`[data-asset="accessories/${id}/piece.svg"]`)).toBeVisible();
+    await expect(art.locator(`[data-asset="eyes/${id}.svg"]`)).toBeVisible();
+    await expect(art.locator(`[data-asset="accessories/${id}.svg"]`)).toBeVisible();
     await art.screenshot({ path: info.outputPath(`f-face-1-embellishments-${id}.png`) });
   }
   const groups = [
@@ -448,7 +452,7 @@ test('fits the new F hairstyles on face 1 and renders the added portrait pieces'
     const control = page.getByRole('combobox', { name: field, exact: true });
     for (const id of ids) {
       await control.selectOption(String(id));
-      await expect(art.locator(`[data-asset="${folder}/${id}/piece.svg"]`)).toBeVisible();
+      await expect(art.locator(`[data-asset="${folder}/${id}.svg"]`)).toBeVisible();
     }
   }
 });

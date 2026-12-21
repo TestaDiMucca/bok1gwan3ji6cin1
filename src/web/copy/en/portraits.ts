@@ -44,6 +44,14 @@ export const portraitCopy = {
   optionSummary: (options: number, combinations: string) =>
     `${options} options available · ${combinations} non-clothing combinations`,
   variant: (id: string) => `Variant ${id}`,
+  nonPlayerHair: {
+    receding: 'Receding hairline',
+    combover: 'Combover',
+    'bald-top': 'Bald top',
+    dixie: 'Dixie',
+    'double-bob': 'Double bob',
+    bun: 'Bun',
+  },
   fields: {
     face: 'Face',
     eyes: 'Eyes',

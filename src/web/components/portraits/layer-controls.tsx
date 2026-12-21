@@ -13,7 +13,7 @@ import {
   type PortraitPool,
   type PortraitSlot,
 } from '#data/portraits/catalog';
-import { portraitCatalogs } from '../../assets/portraits/catalog.ts';
+import { nonPlayerCatalogs, portraitCatalogs } from '../../assets/portraits/catalog.ts';
 import { PalettePicker } from './palette-picker.tsx';
 
 const slots = Object.keys(portraitSlots) as PortraitSlot[];
@@ -33,6 +33,9 @@ export function LayerControls({
   ageOverlay,
   pool = 'm',
   alternate,
+  extended = false,
+  optionsFor,
+  optionLabels,
   children,
 }: {
   recipe: PortraitRecipe;
@@ -41,6 +44,9 @@ export function LayerControls({
   clubJersey?: boolean;
   ageOverlay?: { value: AgeOverlayStyle; change: (value: AgeOverlayStyle) => void };
   pool?: PortraitPool;
+  extended?: boolean;
+  optionsFor?: (slot: PortraitSlot) => readonly string[];
+  optionLabels?: Partial<Record<PortraitSlot, Readonly<Record<string, string>>>>;
   children?: ReactNode;
   alternate?: Partial<
     Record<PortraitSlot, { label: string; choices: Readonly<Record<string, string>> }>
@@ -88,14 +94,15 @@ export function LayerControls({
           {slots
             .filter(
               (key) =>
-                (!managed || key !== 'cap' || Boolean(alternate?.cap)) &&
+                (!managed || key !== 'cap' || extended || Boolean(alternate?.cap)) &&
                 (!clubJersey || key !== 'jersey'),
             )
             .map((key) => {
               const field = alternate?.[key];
               const options = field
                 ? Object.keys(field.choices)
-                : portraitOptions(portraitCatalogs[pool], key);
+                : (optionsFor?.(key) ??
+                  portraitOptions((extended ? nonPlayerCatalogs : portraitCatalogs)[pool], key));
               if (options.length === 1 && options[0] === 'none' && key === 'facialHair')
                 return null;
               const alternatives = options.filter((option) => option !== recipe[key]);
@@ -109,6 +116,7 @@ export function LayerControls({
                     {options.map((option) => (
                       <option key={option} value={option}>
                         {field?.choices[option] ??
+                          optionLabels?.[key]?.[option] ??
                           (option === 'none'
                             ? copy.none
                             : (labels[pool][key]?.[option] ?? copy.variant(option)))}

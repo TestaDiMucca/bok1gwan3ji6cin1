@@ -102,7 +102,8 @@ export function civicPortraitPool(gender: CivicGender): PortraitPool {
 
 export function civilianPortraitOptions(catalog: PortraitCatalog, slot: PortraitSlot) {
   if (slot === 'jersey') return civilianClothes;
-  if (slot === 'cap') return civilianHats;
+  if (slot === 'cap')
+    return [...civilianHats, ...portraitOptions(catalog, slot).filter((id) => id !== 'none')];
   return portraitOptions(catalog, slot);
 }
 

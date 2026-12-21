@@ -44,6 +44,7 @@ export type PortraitSlot = keyof typeof portraitSlots;
 export interface PortraitRecipe extends Record<PortraitSlot, string> {
   readonly skinTone: keyof typeof skinTones;
   readonly hairColor: keyof typeof hairColors;
+  readonly pool?: PortraitPool;
 }
 
 export interface PortraitColors {
@@ -74,16 +75,48 @@ type Variant = Partial<Record<PieceSection, string>>;
 type Folder = (typeof portraitSlots)[PortraitSlot] | 'necks';
 export type PortraitCatalog = ReadonlyMap<Folder, ReadonlyMap<string, Variant>>;
 
+/** Add a separate set of pieces without exposing it to the player catalog. */
+export function extendPortraitCatalog(
+  base: PortraitCatalog,
+  paths: Iterable<string>,
+  prefix: string,
+): PortraitCatalog {
+  const extension = readPortraitCatalog(paths);
+  const result = new Map(base);
+  for (const [folder, variants] of extension) {
+    const combined = new Map(base.get(folder));
+    for (const [id, sections] of variants) {
+      if (combined.has(id)) throw new Error(`Duplicate portrait variant ${folder}/${id}`);
+      combined.set(
+        id,
+        Object.fromEntries(Object.entries(sections).map(([key, path]) => [key, prefix + path])),
+      );
+    }
+    result.set(folder, combined);
+  }
+  return result;
+}
+
+export function fitPortrait(catalog: PortraitCatalog, recipe: PortraitRecipe): PortraitRecipe {
+  const fitted = { ...recipe };
+  for (const slot of Object.keys(portraitSlots) as PortraitSlot[]) {
+    const options = portraitOptions(catalog, slot);
+    if (!options.includes(recipe[slot])) fitted[slot] = options[0] ?? 'none';
+  }
+  return fitted;
+}
+
 const knownFolders = new Set<string>([...Object.values(portraitSlots), 'necks']);
 const optionalSlots = new Set<PortraitSlot>(['facialHair', 'accessory', 'cap']);
-const filePattern = /^([a-z-]+)\/([a-z0-9]+(?:-[a-z0-9]+)*)\/(piece|back|front)\.svg$/;
+const filePattern = /^([a-z-]+)\/([a-z0-9]+(?:-[a-z0-9]+)*)(?:\.(back|front))?\.svg$/;
 
 export function readPortraitCatalog(paths: Iterable<string>): PortraitCatalog {
   const folders = new Map<Folder, Map<string, Variant>>();
   for (const asset of paths) {
     const match = filePattern.exec(asset);
     if (!match) continue;
-    const [, folder, id, section] = match;
+    const [, folder, id, layer] = match;
+    const section = layer ?? 'piece';
     if (!knownFolders.has(folder) || (folder === 'hair') === (section === 'piece') || id === 'none')
       continue;
     const variants = folders.get(folder as Folder) ?? new Map<string, Variant>();
@@ -161,6 +194,7 @@ export interface PortraitClothing {
   hat?: string;
   includesNeck?: boolean;
   accessory?: string;
+  extended?: boolean;
 }
 
 export function portraitPieces(
@@ -180,6 +214,6 @@ export function portraitPieces(
     piece(catalog, 'facial-hair', recipe.facialHair),
     piece(catalog, 'hair', recipe.hair, 'front'),
     piece(catalog, 'accessories', recipe.accessory),
-    clothing ? clothing.hat : piece(catalog, 'caps', recipe.cap),
+    clothing?.hat ?? piece(catalog, 'caps', recipe.cap),
   ].filter((asset): asset is string => asset !== undefined);
 }
