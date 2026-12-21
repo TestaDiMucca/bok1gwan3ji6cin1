@@ -1,17 +1,17 @@
 import { ManagementError } from '#errors/custom-errors';
-import { openInstallation } from '#server/worlds/installation';
-import { worldRuntimeManager } from '#server/worlds/runtime';
-import { registerWorldAdministration } from '#server/routes/worlds/routes';
-import { openLeagueDatabase } from '#server/storage/database';
-import { bindWorldAccounts } from '#server/worlds/account-ownership';
-import { registerEditorAuth } from '#server/routes/management/auth';
-import { DebugRequestLogController } from '#server/request-logging';
+import { openInstallation } from '#server/world/lifecycle/installation';
+import { worldRuntimeManager } from '#server/world/lifecycle/runtime';
+import { registerWorldAdministration } from '#server/web/routes/worlds/routes';
+import { openLeagueDatabase } from '#server/infrastructure/storage/database';
+import { bindWorldAccounts } from '#server/world/lifecycle/account-ownership';
+import { registerEditorAuth } from '#server/web/routes/management/auth';
+import { DebugRequestLogController } from '#server/web/request-logging';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyServerOptions } from 'fastify';
-import type { LeaguePacing } from '#server/league/running/slate-runner';
+import type { LeaguePacing } from '#server/baseball/league/running/slate-runner';
 import type { AppStatus } from '#models/app-status';
-import { closeAllSimulatorRuns } from '#server/offseason/simulator/runtime';
-import { simulatorRoutesEnabled } from '#server/offseason/simulator/routes';
+import { closeAllSimulatorRuns } from '#server/baseball/offseason/simulator/runtime';
+import { simulatorRoutesEnabled } from '#server/baseball/offseason/simulator/routes';
 
 interface AppOptions {
   webRoot?: string;
@@ -172,6 +172,9 @@ export function buildApp({
       '/manage',
       '/manage/world',
       '/manage/world/civic',
+      '/manage/characters',
+      '/manage/characters/civic',
+      '/manage/characters/presidents',
       '/manage/farms',
       '/manage/world/settings',
       '/manage/world/cities/:id',

@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
 import { execFile } from 'node:child_process';
 import console from 'node:console';
-import { copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import process, { stdin, stdout } from 'node:process';
 import { createInterface } from 'node:readline/promises';
 import { promisify } from 'node:util';
@@ -58,34 +58,34 @@ export async function createPortraitPiece({ rootDirectory, slot, name, pool = 'm
     destinationPool,
     folder,
   );
-  const variants = (await readdir(categoryDirectory, { withFileTypes: true }))
-    .filter((entry) => entry.isDirectory() && /^\d+$/.test(entry.name))
-    .map(({ name }) => name)
-    .sort((left, right) => Number(left) - Number(right));
+  const files = (await readdir(categoryDirectory, { withFileTypes: true }))
+    .filter((entry) => entry.isFile() && /^\d+(?:\.(?:front|back))?\.svg$/.test(entry.name))
+    .map(({ name }) => name);
+  const variants = [...new Set(files.map((file) => Number.parseInt(file, 10)))].sort(
+    (left, right) => left - right,
+  );
   if (!variants.length) throw new Error(`No template portrait pieces exist in ${folder}.`);
 
-  const templateDirectory = join(categoryDirectory, variants[0]);
-  const templateFiles = (await readdir(templateDirectory, { withFileTypes: true }))
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.svg'))
-    .map(({ name }) => name)
-    .sort((left, right) => left.localeCompare(right));
-  if (!templateFiles.length)
-    throw new Error(`No SVG template files exist in ${templateDirectory}.`);
-
-  const id = String(Number(variants.at(-1)) + 1);
-  const destinationDirectory = join(categoryDirectory, id);
+  const templateFiles = files.filter((file) => Number.parseInt(file, 10) === variants[0]);
+  const labelIds = Object.keys(categoryLabels)
+    .filter((key) => /^\d+$/.test(key))
+    .map(Number);
+  const id = String(Math.max(variants.at(-1), ...labelIds) + 1);
+  const destinations = templateFiles.map((file) =>
+    join(categoryDirectory, file.replace(/^\d+/, id)),
+  );
   const temporaryOptionsPath = `${labelsFile}.${process.pid}.tmp`;
-  let createdDirectory = false;
+  const createdFiles = [];
   let createdTemporaryOptions = false;
   try {
-    await mkdir(destinationDirectory);
-    createdDirectory = true;
-    for (const filename of templateFiles)
+    for (const [index, filename] of templateFiles.entries()) {
       await copyFile(
-        join(templateDirectory, filename),
-        join(destinationDirectory, filename),
+        join(categoryDirectory, filename),
+        destinations[index],
         constants.COPYFILE_EXCL,
       );
+      createdFiles.push(destinations[index]);
+    }
 
     const updatedLabels = {
       ...labels,
@@ -100,14 +100,13 @@ export async function createPortraitPiece({ rootDirectory, slot, name, pool = 'm
     createdTemporaryOptions = false;
   } catch (error) {
     if (createdTemporaryOptions) await rm(temporaryOptionsPath, { force: true });
-    if (createdDirectory) await rm(destinationDirectory, { recursive: true, force: true });
+    for (const file of createdFiles) await rm(file, { force: true });
     throw error;
   }
 
   return {
     id,
-    destinationDirectory,
-    files: templateFiles.map((filename) => join(destinationDirectory, filename)),
+    files: destinations,
     optionsPath: labelsFile,
   };
 }
@@ -160,7 +159,7 @@ async function main() {
 
     if (process.platform === 'darwin') {
       try {
-        await runFile('open', [created.destinationDirectory]);
+        await runFile('open', ['-R', created.files[0]]);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         console.warn(`Could not open the folder in Finder: ${message}`);

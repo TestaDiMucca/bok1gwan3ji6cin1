@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
-import { configuredLeagueDuration } from '#server/league/running/pacing-options';
-import { leagueDataDirectory } from '#server/storage/database';
+import { configuredLeagueDuration } from '#server/baseball/league/running/pacing-options';
+import { leagueDataDirectory } from '#server/infrastructure/storage/database';
 import { buildApp } from './app.ts';
 
 const port = Number(process.env.PORT ?? '3000');

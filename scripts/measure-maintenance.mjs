@@ -7,16 +7,16 @@ import { performance } from 'node:perf_hooks';
 import {
   createMarketFixture,
   openCompletedMarketSeason,
-} from '../src/server/offseason/fixtures/market.ts';
-import { applyOffseasonWrite } from '../src/server/offseason/market/repository.ts';
+} from '../src/server/baseball/offseason/fixtures/market.ts';
+import { applyOffseasonWrite } from '../src/server/baseball/offseason/market/repository.ts';
 import {
   compactMarketHistory,
   marketRetentionCandidates,
   marketRetentionPlan,
-} from '../src/server/offseason/market/retention.ts';
-import { inTransaction } from '../src/server/storage/database.ts';
-import { backUpDatabase } from '../src/server/storage/world/world-backup.ts';
-import { snapshotRetentionPlan } from '../src/server/offseason/snapshots/retention.ts';
+} from '../src/server/baseball/offseason/market/retention.ts';
+import { inTransaction } from '../src/server/infrastructure/storage/database.ts';
+import { backUpDatabase } from '../src/server/infrastructure/storage/world/world-backup.ts';
+import { snapshotRetentionPlan } from '../src/server/baseball/offseason/snapshots/retention.ts';
 
 const directory = mkdtempSync(join(tmpdir(), 'baseball-maintenance-measure-'));
 let db;
