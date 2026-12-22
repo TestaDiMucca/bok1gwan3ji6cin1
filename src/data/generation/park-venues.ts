@@ -3,6 +3,7 @@ import type { ParkProposal, ParkTier, ParkWallDistances } from '#models/park';
 import { parkQuirkCatalog } from '#models/park-quirks';
 import { neutralParkWalls } from '#helpers/parks/geometry';
 import type { Random } from '#helpers/random';
+import { generateParkLayout, generateParkSurface } from './park-layout.ts';
 import { generateWallHeights } from './park-wall-heights.ts';
 
 type WallGenerationProfile = {
@@ -109,7 +110,8 @@ export function generateParkProposal(
       : [];
   const centerField = center(standard.centerField + centerOffset);
   const lumpyChance = parkVenueTuning.lumpyGrassChance[tier];
-  if (lumpyChance > 0 && random() < lumpyChance) quirks.push({ key: 'lumpyGrass', strength: 1 });
+  if (!heightKey && lumpyChance > 0 && random() < lumpyChance)
+    quirks.push({ key: 'lumpyGrass', strength: 1 });
   const alley = parkVenueTuning.triplesAlley;
   const depth = Math.max(
     0,
@@ -118,17 +120,22 @@ export function generateParkProposal(
       (centerField - alley.minimumCenterFeet) / (alley.maximumCenterFeet - alley.minimumCenterFeet),
     ),
   );
-  if (random() < alley.minChance + depth * (alley.maxChance - alley.minChance))
+  if (!heightKey && random() < alley.minChance + depth * (alley.maxChance - alley.minChance))
     quirks.push({ key: 'triplesAlley', strength: 1 });
+  const wallDistances = {
+    leftField: side(standard.leftField + sharedSideOffset + halfDifference),
+    centerField,
+    rightField: side(standard.rightField + sharedSideOffset - halfDifference),
+  };
+  const layout = heightKey
+    ? generateParkLayout(heightKey.world + '/' + heightKey.park, tier, undefined, wallDistances)
+    : undefined;
   return {
     capacity,
     tier,
     ...(heightKey && { wallHeights: generateWallHeights(heightKey.world, heightKey.park) }),
-    wallDistances: {
-      leftField: side(standard.leftField + sharedSideOffset + halfDifference),
-      centerField,
-      rightField: side(standard.rightField + sharedSideOffset - halfDifference),
-    },
+    wallDistances,
+    ...(layout && { layout, surface: generateParkSurface(layout) }),
     quirks,
   };
 }

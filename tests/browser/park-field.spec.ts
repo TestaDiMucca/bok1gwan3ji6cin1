@@ -114,6 +114,11 @@ test('home park field examples retain home branding and expose comparable fly-ba
     groundRules: [{ name: 'Center fence', from: -10, to: 10, award: 2 }],
   };
   await page.reload();
+  await expect(page.locator('.exhibition-views > :first-child')).toHaveClass(/ballpark/);
+  await expect(page.getByRole('link', { name: 'Review Field' })).toHaveCount(0);
+  const fieldPanel = await page.locator('.ballpark').boundingBox();
+  const strikePanel = await page.locator('.strike-zone').boundingBox();
+  expect(fieldPanel!.width).toBeGreaterThan(strikePanel!.width);
   await expect(page.locator('.field-ground-rules title').first()).toHaveText('Center fence');
   const before = await page.locator('.field-wall').getAttribute('d');
   batting = 'home';

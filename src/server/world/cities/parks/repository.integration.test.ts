@@ -4,7 +4,12 @@ import { initializeLeague } from '#server/baseball/league/repository';
 import { applyMigrations, openLeagueDatabase } from '#server/infrastructure/storage/database';
 import { migrations } from '#server/infrastructure/storage/migrations';
 import { readCity } from '#server/world/cities/repository';
-import { resetCurrentSeasons, reseedLeagues } from '#server/application/management/world/world-maintenance';
+import { readPublicCityClubs } from '#server/world/cities/clubs';
+import { parkDetail } from './detail.ts';
+import {
+  resetCurrentSeasons,
+  reseedLeagues,
+} from '#server/application/management/world/world-maintenance';
 import {
   deletePark,
   createPark,
@@ -15,6 +20,32 @@ import {
   parkForTeam,
 } from './repository.ts';
 import { DatabaseSync } from 'node:sqlite';
+
+it('shows ordinary clubs with league identity and hides farm clubs from park lists', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 8721, preset: 'short' });
+  const link = db
+    .prepare(
+      `SELECT f.parent_team_id AS parent,f.farm_team_id AS farm,t.city_id AS city,t.park_id AS park
+       FROM club_farm_links f JOIN teams t ON t.id=f.parent_team_id
+       WHERE f.active=1 AND t.city_id IS NOT NULL AND t.park_id IS NOT NULL LIMIT 1`,
+    )
+    .get()!;
+  const city = String(link.city);
+  const park = String(link.park);
+  db.prepare('UPDATE teams SET city_id=?,park_id=? WHERE id=?').run(city, park, link.farm);
+  const detail = parkDetail(db, park)!;
+  expect(detail.teams).toContainEqual(
+    expect.objectContaining({
+      id: link.parent,
+      league: expect.objectContaining({ id: expect.any(String) }),
+    }),
+  );
+  expect(detail.teams.map(({ id }) => id)).not.toContain(link.farm);
+  expect(detail.park.teams).toBeUndefined();
+  expect(readPublicCityClubs(db, city).map(({ id }) => id)).not.toContain(link.farm);
+  expect(readCityTeams(db, city).map(({ id }) => id)).not.toContain(link.farm);
+});
 
 it('preserves city parks through season reset and roster reseeding', () => {
   using db = openLeagueDatabase();

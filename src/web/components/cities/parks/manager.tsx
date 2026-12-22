@@ -1,25 +1,38 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
+import { generateParkLayout } from '#data/generation/park-layout';
+import { ParkLayoutFields } from './layout-fields.tsx';
+import { parkCopy } from '#copy/en/parks';
+import '#styles/parks.css';
 import { parkVenueTuning, parkTierForCapacity } from '#data/generation/park-venues';
 import { parkQuirkCatalog, type ParkQuirk, type ParkQuirkKey } from '#models/park-quirks';
-import type { ParkGroundRule, WorldPark } from '#models/park';
+import type { ParkGroundRule, ParkWallDistances, WorldPark } from '#models/park';
 import type { WorldCity } from '#models/management';
 import { useManagementWrite } from '#hooks/use-management';
 import { FormPanel, SaveStatus } from '#components/management/forms';
 import { EditorSection } from '#components/management/editors/editor-section';
 import { useEditorNavigation } from '#components/management/editors/editor-dialog';
-import { IdentityMark } from '#components/portraits/appearance';
+import { CityParkList } from './list.tsx';
+import { ParkClubList } from './clubs.tsx';
+import type { ManagedCityClub } from '#models/park-detail';
 import { cityCopy as copy } from '#copy/en/cities';
+import { ControlRow } from '#components/ui/controls';
 import '#styles/cities.css';
 
-type CityTeam = {
-  id: string;
-  name: string;
-  parkId: string | null;
-  revision: number;
-  logoId: string | null;
-  primaryColor: string;
-  secondaryColor: string;
-};
+type CityTeam = ManagedCityClub;
+const presets = parkVenueTuning.generationPresets;
+
+function matchingDistancePreset(walls: ParkWallDistances) {
+  const match = Object.entries(presets).find(([, preset]) =>
+    (['leftField', 'centerField', 'rightField'] as const).every(
+      (field) => walls[field] === preset[field],
+    ),
+  );
+  if (match) return match[0];
+  return walls.leftField === walls.centerField && walls.rightField === walls.centerField
+    ? 'uniform'
+    : 'custom';
+}
 
 export function ParkManager({
   city,
@@ -35,12 +48,12 @@ export function ParkManager({
   return (
     <section className="league-panel city-park-manager" aria-labelledby="manage-parks-title">
       <h2 id="manage-parks-title">{copy.parks}</h2>
-      {parks.length === 0 && <p>{copy.noParks}</p>}
-      {parks.map((park) => (
-        <EditorSection key={park.id} title={park.name} summary={<ParkSummary park={park} />}>
-          <ParkEditor city={city} park={park} teams={teams} refresh={refresh} />
-        </EditorSection>
-      ))}
+      <CityParkList
+        parks={parks}
+        linkTo={(park) =>
+          `/manage/world/cities/${encodeURIComponent(city.id)}/parks/${encodeURIComponent(park.id)}`
+        }
+      />
       <EditorSection title={copy.addPark} action={copy.addPark} inline>
         <ParkEditor city={city} teams={teams} refresh={refresh} />
       </EditorSection>
@@ -48,32 +61,7 @@ export function ParkManager({
   );
 }
 
-function ParkSummary({ park }: { park: WorldPark }) {
-  return (
-    <dl>
-      <div>
-        <dt>{copy.parkCapacity}</dt>
-        <dd>{copy.parkCapacityDetail(park.capacity)}</dd>
-      </div>
-      <div>
-        <dt>{copy.parkTier}</dt>
-        <dd>{copy.parkTiers[park.tier]}</dd>
-      </div>
-      <div>
-        <dt>{copy.parkWalls}</dt>
-        <dd>
-          {copy.parkWallsDetail(
-            park.wallDistances.leftField,
-            park.wallDistances.centerField,
-            park.wallDistances.rightField,
-          )}
-        </dd>
-      </div>
-    </dl>
-  );
-}
-
-function ParkEditor({
+export function ParkEditor({
   city,
   park,
   teams,
@@ -92,11 +80,25 @@ function ParkEditor({
   );
   const [walls, setWalls] = useState(defaultWalls);
   const [heights, setHeights] = useState(park?.wallHeights);
+  const [layout, setLayout] = useState(
+    () =>
+      park?.layout ??
+      generateParkLayout(
+        city.id + '/draft/' + crypto.randomUUID(),
+        parkTierForCapacity(capacity),
+        undefined,
+        defaultWalls,
+      ),
+  );
+  const [surface, setSurface] = useState(
+    park?.surface ?? { type: 'grass' as const, condition: 95 },
+  );
   const [groundRules, setGroundRules] = useState<ParkGroundRule[]>([...(park?.groundRules ?? [])]);
   const [quirks, setQuirks] = useState<ParkQuirk[]>([...(park?.quirks ?? [])]);
   const [teamId, setTeamId] = useState('');
   const endpoint = `/api/manage/world/cities/${encodeURIComponent(city.id)}/parks`;
   const tier = parkTierForCapacity(capacity);
+  const wallPreset = layout.anchors ? 'custom' : matchingDistancePreset(walls);
 
   function changeCapacity(value: number) {
     setCapacity(value);
@@ -116,12 +118,10 @@ function ParkEditor({
         centerField: walls.centerField,
         rightField: walls.centerField,
       });
-      return;
-    }
-    if (value in parkVenueTuning.generationPresets)
-      setWalls(
-        parkVenueTuning.generationPresets[value as keyof typeof parkVenueTuning.generationPresets],
-      );
+    } else if (Object.hasOwn(presets, value)) {
+      setWalls(presets[value as keyof typeof presets]);
+    } else return;
+    setLayout((current) => ({ ...current, anchors: undefined }));
   }
 
   function toggleQuirk(key: ParkQuirkKey, enabled: boolean) {
@@ -145,6 +145,8 @@ function ParkEditor({
         capacity,
         wallDistances: walls,
         wallHeights: heights,
+        layout,
+        surface,
         groundRules,
         quirks,
         revision: park?.revision ?? 0,
@@ -197,101 +199,124 @@ function ParkEditor({
           />
         }
       >
-        <label>
-          {copy.parkName}
-          <input name="name" defaultValue={park?.name ?? `${city.name} Ballpark`} required />
-        </label>
-        <label>
-          {copy.parkCapacity}
-          <input
-            name="capacity"
-            type="number"
-            min={parkVenueTuning.capacity.minimum}
-            max={parkVenueTuning.capacity.cityMaximum[city.tier]}
-            step="1000"
-            value={capacity}
-            onChange={(event) => changeCapacity(Number(event.currentTarget.value))}
-            required
-          />
-        </label>
-        <p className="city-park-tier">
-          {copy.parkTier}: {copy.parkTiers[tier]}
-        </p>
-        <label>
-          {copy.wallPreset}
-          <select
-            defaultValue="custom"
-            onChange={(event) => choosePreset(event.currentTarget.value)}
-          >
-            {Object.entries(copy.wallPresets).map(([value, label]) => (
-              <option value={value} key={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <fieldset className="city-park-walls">
-          <legend>{copy.parkWalls}</legend>
-          {(['leftField', 'centerField', 'rightField'] as const).map((field) => (
-            <label key={field}>
-              {copy[field]}
+        <fieldset className="park-editor-section">
+          <legend>{parkCopy.identity}</legend>
+          <div className="park-editor-grid">
+            <label>
+              {copy.parkName}
+              <input name="name" defaultValue={park?.name ?? `${city.name} Ballpark`} required />
+            </label>
+            <label>
+              {copy.parkCapacity}
               <input
+                name="capacity"
                 type="number"
-                min="250"
-                max="500"
-                value={walls[field]}
-                onChange={(event) =>
-                  setWalls((current) => ({
-                    ...current,
-                    [field]: Number(event.currentTarget.value),
-                  }))
-                }
+                min={parkVenueTuning.capacity.minimum}
+                max={parkVenueTuning.capacity.cityMaximum[city.tier]}
+                step="1000"
+                value={capacity}
+                onChange={(event) => changeCapacity(Number(event.currentTarget.value))}
                 required
               />
             </label>
-          ))}
+          </div>
+          <p className="city-park-tier">
+            {copy.parkTier}: {copy.parkTiers[tier]}
+          </p>
         </fieldset>
-        {heights && (
+        <fieldset className="park-editor-section">
+          <legend>{parkCopy.dimensions}</legend>
+          <label>
+            {copy.wallPreset}
+            <select
+              value={wallPreset}
+              onChange={(event) => choosePreset(event.currentTarget.value)}
+            >
+              {Object.entries(copy.wallPresets).map(([value, label]) => (
+                <option value={value} key={value} disabled={value === 'custom'}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
           <fieldset className="city-park-walls">
-            <legend>{copy.parkWallHeights}</legend>
+            <legend>{copy.parkWalls}</legend>
             {(['leftField', 'centerField', 'rightField'] as const).map((field) => (
               <label key={field}>
                 {copy[field]}
                 <input
                   type="number"
-                  min="1"
-                  max="60"
-                  step="0.1"
-                  value={heights[field]}
+                  min="250"
+                  max="500"
+                  value={walls[field]}
                   onChange={(event) =>
-                    setHeights(
-                      (current) =>
-                        current && {
-                          ...current,
-                          [field]: Number(event.currentTarget.value),
-                        },
-                    )
+                    setWalls((current) => ({
+                      ...current,
+                      [field]: Number(event.currentTarget.value),
+                    }))
                   }
                   required
                 />
               </label>
             ))}
           </fieldset>
-        )}
+          {heights && (
+            <fieldset className="city-park-walls">
+              <legend>{copy.parkWallHeights}</legend>
+              {(['leftField', 'centerField', 'rightField'] as const).map((field) => (
+                <label key={field}>
+                  {copy[field]}
+                  <input
+                    type="number"
+                    min="1"
+                    max="60"
+                    step="0.1"
+                    value={heights[field]}
+                    onChange={(event) =>
+                      setHeights(
+                        (current) =>
+                          current && {
+                            ...current,
+                            [field]: Number(event.currentTarget.value),
+                          },
+                      )
+                    }
+                    required
+                  />
+                </label>
+              ))}
+            </fieldset>
+          )}
+        </fieldset>
+        <ParkLayoutFields
+          layout={layout}
+          change={setLayout}
+          surface={surface}
+          changeSurface={setSurface}
+          walls={walls}
+          changeWalls={setWalls}
+          tier={tier}
+          domed={quirks.some((q) => q.key === 'domed')}
+        />
+        <ParkMaintenance park={park} teams={teams} />
         <GroundRuleEditor rules={groundRules} change={setGroundRules} />
-        <fieldset className="city-park-quirks">
+        <fieldset className="park-editor-section">
           <legend>{copy.parkQuirks}</legend>
-          {parkQuirkCatalog.map(({ key, eligibleTiers }) => (
-            <label key={key}>
-              <input
-                type="checkbox"
-                checked={quirks.some((quirk) => quirk.key === key)}
-                disabled={Boolean(eligibleTiers && !eligibleTiers.includes(tier))}
-                onChange={(event) => toggleQuirk(key, event.currentTarget.checked)}
-              />
-              {copy[key]}
-            </label>
-          ))}
+          <div className="city-park-quirks">
+            {parkQuirkCatalog
+              .filter(({ key }) => key !== 'lumpyGrass')
+              .map(({ key, eligibleTiers }) => (
+                <label key={key}>
+                  <input
+                    type="checkbox"
+                    checked={quirks.some((quirk) => quirk.key === key)}
+                    disabled={Boolean(eligibleTiers && !eligibleTiers.includes(tier))}
+                    onChange={(event) => toggleQuirk(key, event.currentTarget.checked)}
+                  />
+                  {copy[key]}
+                </label>
+              ))}
+          </div>
         </fieldset>
         <ParkAssignments
           park={park}
@@ -335,22 +360,10 @@ function ParkAffectedTeams({ park, teams }: { park?: WorldPark; teams: readonly 
   if (!park) return null;
   const affected = teams.filter(({ parkId }) => parkId === park.id);
   return (
-    <div className="city-park-affected-teams">
+    <section className="city-park-affected-teams">
       <strong>{copy.teamsAffected}</strong>
-      {affected.length ? (
-        <ul aria-label={copy.teamsAffected}>
-          {affected.map((team) => (
-            <li key={team.id}>
-              <span role="img" aria-label={team.name} title={team.name}>
-                <IdentityMark kind="club" identity={team} />
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <span>{copy.noTeamsUsingPark}</span>
-      )}
-    </div>
+      {affected.length ? <ParkClubList clubs={affected} /> : <span>{copy.noTeamsUsingPark}</span>}
+    </section>
   );
 }
 
@@ -371,23 +384,26 @@ function ParkAssignments({
 }) {
   if (!park) return null;
   return (
-    <>
-      <label>
-        {copy.assignTeam}
-        <select value={teamId} onChange={(event) => changeTeam(event.currentTarget.value)}>
-          <option value="">{copy.chooseTeam}</option>
-          {teams.map((team) => (
-            <option value={team.id} key={team.id}>
-              {team.name}
-              {team.parkId === park.id ? ` · ${copy.parkTiers[park.tier]}` : ''}
-            </option>
-          ))}
-        </select>
-      </label>
-      <button type="button" disabled={pending || !teamId} onClick={assign}>
-        {copy.applyAssignment}
-      </button>
-    </>
+    <fieldset className="park-editor-section">
+      <legend>{copy.assignTeam}</legend>
+      <ControlRow>
+        <label>
+          {copy.assignTeam}
+          <select value={teamId} onChange={(event) => changeTeam(event.currentTarget.value)}>
+            <option value="">{copy.chooseTeam}</option>
+            {teams.map((team) => (
+              <option value={team.id} key={team.id}>
+                {team.name}
+                {team.parkId === park.id ? ` · ${copy.parkTiers[park.tier]}` : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" disabled={pending || !teamId} onClick={assign}>
+          {copy.applyAssignment}
+        </button>
+      </ControlRow>
+    </fieldset>
   );
 }
 
@@ -412,7 +428,7 @@ function GroundRuleEditor({
     change(rules.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)));
   }
   return (
-    <fieldset className="city-ground-rules">
+    <fieldset className="city-ground-rules park-editor-section">
       <legend>{copy.groundRules}</legend>
       <div className="city-ground-track" aria-hidden="true">
         {rules.map((rule, index) => (
@@ -491,5 +507,35 @@ function GroundRuleEditor({
         {copy.addGroundZone}
       </button>
     </fieldset>
+  );
+}
+
+function ParkMaintenance({ park, teams }: { park?: WorldPark; teams: readonly CityTeam[] }) {
+  if (!park?.maintenance) return null;
+  return (
+    <section className="park-editor-section park-maintenance">
+      <h3>{parkCopy.maintenance}</h3>
+      <p>
+        {parkCopy.year}: {park.maintenance.year}
+      </p>
+      {park.maintenance.evidence && (
+        <>
+          <p>
+            {parkCopy.games}: {park.maintenance.evidence.games} · {parkCopy.funding}:{' '}
+            {park.maintenance.evidence.fundingRatio?.toFixed(2) ?? '—'}
+          </p>
+          <ul>
+            {park.maintenance.evidence.clubs.map((club) => (
+              <li key={club.teamId}>
+                <Link to={`/teams/${encodeURIComponent(club.teamId)}`}>
+                  {teams.find((t) => t.id === club.teamId)?.name ?? club.teamId}
+                </Link>
+                {` · ${club.games}/${park.maintenance!.evidence!.games}`}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
   );
 }

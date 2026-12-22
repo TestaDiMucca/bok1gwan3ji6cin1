@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { exhibitionFixture } from '#fixtures/exhibition';
+import { generateParkLayout } from '#data/generation/park-layout';
 import { parkEffectPolicy } from '#data/simulation/park-effects';
 import { modeledContactDistanceFeet, wallDistanceFeet } from '#helpers/parks/geometry';
 import type { FrozenParkContext } from '#models/park';
@@ -146,4 +147,59 @@ it('keeps the home mark on grass even when the smallest outfield has no room', (
     </svg>,
   );
   expect(compact.indexOf('field-home-logo')).toBeGreaterThan(compact.indexOf('M321 419'));
+});
+
+it('renders saved backdrops independently of physical boundary type', () => {
+  const context = park();
+  const layout = {
+    ...generateParkLayout('backdrop', 'earth', 'wooden', context.wallDistances),
+    legacyWalls: true as const,
+    backdrop: 'trees' as const,
+    sections: [{ from: -45, to: 45, type: 'wall' as const, material: 'wood' as const, height: 12 }],
+  };
+  const render = (backdrop: 'trees' | 'none') =>
+    renderToStaticMarkup(
+      <svg>
+        <ParkSurface
+          context={{ ...context, layout: { ...layout, backdrop } }}
+          home={exhibitionFixture.home}
+        />
+      </svg>,
+    );
+  expect(render('trees')).toContain('field-trees');
+  expect(render('trees')).toContain('field-physical-wall');
+  expect(render('trees')).toContain('data-park-material="wood"');
+  expect(render('trees')).toContain('data-park-family="wooden"');
+  expect(render('none')).not.toContain('field-trees');
+});
+
+it('shows a roof only when the frozen park is domed', () => {
+  const context = { ...park(), layout: generateParkLayout('roof', 'earth', 'wooden') };
+  const render = (domed: boolean) =>
+    renderToStaticMarkup(
+      <svg>
+        <ParkSurface
+          context={{ ...context, quirks: domed ? [{ key: 'domed', strength: 1 }] : [] }}
+          home={exhibitionFixture.home}
+        />
+      </svg>,
+    );
+  expect(render(true)).toContain('park-roof');
+  expect(render(false)).not.toContain('park-roof');
+});
+
+it('shows grass through the open extension without a fence or warning track', () => {
+  const context = park();
+  const layout = {
+    ...generateParkLayout('open', 'moon', 'wooden', context.wallDistances),
+    backdrop: 'none' as const,
+    sections: [{ from: -45, to: 45, type: 'open' as const, material: 'neutral' as const }],
+  };
+  const markup = renderToStaticMarkup(
+    <svg>
+      <ParkSurface context={{ ...context, layout }} home={exhibitionFixture.home} />
+    </svg>,
+  );
+  expect(markup).toContain('field-grass');
+  expect(markup).not.toMatch(/field-(physical-wall|fence|warning-track)/);
 });

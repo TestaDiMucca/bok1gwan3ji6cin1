@@ -4,9 +4,18 @@ import { parkQuirkCatalog, type ParkQuirk, type ParkQuirkKey } from '#models/par
 import type { ParkGroundRule, ParkProposal, ParkTier, WorldPark } from '#models/park';
 import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
-import { conflict, invalid, missing, object, validateText } from '#server/application/management/errors';
+import {
+  conflict,
+  invalid,
+  missing,
+  object,
+  validateText,
+} from '#server/application/management/errors';
 import { inTransaction } from '#server/infrastructure/storage/database';
 import { readCity } from '../repository.ts';
+import { generateParkLayout, generateParkSurface } from '#data/generation/park-layout';
+import { parseParkLayout, parseParkSurface } from './layout-input.ts';
+import type { ParkLayout, ParkSurfaceState } from '#models/park-layout';
 import { parseWallHeights } from './wall-heights.ts';
 
 type ParkRow = {
@@ -21,17 +30,34 @@ type ParkRow = {
   wallHeights: string;
   groundRules: string;
   quirks: string;
+  layout: string | null;
+  surface: string | null;
+  condition: number | null;
+  maintenanceYear: number | null;
+  maintenanceEvidence: string | null;
   revision: number;
 };
 
-const parkSelect = `
+function hasParkLayout(db: DatabaseSync) {
+  return db
+    .prepare('PRAGMA table_info(world_parks)')
+    .all()
+    .some(({ name }) => name === 'layout');
+}
+
+function parkSelect(db: DatabaseSync) {
+  const layout = hasParkLayout(db)
+    ? 'layout,surface,condition,maintenance_year AS maintenanceYear,maintenance_evidence AS maintenanceEvidence'
+    : 'NULL AS layout,NULL AS surface,NULL AS condition,NULL AS maintenanceYear,NULL AS maintenanceEvidence';
+  return `
   SELECT id,city_id AS cityId,name,capacity,tier,left_field_feet AS leftField,
     center_field_feet AS centerField,right_field_feet AS rightField,wall_heights AS wallHeights,ground_rules AS groundRules,quirks,revision
-  FROM world_parks`;
+  ,${layout} FROM world_parks`;
+}
 
 export function readParks(db: DatabaseSync, cityId: string, withTeams = true): WorldPark[] {
   const rows = db
-    .prepare(`${parkSelect} WHERE city_id=? ORDER BY name COLLATE NOCASE,id`)
+    .prepare(`${parkSelect(db)} WHERE city_id=? ORDER BY name COLLATE NOCASE,id`)
     .all(cityId);
   return rows.map((row) => parkFromRow(db, row as unknown as ParkRow, withTeams));
 }
@@ -47,7 +73,7 @@ export function readAllParks(db: DatabaseSync): WorldPark[] {
 }
 
 export function readPark(db: DatabaseSync, id: string): WorldPark | undefined {
-  const row = db.prepare(`${parkSelect} WHERE id=?`).get(id) as ParkRow | undefined;
+  const row = db.prepare(`${parkSelect(db)} WHERE id=?`).get(id) as ParkRow | undefined;
   return row && parkFromRow(db, row);
 }
 
@@ -73,6 +99,16 @@ function parkFromRow(db: DatabaseSync, row: ParkRow, withTeams = true): WorldPar
     wallHeights: JSON.parse(row.wallHeights),
     groundRules: JSON.parse(row.groundRules) as ParkGroundRule[],
     quirks: JSON.parse(row.quirks) as ParkQuirk[],
+    ...(row.layout && { layout: JSON.parse(row.layout) as ParkLayout }),
+    ...(row.surface && {
+      surface: { type: row.surface as ParkSurfaceState['type'], condition: Number(row.condition) },
+    }),
+    ...(row.maintenanceYear != null && {
+      maintenance: {
+        year: Number(row.maintenanceYear),
+        evidence: row.maintenanceEvidence ? JSON.parse(row.maintenanceEvidence) : null,
+      },
+    }),
     ...(withTeams && { teams }),
   };
 }
@@ -80,9 +116,11 @@ function parkFromRow(db: DatabaseSync, row: ParkRow, withTeams = true): WorldPar
 export function readCityTeams(db: DatabaseSync, cityId: string) {
   return db
     .prepare(
-      `SELECT id,name,park_id AS parkId,revision,logo_id AS logoId,primary_color AS primaryColor,
-        secondary_color AS secondaryColor FROM teams
-       WHERE city_id=? ORDER BY name COLLATE NOCASE,id`,
+      `SELECT t.id,t.name,t.park_id AS parkId,t.revision,t.logo_id AS logoId,
+        t.primary_color AS primaryColor,t.secondary_color AS secondaryColor,
+        l.id AS leagueId,l.name AS leagueName,l.logo_id AS leagueLogo,l.color AS leagueColor
+       FROM teams t JOIN divisions d ON d.id=t.division_id JOIN leagues l ON l.id=d.league_id
+       WHERE t.city_id=? AND l.competition_kind='ordinary' ORDER BY t.name COLLATE NOCASE,t.id`,
     )
     .all(cityId)
     .map((row) => ({
@@ -93,6 +131,13 @@ export function readCityTeams(db: DatabaseSync, cityId: string) {
       logoId: row.logoId == null ? null : String(row.logoId),
       primaryColor: String(row.primaryColor),
       secondaryColor: String(row.secondaryColor),
+      leagueId: String(row.leagueId),
+      league: {
+        id: String(row.leagueId),
+        name: String(row.leagueName),
+        logoId: row.leagueLogo == null ? null : String(row.leagueLogo),
+        color: String(row.leagueColor),
+      },
     }));
 }
 
@@ -127,7 +172,9 @@ export function parkInput(db: DatabaseSync, cityId: string, input: unknown) {
       invalid('Wall distances must be whole numbers from 250 to 500 feet.');
     return value;
   };
-  const quirks = parseQuirks(row.quirks, tier);
+  const parsedQuirks = parseQuirks(row.quirks, tier);
+  const lumpy = parsedQuirks.some((quirk) => quirk.key === 'lumpyGrass');
+  const quirks = parsedQuirks.filter((quirk) => quirk.key !== 'lumpyGrass');
   return {
     name: validateText(row.name, 'park name'),
     capacity,
@@ -138,6 +185,10 @@ export function parkInput(db: DatabaseSync, cityId: string, input: unknown) {
     wallHeights: parseWallHeights(row.wallHeights),
     groundRules: parseGroundRules(row.groundRules),
     quirks,
+    layout: parseParkLayout(row.layout),
+    surface:
+      parseParkSurface(row.surface) ??
+      (lumpy ? { type: 'grass' as const, condition: 65 } : undefined),
   };
 }
 
@@ -213,6 +264,25 @@ function insertPark(
     JSON.stringify(heights),
     JSON.stringify(value.groundRules),
   );
+  if (hasParkLayout(db)) {
+    const layout =
+      value.layout ??
+      generateParkLayout(world + '/' + id, value.tier, undefined, {
+        leftField: value.leftField,
+        centerField: value.centerField,
+        rightField: value.rightField,
+      });
+    const surface = value.surface ?? generateParkSurface(layout);
+    db.prepare(
+      'UPDATE world_parks SET layout=?,surface=?,condition=?,maintenance_year=? WHERE id=?',
+    ).run(
+      JSON.stringify(layout),
+      surface.type,
+      surface.condition,
+      Number(new Intl.DateTimeFormat('en', { year: 'numeric' }).format(Date.now())),
+      id,
+    );
+  }
   return id;
 }
 
@@ -258,6 +328,17 @@ export function savePark(
         ).changes
     )
       conflict();
+    if (hasParkLayout(db)) {
+      const layout = value.layout ?? previous.layout;
+      const surface = value.surface ?? previous.surface;
+      if (layout && surface)
+        db.prepare('UPDATE world_parks SET layout=?,surface=?,condition=? WHERE id=?').run(
+          JSON.stringify(layout),
+          surface.type,
+          surface.condition,
+          parkId,
+        );
+    }
     return readPark(db, parkId)!;
   });
 }
@@ -373,6 +454,8 @@ function createTeamPark(
     wallDistances,
     wallHeights: proposal?.wallHeights,
     groundRules: proposal?.groundRules,
+    layout: proposal?.layout,
+    surface: proposal?.surface,
     quirks: proposal?.quirks ?? [],
   });
   if (proposal && proposal.tier !== value.tier)

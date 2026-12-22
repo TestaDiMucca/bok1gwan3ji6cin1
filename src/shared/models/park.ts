@@ -1,7 +1,23 @@
+import type { ParkLayout, ParkSurfaceState } from './park-layout.ts';
 import type { ParkQuirk } from './park-quirks.ts';
 
 export const parkTiers = ['moon', 'earth', 'sun'] as const;
 export type ParkTier = (typeof parkTiers)[number];
+
+export interface ParkMaintenanceEvidence {
+  readonly policy: 1;
+  readonly year: number;
+  readonly games: number;
+  readonly missingFunding: number;
+  readonly fundingRatio: number | null;
+  readonly gap: boolean;
+  readonly clubs: readonly {
+    readonly teamId: string;
+    readonly games: number;
+    readonly missingFunding: number;
+    readonly fundingRatio: number;
+  }[];
+}
 
 export interface ParkWallDistances {
   readonly leftField: number;
@@ -31,6 +47,12 @@ export interface WorldPark {
   /** Heights in feet. Older frozen games omit this field. */
   readonly wallHeights?: ParkWallHeights;
   readonly groundRules?: readonly ParkGroundRule[];
+  readonly layout?: ParkLayout;
+  readonly surface?: ParkSurfaceState;
+  readonly maintenance?: {
+    readonly year: number;
+    readonly evidence: ParkMaintenanceEvidence | null;
+  };
   readonly quirks: readonly ParkQuirk[];
   readonly teams?: readonly { readonly id: string; readonly name: string }[];
 }
@@ -51,5 +73,12 @@ export interface FrozenParkContext extends Omit<WorldPark, 'teams'> {
 
 export type ParkProposal = Pick<
   WorldPark,
-  'capacity' | 'tier' | 'wallDistances' | 'wallHeights' | 'groundRules' | 'quirks'
+  | 'capacity'
+  | 'tier'
+  | 'wallDistances'
+  | 'wallHeights'
+  | 'groundRules'
+  | 'quirks'
+  | 'layout'
+  | 'surface'
 >;
