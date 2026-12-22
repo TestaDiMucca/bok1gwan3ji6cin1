@@ -8,7 +8,18 @@ The game tracks the inning, count, outs, runners, score, and active players. For
 
 Pitch selection uses the saved repertoire, count, batter tendencies and handedness to choose a target. Command and fatigue affect the executed location. The batter response uses that location and the previous pitch in the same plate appearance. The spectator zone illustrates movement by pitch type and speed and ends each path at the recorded location. Pitch shapes and target preferences are in the [pitch catalog](../src/shared/models/pitch-types.ts). Add a catalog entry and the matching display labels when introducing a pitch type.
 
+The current profile also uses private pitch quality, completed trips through the order and the threat posed by the next hitter. A pitch-around changes the target and can still result in a swing or walk. Pickoff judgment changes the existing attempt rate. Emergency pitchers retain their individual arsenals for the game, and a reduced-effort instruction changes delivered velocity. See [pitch arsenals and judgment](../.slice-plans/30-pitch-arsenals-and-judgment.md) for the acceptance evidence.
+
+Knuckleball quality varies by pitch with command and specialist strength. Poor pitches are easier to square up. Good pitches increase passed-ball risk, especially for catchers with low handling ratings. The pitch chart illustrates the recorded quality with flutter. Specialists use less effective workload when throwing knuckleballs. Productive specialists can also have a lower age-related retirement chance when recent pitching records support it.
+
 Started games retain their frozen tuning. Older profiles without a pitch selection policy keep their original behavior. The [calibration command](calibration-tool.md) reports pitch counts and outcomes by count, target, location, type, batter traits and sequence.
+
+Umpiring crews make taken-pitch and eligible home-plate calls using the frozen
+game policy. The physical reference and the ruling are recorded separately.
+Catchers and coaches can use observed calls to influence receiving, swing
+preferences and responses to arguments. Scorecards retain the calls and guide
+future crew selection. See [umpire audits](../.slice-plans/27-umpires-and-audits.md)
+for the scope and acceptance checks.
 
 Managers prepare lineups and rotations and make legal in-game decisions. These can include steals, bunts, pitching changes, pinch hitters, and defensive substitutions. Injuries and ejections can require a replacement. In non-DH games, higher adaptability increases the chance that a manager will pinch hit for a relief pitcher in a close game. A pitcher change can use a double switch when the score difference is below the game's blowout margin and a suitable bench fielder is available. This changes the batting order and fielding assignments together.
 

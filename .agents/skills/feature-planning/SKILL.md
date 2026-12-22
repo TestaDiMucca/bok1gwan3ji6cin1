@@ -13,6 +13,8 @@ Read the relevant roadmap, slice plan, instructions and existing entry points. S
 4. Order work packs by dependency. Give each pack a concrete acceptance case through the normal entry point and a focused verification plan. Identify partial handoffs before calling another pack ready.
 5. Resolve product questions that affect behavior before dependent implementation. Continue independent work when possible.
 
+For page or shared component changes, identify the route, comparison page, visible states, viewport and theme cases using the [frontend guidance](../../../src/web/AGENTS.md). Record visual evidence and corrections with each pack.
+
 Keep the plan proportional to the change. A small fix can use a short internal plan. For slice work, retain a compact mapping of requirement → entry point → verification → status in the local plan. Use the root completion rule; a helper test alone does not establish that the feature is connected.
 
 # Document

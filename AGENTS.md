@@ -9,7 +9,8 @@
 - Name tests that run full games, storage workflows or application workflows `*.integration.test.ts`. Keep focused rule tests in `*.test.ts`. Run `npm test` for unit tests and `npm run test:integration` for integration tests. The full check runs both.
 - Follow the [writing standard](docs/authoring.md) for all new or revised repository prose, including comments, interface copy, plans, instructions and skills. Read its tuning-comment rules when adding or changing constants or policy fields.
 - Use [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for scope and `.slice-plans/` for local work packs and acceptance evidence. Mark a pack ✅ only when its acceptance behavior works through the normal entry point and focused checks support it. Record partial work and remaining gaps explicitly.
-- Edits to database schema must include a review that makes sure proper migrations are included
+- Edits to database schema must include a review that makes sure proper migrations are included.
+- When work includes a migration, start the dev server as part of verification. Use an isolated data directory to avoid changing the working world. Check startup logs for migration and SQL errors, then stop the server.
 - If a routine task is slow or repeated, suggest a suitable script or automation.
 
 Project uses node 24; make sure this is selected in nvm before attempting to run and fail.

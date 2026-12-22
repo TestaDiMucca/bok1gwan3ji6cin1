@@ -26,4 +26,10 @@ Team rosters read player season summaries. Manager pages read manager season sum
 
 League streaks record hitting games, consecutive at-bats reaching base, scoreless pitching outs, and team wins and losses. The writer records them with each final result. Regular-season and postseason streaks are separate. Tracking starts at the saved activation boundary; older results are not backfilled. Reads use schedule order and mark missing or ambiguous evidence as incomplete. Some extra-inning streaks remain incomplete when automatic and inherited runners score across a pitching change.
 
+## Records and team performance
+
+The **Records** tab groups game, season and career leaders by league tier and ecosystem. Choose regular season or postseason to view each scope separately. The writer records eligible results at game final and publishes season records after the championship. The record store uses a stable order to select one leader when values tie. Backfill uses recorded evidence and leaves missing values unavailable.
+
+The team performance view uses season summaries and tracked streaks. It shows division rank, team form and qualified leaders. Farm totals do not expose private player identities.
+
 Request logs and optional spectator-read diagnostics use debug level. Set `LOG_LEVEL=debug` to view them. To log the time for team and manager reads, also set `BASEBALL_TRACE_READS=1`; entries give the read type and elapsed milliseconds.

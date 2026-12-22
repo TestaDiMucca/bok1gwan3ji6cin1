@@ -21,6 +21,8 @@ Follow the check scope in the root instructions. Select evidence for the changed
 
 Include the required type, lint/complexity and formatting checks for changed code. Prefer regressions that fail for the observed defect. A helper-only or configuration-field test does not verify its integration. Keep fixtures valid under production rules; do not bypass a new guard to make an old fixture pass.
 
+For UI checks, name the browser files and record the route, viewport, theme and visual evidence. Follow the [frontend route review](../../../src/web/AGENTS.md).
+
 Run meaningful focused checks once they cover the final change. Broaden or repeat them when a new edit, failure or unresolved concern warrants it. Report the commands, results and material coverage limits accurately. Do not turn a small reversible edit into a broad test campaign.
 
 ## Execute checks
