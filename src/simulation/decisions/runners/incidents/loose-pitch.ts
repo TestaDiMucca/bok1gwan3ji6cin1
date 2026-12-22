@@ -1,5 +1,5 @@
 import type { ExhibitionTeam } from '#models/exhibition';
-import type { PitchOutcome } from '#models/game-result';
+import type { Pitch, PitchOutcome } from '#models/game-result';
 import type { IncidentTuning } from '#simulation/models/v3-tuning';
 import { incidentProbabilities } from './incident-probability.ts';
 import { fielderAt } from '#simulation/rules/assignments';
@@ -13,6 +13,7 @@ export function loosePitchFailure(
   tuning: IncidentTuning,
   quirks: boolean,
   draw: number,
+  pitch?: Pitch,
 ): 'wildPitch' | 'passedBall' | undefined {
   if (
     (!hasRunner && !thirdStrike) ||
@@ -21,7 +22,13 @@ export function loosePitchFailure(
     return undefined;
   const catcher = fielderAt(defense, 'C');
   if (!catcher) throw new Error('A loose pitch requires an active catcher.');
-  const probabilities = incidentProbabilities(defense.startingPitcher, catcher, tuning, quirks);
+  const probabilities = incidentProbabilities(
+    defense.startingPitcher,
+    catcher,
+    tuning,
+    quirks,
+    pitch,
+  );
   if (draw < probabilities.wildPitch) return 'wildPitch';
   if (draw < probabilities.wildPitch + probabilities.passedBall) return 'passedBall';
   return undefined;

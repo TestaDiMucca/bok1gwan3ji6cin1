@@ -3,7 +3,12 @@ import type { StaffTuning, SubstitutionPolicy } from '#simulation/models/manager
 import type { GameState } from '#simulation/rules/game-flow';
 import { bestDepthReplacement } from './bench-depth.ts';
 import { battingValue, defenseValue } from './manager.ts';
-import { mayReplacePitcher, workloadBudget, type Outing } from '#simulation/decisions/workload';
+import {
+  effectiveWorkload,
+  mayReplacePitcher,
+  workloadBudget,
+  type Outing,
+} from '#simulation/decisions/workload';
 import { canCover } from '#simulation/rules/substitutions/position-eligibility';
 import { defaultBlowoutMargin } from '#simulation/rules/substitutions/emergency-lineup';
 
@@ -42,7 +47,7 @@ export function preferReliefPinchHit(
 
   const bulkStillUseful =
     pitcher.workloadRole === 'long' &&
-    outing.pitches < workloadBudget(pitcher, tuning) * tuning.fatigueStart;
+    effectiveWorkload(outing) < workloadBudget(pitcher, tuning) * tuning.fatigueStart;
   return !(policy.keepLongReliefBeforeLate && bulkStillUseful && state.inning < innings - 2);
 }
 

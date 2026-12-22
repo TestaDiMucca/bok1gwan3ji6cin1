@@ -73,6 +73,8 @@ export interface Count {
 }
 
 export interface Pitch {
+  /** Recorded quality of a knuckleball, from zero to one. */
+  readonly knuckleballQuality?: number;
   readonly kind: PitchKind;
   readonly velocity: number;
   readonly x: number;
@@ -80,6 +82,7 @@ export interface Pitch {
 }
 
 export interface PitchEvent extends Pitch {
+  readonly umpireCall?: import('./umpire.ts').UmpireCall;
   readonly outcome: PitchOutcome;
   readonly countBefore: Count;
   readonly intentional?: boolean;
@@ -95,6 +98,8 @@ export interface PitchEvent extends Pitch {
 }
 
 export interface PlateAppearanceEvent {
+  readonly umpireCall?: import('./umpire.ts').UmpireCall;
+  readonly umpireCalls?: readonly import('./umpire.ts').UmpireCall[];
   readonly inning: number;
   readonly batting: BattingSide;
   readonly batterId: string;
@@ -140,6 +145,7 @@ export interface LiveBallRuling {
 }
 
 export interface RunnerPlayEvent {
+  readonly umpireCall?: import('./umpire.ts').UmpireCall;
   /** Times in milliseconds from pitch reception. Present for timed steal races. */
   readonly timing?: {
     readonly runnerArrivalMs: number;
@@ -166,6 +172,7 @@ export interface RunnerRemoval {
 
 /** Ordered, recorded incident details; pitch and plate-appearance events remain separate. */
 export interface IncidentDetail {
+  readonly umpireCall?: import('./umpire.ts').UmpireCall;
   /** The physical failure may have no official wild-pitch or passed-ball charge. */
   readonly uncaughtThirdFailure?: 'wildPitch' | 'passedBall';
   /** Times in milliseconds from pitch reception for an uncaught third strike. */
@@ -282,7 +289,7 @@ export interface GameInjury {
 export interface GameEjection {
   readonly side: BattingSide;
   readonly playerId: string;
-  readonly role: 'batter' | 'pitcher';
+  readonly role: 'batter' | 'pitcher' | 'runner' | 'fielder';
   readonly reason: 'arguingCall' | 'rage';
 }
 
@@ -296,7 +303,7 @@ export interface GameEjectionEvent extends GameEjection {
 export interface GameManagerEjection {
   readonly side: BattingSide;
   readonly managerId: string;
-  readonly reason: 'afterPlayerEjection';
+  readonly reason: 'afterPlayerEjection' | 'arguingCall';
   readonly actingCoachId?: string;
   readonly actingCoachName?: string;
 }
@@ -405,6 +412,8 @@ export interface BallMotionSegment {
 }
 
 export interface BattedBall extends FieldPoint {
+  /** Timed batter-runner play when another runner occupies first. */
+  readonly firstBaseRace?: { readonly runnerMs: number; readonly defenseMs: number };
   /** A spectator prevented a catch by reaching across the wall. */
   readonly spectatorInterference?: {
     readonly point: FieldPoint;
@@ -505,6 +514,8 @@ export interface FieldingTiming {
   readonly releaseMs?: number;
   readonly throwArrivalMs?: number;
   readonly runnerArrivalMs?: number;
+  /** Unadjusted batter-runner arrival for a timed first-base ruling. */
+  readonly physicalRunnerArrivalMs?: number;
   readonly misplay?: 'muff' | 'throw';
   /** Wrong base selected on a throwing error. */
   readonly wrongThrowBase?: 2 | 3;
@@ -633,6 +644,8 @@ export interface NotableGameTracking {
 }
 
 export interface GameResult extends GameBoxScore {
+  readonly umpireCalls?: readonly import('./umpire.ts').UmpireCall[];
+  readonly umpireArguments?: readonly import('./umpire.ts').UmpireArgument[];
   readonly forfeit?: GameForfeit;
   readonly oppositionEvidence?: Readonly<
     Record<BattingSide, Readonly<Record<string, OppositionEvidence>>>

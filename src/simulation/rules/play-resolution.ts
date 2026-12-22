@@ -19,6 +19,8 @@ export interface PlayContext {
 export type GroundBallPlan = 'batterAtFirst' | 'forceAtSecond';
 
 export interface ResolvedPlay {
+  readonly umpireCall?: import('#models/umpire').UmpireCall;
+  readonly umpireCalls?: readonly import('#models/umpire').UmpireCall[];
   readonly outcome: PlayOutcome;
   readonly bases: Bases;
   readonly outsRecorded: number;

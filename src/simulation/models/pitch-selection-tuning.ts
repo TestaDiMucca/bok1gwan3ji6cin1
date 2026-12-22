@@ -51,6 +51,12 @@ export interface PitchSelectionTuning {
   readonly repeatDistance: number;
   /** Minimum speed difference in mph for a change-of-speed sequence. */
   readonly sequenceSpeedDifference: number;
+  /** Maximum contact adjustment for a pitch with extreme quality. */
+  readonly qualityContact?: number;
+  /** Maximum proportional selection change for extreme pitch quality. */
+  readonly qualityMix?: number;
+  /** Reduce repeated pitch weights by this share when alternatives exist. */
+  readonly repeatMix?: number;
   /** Record slower emergency changeups as lobs. Omission preserves the frozen behavior. */
   readonly emergencyLobMaxMph?: number;
 }

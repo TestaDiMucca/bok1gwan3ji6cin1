@@ -1,4 +1,5 @@
 import { quirkStrength } from '#simulation/differentiation/quirks';
+import { baseCall, type UmpireRace } from '#simulation/decisions/umpires/calls';
 import { modeledExitSpeed } from '#simulation/decisions/pitch-contact/physics/exit-speed';
 import {
   canResolveOtherTagUp,
@@ -41,6 +42,8 @@ interface ContactDecision {
 }
 
 interface ContactInputs {
+  readonly umpireRaces?: true;
+  readonly umpireBaseRaces?: true;
   readonly offense: ExhibitionTeam;
   readonly defense: ExhibitionTeam;
   readonly batter: LineupPlayer;
@@ -96,6 +99,8 @@ export function decideContact(
       wallPhysics: tuning.v3.wallPhysics,
       boundary: tuning.v3.boundary,
       fieldingEvidence: tuning.v3.fieldingEvidence,
+      umpireRaces: inputs.umpireRaces,
+      umpireBaseRaces: inputs.umpireBaseRaces,
       lapsing:
         errorQuirks && tuning.v3.lapsing && lapseDraws
           ? { defense, bases: context.bases, tuning: tuning.v3.lapsing, ...lapseDraws }
@@ -191,14 +196,20 @@ export function resolveV3Play(
   context: AdvancedPlayContext,
   clean = false,
   advanceForcedRunnersOnGroundout?: boolean,
+  umpireRace?: import('#simulation/decisions/umpires/calls').UmpireRace,
 ): ResolvedPlay {
+  const first = firstBaseRuling(decision, context, clean, umpireRace);
+  if (first) {
+    const play = resolveV3Play(first.decision, context, clean, advanceForcedRunnersOnGroundout);
+    return { ...play, umpireCall: first.call };
+  }
   const choice = resolveWrongThrow(decision, context);
   if (choice) return choice;
   const boundary = resolveBoundaryContact(decision, context);
   if (boundary) return boundary;
   const ordinary = ordinaryInterferenceOrWall(decision, context, clean);
   if (ordinary) return ordinary;
-  const insidePark = resolveInsidePark(decision, context, clean);
+  const insidePark = resolveInsidePark(decision, context, clean, umpireRace);
   if (insidePark) return insidePark;
   const ordinaryOut = decision.contact?.fielding?.ordinaryOut;
   if (clean && decision.outcome === 'reachedOnError' && ordinaryOut) {
@@ -227,6 +238,65 @@ export function resolveV3Play(
     decision.advancement ?? {},
     advanceForcedRunnersOnGroundout,
   );
+}
+
+function firstBaseTimes(decision: ContactDecision) {
+  const contact = decision.contact;
+  const timing = contact?.fielding;
+  const runnerMs = contact?.firstBaseRace?.runnerMs ?? timing?.physicalRunnerArrivalMs;
+  const defenseMs = contact?.firstBaseRace?.defenseMs ?? timing?.throwArrivalMs;
+  if (runnerMs !== undefined && defenseMs !== undefined) return { runnerMs, defenseMs };
+}
+
+function eligibleFirstBase(decision: ContactDecision) {
+  const ground = decision.advancement?.ground;
+  return (
+    (!ground || ground === 'batterAtFirst') &&
+    !decision.sacrificeBunt &&
+    ['groundout', 'single'].includes(decision.outcome) &&
+    decision.contact?.kind === 'groundBall' &&
+    !decision.contact.fielding?.misplay
+  );
+}
+
+function firstBaseRuling(
+  decision: ContactDecision,
+  context: AdvancedPlayContext,
+  clean: boolean,
+  race?: UmpireRace,
+) {
+  const times = firstBaseTimes(decision);
+  if (clean || !race?.policy.baseCalls || !race.baseRoll || !times || !eligibleFirstBase(decision))
+    return;
+  const { runnerMs, defenseMs } = times;
+  if (Math.abs(runnerMs - defenseMs) >= race.policy.homeWindowMs) return;
+  const contact = decision.contact;
+  if (!contact) return;
+  const timing = contact.fielding;
+  const call = baseCall(
+    1,
+    context.batterId,
+    runnerMs,
+    defenseMs,
+    { ...race, roll: race.baseRoll },
+    race.firstBasemanId,
+  );
+  const outcome: 'groundout' | 'single' = call.ruling === 'out' ? 'groundout' : 'single';
+  return {
+    call,
+    decision:
+      outcome === decision.outcome
+        ? decision
+        : {
+            ...decision,
+            outcome,
+            advancement: undefined,
+            contact: {
+              ...contact,
+              ...(outcome === 'groundout' && timing && { fielder: timing.fielder }),
+            },
+          },
+  };
 }
 
 function resolveWrongThrow(decision: ContactDecision, context: AdvancedPlayContext) {
@@ -266,6 +336,7 @@ function resolveInsidePark(
   decision: ContactDecision,
   context: AdvancedPlayContext,
   clean: boolean,
+  umpireRace?: import('#simulation/decisions/umpires/calls').UmpireRace,
 ) {
   const contact = decision.contact;
   if (!contact) return;
@@ -274,7 +345,7 @@ function resolveInsidePark(
       { ...contact, plateBlock: undefined, insidePark: { ...contact.insidePark, result: 'out' } },
       context,
     );
-  return settleInsidePark(contact, context);
+  return settleInsidePark(contact, context, clean ? undefined : umpireRace);
 }
 
 function needsOrdinaryPopout(

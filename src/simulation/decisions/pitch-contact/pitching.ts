@@ -3,7 +3,22 @@ import type { BattingSide, Count, Pitch } from '#models/game-result';
 import type { GamePitcher } from '#models/exhibition';
 import type { PitchOffering, PitchRepertoire } from '#models/player-profile';
 import type { PitchingTuning } from '#simulation/models/tuning';
-import { pitchUsage } from '#models/pitch-types';
+import { pitchUsage, pitchVelocityBounds } from '#models/pitch-types';
+
+/** Apply a game-only effort instruction to the delivered speed. */
+export function reducedPitchVelocity(
+  kind: Pitch['kind'],
+  velocity: number,
+  effort?: number,
+  maximum?: number,
+) {
+  if (!effort || !maximum) return velocity;
+  const [low, high] = pitchVelocityBounds(kind);
+  return Math.max(
+    low,
+    Math.min(high, Math.round(velocity - Math.min(1, Math.max(0, effort)) * maximum)),
+  );
+}
 
 /** Record a very slow emergency changeup as a lob after its speed is known. */
 export function emergencyLob(

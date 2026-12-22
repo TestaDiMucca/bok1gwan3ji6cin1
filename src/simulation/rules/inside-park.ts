@@ -4,6 +4,7 @@ import type { RangeFieldingTuning } from '#simulation/models/fielding-tuning';
 import { boundedRating } from '#simulation/decisions/pitch-contact/ratings';
 import type { AdvancedPlayContext } from './advanced-plays.ts';
 import { finalizeLiveBall, type TimedPlayAction } from './live-ball-rulings.ts';
+import { homeCall, type UmpireRace } from '#simulation/decisions/umpires/calls';
 
 export function recordInsideParkRunners(
   contact: BattedBall,
@@ -27,21 +28,38 @@ export function recordInsideParkRunners(
   return { ...contact, insidePark: { ...race, runnerHomeTimes: times } };
 }
 
-export function settleInsidePark(contact: BattedBall, context: AdvancedPlayContext) {
+export function settleInsidePark(
+  contact: BattedBall,
+  context: AdvancedPlayContext,
+  umpire?: UmpireRace,
+) {
   const race = contact.insidePark;
   if (!race?.runnerHomeTimes) return;
+  const call =
+    umpire && !contact.plateBlock
+      ? homeCall(
+          context.batterId,
+          race.runnerHomeMs,
+          race.tagMs,
+          umpire.umpire,
+          umpire.policy,
+          umpire.sequence,
+          umpire.roll,
+          umpire.fielderId,
+        )
+      : undefined;
+  const safe = call ? call.ruling === 'safe' : race.result === 'safe';
   const runs: TimedPlayAction[] = Object.entries(race.runnerHomeTimes)
     .filter(([playerId]) => context.bases.includes(playerId))
     .map(([playerId, atMs]) => ({ atMs, action: { type: 'run', playerId } }));
-  const batter: TimedPlayAction =
-    race.result === 'safe'
-      ? { atMs: race.runnerHomeMs, action: { type: 'run', playerId: context.batterId } }
-      : {
-          atMs: race.tagMs,
-          action: { type: 'out', playerId: context.batterId, base: 4, kind: 'tag' },
-        };
+  const batter: TimedPlayAction = safe
+    ? { atMs: race.runnerHomeMs, action: { type: 'run', playerId: context.batterId } }
+    : {
+        atMs: race.tagMs,
+        action: { type: 'out', playerId: context.batterId, base: 4, kind: 'tag' },
+      };
   const play = finalizeLiveBall(
-    race.result === 'safe' && !contact.plateBlock ? 'homeRun' : 'triple',
+    safe && !contact.plateBlock ? 'homeRun' : 'triple',
     context,
     [null, null, null],
     [...runs, batter],
@@ -63,6 +81,7 @@ export function settleInsidePark(contact: BattedBall, context: AdvancedPlayConte
   );
   return {
     ...play,
+    ...(call && { umpireCall: call }),
     bases: [remaining[0] ?? null, remaining[1] ?? null, remaining[2] ?? null] as const,
   };
 }

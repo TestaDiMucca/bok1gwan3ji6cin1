@@ -38,7 +38,10 @@ export function tacticAdjustment(
           ? `pa/${appearance}`
           : String(sequence);
     const chance =
-      policy.use[tactic] * player.repeatFactor * (managerId ? policy.coordinationMultiplier : 1);
+      policy.use[tactic] *
+      player.repeatFactor *
+      (player.cooldown?.[tactic] ?? 1) *
+      (managerId ? policy.coordinationMultiplier : 1);
     if (randomFor(seed, `discipline/use/${key}/${id}/${tactic}`)() >= chance) return;
     const coordinatorChecked = Boolean(managerId && frozen.managers[club]?.checked);
     const amount = policy.effect[tactic] * (checked || coordinatorChecked ? 0.5 : 1);

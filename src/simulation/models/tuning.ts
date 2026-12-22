@@ -49,6 +49,8 @@ export interface PitcherBattingTuning {
 }
 
 export interface SimulationTuning {
+  readonly umpire?: import('./umpire-policy.ts').UmpirePolicy;
+  readonly parkLayout?: 1;
   readonly discipline?: true;
   readonly catcher?: import('#simulation/decisions/catchers/guidance').CatcherGuidanceTuning;
   readonly managerStrategy?: import('#models/league/manager-strategy').ManagerStrategyTuning;

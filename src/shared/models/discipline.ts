@@ -25,6 +25,8 @@ export interface FrozenDiscipline {
         readonly tactics: readonly Tactic[];
         readonly checked: readonly Tactic[];
         readonly repeatFactor: number;
+        /** Attempt multipliers during the return period, by tactic. */
+        readonly cooldown?: Partial<Record<Tactic, number>>;
       }
     >
   >;

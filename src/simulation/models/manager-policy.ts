@@ -24,6 +24,10 @@ export interface ManagerPolicy {
 }
 
 export interface StaffTuning {
+  /** Enable individual emergency profiles and candidate judgment. */
+  readonly arsenalJudgment?: true;
+  /** Effective workload per knuckleball at full specialist strength. */
+  readonly knuckleballWorkload?: number;
   /** Sets an emergency position player's ground-ball tendency when they pitch. */
   readonly emergencyPositionPlayerGroundBallTendency?: number;
   /** Enables optional injury exposure when a pitcher exceeds their workload budget. */

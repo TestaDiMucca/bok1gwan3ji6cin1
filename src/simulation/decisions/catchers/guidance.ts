@@ -3,7 +3,7 @@ import type { PitchRepertoire, PitchOffering } from '#models/player-profile';
 import type { PitchingTuning } from '#simulation/models/tuning';
 import { boundedRating } from '#simulation/decisions/pitch-contact/ratings';
 import { fielderAt } from '#simulation/rules/assignments';
-import { pitchUsage } from '#models/pitch-types';
+import { pitchTypes, pitchUsage } from '#models/pitch-types';
 
 export interface CatcherGuidanceTuning {
   readonly version: 1;
@@ -32,6 +32,7 @@ export function catcherPitchMix(
   defense: ExhibitionTeam,
   batter: LineupPlayer,
   tuning?: CatcherGuidanceTuning,
+  useHardFamily = false,
 ): PitchRepertoire {
   if (!tuning) return repertoire;
   const adjustment =
@@ -43,7 +44,15 @@ export function catcherPitchMix(
     ...offering,
     usage:
       (offering.usage ?? pitchUsage(offering.kind, pitching.mix[offering.kind])) *
-      (1 + adjustment * (offering.kind === 'fastball' ? -1 : 1)),
+      (1 +
+        adjustment *
+          ((
+            useHardFamily
+              ? pitchTypes[offering.kind].family === 'fast'
+              : offering.kind === 'fastball'
+          )
+            ? -1
+            : 1)),
   });
   const [first, ...others] = repertoire;
   return [adjust(first), ...others.map(adjust)];

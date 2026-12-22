@@ -15,6 +15,7 @@ import type {
   FieldingTiming,
   FieldPoint,
   DefensivePlan,
+  BallMotionSegment,
 } from '#models/game-result';
 import type { ContactPhysicsTuning } from '#simulation/models/contact-physics';
 import type { RangeFieldingTuning } from '#simulation/models/fielding-tuning';
@@ -28,6 +29,7 @@ import { fielderAt } from '#simulation/rules/assignments';
 import {
   wallEncounter,
   wallRebound,
+  groundWallRebound,
   flightHeightFeet,
   spectatorCanReach,
 } from '#simulation/decisions/air-balls/wall-flight';
@@ -36,12 +38,15 @@ import {
   wallDistanceFeet,
   wallHeightFeet,
 } from '#helpers/parks/geometry';
+import { boundaryDistance, layoutWall } from '#helpers/parks/layout';
 import { groundRuleAt } from '#helpers/parks/ground-rules';
 import type { V3Tuning } from '#simulation/models/v3-tuning';
 import { startingFieldCoordinates } from '#helpers/field-layout';
 import { fieldingReferenceKey, neutralFieldingEstimate } from './fielding-reference.ts';
 
 interface RangeFieldingContext {
+  readonly umpireRaces?: true;
+  readonly umpireBaseRaces?: true;
   readonly defense: ExhibitionTeam;
   readonly batter: LineupPlayer;
   readonly firstOccupied: boolean;
@@ -108,7 +113,7 @@ function runningTime(length: number, speed: number | undefined, tuning: RangeFie
   );
 }
 
-function approach(
+export function approach(
   position: FieldingPosition,
   player: Player | undefined,
   tuning: RangeFieldingTuning,
@@ -457,10 +462,7 @@ function groundRace(
   // Hold the batter's speed constant when judging the defense's ordinary effort.
   const ordinaryMargin = predictedRunner - ordinary.first;
   const neutralSetup = ordinary.ball - ordinary.fielder;
-  const lumpyScale =
-    1 +
-    ((tuning.parkFielding?.lumpyGrassMisplayScale ?? 1) - 1) *
-      parkQuirkStrength(context.parkContext, 'lumpyGrass');
+  const lumpyScale = groundHandlingScale(context, tuning);
   const actual = groundOdds(
     current,
     predictedRunner,
@@ -506,6 +508,7 @@ function groundRace(
     runnerArrivalMs: out
       ? Math.max(predictedRunner, first + 1)
       : Math.min(predictedRunner, first - 1),
+    ...(context.umpireBaseRaces && { physicalRunnerArrivalMs: predictedRunner }),
     ...groundMisplay(badThrow, muff, out, ordinaryMargin, tuning),
     ...(recordEvidence && {
       opportunity: groundReference(
@@ -655,7 +658,7 @@ function checkParkGroundHit(
     tuning.parkFielding &&
     physics?.parkGroundRandom &&
     groundHitQuality(quality) &&
-    parkQuirkStrength(context.parkContext, 'lumpyGrass') > 0,
+    groundConditionAffected(context),
   );
 }
 
@@ -686,6 +689,15 @@ export function resolveRangeFielding(
       distancePerMph: physics.tuning.distancePerMph,
     },
   );
+  const virtual = layoutGroundBoundary(
+    sampled,
+    context,
+    tuning,
+    geometryRandom,
+    fieldingRandom,
+    physics,
+  );
+  if (virtual) return virtual;
   const wallResult = configuredWall(
     sampled.contact,
     context,
@@ -694,15 +706,12 @@ export function resolveRangeFielding(
     fieldingRandom,
   );
   if (wallResult) return wallResult;
-  const wall = applyParkWall(context.parkContext, quality, sampled.contact);
+  // New layouts resolve their boundary in the flight path. The legacy clearance
+  // check would award a home run at an open field's nominal outline.
+  const wall = resolveContactWall(context, quality, sampled.contact);
   if (context.parkContext && wall.outcome === 'homeRun') return wall;
   if (quality === 'homeRun' && !context.parkContext) return resolveSampledContact(quality, sampled);
-  if (
-    quality !== 'homeRun' &&
-    !supportsRange(quality, physics?.recheckExtraBase) &&
-    !context.fieldingEvidence &&
-    !(checkGroundHit && sampled.contact.kind === 'groundBall')
-  )
+  if (canSkipRace(quality, context, physics, checkGroundHit, sampled.contact))
     return resolveSampledContact(quality, sampled);
   const raceContext =
     sampled.contact.kind === 'groundBall'
@@ -754,7 +763,8 @@ function recordUnracedOpportunity(
       (ground.rollBaseMs +
         sampled.range * ground.rollPerDistanceMs +
         (2 * random() - 1) * ground.rollJitterMs) *
-      groundSpeedFactor(physics);
+      groundSpeedFactor(physics) *
+      surfaceTimeFactor(context);
     const fielder =
       result.contact.fielder ??
       nearestPosition(contact, dirtPositions, context.parkContext, starts);
@@ -815,7 +825,11 @@ function configuredWall(
   geometry: Random,
   fielding: Random,
 ) {
-  if (context.wallPhysics && context.parkContext?.wallHeights)
+  if (
+    (context.wallPhysics ||
+      (context.parkContext?.layout && !context.parkContext.layout.legacyWalls)) &&
+    context.parkContext?.wallHeights
+  )
     return resolveWallFielding(contact, context, tuning, geometry, fielding);
 }
 
@@ -852,80 +866,29 @@ function resolveWallFielding(
       },
     };
   }
+  const lodged = ivyLodging(contact, wall, fielding);
+  if (lodged) return lodged;
   const boundary = deadBoundary(contact, context, wall, fielding);
   if (boundary) return boundary;
   const rebound = wallRebound(contact, park, wall, flight);
-  const position = nearestPosition(
-    rebound.point,
-    grassPositions,
-    park,
-    context.defense.defensivePlan?.starts,
-  );
-  const player = playerAt(context.defense, position);
-  const route = approach(position, player, tuning, 0, park, context.defense.defensivePlan?.starts);
-  const arrival = route.arrive(rebound.point);
-  const handling = boundedRating(player?.fieldingProfile?.handling);
-  const muff = fielding() < Math.max(0, tuning.air.misplay * (1 - handling));
-  const possession = Math.max(arrival, rebound.endMs) + (muff ? tuning.recoveryMs : 0);
-  const pickup = wallHitResult(
-    rebound.point,
-    possession,
-    Math.max(arrival, rebound.endMs),
-    player,
-    context.batter,
+  return resolveRebound(
+    contact,
+    context,
     tuning,
-    fielding,
-    muff,
-  );
-  let outcome: 'single' | 'double' | 'triple' | 'homeRun' = pickup.outcome;
-  const home =
-    outcome === 'triple' && !muff
-      ? wallHomeRace(rebound.point, possession, player, context.batter, tuning, fielding)
-      : undefined;
-  if (home?.result === 'safe') outcome = 'homeRun';
-  return {
-    outcome,
-    contact: {
-      ...contact,
-      ...rebound.point,
-      wall: evidence,
-      ...(home && { insidePark: home }),
-      ...(pickup.wallError && { wallError: pickup.wallError }),
-      fielding: {
-        fielder: position,
-        reactionMs: route.reaction,
-        arrivalMs: arrival,
-        ballArrivalMs: rebound.endMs,
-        possessionMs: possession,
-        ...(home && {
-          releaseMs: possession + tuning.ground.exchangeMs,
-          throwArrivalMs: home.tagMs - tuning.ground.exchangeMs / 2,
-        }),
-        ...(muff && { misplay: 'muff' as const }),
+    rebound,
+    evidence,
+    [
+      { kind: 'flight', from: baseCoordinates[4], to: wall.point, startMs: 0, endMs: wall.atMs },
+      {
+        kind: 'flight',
+        from: wall.point,
+        to: rebound.point,
+        startMs: wall.atMs,
+        endMs: rebound.endMs,
       },
-      motion: [
-        { kind: 'flight', from: baseCoordinates[4], to: wall.point, startMs: 0, endMs: wall.atMs },
-        {
-          kind: 'flight',
-          from: wall.point,
-          to: rebound.point,
-          startMs: wall.atMs,
-          endMs: rebound.endMs,
-        },
-        ...(home
-          ? [
-              {
-                kind: 'throw' as const,
-                from: rebound.point,
-                to: baseCoordinates[4],
-                startMs: possession + tuning.ground.exchangeMs,
-                endMs: home.tagMs - tuning.ground.exchangeMs / 2,
-              },
-            ]
-          : []),
-      ],
-    },
-  };
+    ],
+    fielding,
+  );
 }
 
 function deadBoundary(
@@ -937,7 +900,12 @@ function deadBoundary(
   if (!context.boundary) return;
   const rule = groundRuleAt(context.parkContext?.groundRules, wall.point);
   if (rule?.award === 0) return;
-  const kind = rule ? 'parkRule' : random() < context.boundary.lodged ? 'lodged' : undefined;
+  const modern = Boolean(context.parkContext?.layout && !context.parkContext.layout.legacyWalls);
+  const kind = rule
+    ? 'parkRule'
+    : !modern && random() < context.boundary.lodged
+      ? 'lodged'
+      : undefined;
   if (!kind) return;
   return {
     outcome: 'double',
@@ -953,6 +921,59 @@ function deadBoundary(
   };
 }
 
+/** Resolve virtual limits even when the ordinary contact does not need a fielding race. */
+function layoutGroundBoundary(
+  sampled: ReturnType<typeof sampleContact>,
+  context: RangeFieldingContext,
+  tuning: RangeFieldingTuning,
+  random: Random,
+  fielding: Random,
+  physics?: RangeContactPhysics,
+): RangeResult | undefined {
+  const park = context.parkContext;
+  const { contact, range } = sampled;
+  if (!park?.layout || park.layout.legacyWalls || contact.kind !== 'groundBall') return;
+  const section = layoutWall(park, contact).section;
+  if (!section) return;
+  const distance = modeledContactDistanceFeet(contact, park);
+  const limit = boundaryDistance(park, contact);
+  if (distance <= limit || distance <= 0) return;
+  const { ground } = tuning;
+  const roll =
+    (ground.rollBaseMs +
+      range * ground.rollPerDistanceMs +
+      (2 * random() - 1) * ground.rollJitterMs) *
+    groundSpeedFactor(physics) *
+    surfaceTimeFactor(context);
+  const fraction = limit / distance;
+  const at = groundRollTime(roll, fraction);
+  const pickup = preBoundaryPickup(contact, context, tuning, roll, fraction, at, fielding);
+  if (pickup) return pickup;
+  const point = { x: contact.x * fraction, y: contact.y * fraction };
+  if (section.type === 'wall' || section.type === 'fence')
+    return groundWallFielding(
+      contact,
+      park,
+      context,
+      tuning,
+      point,
+      distance - limit,
+      at,
+      roll,
+      fielding,
+    );
+  return {
+    outcome: 'double',
+    contact: {
+      ...contact,
+      ...point,
+      wall: { point, heightFeet: 0, wallFeet: 0, cleared: false },
+      boundary: { kind: 'parkRule', award: 2, reference: 'timeOfPitch' },
+      motion: [{ kind: 'roll', from: baseCoordinates[4], to: point, startMs: 0, endMs: at }],
+    },
+  };
+}
+
 /** A ground ball can leave the field only after its recorded roll reaches the wall. */
 function groundBoundary(
   sampled: ReturnType<typeof sampleContact>,
@@ -963,7 +984,8 @@ function groundBoundary(
   const { contact } = sampled;
   const park = context.parkContext;
   const policy = context.boundary;
-  if (!context.wallPhysics || !park || !policy || !groundBoundaryCandidate(contact, result)) return;
+  if (park?.layout && !park.layout.legacyWalls) return;
+  if (!park || !context.wallPhysics || !policy || !groundBoundaryCandidate(contact, result)) return;
   const distance = modeledContactDistanceFeet(contact, park);
   const wallDistance = wallDistanceFeet(park.wallDistances, contact);
   if (distance < wallDistance || distance <= 0) return;
@@ -977,11 +999,9 @@ function groundBoundary(
     result.contact.fielding.possessionMs < atMs
   )
     return;
-  const rule = groundRuleAt(park.groundRules, point);
-  if (rule?.award === 0) return;
-  const roll = rule ? 0 : random();
-  const kind = rule ? 'parkRule' : groundBoundaryKind(roll, policy);
-  if (!kind) return;
+  const award = groundBoundaryAward(park, policy, point, random);
+  if (!award) return;
+  const { rule, kind } = award;
   return {
     outcome: 'double',
     contact: {
@@ -1101,17 +1121,15 @@ function catchBeforeWall(
         position,
       );
       if (caught.outcome === 'flyout' || caught.outcome === 'lineout') {
-        const policy = context.boundary;
-        const reach = policy?.spectatorReachFeet ?? 0;
-        const prevented =
-          policy?.spectatorReachChance &&
-          spectatorCanReach(
-            wallDistanceFeet(park.wallDistances, point) - distance,
-            height,
-            wall.top,
-            reach,
-          ) &&
-          fielding() < policy.spectatorReachChance;
+        const prevented = spectatorInterference(
+          context,
+          park,
+          wall,
+          point,
+          distance,
+          height,
+          fielding,
+        );
         if (prevented) {
           return {
             outcome: 'flyout',
@@ -1162,6 +1180,7 @@ function wallHomeRace(
   batter: LineupPlayer,
   tuning: RangeFieldingTuning,
   random: Random,
+  physical?: true,
 ): NonNullable<BattedBall['insidePark']> | undefined {
   const { ground } = tuning;
   const leg = ground.runnerMs / (1 + tuning.speedEffect * boundedRating(batter.traits?.speed));
@@ -1178,11 +1197,13 @@ function wallHomeRace(
   if (runnerHomeMs > tagMs + ground.raceSpreadMs) return;
   const safe = random() < linearChance(tagMs - runnerHomeMs, ground.raceSpreadMs);
   return {
-    runnerHomeMs: safe
-      ? Math.min(runnerHomeMs, Math.max(0, tagMs - 1))
-      : Math.max(runnerHomeMs, tagMs + 1),
+    runnerHomeMs: physical
+      ? runnerHomeMs
+      : safe
+        ? Math.min(runnerHomeMs, Math.max(0, tagMs - 1))
+        : Math.max(runnerHomeMs, tagMs + 1),
     tagMs,
-    result: safe ? 'safe' : 'out',
+    result: (physical ? runnerHomeMs <= tagMs : safe) ? 'safe' : 'out',
   };
 }
 
@@ -1277,7 +1298,47 @@ function resolveGroundFielding(
   const parkRandom = parkGroundDraw(quality, context, tuning, physics);
   if (sampled.contact.kind !== 'groundBall') return undefined;
   if (!needsGroundRace(quality, context, Boolean(parkRandom))) {
-    return occupiedLapseRace(quality, sampled, context, tuning, physics);
+    const lapse = occupiedLapseRace(quality, sampled, context, tuning, physics);
+    if (lapse) return lapse;
+    if (context.umpireBaseRaces && context.firstOccupied && quality === 'groundout') {
+      const { ground } = tuning;
+      const roll =
+        (ground.rollBaseMs +
+          sampled.range * ground.rollPerDistanceMs +
+          (2 * geometryRandom() - 1) * ground.rollJitterMs) *
+        groundSpeedFactor(physics) *
+        surfaceTimeFactor(context);
+      const fielder = nearestPosition(
+        sampled.contact,
+        dirtPositions,
+        context.parkContext,
+        context.defense.defensivePlan?.starts,
+      );
+      const route = groundRoute(
+        sampled.contact,
+        roll,
+        fielder,
+        tuning,
+        playerAt(context.defense, fielder),
+        catcherPreparation(context.defense, fielder),
+        context.defense.defensivePlan?.starts,
+      );
+      const clean = resolveSampledContact(quality, sampled);
+      return {
+        ...clean,
+        contact: {
+          ...clean.contact,
+          fielder,
+          firstBaseRace: {
+            runnerMs:
+              ground.runnerMs /
+              (1 + tuning.speedEffect * boundedRating(context.batter.traits?.speed)),
+            defenseMs: route.first,
+          },
+        },
+      };
+    }
+    return undefined;
   }
   const { ground } = tuning;
   const rollTime =
@@ -1286,7 +1347,7 @@ function resolveGroundFielding(
     (2 * geometryRandom() - 1) * ground.rollJitterMs;
   const result = groundRace(
     sampled.contact,
-    rollTime * groundSpeedFactor(physics),
+    rollTime * groundSpeedFactor(physics) * surfaceTimeFactor(context),
     context,
     tuning,
     parkRandom ?? fieldingRandom,
@@ -1328,7 +1389,8 @@ function occupiedLapseRace(
     (ground.rollBaseMs +
       sampled.range * ground.rollPerDistanceMs +
       (2 * lapse.race() - 1) * ground.rollJitterMs) *
-    groundSpeedFactor(physics);
+    groundSpeedFactor(physics) *
+    surfaceTimeFactor(context);
   const race = groundRace(
     sampled.contact,
     rollTime,
@@ -1370,7 +1432,7 @@ function parkGroundDraw(
   physics?: RangeContactPhysics,
 ) {
   return tuning.parkFielding &&
-    parkQuirkStrength(context.parkContext, 'lumpyGrass') > 0 &&
+    groundConditionAffected(context) &&
     (groundHitQuality(quality) || (quality === 'groundout' && context.firstOccupied))
     ? physics?.parkGroundRandom
     : undefined;
@@ -1408,6 +1470,325 @@ function groundHit(
         possessionMs: timing.possessionMs,
         misplay: 'muff' as const,
       },
+    },
+  };
+}
+
+function groundConditionAffected(context: RangeFieldingContext) {
+  const surface = context.parkContext?.surface;
+  return surface
+    ? surface.condition < 90
+    : parkQuirkStrength(context.parkContext, 'lumpyGrass') > 0;
+}
+
+function surfaceTimeFactor(context: RangeFieldingContext) {
+  return context.parkContext?.surface?.type === 'turf' ? 1 / 1.05 : 1;
+}
+
+function groundHandlingScale(context: RangeFieldingContext, tuning: RangeFieldingTuning) {
+  const surface = context.parkContext?.surface;
+  if (surface) return 1 + Math.min(0.3, (0.54 * Math.max(0, 90 - surface.condition)) / 90);
+  return (
+    1 +
+    ((tuning.parkFielding?.lumpyGrassMisplayScale ?? 1) - 1) *
+      parkQuirkStrength(context.parkContext, 'lumpyGrass')
+  );
+}
+
+function resolveContactWall(
+  context: RangeFieldingContext,
+  quality: ContactOutcome,
+  contact: BattedBall,
+): RangeResult {
+  if (context.parkContext?.layout && !context.parkContext.layout.legacyWalls)
+    return { outcome: quality === 'homeRun' ? 'flyout' : quality, contact };
+  return applyParkWall(context.parkContext, quality, contact);
+}
+
+function ivyLodging(
+  contact: BattedBall,
+  wall: NonNullable<ReturnType<typeof wallEncounter>>,
+  fielding: Random,
+): RangeResult | undefined {
+  // An enabled ivy section can lodge. Otherwise it remains a live physical wall.
+  if (wall.section?.ivyAward && wall.section.material === 'ivy' && fielding() < 0.02) {
+    return {
+      outcome: 'double',
+      contact: {
+        ...contact,
+        ...wall.point,
+        wall: { point: wall.point, heightFeet: wall.height, wallFeet: wall.top, cleared: false },
+        boundary: { kind: 'lodged', award: 2, reference: 'timeOfPitch' },
+        motion: [
+          {
+            kind: 'flight',
+            from: baseCoordinates[4],
+            to: wall.point,
+            startMs: 0,
+            endMs: wall.atMs,
+          },
+        ],
+      },
+    };
+  }
+}
+
+function groundBoundaryAward(
+  park: FrozenParkContext,
+  policy: RangeFieldingContext['boundary'],
+  point: FieldPoint,
+  random: Random,
+) {
+  const rule = groundRuleAt(park.groundRules, point);
+  if (rule?.award === 0) return;
+  const roll = rule ? 0 : random();
+  const kind = rule ? 'parkRule' : policy ? groundBoundaryKind(roll, policy) : undefined;
+  if (!kind) return;
+  return kind ? ({ rule, kind } as const) : undefined;
+}
+
+function groundWallHeight(
+  park: FrozenParkContext,
+  section: ReturnType<typeof layoutWall>['section'],
+  point: FieldPoint,
+  modern: boolean,
+) {
+  return (
+    (modern ? section?.height : undefined) ??
+    (park.wallHeights ? wallHeightFeet(park.wallHeights, point) : 0)
+  );
+}
+
+function spectatorInterference(
+  context: RangeFieldingContext,
+  park: FrozenParkContext,
+  wall: NonNullable<ReturnType<typeof wallEncounter>>,
+  point: FieldPoint,
+  distance: number,
+  height: number,
+  fielding: Random,
+) {
+  const policy = context.boundary;
+  const reach = policy?.spectatorReachFeet ?? 0;
+  const prevented =
+    !wall.virtual &&
+    policy?.spectatorReachChance &&
+    spectatorCanReach(layoutWall(park, point).distance - distance, height, wall.top, reach) &&
+    fielding() < policy.spectatorReachChance;
+  return prevented;
+}
+
+function canSkipRace(
+  quality: ContactOutcome,
+  context: RangeFieldingContext,
+  physics: RangeContactPhysics | undefined,
+  checkGroundHit: boolean,
+  contact: BattedBall,
+) {
+  return (
+    quality !== 'homeRun' &&
+    !supportsRange(quality, physics?.recheckExtraBase) &&
+    !context.fieldingEvidence &&
+    !(checkGroundHit && contact.kind === 'groundBall')
+  );
+}
+
+function wallReturnRace(
+  outcome: string,
+  muff: boolean,
+  point: FieldPoint,
+  possession: number,
+  player: Player | undefined,
+  batter: LineupPlayer,
+  tuning: RangeFieldingTuning,
+  random: Random,
+  physical?: true,
+) {
+  return outcome === 'triple' && !muff
+    ? wallHomeRace(point, possession, player, batter, tuning, random, physical)
+    : undefined;
+}
+
+function groundWallFielding(
+  contact: BattedBall,
+  park: FrozenParkContext,
+  context: RangeFieldingContext,
+  tuning: RangeFieldingTuning,
+  point: FieldPoint,
+  remaining: number,
+  at: number,
+  roll: number,
+  random: Random,
+): RangeResult {
+  const section = layoutWall(park, contact).section;
+  const wall = {
+    point,
+    heightFeet: 0,
+    wallFeet: groundWallHeight(park, section, point, true),
+    cleared: false,
+  };
+  const rule = groundRuleAt(park.groundRules, point);
+  const lodged = section?.material === 'ivy' && section.ivyAward && random() < 0.02;
+  if (rule?.award === 2 || lodged)
+    return {
+      outcome: 'double',
+      contact: {
+        ...contact,
+        ...point,
+        wall,
+        boundary: {
+          kind: lodged ? 'lodged' : 'parkRule',
+          award: 2,
+          reference: 'timeOfPitch',
+          ...(rule && { ruleName: rule.name }),
+        },
+        motion: [{ kind: 'roll', from: baseCoordinates[4], to: point, startMs: 0, endMs: at }],
+      },
+    };
+  const rebound = groundWallRebound(contact, park, remaining, at, roll);
+  return resolveRebound(
+    contact,
+    context,
+    tuning,
+    rebound,
+    wall,
+    [
+      { kind: 'roll', from: baseCoordinates[4], to: point, startMs: 0, endMs: at },
+      { kind: 'roll', from: point, to: rebound.point, startMs: at, endMs: rebound.endMs },
+    ],
+    random,
+  );
+}
+
+/** A reachable ball can still be missed. Only a secure pickup stops the wall path. */
+function preBoundaryPickup(
+  contact: BattedBall,
+  context: RangeFieldingContext,
+  tuning: RangeFieldingTuning,
+  roll: number,
+  fraction: number,
+  at: number,
+  fielding: Random,
+): RangeResult | undefined {
+  const park = context.parkContext;
+  const candidates = [...dirtPositions, ...grassPositions, 'C' as const]
+    .flatMap((position) => {
+      const player = playerAt(context.defense, position);
+      if (!player) return [];
+      const route = approach(
+        position,
+        player,
+        tuning,
+        0,
+        park,
+        context.defense.defensivePlan?.starts,
+      );
+      const pickup = interception(contact, roll, route.arrive);
+      return pickup.fielder <= pickup.ball &&
+        pickup.ball < at &&
+        Math.hypot(pickup.point.x, pickup.point.y) < Math.hypot(contact.x, contact.y) * fraction
+        ? [{ position, time: pickup.ball }]
+        : [];
+    })
+    .sort((a, b) => a.time - b.time);
+  if (!candidates.length) return;
+  const result = groundRace(
+    contact,
+    roll,
+    { ...context, batter: groundRunner(context.batter) },
+    tuning,
+    fielding,
+    0,
+    undefined,
+    0,
+    candidates[0].position,
+    true,
+  );
+  const timing = result.contact.fielding;
+  if (timing?.misplay || timing?.possessionMs === undefined || timing.possessionMs >= at) return;
+  return result;
+}
+
+/** Resolve retrieval and the home race identically for airborne and rolling rebounds. */
+function resolveRebound(
+  contact: BattedBall,
+  context: RangeFieldingContext,
+  tuning: RangeFieldingTuning,
+  rebound: { point: FieldPoint; endMs: number },
+  wall: NonNullable<BattedBall['wall']>,
+  motion: readonly BallMotionSegment[],
+  fielding: Random,
+): RangeResult {
+  const park = context.parkContext!;
+  const position = nearestPosition(
+    rebound.point,
+    grassPositions,
+    park,
+    context.defense.defensivePlan?.starts,
+  );
+  const player = playerAt(context.defense, position);
+  const route = approach(position, player, tuning, 0, park, context.defense.defensivePlan?.starts);
+  const arrival = route.arrive(rebound.point);
+  const muff =
+    fielding() <
+    Math.max(0, tuning.air.misplay * (1 - boundedRating(player?.fieldingProfile?.handling)));
+  const possession = Math.max(arrival, rebound.endMs) + (muff ? tuning.recoveryMs : 0);
+  const pickup = wallHitResult(
+    rebound.point,
+    possession,
+    Math.max(arrival, rebound.endMs),
+    player,
+    context.batter,
+    tuning,
+    fielding,
+    muff,
+  );
+  const home = wallReturnRace(
+    pickup.outcome,
+    muff,
+    rebound.point,
+    possession,
+    player,
+    context.batter,
+    tuning,
+    fielding,
+    context.umpireRaces,
+  );
+  const outcome = home?.result === 'safe' ? 'homeRun' : pickup.outcome;
+  return {
+    outcome,
+    contact: {
+      ...contact,
+      ...rebound.point,
+      wall,
+      ...(home && { insidePark: home }),
+      ...(pickup.wallError && { wallError: pickup.wallError }),
+      fielding: {
+        fielder: position,
+        reactionMs: route.reaction,
+        arrivalMs: arrival,
+        ballArrivalMs: rebound.endMs,
+        possessionMs: possession,
+        ...(home && {
+          releaseMs: possession + tuning.ground.exchangeMs,
+          throwArrivalMs: home.tagMs - tuning.ground.exchangeMs / 2,
+        }),
+        ...(muff && { misplay: 'muff' as const }),
+      },
+      motion: [
+        ...motion,
+        ...(home
+          ? [
+              {
+                kind: 'throw' as const,
+                from: rebound.point,
+                to: baseCoordinates[4],
+                startMs: possession + tuning.ground.exchangeMs,
+                endMs: home.tagMs - tuning.ground.exchangeMs / 2,
+              },
+            ]
+          : []),
+      ],
     },
   };
 }

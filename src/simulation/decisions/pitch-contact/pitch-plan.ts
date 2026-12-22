@@ -14,6 +14,9 @@ interface PitchPlanContext {
   readonly batter: LineupPlayer;
   readonly battingHand: ThrowingHand;
   readonly throwingHand: ThrowingHand;
+  readonly previousKind?: PitchKind;
+  readonly laterMix?: number;
+  readonly around?: number;
 }
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
@@ -24,7 +27,7 @@ export function selectPlannedPitch(
   tuning: PitchingTuning,
   policy: PitchSelectionTuning,
   random: Random,
-): { target: Pitch; intent: PitchIntent } {
+): { target: Pitch; intent: PitchIntent; quality?: number } {
   const { count, batter } = context;
   const weight = (offering: PitchOffering) => {
     const fast = pitchTypes[offering.kind].family === 'fast';
@@ -36,6 +39,9 @@ export function selectPlannedPitch(
         : 0;
     return (
       Math.max(0, offering.usage ?? pitchUsage(offering.kind, tuning.mix[offering.kind])) *
+      (1 + (context.laterMix ?? 0) * (fast ? -1 : 1)) *
+      (1 + boundedRating(offering.quality) * (policy.qualityMix ?? 0)) *
+      (offering.kind === context.previousKind ? 1 - (policy.repeatMix ?? 0) : 1) *
       Math.max(
         policy.minimumMixScale,
         1 +
@@ -62,16 +68,25 @@ export function selectPlannedPitch(
       : 0;
   const strikeIntent = clamp(
     zone +
-      policy.zoneCompensation +
+      policy.zoneCompensation -
+      (count.balls === 3 ? 0 : (context.around ?? 0)) +
       (count.strikes === 2 && count.balls < 3 ? -policy.countIntent : 0) +
       tendency,
     0,
     1,
   );
   const intent: PitchIntent =
-    random() < strikeIntent ? (random() < policy.edgeShare ? 'edge' : 'zone') : 'chase';
+    random() < strikeIntent
+      ? random() < Math.min(1, policy.edgeShare + (context.around ?? 0))
+        ? 'edge'
+        : 'zone'
+      : 'chase';
   const location = targetLocation(offering.kind, context, intent, policy, random);
-  return { target: { kind: offering.kind, velocity, ...location }, intent };
+  return {
+    target: { kind: offering.kind, velocity, ...location },
+    intent,
+    quality: offering.quality,
+  };
 }
 
 function targetLocation(

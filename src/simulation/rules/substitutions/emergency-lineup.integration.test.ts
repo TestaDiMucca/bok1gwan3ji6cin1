@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { standardV5 } from '#data/simulation/profiles/standard-v5';
+import { standardV28 } from '#data/simulation/profiles/slice1/standard-v28';
 import { exhibitionFixture, exhibitionPitching } from '#fixtures/exhibition';
 import type { ExhibitionTeam } from '#models/exhibition';
 import { playGame } from '#simulation/game';
+import { emergencyArsenal } from '#simulation/decisions/managers/emergency-arsenal';
+import { pitchVelocityBounds } from '#models/pitch-types';
 
 function nonDh(team: ExhibitionTeam): ExhibitionTeam {
   const starter = { ...team.startingPitcher, trainedPitcher: true };
@@ -26,6 +29,38 @@ const thin = {
 };
 
 describe('emergency lineup games', () => {
+  it('delivers the selected position player’s stable arsenal in a v28 game', () => {
+    const tuning = {
+      ...standardV28,
+      staff: {
+        ...standardV28.staff,
+        manager: { ...standardV28.staff.manager, hookThreshold: 0, preservation: 0 },
+      },
+    };
+    const fixture = { ...thin, rules: { ...thin.rules, regulationInnings: 2 } };
+    const original = JSON.stringify(fixture);
+    const frames = [...playGame(fixture, exhibitionPitching, tuning, 7)];
+    const change = frames
+      .flatMap(({ event }) => event.substitutions ?? [])
+      .find(({ reason }) => reason === 'emergencyPitcher');
+    expect(change).toBeDefined();
+    const player = [...fixture.home.lineup, ...fixture.away.lineup].find(
+      ({ id }) => id === change?.incomingId,
+    )!;
+    const kinds = new Set(emergencyArsenal(player).map(({ kind }) => kind));
+    const pitches = frames.flatMap(({ event }) =>
+      'pitch' in event && event.pitch && event.pitcherId === player.id ? [event.pitch] : [],
+    );
+    expect(pitches.length).toBeGreaterThan(0);
+    for (const pitch of pitches) {
+      expect(kinds.has(pitch.kind)).toBe(true);
+      const [low, high] = pitchVelocityBounds(pitch.kind);
+      expect(pitch.velocity).toBeGreaterThanOrEqual(low);
+      expect(pitch.velocity).toBeLessThanOrEqual(high);
+    }
+    expect(JSON.stringify(fixture)).toBe(original);
+  });
+
   it('atomically uses nine defenders and keeps the batting slots when an active fielder pitches', () => {
     const tuning = {
       ...standardV5,

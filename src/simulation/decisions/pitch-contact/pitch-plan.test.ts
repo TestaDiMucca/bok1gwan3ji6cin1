@@ -1,10 +1,13 @@
 import { expect, it } from 'vitest';
 import { standardV16 } from '#data/simulation/profiles/slice1/standard-v16';
 import { pitchSelectionV1 } from '#data/simulation/profiles/slice1/standard-v17';
+import { standardV28 } from '#data/simulation/profiles/slice1/standard-v28';
 import { exhibitionFixture } from '#fixtures/exhibition';
 import { seededRandom } from '#helpers/random';
 import { selectPlannedPitch } from './pitch-plan.ts';
-import { pitchSequence, plannedResponse } from './pitch-response.ts';
+import { pitchQualityAdjustment, pitchSequence, plannedResponse } from './pitch-response.ts';
+import { applyPitchMatchup } from './matchups/pitch-matchup.ts';
+import { reducedPitchVelocity } from './pitching.ts';
 import { battingHand, executePitch, respondV3 } from './plate-pitch-v3.ts';
 
 const batter = exhibitionFixture.away.lineup[0];
@@ -18,6 +21,48 @@ const context = {
   throwingHand: 'right' as const,
   count: { balls: 0, strikes: 0 },
 };
+
+it('reduces delivered speed within pitch bounds without changing the saved velocity', () => {
+  const offering = { kind: 'changeup' as const, velocity: 84 };
+  expect(reducedPitchVelocity(offering.kind, offering.velocity, 1, 15)).toBe(69);
+  expect(reducedPitchVelocity(offering.kind, offering.velocity, 0, 15)).toBe(84);
+  expect(reducedPitchVelocity(offering.kind, 46, 1, 15)).toBe(45);
+  expect(offering.velocity).toBe(84);
+});
+
+it('changes contact for paired pitches with equal speed, location and hitter inputs', () => {
+  const pitch = { kind: 'slider' as const, velocity: 85, x: 0.2, y: 0.1 };
+  const { v3, batter: batting } = standardV28;
+  function outcomes(quality: number) {
+    const adjustment = applyPitchMatchup(
+      pitch,
+      batter,
+      'right',
+      batting,
+      -pitchQualityAdjustment(quality, v3.pitchSelection.qualityContact),
+      v3.pitchMatchup,
+    );
+    const random = seededRandom(811);
+    let contacts = 0;
+    for (let i = 0; i < 20000; i++) {
+      const result = respondV3(
+        pitch,
+        context.count,
+        batter,
+        adjustment.contactAdjustment,
+        false,
+        adjustment.batting,
+        v3,
+        random,
+        undefined,
+        'right',
+      );
+      contacts += Number(result === 'foul' || result === 'inPlay');
+    }
+    return contacts;
+  }
+  expect(outcomes(1)).toBeLessThan(outcomes(-1));
+});
 
 it('classifies only nearby repeats and different pitches with a speed change', () => {
   const previous = {
@@ -175,4 +220,49 @@ it('separates location, risk and previous-pitch effects', () => {
       intentional: true,
     }).contact,
   ).toBe(center.contact);
+});
+
+it('changes a starter mix on later trips while keeping both offerings available', () => {
+  const pitches = [
+    { kind: 'fastball', velocity: 94, usage: 0.6, quality: 0 },
+    { kind: 'slider', velocity: 85, usage: 0.4, quality: 0 },
+  ] as const;
+  function sliders(laterMix: number) {
+    const random = seededRandom(188);
+    let count = 0;
+    for (let i = 0; i < 5000; i++) {
+      const plan = selectPlannedPitch(
+        pitches,
+        { ...context, laterMix },
+        standardV16.pitching,
+        { ...pitchSelectionV1, qualityMix: 0.08 },
+        random,
+      );
+      count += Number(plan.target.kind === 'slider');
+    }
+    return count;
+  }
+  const first = sliders(0);
+  const later = sliders(0.12);
+  expect(later).toBeGreaterThan(first);
+  expect(later).toBeLessThan(5000);
+});
+
+it('keeps competitive targets available at three balls during a pitch-around', () => {
+  const random = seededRandom(271);
+  for (let i = 0; i < 1000; i++) {
+    const plan = selectPlannedPitch(
+      repertoire,
+      {
+        ...context,
+        count: { balls: 3, strikes: 2 },
+        around: 0.12,
+      },
+      standardV16.pitching,
+      pitchSelectionV1,
+      random,
+    );
+    if (plan.intent === 'zone')
+      expect(Math.max(Math.abs(plan.target.x), Math.abs(plan.target.y))).toBeLessThanOrEqual(1);
+  }
 });

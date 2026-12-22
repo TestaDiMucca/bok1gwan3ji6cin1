@@ -103,3 +103,20 @@ export const pitchTypes: Readonly<Record<PitchKind, PitchDefinition>> = definiti
 export function pitchUsage(kind: PitchKind, configured?: number): number {
   return configured ?? pitchTypes[kind].usage ?? 0.8;
 }
+
+// These limits cover slow emergency pitches as well as trained deliveries.
+const velocityBounds: Readonly<Record<PitchKind, readonly [number, number]>> = {
+  fastball: [45, 105],
+  sinker: [45, 105],
+  cutter: [45, 105],
+  slider: [45, 100],
+  sweeper: [45, 100],
+  curveball: [45, 100],
+  changeup: [45, 100],
+  knuckleball: [45, 95],
+  eephus: [45, 80],
+};
+
+export function pitchVelocityBounds(kind: PitchKind): readonly [number, number] {
+  return velocityBounds[kind];
+}

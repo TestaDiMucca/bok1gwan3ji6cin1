@@ -2,9 +2,11 @@ import type { AvailablePitcher, GamePitcher } from '#models/exhibition';
 import type { StaffTuning } from '#simulation/models/manager-policy';
 import { boundedRating } from '#simulation/decisions/pitch-contact/ratings';
 import { quirkStrength } from '#simulation/differentiation/quirks';
+import type { PitchKind } from '#models/game-result';
 
 export interface Outing {
   pitches: number;
+  effectivePitches?: number;
   batters: number;
   endedHalf: boolean;
   misses: boolean[];
@@ -55,7 +57,28 @@ export function mayReplacePitcher(outing: Outing): boolean {
   return outing.batters >= 3 || outing.endedHalf;
 }
 
-export function recordCommand(outing: Outing, miss: number, tuning: StaffTuning) {
+export function effectiveWorkload(outing: Outing): number {
+  return outing.effectivePitches ?? outing.pitches;
+}
+
+export function pitchWorkload(
+  tuning: StaffTuning,
+  pitch?: { kind: PitchKind; specialist: number },
+): number {
+  return tuning.knuckleballWorkload !== undefined && pitch?.kind === 'knuckleball'
+    ? 1 - (1 - tuning.knuckleballWorkload) * Math.max(0, Math.min(1, pitch.specialist))
+    : 1;
+}
+
+export function recordCommand(
+  outing: Outing,
+  miss: number,
+  tuning: StaffTuning,
+  pitch?: { kind: PitchKind; specialist: number },
+) {
+  if (tuning.knuckleballWorkload !== undefined) {
+    outing.effectivePitches = effectiveWorkload(outing) + pitchWorkload(tuning, pitch);
+  }
   outing.pitches++;
   outing.endedHalf = false;
   if (outing.misses.length >= tuning.commandWindow) outing.misses.shift();

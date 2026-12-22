@@ -1,5 +1,11 @@
 import { randomFor, randomInteger } from '#helpers/generation/selection';
-import type { BattingSide, GameInjury, GamePitchEvent, GameResult } from '#models/game-result';
+import type {
+  BattingSide,
+  GameInjury,
+  GamePitchEvent,
+  GameResult,
+  PitchKind,
+} from '#models/game-result';
 import type { InjuryTuning } from '#simulation/models/injury-tuning';
 
 type Participant = Pick<GameInjury, 'side' | 'playerId' | 'role'>;
@@ -8,8 +14,9 @@ export function createInjuryLog(
   seed: number,
   tuning?: InjuryTuning,
   register?: (injury: GameInjury) => void,
-  fatigueChance?: (side: BattingSide) => number,
+  fatigueChance?: (side: BattingSide, kind: PitchKind, quirksEnabled: boolean) => number,
   durationFactor?: (playerId: string) => number,
+  quirksEnabled = false,
 ) {
   const history: GameInjury[] = [];
   const injured = new Set<string>();
@@ -27,7 +34,7 @@ export function createInjuryLog(
       seed,
       `${event.sequence}/fatigue-injury-v1/${side}/${event.pitcherId}`,
     );
-    if (random() >= fatigueChance(side)) return base;
+    if (random() >= fatigueChance(side, event.pitch.kind, quirksEnabled)) return base;
     const injury: GameInjury = {
       side,
       playerId: event.pitcherId,

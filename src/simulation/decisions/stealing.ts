@@ -22,6 +22,39 @@ import { fielderAt } from '#simulation/rules/assignments';
 import { quirkStrength } from '#simulation/differentiation/quirks';
 import { catcherRace, type StealRaceInputs } from './runners/incidents/catcher-race.ts';
 import { assignedReceiver } from './defense/fielding.ts';
+import { baseCall, type UmpireRace } from '#simulation/decisions/umpires/calls';
+
+/** Apply a tag ruling only when a throw and a timed tag attempt exist. */
+export function adjudicateSteal(
+  steal: RunnerPlayEvent,
+  race?: UmpireRace,
+  defense?: ExhibitionTeam,
+): RunnerPlayEvent {
+  const timing = steal.timing;
+  if (!race?.policy.baseCalls || !steal.thrown || !timing) return steal;
+  const receiver = steal.defense.find(
+    (touch) => touch.at.kind === 'base' && touch.at.base === steal.to,
+  );
+  const call = baseCall(
+    steal.to,
+    steal.runnerId,
+    timing.runnerArrivalMs,
+    timing.exchangeMs + timing.flightMs + timing.tagMs,
+    race,
+    receiver && defense ? fielderAt(defense, receiver.fielder)?.id : undefined,
+  );
+  const caught = call.ruling === 'out';
+  return {
+    ...steal,
+    umpireCall: call,
+    outcome: caught ? 'caughtStealing' : 'stolenBase',
+    defense: steal.defense.map((touch) =>
+      touch.at.kind === 'base' && touch.at.base === steal.to
+        ? { ...touch, retires: caught ? steal.runnerId : undefined }
+        : touch,
+    ),
+  };
+}
 
 interface StealIntent {
   readonly runnerId: string;

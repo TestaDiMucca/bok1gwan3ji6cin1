@@ -8,12 +8,12 @@ it('selects the new profile at game freeze and leaves old tuning untouched', () 
   expect(currentSeasonEngine).toEqual({
     engine: 9,
     scorerVersion: 5,
-    tuningProfile: 'standard-v24',
+    tuningProfile: 'standard-v28',
   });
   expect(tuningForNewGame(7, 'standard-v8')).toBe('standard-v9');
   expect(tuningForNewGame(7, 'standard-v9')).toBe('standard-v9');
   expect(tuningForNewGame(8, 'standard-v10')).toBe('standard-v10');
-  expect(tuningForNewGame(9, 'standard-v11')).toBe('standard-v23');
+  expect(tuningForNewGame(9, 'standard-v11')).toBe('standard-v28');
   expect(standardV10.v3.incidents.uncaughtThirdEnabled).toBe(false);
   expect(tuningForNewGame(6, 'standard-v8')).toBe('standard-v8');
   expect(standardV8.advanced?.triplePlay).toBeUndefined();

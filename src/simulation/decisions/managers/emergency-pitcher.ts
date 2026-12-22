@@ -1,3 +1,4 @@
+import { emergencyArsenal } from './emergency-arsenal.ts';
 import type {
   AvailablePitcher,
   ExhibitionTeam,
@@ -22,6 +23,7 @@ const familiarityContact = { zone: 0.062, chase: 0.044, prior: 0.35 };
 export function emergencyPitcher(
   player: LineupPlayer,
   options: {
+    readonly individualArsenal?: boolean;
     readonly throws?: ThrowingHand;
     readonly positionPlayerGroundBallTendency?: number;
   } = {},
@@ -44,10 +46,12 @@ export function emergencyPitcher(
     throws: hand,
     workloadRole: 'long',
     trainedPitcher: false,
-    repertoire: [
-      { kind: 'fastball', velocity: emergencyArm.fastball + emergencyArm.movement * arm },
-      { kind: 'changeup', velocity: emergencyArm.changeup + emergencyArm.movement * arm },
-    ],
+    repertoire: options.individualArsenal
+      ? emergencyArsenal(player)
+      : [
+          { kind: 'fastball', velocity: emergencyArm.fastball + emergencyArm.movement * arm },
+          { kind: 'changeup', velocity: emergencyArm.changeup + emergencyArm.movement * arm },
+        ],
     pitchingProfile: {
       command: emergencyArm.command + 0.05 * reads,
       whiff: emergencyArm.whiff,

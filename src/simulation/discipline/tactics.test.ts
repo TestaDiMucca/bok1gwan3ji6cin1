@@ -45,6 +45,24 @@ it('uses only eligible tactics and caps stacked power after return checks', () =
     'pitcher',
   );
   expect(checked.recognition).toBeCloseTo(result.recognition / 2);
+  const resting = tacticAdjustment(
+    {
+      ...frozen,
+      players: {
+        ...frozen.players,
+        batter: { ...frozen.players.batter, cooldown: { signStealing: 0, pineTar: 0 } },
+      },
+    },
+    1,
+    1,
+    0,
+    'away',
+    'batter',
+    'pitcher',
+  );
+  expect(resting.uses.some(({ tactic }) => tactic === 'signStealing' || tactic === 'pineTar')).toBe(
+    false,
+  );
   expect(tacticAdjustment(undefined, 1, 1, 0, 'away', 'batter', 'pitcher').uses).toEqual([]);
 });
 

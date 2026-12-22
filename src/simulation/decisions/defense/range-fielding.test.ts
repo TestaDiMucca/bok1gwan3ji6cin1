@@ -271,6 +271,23 @@ describe('timed fielding', () => {
     expect(play?.outcome).toBe('groundout');
     expect(play?.contact.fielding).toBeUndefined();
   });
+
+  it('records first-base timing for an occupied-first grounder when base calls are enabled', () => {
+    const play = resolveRangeFielding(
+      'groundout',
+      { defense: home, batter, firstOccupied: true, umpireBaseRaces: true },
+      profiles(),
+      standardRangeFielding,
+      () => 0.5,
+      () => {
+        throw new Error('No fielding race expected.');
+      },
+    );
+    expect(play?.outcome).toBe('groundout');
+    expect(play?.contact.fielder).toBeDefined();
+    expect(play?.contact.firstBaseRace?.runnerMs).toBeGreaterThan(0);
+    expect(play?.contact.firstBaseRace?.defenseMs).toBeGreaterThan(0);
+  });
 });
 
 it('can turn an ordinary groundout into a recorded throwing error for an air mailer', async () => {

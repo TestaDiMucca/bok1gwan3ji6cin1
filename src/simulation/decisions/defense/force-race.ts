@@ -16,10 +16,17 @@ import { finalizeLiveBall } from '#simulation/rules/live-ball-rulings';
 import { resolvePlateTag } from '#simulation/rules/home-plate-block';
 import type { V3Tuning } from '#simulation/models/v3-tuning';
 import { receiveAt } from './fielding.ts';
+import { baseCall, homeCall } from '#simulation/decisions/umpires/calls';
 
 /** Timings are relative to contact and use field-layout units and milliseconds. */
 
 interface ForceRaceInput {
+  readonly umpireRace?: {
+    readonly umpire: import('#models/umpire').FrozenUmpire;
+    readonly policy: import('#simulation/models/umpire-policy').UmpirePolicy;
+    readonly sequence: number;
+    readonly roll: () => number;
+  };
   readonly outcome: PlayOutcome;
   readonly contact?: BattedBall;
   readonly context: AdvancedPlayContext;
@@ -36,8 +43,66 @@ function wins(margin: number, spread: number, random: Random) {
   return random() < Math.max(0, Math.min(1, 0.5 + margin / (2 * Math.max(1, spread))));
 }
 
+function baseRaceDecision(
+  input: ForceRaceInput,
+  base: 1 | 2,
+  runner: string,
+  runnerMs: number,
+  defenseMs: number,
+  receiver: FieldingPosition,
+  tuning: ForceRaceTuning,
+  random: Random,
+) {
+  const race = input.umpireRace;
+  const call = race?.policy.baseCalls
+    ? baseCall(
+        base,
+        runner,
+        runnerMs,
+        defenseMs,
+        { ...race, roll: random },
+        fielderAt(input.defense, receiver)?.id,
+      )
+    : undefined;
+  return {
+    call,
+    out: call ? call.ruling === 'out' : wins(runnerMs - defenseMs, tuning.raceSpreadMs, random),
+  };
+}
+
+function withBaseCalls<T>(play: T, ...calls: (ReturnType<typeof baseCall> | undefined)[]) {
+  const recorded = calls.filter((call) => call !== undefined);
+  return recorded.length ? { ...play, umpireCalls: recorded } : play;
+}
+
 function visibleArrival(predicted: number, ball: number, out: boolean) {
   return out ? Math.max(predicted, ball + 1) : Math.min(predicted, Math.max(0, ball - 1));
+}
+
+function adjudicateHomeRace(
+  input: ForceRaceInput,
+  runner: string,
+  arrival: number,
+  tag: number,
+  receiver: FieldingPosition,
+  blocked: boolean,
+) {
+  const race = input.umpireRace;
+  if (!race || blocked) return undefined;
+  return homeCall(
+    runner,
+    arrival,
+    tag,
+    race.umpire,
+    race.policy,
+    race.sequence,
+    race.roll,
+    fielderAt(input.defense, receiver)?.id,
+  );
+}
+
+function withUmpireCall<T>(play: T, call: ReturnType<typeof adjudicateHomeRace>) {
+  return call ? { ...play, umpireCall: call } : play;
 }
 
 function receptionTime(
@@ -107,9 +172,11 @@ export function resolveHomeForceRace(
   const runner = offense.lineup.find(({ id }) => id === third);
   const arrivalHome = tuning.runnerMs / speed(runner?.traits?.speed);
   const attemptedOut = wins(arrivalHome - reception, tuning.raceSpreadMs, random);
-  const runnerArrivalMs = visibleArrival(arrivalHome, reception, attemptedOut);
+  const runnerArrivalMs = input.umpireRace
+    ? arrivalHome
+    : visibleArrival(arrivalHome, reception, attemptedOut);
   const receiver = receiveAt(4, fielder, contact, carryDistance);
-  const { tagged: out, plateBlock } = resolvePlateTag({
+  const { tagged, plateBlock } = resolvePlateTag({
     attempted: attemptedOut,
     receiver,
     runnerId: third,
@@ -118,10 +185,19 @@ export function resolveHomeForceRace(
     tagMs: reception,
     block,
   });
+  const call = adjudicateHomeRace(
+    input,
+    third,
+    runnerArrivalMs,
+    reception,
+    receiver,
+    Boolean(plateBlock),
+  );
+  const out = call ? call.ruling === 'out' : tagged;
   const atHome = out
     ? { type: 'out' as const, playerId: third, kind: 'force' as const, base: 4 as const }
     : { type: 'run' as const, playerId: third };
-  const play = finalizeLiveBall(
+  const resolved = finalizeLiveBall(
     'fieldersChoice',
     context,
     [input.batter.id, first, second],
@@ -135,6 +211,7 @@ export function resolveHomeForceRace(
       },
     ],
   );
+  const play = withUmpireCall(resolved, call);
   return {
     play,
     fielding: {
@@ -192,15 +269,24 @@ export function resolveSqueezeRace(
     tagMs: tagAt,
     block,
   });
-  const play = finishSqueeze({
+  const call = adjudicateHomeRace(
+    input,
+    third,
+    runnerArrivalMs,
+    tagAt,
+    receiver,
+    Boolean(plateBlock),
+  );
+  const resolved = finishSqueeze({
     input,
     third,
     tagAt,
     runnerArrivalMs,
-    tagged,
+    tagged: call ? call.ruling === 'out' : tagged,
     plateBlock,
     receiver,
   });
+  const play = withUmpireCall(resolved, call);
   return {
     play,
     fielding: {
@@ -335,8 +421,20 @@ export function resolveForceRace(
   );
   const runnerSecond = Math.max(0, tuning.runnerMs / speed(runner?.traits?.speed) - runnerLeadMs);
   const batterFirst = tuning.runnerMs / speed(batter.traits?.speed);
-  const force = wins(runnerSecond - second, tuning.raceSpreadMs, forceRandom);
-  const visibleRunnerSecond = visibleArrival(runnerSecond, second, force);
+  const secondDecision = baseRaceDecision(
+    input,
+    2,
+    context.bases[0]!,
+    runnerSecond,
+    second,
+    receiveAt(2, fielder, contact, carryDistance),
+    tuning,
+    forceRandom,
+  );
+  const force = secondDecision.out;
+  const visibleRunnerSecond = secondDecision.call
+    ? runnerSecond
+    : visibleArrival(runnerSecond, second, force);
   const fielding = {
     fielder,
     reactionMs: reaction,
@@ -346,7 +444,7 @@ export function resolveForceRace(
   };
   if (!force) {
     return {
-      play: missedForce(context),
+      play: withBaseCalls(missedForce(context), secondDecision.call),
       fielding,
       secondMs: second,
       runnerSecondMs: visibleRunnerSecond,
@@ -362,16 +460,27 @@ export function resolveForceRace(
     contact,
     carryDistance,
   );
-  const double = wins(batterFirst - relay, tuning.raceSpreadMs, relayRandom);
+  const firstDecision = baseRaceDecision(
+    input,
+    1,
+    batter.id,
+    batterFirst,
+    relay,
+    receiveAt(1, receiveAt(2, fielder, contact, carryDistance), contact, carryDistance),
+    tuning,
+    relayRandom,
+  );
+  const double = firstDecision.out;
+  const play = resolveAdvancedPlay('groundout', context, {
+    ground: double ? 'doublePlay' : 'forceAtSecond',
+  });
   return {
-    play: resolveAdvancedPlay('groundout', context, {
-      ground: double ? 'doublePlay' : 'forceAtSecond',
-    }),
+    play: withBaseCalls(play, secondDecision.call, firstDecision.call),
     fielding,
     secondMs: second,
     runnerSecondMs: visibleRunnerSecond,
     relayReleaseMs: relayRelease,
     firstMs: relay,
-    batterFirstMs: visibleArrival(batterFirst, relay, double),
+    batterFirstMs: firstDecision.call ? batterFirst : visibleArrival(batterFirst, relay, double),
   };
 }

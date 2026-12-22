@@ -39,6 +39,7 @@ export function pitchContext(
   opening?: ExhibitionFixture,
   shakenMagnitude?: number,
   catcherTuning?: CatcherGuidanceTuning,
+  arsenalJudgment?: boolean,
 ) {
   const switches = fixture.differentiation;
   const policy = fixture.differentiationPolicy;
@@ -166,7 +167,14 @@ export function pitchContext(
     repertoire: (pitches: PitchRepertoire, pitching?: PitchingTuning): PitchRepertoire => {
       const repertoire = extendedRepertoire(pitches, pitcher, Boolean(switches?.quirks), extended);
       return pitching
-        ? catcherPitchMix(repertoire, pitching, defense, activeBatter, catcherTuning)
+        ? catcherPitchMix(
+            repertoire,
+            pitching,
+            defense,
+            activeBatter,
+            catcherTuning,
+            arsenalJudgment,
+          )
         : repertoire;
     },
   };

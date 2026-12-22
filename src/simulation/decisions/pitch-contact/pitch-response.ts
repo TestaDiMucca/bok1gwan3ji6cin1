@@ -60,3 +60,8 @@ export function pitchSequence(
     return 'speedChange';
   return 'other';
 }
+
+/** Convert private pitch quality to the bounded contact adjustment. */
+export function pitchQualityAdjustment(quality?: number, scale?: number) {
+  return Math.max(-1, Math.min(1, quality ?? 0)) * (scale ?? 0);
+}

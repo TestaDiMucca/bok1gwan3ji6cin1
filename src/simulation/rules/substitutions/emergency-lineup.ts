@@ -1,3 +1,5 @@
+import { emergencyCandidateValue } from '#simulation/decisions/managers/emergency-judgment';
+import type { ExhibitionTeam } from '#models/exhibition';
 import type { GamePitcher, LineupPlayer, Position } from '#models/exhibition';
 import type { GameState } from '#simulation/rules/game-flow';
 import { canCover } from './position-eligibility.ts';
@@ -37,6 +39,11 @@ interface EmergencyContext {
   readonly bench: readonly LineupPlayer[];
   readonly pitched: ReadonlySet<string>;
   readonly injured: boolean;
+  readonly judgment?: {
+    readonly team: ExhibitionTeam;
+    readonly close: boolean;
+    readonly seed: number;
+  };
 }
 
 interface EmergencyPlan {
@@ -58,6 +65,7 @@ export function emergencyLineup(
   ];
   const incumbentBats = dhSlot < 0 || pitcherSlot >= 0;
   let best: EmergencyPlan | undefined;
+  let bestRank = Infinity;
 
   function consider(
     player: LineupPlayer,
@@ -68,7 +76,15 @@ export function emergencyLineup(
     if (slot >= 0) batting[slot] = { ...player, position: 'P', trainedPitcher: false };
     const choice = assignDefense(batting, slot >= 0 ? slot : dhSlot, trainedOnly);
     if (!choice || new Set(batting.map(({ id }) => id)).size !== 9) return;
-    if (!best || choice.cost < best.cost) best = { ...choice, pitcher: player, pitcherSlot: slot };
+    const rank = context.judgment ? emergencyRank(context, player, choice) : choice.cost;
+    if (
+      !best ||
+      rank < bestRank ||
+      (context.judgment && rank === bestRank && player.id < best.pitcher.id)
+    ) {
+      best = { ...choice, pitcher: player, pitcherSlot: slot };
+      bestRank = rank;
+    }
   }
 
   function considerCandidate({ player, slot }: { player: LineupPlayer; slot: number }) {
@@ -100,6 +116,37 @@ export function emergencyLineup(
   }
   candidates.forEach(considerCandidate);
   return best;
+}
+
+function emergencyRank(
+  context: EmergencyContext,
+  player: LineupPlayer,
+  choice: { lineup: LineupPlayer[]; cost: number },
+) {
+  const judgment = context.judgment!;
+  const batting = (p: LineupPlayer) =>
+    (p.battingProfile?.contact ?? 0) + (p.battingProfile?.power ?? 0);
+  const lost = context.lineup.filter((p) => !choice.lineup.some(({ id }) => id === p.id));
+  const gained = choice.lineup.filter((p) => !context.lineup.some(({ id }) => id === p.id));
+  const battingCost =
+    lost.reduce((sum, p) => sum + batting(p), 0) - gained.reduce((sum, p) => sum + batting(p), 0);
+  const keyDefense = context.lineup.reduce((cost, fielder) => {
+    if (!['C', 'SS', 'CF'].includes(fielder.position)) return cost;
+    const replacement = choice.lineup.find(({ position }) => position === fielder.position);
+    if (!replacement || replacement.id === fielder.id) return cost;
+    const oldSkill = (fielder.fieldingProfile?.handling ?? 0) + (fielder.fieldingProfile?.arm ?? 0);
+    const newSkill =
+      (replacement.fieldingProfile?.handling ?? 0) + (replacement.fieldingProfile?.arm ?? 0);
+    return cost + Math.max(0, oldSkill - newSkill) * (judgment.close ? 0.5 : 1.5);
+  }, 0);
+  const trained = player.twoWay?.role === 'pitcher' ? -100 : 0;
+  return (
+    choice.cost +
+    battingCost * 2 +
+    keyDefense +
+    trained -
+    emergencyCandidateValue(player, judgment.team, judgment.close, judgment.seed)
+  );
 }
 
 function eligibleCandidate(

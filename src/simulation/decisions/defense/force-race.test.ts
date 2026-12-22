@@ -2,6 +2,36 @@ import { expect, it, vi } from 'vitest';
 import { exhibitionFixture } from '#fixtures/exhibition';
 import { resolveForceRace, resolveHomeForceRace, resolveSqueezeRace } from './force-race.ts';
 import { forceRaceTestTuning as tuning } from './force-race.fixture.ts';
+import { umpirePolicy } from '#data/simulation/umpire-policy';
+import { referenceZone } from '#simulation/decisions/umpires/calls';
+
+it('records each timed force and relay call in order', () => {
+  const race = {
+    umpire: {
+      version: 1 as const,
+      crewId: 'crew',
+      chief: 'Chief',
+      zone: referenceZone,
+      accuracy: 1,
+      priorScore: null,
+      comparablePitches: 0,
+    },
+    policy: umpirePolicy,
+    sequence: 1,
+    roll: () => 1,
+  };
+  const result = resolveForceRace(
+    { ...input, umpireRace: race },
+    tuning,
+    () => 1,
+    () => 1,
+  )!;
+  expect(result.play.umpireCalls).toMatchObject([
+    { kind: 'base', base: 2, runnerId: first },
+    { kind: 'base', base: 1, runnerId: batter.id },
+  ]);
+  expect(result.play.outsRecorded).toBe(2);
+});
 
 const batter = exhibitionFixture.away.lineup[0];
 const first = exhibitionFixture.away.lineup[1].id;
@@ -52,6 +82,48 @@ it('awards home when an illegal block prevents a close tag', () => {
   expect(result?.play.scoredPlayerIds).toEqual(['third']);
   expect(result?.plateBlock?.runnerId).toBe('third');
   expect(result?.play.liveBallRulings?.[0].kind).toBe('obstruction');
+});
+
+it('applies home rulings before force and tag scoring', () => {
+  const umpireRace = {
+    umpire: {
+      version: 1 as const,
+      crewId: 'crew',
+      chief: 'Chief',
+      zone: referenceZone,
+      accuracy: 0,
+      priorScore: null,
+      comparablePitches: 0,
+    },
+    policy: { ...umpirePolicy, homeWindowMs: 1000000, homeMissChance: 1 },
+    sequence: 1,
+    roll: () => 0,
+  };
+  const force = resolveHomeForceRace(
+    {
+      ...input,
+      umpireRace,
+      context: { ...input.context, bases: [first, 'second', 'third'], outs: 2 },
+    },
+    tuning,
+    () => 0,
+  )!;
+  expect(force.play.umpireCall?.ruling).not.toBe(force.play.umpireCall?.reference);
+  expect(force.play.outsRecorded).toBe(force.play.umpireCall?.ruling === 'out' ? 1 : 0);
+  expect(force.play.scoredPlayerIds).toEqual(
+    force.play.umpireCall?.ruling === 'safe' ? ['third'] : [],
+  );
+  const tag = resolveSqueezeRace(
+    {
+      ...input,
+      umpireRace,
+      context: { ...input.context, bases: [null, null, 'third'] },
+    },
+    tuning,
+    50,
+  )!;
+  expect(tag.play.umpireCall?.ruling).not.toBe(tag.play.umpireCall?.reference);
+  expect(tag.play.outsRecorded).toBe(tag.play.umpireCall?.ruling === 'out' ? 1 : 0);
 });
 
 it('leaves legacy paths untouched and does not draw outside eligible plays', () => {

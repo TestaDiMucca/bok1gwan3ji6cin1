@@ -1,3 +1,4 @@
+import { pickoffAttemptRate } from './pickoff-judgment.ts';
 import { quirkStrength } from '#simulation/differentiation/quirks';
 import { resolveLooseRaces } from './loose-races.ts';
 import type { ExhibitionTeam } from '#models/exhibition';
@@ -49,7 +50,14 @@ export function decidePrePitchIncident(
       detail: { ...field, kind: 'balk', charge: 'balk', actions: balk.actions, defense: [] },
     };
   }
-  if (draw('pickoff-attempt') >= tuning.pickoffAttempt) return { disengagement };
+  const attempt = pickoffAttemptRate(
+    state,
+    defense,
+    offense,
+    tuning.pickoffAttempt,
+    tuning.pickoffJudgment,
+  );
+  if (draw('pickoff-attempt') >= attempt) return { disengagement };
   const from = occupied[Math.floor(draw('pickoff-target') * occupied.length)];
   const ordinaryOut = draw('pickoff-out') < tuning.pickoffOut;
   const runner =

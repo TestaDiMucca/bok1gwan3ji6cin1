@@ -1,4 +1,5 @@
 import type { BattedBall, FieldPoint } from '#models/game-result';
+import { boundaryDistance, layoutWall } from '#helpers/parks/layout';
 import type { FrozenParkContext } from '#models/park';
 import {
   modeledContactDistanceFeet,
@@ -43,18 +44,23 @@ export function flightHeightFeet(distance: number, carry: number, launch: number
 export function wallEncounter(contact: BattedBall, park: FrozenParkContext, flightMs: number) {
   if (!park.wallHeights || contact.kind === 'groundBall' || contact.kind === 'popup') return;
   const carry = modeledContactDistanceFeet(contact, park);
-  const wall = wallDistanceFeet(park.wallDistances, contact);
+  const section = layoutWall(park, contact).section;
+  const wall =
+    park.layout && !park.layout.legacyWalls
+      ? boundaryDistance(park, contact)
+      : wallDistanceFeet(park.wallDistances, contact);
   if (!Number.isFinite(carry + flightMs) || carry < wall || wall <= 0 || flightMs <= 0) return;
   const fraction = wall / carry;
   const point = { x: contact.x * fraction, y: contact.y * fraction };
   const height = flightHeightFeet(wall, carry, contact.launchAngle);
-  const top = wallHeightFeet(park.wallHeights, point);
+  const { virtual, top } = wallProperties(park, section, point);
   return {
     point,
     height,
     top,
     atMs: flightMs * fraction,
-    clears: height > top + clearanceToleranceFeet,
+    clears: virtual || height > top + clearanceToleranceFeet,
+    ...(section && !park.layout?.legacyWalls && { section, virtual }),
   };
 }
 
@@ -78,18 +84,66 @@ export function wallRebound(
   const nx = b.y - a.y;
   const ny = a.x - b.x;
   const norm = Math.hypot(nx, ny) || 1;
-  const normal = { x: nx / norm, y: ny / norm };
+  const normal =
+    park.layout?.anchors && !park.layout.legacyWalls
+      ? layoutWall(park, contact).normal
+      : { x: nx / norm, y: ny / norm };
   const incoming = { x: Math.sin(angle), y: Math.cos(angle) };
   const dot = incoming.x * normal.x + incoming.y * normal.y;
   const reflected = { x: incoming.x - 2 * dot * normal.x, y: incoming.y - 2 * dot * normal.y };
   const seconds = Math.sqrt((2 * Math.max(0, wall.height)) / gravityFeetPerSecondSquared);
   const speed = modeledContactDistanceFeet(contact, park) / (flightMs / 1000);
-  const length = Math.min(maximumReboundFeet, speed * reboundSpeedRatio * seconds);
-  const location = onWall(angle);
+  // Materials retain this share of the neutral rebound speed.
+  const material = wall.section?.material;
+  const retention =
+    material === 'wood' ? 0.7 : material === 'masonry' ? 0.85 : material === 'padding' ? 0.5 : 1;
+  const length = Math.min(maximumReboundFeet, speed * reboundSpeedRatio * seconds) * retention;
+  const location =
+    park.layout?.anchors && !park.layout.legacyWalls
+      ? layoutWall(park, contact).point
+      : onWall(angle);
   const end = { x: location.x + reflected.x * length, y: location.y + reflected.y * length };
   const neutral = wallDistanceFeet(park.policy.neutralWalls, end);
   return {
     point: { x: end.x / neutral, y: end.y / neutral },
     endMs: wall.atMs + seconds * 1000,
+  };
+}
+
+function wallProperties(
+  park: FrozenParkContext,
+  section: ReturnType<typeof layoutWall>['section'],
+  point: FieldPoint,
+) {
+  const modern = Boolean(park.layout && !park.layout.legacyWalls);
+  const virtual = modern && (section?.type === 'treeline' || section?.type === 'open');
+  const top = (modern ? section?.height : undefined) ?? wallHeightFeet(park.wallHeights!, point);
+  return { virtual, top };
+}
+
+/** Reflect a rolling ball at the same physical section used for airborne contact. */
+export function groundWallRebound(
+  contact: BattedBall,
+  park: FrozenParkContext,
+  remaining: number,
+  atMs: number,
+  rollMs: number,
+) {
+  const wall = layoutWall(park, contact);
+  const angle = Math.atan2(contact.x, contact.y);
+  const incoming = { x: Math.sin(angle), y: Math.cos(angle) };
+  const dot = incoming.x * wall.normal.x + incoming.y * wall.normal.y;
+  const material = wall.section?.material;
+  const retention =
+    material === 'wood' ? 0.7 : material === 'masonry' ? 0.85 : material === 'padding' ? 0.5 : 1;
+  const length = Math.min(maximumReboundFeet, remaining * reboundSpeedRatio) * retention;
+  const end = {
+    x: wall.point.x + (incoming.x - 2 * dot * wall.normal.x) * length,
+    y: wall.point.y + (incoming.y - 2 * dot * wall.normal.y) * length,
+  };
+  const neutral = wallDistanceFeet(park.policy.neutralWalls, end);
+  return {
+    point: { x: end.x / neutral, y: end.y / neutral },
+    endMs: atMs + Math.max(1, ((rollMs - atMs) * length) / remaining),
   };
 }

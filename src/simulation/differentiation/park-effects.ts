@@ -5,6 +5,7 @@ import type { GameModifierEffects, GameModifierKind } from '#models/game-modifie
 import { parkWallRadius } from '#helpers/parks/geometry';
 
 export function parkQuirkStrength(context: FrozenParkContext | undefined, key: string): number {
+  if (key === 'triplesAlley' && context?.layout?.anchors) return 0;
   const strength = context?.quirks.find((quirk) => quirk.key === key)?.strength ?? 0;
   return Math.max(0, Math.min(1, strength));
 }

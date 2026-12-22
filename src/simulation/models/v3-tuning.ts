@@ -10,7 +10,16 @@ export interface TagUpTuning {
 }
 
 export interface IncidentTuning {
+  /** Raises passed-ball risk on well-formed knuckleballs. */
+  readonly knuckleball?: {
+    /** Maximum extra share of the baseline passed-ball rate at full quality. */
+    readonly passedBallBoost: number;
+    /** Share of the extra risk removed by a top-rated catcher. */
+    readonly catcherReduction: number;
+  };
   readonly pickoffAttempt: number;
+  /** Maximum proportional change to pickoff attempts from threat and delivery. */
+  readonly pickoffJudgment?: number;
   /** Chance that a full-strength Lapsing runner fails to return after a safe pickoff race. */
   readonly lapsingReturnChance?: number;
   readonly pickoffOut: number;
@@ -31,6 +40,21 @@ export interface IncidentTuning {
 }
 
 export interface V3Tuning {
+  /** Omit to retain the previous pitch judgment and emergency behavior. */
+  readonly arsenalJudgment?: import('./arsenal-judgment.ts').ArsenalJudgment;
+  /** Enables per-pitch knuckleball quality and its contact effects. */
+  readonly knuckleball?: {
+    /** How strongly command shifts quality toward either end. */
+    readonly commandWeight: number;
+    /** How much specialist strength improves quality. */
+    readonly specialistWeight: number;
+    /** How widely seeded pitch quality varies. */
+    readonly variation: number;
+    /** How strongly quality reduces contact probability. */
+    readonly contact: number;
+    /** How strongly quality reduces batted-ball power. */
+    readonly power: number;
+  };
   /** Rare mistakes by a Lapsing defender. Omit to retain legacy play resolution. */
   readonly lapsing?: {
     readonly ordinaryOutThreshold: number;

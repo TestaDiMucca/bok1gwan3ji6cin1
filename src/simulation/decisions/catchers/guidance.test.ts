@@ -160,3 +160,17 @@ it('keeps force-race actual and clean reconstruction preparation consistent', ()
   expect(clean.fielding).toEqual(actual.fielding);
   expect(clean.secondMs).toBe(actual.secondMs);
 });
+
+it('uses hard-pitch families only when the new guidance is enabled', () => {
+  const pitches = [
+    { kind: 'sinker', velocity: 92, usage: 0.5 },
+    { kind: 'cutter', velocity: 89, usage: 0.3 },
+    { kind: 'slider', velocity: 84, usage: 0.2 },
+  ] as const;
+  const old = catcherPitchMix(pitches, pitching, defense(1), batter, guidance);
+  const current = catcherPitchMix(pitches, pitching, defense(1), batter, guidance, true);
+  expect(old[0].usage).toBeGreaterThan(0.5);
+  expect(current[0].usage).toBeLessThan(0.5);
+  expect(current[1].usage).toBeLessThan(0.3);
+  expect(current[2].usage).toBeGreaterThan(0.2);
+});

@@ -1,3 +1,4 @@
+import { reducedEffort } from '#simulation/decisions/managers/emergency-judgment';
 import { createSharedReserveClaims, type SideReserveClaims } from './shared-reserves.ts';
 import { plannedReliever } from '#simulation/decisions/managers/strategy/rotation/start';
 import type {
@@ -60,10 +61,13 @@ import {
   mayReplacePitcher,
   newOuting,
   pitcherExposure,
+  effectiveWorkload,
+  pitchWorkload,
   recordCommand,
   workloadBudget,
 } from '#simulation/decisions/workload';
 import type { StaffTuning } from '#simulation/models/manager-policy';
+import { quirkStrength } from '#simulation/differentiation/quirks';
 import type { createScorecard } from '#simulation/scoring/score-game';
 import { canUseEmergencyPitcher, emergencyLineup } from './emergency-lineup.ts';
 import type { GameState } from '#simulation/rules/game-flow';
@@ -90,6 +94,7 @@ function club(
   preserveTraining: boolean,
   staff: StaffTuning,
   claims?: SideReserveClaims,
+  seed = 0,
 ) {
   const managerPresent = !team.managerAbsent;
   const order = [...battingOrderIds(team)];
@@ -102,6 +107,10 @@ function club(
     preserveTraining ? players.map(withTrainedPositions) : [...players];
   return {
     team,
+    seed,
+    emergencyEffort: 0,
+    pitchingWork: new Map<string, number>(),
+    fieldingWork: new Map<string, number>(),
     managerPresent,
     baseStaff: staff,
     claims,
@@ -320,8 +329,8 @@ export function createActiveClubs(
   const policy = tuning.substitutions;
   const shared = createSharedReserveClaims(original);
   const clubs = {
-    away: club(original.away, Boolean(policy), tuning, shared?.forSide('away')),
-    home: club(original.home, Boolean(policy), tuning, shared?.forSide('home')),
+    away: club(original.away, Boolean(policy), tuning, shared?.forSide('away'), original.seed),
+    home: club(original.home, Boolean(policy), tuning, shared?.forSide('home'), original.seed),
   };
   const innings = original.rules.regulationInnings;
   let half = '';
@@ -365,6 +374,8 @@ export function createActiveClubs(
     injured: boolean,
     firstPitch: boolean,
   ) {
+    if (defense.emergencyEffort && Math.abs(state.runs.home - state.runs.away) <= 2)
+      defense.emergencyEffort = 0;
     const tuning = defense.staff;
     const relief = availableRelief(defense);
     const needsArm = vacancy(defense) || injured;
@@ -520,7 +531,7 @@ export function createActiveClubs(
         defense.pitcher.trainedPitcher !== false &&
         hookReason(defense.pitcher, defense.outing, false, 1, decisionTuning);
       if (needsArm || voluntary) {
-        const plan = emergencyLineupForClub(defense, injured);
+        const plan = emergencyLineupForClub(defense, injured, false, state, lead);
         if (plan)
           return changeEmergency(
             side,
@@ -737,9 +748,26 @@ export function createActiveClubs(
     endedHalf: boolean,
     outcome?: PlateAppearanceEvent['outcome'],
     batterReached?: boolean,
+    pitchKind?: import('#models/game-result').PitchKind,
+    quirksEnabled = false,
   ) {
-    const { outing } = clubs[side];
-    recordCommand(outing, miss, tuning);
+    const club = clubs[side];
+    const { outing, pitcher } = club;
+    if (tuning.arsenalJudgment && pitchKind) {
+      club.pitchingWork.set(pitcher.id, (club.pitchingWork.get(pitcher.id) ?? 0) + 1);
+      for (const [position, id] of Object.entries(club.fielders)) {
+        if (position !== 'P' && id) club.fieldingWork.set(id, (club.fieldingWork.get(id) ?? 0) + 1);
+      }
+    }
+    recordCommand(
+      outing,
+      miss,
+      tuning,
+      pitchKind && {
+        kind: pitchKind,
+        specialist: quirksEnabled ? quirkStrength(pitcher, 'kbSpecialist') : 0,
+      },
+    );
     outing.batters += Number(completed);
     outing.endedHalf = endedHalf;
     if (completed && (!isPerfectGameOut(outcome) || batterReached))
@@ -813,12 +841,21 @@ export function createActiveClubs(
     }),
     scatter(side: BattingSide) {
       const { outing, pitcher } = clubs[side];
-      return pitcherExposure(pitcher, outing.pitches, tuning).scatter;
+      return pitcherExposure(pitcher, effectiveWorkload(outing), tuning).scatter;
     },
-    fatigueInjuryChance(side: BattingSide) {
+    fatigueInjuryChance(
+      side: BattingSide,
+      kind: import('#models/game-result').PitchKind,
+      quirksEnabled: boolean,
+    ) {
       const { outing, pitcher } = clubs[side];
-      return pitcherExposure(pitcher, outing.pitches + 1, tuning).injuryChance;
+      const load = pitchWorkload(tuning, {
+        kind,
+        specialist: quirksEnabled ? quirkStrength(pitcher, 'kbSpecialist') : 0,
+      });
+      return pitcherExposure(pitcher, effectiveWorkload(outing) + load, tuning).injuryChance;
     },
+    effort: (side: BattingSide) => clubs[side].emergencyEffort,
     repertoire: (side: BattingSide) => clubs[side].pitcher.repertoire,
     pitcherId: (side: BattingSide) => clubs[side].pitcher.id,
   };
@@ -863,7 +900,7 @@ function workloadSafetyHook(
     protectedStarterBid &&
     available > 0 &&
     mayReplacePitcher(defense.outing) &&
-    defense.outing.pitches > workloadBudget(defense.pitcher, tuning),
+    effectiveWorkload(defense.outing) > workloadBudget(defense.pitcher, tuning),
   );
 }
 
@@ -1042,6 +1079,7 @@ function installPitcher(
   score: Scorecard,
 ) {
   club.pitcher = pitcher;
+  club.emergencyEffort = 0;
   club.fielders = { ...club.fielders, P: pitcher.id };
   club.pitcherInjured = false;
   club.pendingReliever = undefined;
@@ -1069,6 +1107,7 @@ function changeEmergency(
   const oldLineup = club.lineup;
   const oldPitcher = club.pitcher.id;
   const pitcher = emergencyPitcher(plan.pitcher, {
+    individualArsenal: Boolean(club.staff.arsenalJudgment),
     positionPlayerGroundBallTendency: club.staff.emergencyPositionPlayerGroundBallTendency,
   });
   club.lineup = plan.lineup;
@@ -1077,6 +1116,7 @@ function changeEmergency(
   club.dhSlot = plan.lineup.findIndex(({ position }) => position === 'DH');
   club.fielders = fieldersFromLineup(plan.lineup, plan.pitcherSlot, pitcher.id);
   club.pitcher = pitcher;
+  startEmergencyEffort(club, plan.pitcher, state);
   club.pitcherInjured = false;
   club.pendingReliever = undefined;
   club.pendingReliefPinchHit = undefined;
@@ -1114,6 +1154,20 @@ function changeEmergency(
   return changes;
 }
 
+function startEmergencyEffort(club: Club, player: LineupPlayer, state: GameState) {
+  club.emergencyEffort =
+    club.staff.arsenalJudgment && player.twoWay?.role !== 'pitcher'
+      ? reducedEffort(
+          state,
+          club.team,
+          player.id,
+          club.seed,
+          club.pitchingWork.get(player.id) ?? 0,
+          club.fieldingWork.get(player.id) ?? 0,
+        )
+      : 0;
+}
+
 function changeGeneralDhEmergency(
   side: BattingSide,
   club: Club,
@@ -1124,12 +1178,16 @@ function changeGeneralDhEmergency(
   intendedReason?: SubstitutionReason,
 ) {
   const pitcher = emergencyPitcher(plan.pitcher, {
+    individualArsenal: Boolean(club.staff.arsenalJudgment),
     positionPlayerGroundBallTendency: club.staff.emergencyPositionPlayerGroundBallTendency,
   });
   const reason = intendedReason ?? (injured ? 'injuredPitcher' : 'emergencyPitcher');
   const oldPitcherSlot = club.pitcherSlot;
-  if (plan.pitcherSlot === oldPitcherSlot)
-    return [changePitcher(side, club, pitcher, state, reason, score)];
+  if (plan.pitcherSlot === oldPitcherSlot) {
+    const change = changePitcher(side, club, pitcher, state, reason, score);
+    startEmergencyEffort(club, plan.pitcher, state);
+    return [change];
+  }
 
   const position = fielderPosition(club, plan.pitcher.id);
   const replacement = plan.lineup[oldPitcherSlot];
@@ -1145,6 +1203,7 @@ function changeGeneralDhEmergency(
   const outgoingPitcherId = club.pitcher.id;
   claimEntrants(club, [plan.pitcher.id, replacementPlayer.id]);
   installPitcher(side, club, pitcher, state, score);
+  startEmergencyEffort(club, plan.pitcher, state);
   club.pitcherSlot = plan.pitcherSlot;
   const battingChange = replaceLineupSlot(
     side,
@@ -2218,7 +2277,13 @@ function trainedEmergencyArm(club: Club, enabled: boolean, reliefCount: number, 
     : undefined;
 }
 
-function emergencyLineupForClub(club: Club, injured: boolean, trainedOnly = false) {
+function emergencyLineupForClub(
+  club: Club,
+  injured: boolean,
+  trainedOnly = false,
+  state?: GameState,
+  lead = 0,
+) {
   const dh = club.lineup[club.dhSlot];
   const generalDh =
     club.team.assignments?.dh?.slot === club.dhSlot ? club.team.assignments.dh : undefined;
@@ -2232,5 +2297,12 @@ function emergencyLineupForClub(club: Club, injured: boolean, trainedOnly = fals
           slot === club.dhSlot ? { ...player, trainedPitcher: true } : player,
         )
       : club.lineup;
-  return emergencyLineup({ ...club, lineup, bench: availableBench(club), injured }, trainedOnly);
+  const judgment =
+    club.staff.arsenalJudgment && state
+      ? { team: club.team, close: Math.abs(lead) <= 3, seed: club.seed }
+      : undefined;
+  return emergencyLineup(
+    { ...club, lineup, bench: availableBench(club), injured, judgment },
+    trainedOnly,
+  );
 }

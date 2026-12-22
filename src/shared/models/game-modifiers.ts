@@ -41,6 +41,10 @@ export interface GameModifierPolicy {
   }[];
 }
 export interface AdminGameModifiers {
+  readonly umpire?: {
+    readonly frozen: import('./umpire.ts').FrozenUmpire;
+    readonly arguments?: readonly import('./umpire.ts').UmpireArgument[];
+  };
   readonly opposition?: readonly import('./opposition-report.ts').AdminOppositionSummary[];
   readonly game?: GameModifier;
   readonly players: Readonly<Record<string, readonly TemporaryModifier[]>>;
