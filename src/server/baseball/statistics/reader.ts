@@ -1,3 +1,4 @@
+import { readPublicValues } from './public/public-values.ts';
 import { resolveStatsScope } from '#helpers/statistics/stats-scope';
 import {
   battingAppearancesPerClubGame,
@@ -134,6 +135,7 @@ function readStats(
   query: StatsQuery,
   revision: number,
   ready: boolean,
+  all = false,
 ): StatsResponse {
   const meta = metadata(db);
   if (query.league && !meta.leagues.some((l) => l.id === query.league))
@@ -160,24 +162,50 @@ function readStats(
     revision,
   };
   if (!ready || !selected.length) return { ...base, rows: [], total: 0 } as StatsResponse;
+  const publicValues =
+    query.view === 'players' && query.phase === 'regular'
+      ? readPublicValues(
+          db,
+          selected.map((s) => s.id),
+          query.team,
+        )
+      : new Map();
   const { cte, values } = statsSql(
     query,
     selected.map((s) => s.id),
   );
+  values.push(
+    JSON.stringify(
+      Object.fromEntries(
+        [...publicValues].map(([id, v]) => [
+          id,
+          {
+            opsPlus: v.opsPlus,
+            eraPlus: v.eraPlus,
+            eraPlusProvisional: v.eraPlusProvisional,
+            war: v.war.total,
+            provisional: v.provisional,
+          },
+        ]),
+      ),
+    ),
+  );
   const total = Number(db.prepare(`${cte} SELECT count(*) AS n FROM totals`).get(...values)!.n);
-  const columns =
-    query.discipline === 'hitting'
+  const columns = [
+    ...(query.discipline === 'hitting'
       ? hittingStats
       : query.discipline === 'pitching'
         ? pitchingStats
-        : fieldingStats;
+        : fieldingStats),
+    ...(query.view === 'players' && query.phase === 'regular' ? ['opsPlus', 'eraPlus', 'war'] : []),
+  ];
   const rows = db
     .prepare(
       `${cte}, ranked AS (SELECT *,CASE WHEN ${query.sort} IS NULL THEN NULL ELSE rank() OVER (ORDER BY (${query.sort} IS NULL),${query.sort} ${query.direction}) END AS rank FROM totals)
     SELECT ranked.*,p.player AS profile,p.role AS profileRole,coalesce(p.player ->> '$.name',ranked.fallbackName) AS name FROM ranked LEFT JOIN players p ON p.id=ranked.id
     ORDER BY (${query.sort} IS NULL),${query.sort} ${query.direction},name COLLATE NOCASE,ranked.id LIMIT ? OFFSET ?`,
     )
-    .all(...values, query.limit, (query.page - 1) * query.limit);
+    .all(...values, all ? -1 : query.limit, all ? 0 : (query.page - 1) * query.limit);
   return {
     ...base,
     total,
@@ -235,7 +263,10 @@ function statsSql(query: StatsQuery, seasons: readonly string[]) {
     LEFT JOIN stats_team_totals tg ON tg.season_id=a.season_id AND tg.phase=a.phase AND tg.team_id=a.team_id
     WHERE ${where} AND l.competition_kind='ordinary'),
     combined AS (SELECT id,min(fallbackName) AS fallbackName, json_group_array(DISTINCT ${affiliation}) AS affiliations,${expressions.join(',')} FROM scoped a WHERE 1=1 ${eligibility} GROUP BY id),
-    totals AS (SELECT *,${fielding ? fieldingRates() : rateExpressions(query.discipline)} FROM combined)`;
+    base_totals AS (SELECT *,${fielding ? fieldingRates() : rateExpressions(query.discipline)} FROM combined),
+    totals AS (SELECT b.*,json_extract(p.value,'$.opsPlus') AS opsPlus,json_extract(p.value,'$.eraPlus') AS eraPlus,
+      json_extract(p.value,'$.eraPlusProvisional') AS eraPlusProvisional,json_extract(p.value,'$.war') AS war,json_extract(p.value,'$.provisional') AS provisional
+      FROM base_totals b LEFT JOIN json_each(?) p ON p.key=b.id)`;
   return { cte, values };
 }
 
@@ -322,6 +353,8 @@ function publicRow(
     name: String(row.fallbackName),
     rank: row.rank == null ? null : Number(row.rank),
     values,
+    ...(Boolean(row.provisional) && { publicProvisional: true }),
+    ...(Boolean(row.eraPlusProvisional) && { eraPlusProvisional: true }),
     affiliations,
   };
   if (query.view === 'teams') return { ...base, kind: 'team' };
@@ -364,4 +397,53 @@ function previewPositions(profile: (Player & Partial<LineupPlayer>) | undefined,
         ]),
       ].filter((position): position is NonNullable<typeof position> => Boolean(position))
     : [];
+}
+
+/** Read a complete qualified cohort for one league season. */
+export function readStatsCohort(db: DatabaseSync, query: StatsQuery) {
+  if (!query.league || query.timeframe !== 'season' || query.discipline === 'fielding')
+    invalid('Choose a league season and a batting or pitching role.');
+  db.exec('BEGIN');
+  try {
+    const progress = db
+      .prepare('SELECT ordinary_revision,ready FROM stats_progress WHERE singleton=1')
+      .get()!;
+    const scoped: StatsQuery = {
+      ...query,
+      view: 'players',
+      team: undefined,
+      qualified: true,
+      hideNoStats: false,
+      sort: query.discipline === 'hitting' ? 'ops' : 'era',
+      direction: 'desc',
+      page: 1,
+    };
+    const result = readStats(
+      db,
+      scoped,
+      Number(progress.ordinary_revision),
+      Boolean(progress.ready),
+      true,
+    );
+    if (result.view !== 'players') return { ready: false, players: [] };
+    const metric = query.discipline === 'hitting' ? 'ops' : 'era';
+    const opportunities = query.discipline === 'hitting' ? 'pa' : 'outs';
+    return {
+      ready: result.status === 'ready',
+      players: result.rows.flatMap((row) =>
+        row.values[metric] == null
+          ? []
+          : [
+              {
+                id: row.id,
+                name: row.name,
+                value: row.values[metric]!,
+                opportunities: row.values[opportunities] ?? null,
+              },
+            ],
+      ),
+    };
+  } finally {
+    db.exec('ROLLBACK');
+  }
 }

@@ -1,3 +1,5 @@
+import { backfillVisual, visualPending } from './visual-backfill.ts';
+import { parkEvidencePending } from './public/park-evidence.ts';
 import { backfillSituational } from './situational-backfill.ts';
 import { setImmediate as yieldLoop, setTimeout as sleep } from 'node:timers/promises';
 import type { DatabaseSync } from 'node:sqlite';
@@ -49,6 +51,7 @@ export function startStatsBackfill(
               backfillRecords(db);
           });
         await backfillSituational(db, writer, abort.signal);
+        await backfillVisual(db, writer, abort.signal);
         batches++;
         await yieldLoop();
       } catch (error) {
@@ -63,6 +66,8 @@ export function startStatsBackfill(
     }
     function hasPendingWork() {
       return Boolean(
+        visualPending(db) ||
+        parkEvidencePending(db) ||
         recordsPending(db) ||
         !db.prepare('SELECT ready FROM stats_progress WHERE singleton=1').get()?.ready ||
         !db.prepare('SELECT ready FROM stats_hitting_backfill WHERE singleton=1').get()?.ready ||

@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 import { seedLegacyLeague } from './legacy-league-fixture.ts';
 import { readSlate } from '#server/baseball/league/scheduling/schedule-repository';
 import { applyMigrations, openLeagueDatabase } from './database.ts';
-import { migrations } from './migrations.ts';
+import { migrations, migrateLeagueRerollClock } from './migrations.ts';
 import { seasonBrandingSchema } from './schema/season-branding-schema.ts';
 import {
   repairTimeProgressionSchema,
@@ -289,7 +289,7 @@ function legacyWorld(seed = false) {
 
 it('upgrades existing worlds with durable scouting and trade recovery tables', () => {
   using db = new DatabaseSync(':memory:');
-  applyMigrations(db, migrations.slice(0, -1));
+  applyMigrations(db, migrations.slice(0, migrations.indexOf(migrateLeagueRerollClock)));
   db.exec("INSERT INTO players(id,role,player) VALUES('existing','batter','{}')");
   applyMigrations(db);
   applyMigrations(db);
@@ -300,4 +300,23 @@ it('upgrades existing worlds with durable scouting and trade recovery tables', (
     ).toBeDefined();
   }
   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+});
+
+it.each([false, true])('upgrades league re-roll clocks when already present is %s', (present) => {
+  using db = new DatabaseSync(':memory:');
+  applyMigrations(db, migrations.slice(0, migrations.indexOf(migrateLeagueRerollClock)));
+  if (present)
+    db.exec('ALTER TABLE league_rerolls ADD COLUMN replay_clock INTEGER NOT NULL DEFAULT 0');
+  db.exec(`INSERT INTO league_rerolls(id,league_ids,targets,seed,state,error,created_at)
+    VALUES('reroll','["league"]','[]',1,'failed','interrupted',12345)`);
+  if (present) db.exec('UPDATE league_rerolls SET replay_clock=67890');
+  applyMigrations(db);
+  applyMigrations(db);
+  expect(
+    db.prepare("SELECT state,error,replay_clock FROM league_rerolls WHERE id='reroll'").get(),
+  ).toEqual({
+    state: 'failed',
+    error: 'interrupted',
+    replay_clock: present ? 67890 : 12345,
+  });
 });

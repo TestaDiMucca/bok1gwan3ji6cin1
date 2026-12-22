@@ -6,6 +6,7 @@ import type { GameEvent } from '#models/game-result';
 function counts() {
   return {
     pitches: 0,
+    velocitySum: 0,
     swings: 0,
     contacts: 0,
     fouls: 0,
@@ -31,7 +32,17 @@ export function createPitchDiagnostics() {
   const total = counts();
   const groups = new Map<string, Counts>();
 
-  function record({ pitch, target, intent, batter, previous, policy }: PitchDecisionObservation) {
+  function record({
+    pitch,
+    target,
+    intent,
+    batter,
+    previous,
+    policy,
+    pitcherRole,
+    pitcherHand,
+    battingHand,
+  }: PitchDecisionObservation) {
     if (pitch.intentional) return;
     const radius = Math.max(Math.abs(pitch.x), Math.abs(pitch.y));
     const location = locationBand(pitch.x, pitch.y);
@@ -43,6 +54,8 @@ export function createPitchDiagnostics() {
       `location/${location}`,
       `target/${locationBand(target.x, target.y)}`,
       `kind/${pitch.kind}`,
+      `roleKind/${pitcherRole ?? 'unknown'}/${pitch.kind}`,
+      `roleHandKind/${pitcherRole ?? 'unknown'}/${pitcherHand ?? 'unknown'}/${battingHand ?? 'unknown'}/${pitch.kind}`,
       `batterHand/${batter.bats ?? 'unknown'}`,
       `reads/${band(batter.traits?.reads)}`,
       `risk/${band(batter.traits?.riskAppetite)}`,
@@ -62,6 +75,7 @@ export function createPitchDiagnostics() {
     }
     function update(value: Counts) {
       value.pitches++;
+      value.velocitySum += pitch.velocity;
       const foul = pitch.outcome === 'foul' || pitch.outcome === 'foulBunt';
       const swing = foul || ['swingingStrike', 'foulTip', 'inPlay'].includes(pitch.outcome);
       value.swings += Number(swing);

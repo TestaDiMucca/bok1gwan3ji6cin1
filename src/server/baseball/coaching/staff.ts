@@ -6,6 +6,7 @@ import { defaultNonPlayerPortrait, defaultArtwork } from '#server/application/ma
 import { rosterPlayerName } from '#server/world/seeding/players/localized-player-names';
 import { worldYear } from '#server/baseball/players/time/clock';
 import { careerPositionWeights } from '#server/baseball/players/time/transitions';
+import type { Random } from '#helpers/random';
 
 export function coachIdentity(coach: Coach): CoachIdentity {
   const { id, name, portrait, ageLines, age, retired, sourcePlayerId, qualifications } = coach;
@@ -94,19 +95,26 @@ export function createCoach(db: DatabaseSync, coach: Coach, now: number, evidenc
 function generatedCoach(id: string, role: CoachRole): Coach {
   const random = randomFor(22, id);
   const name = rosterPlayerName(random).name;
-  // Generated strengths range from 0.35 to 0.95 to keep staff quality varied.
-  const strength = () => 0.35 + 0.6 * random();
+  const age = 35 + Math.floor(24 * random());
   return {
     id,
     name,
     portrait: defaultNonPlayerPortrait(id),
     ageLines: 2,
-    age: 35 + Math.floor(24 * random()),
+    age,
     retired: false,
     revision: 0,
     qualifications: [role],
+    ...generatedCoachSkills(id, random),
+  };
+}
+
+export function generatedCoachSkills(key: string, random: Random) {
+  // Generated strengths range from 0.35 to 0.95 to keep staff quality varied.
+  const strength = () => 0.35 + 0.6 * random();
+  return {
     strengths: { bench: strength(), batting: strength(), pitching: strength() },
-    traits: generatedManagerTraits(id, []),
+    traits: generatedManagerTraits(key, []),
   };
 }
 

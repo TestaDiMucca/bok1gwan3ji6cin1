@@ -1,3 +1,12 @@
+import {
+  readLeagueWinTimeline,
+  readTeamTimeline,
+} from '#server/baseball/league/stats/team-timeline';
+import {
+  readUmpireGame,
+  readUmpireProfile,
+  readUmpireSeason,
+} from '#server/baseball/umpires/public-read';
 import { invalid } from '#server/application/management/errors';
 import { readHeadlines } from '#server/world/news/headlines';
 import { coachProfile } from '#server/baseball/coaching/editor';
@@ -108,6 +117,11 @@ export function registerLeague(
   fieldDelayMs: (leagueId: string) => number = () => 2_000,
   worldPaused: () => boolean = () => false,
 ): void {
+  app.get<{ Params: MemberParams }>('/api/umpires/:id', ({ params }, reply) => {
+    const umpire = readUmpireProfile(database, params.id);
+    if (!umpire) return reply.code(404).send({ error: 'umpire-not-found' });
+    return reply.header('cache-control', 'no-store').send(umpire);
+  });
   app.get<{ Params: MemberParams }>('/api/coaches/:id', ({ params }, reply) => {
     const coach = coachProfile(database, params.id);
     if (!coach) return reply.code(404).send({ error: 'coach-not-found' });
@@ -236,6 +250,21 @@ function registerLeagueScope(
     fieldDelayMs: (leagueId: string) => number;
   },
 ): void {
+  app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(
+    `${path}/umpires`,
+    ({ params, query }, reply) => {
+      const season = readSeason(database, params.leagueId, seasonSelector(query.season));
+      if (!season) return reply.code(404).send({ error: 'season-not-found' });
+      return reply.header('cache-control', 'no-store').send(readUmpireSeason(database, season.id));
+    },
+  );
+  app.get<{ Params: MemberParams }>(`${path}/games/:id/umpire`, ({ params }, reply) => {
+    if (!scheduledGameContext(database, params.id, params.leagueId ?? 'continental'))
+      return reply.code(404).send({ error: 'game-not-found' });
+    const card = readUmpireGame(database, params.id);
+    if (!card) return reply.code(404).send({ error: 'scorecard-unavailable' });
+    return reply.header('cache-control', 'no-store').send(card);
+  });
   app.get<{ Params: LeagueParams; Querystring: SeasonQuery & { slates?: string } }>(
     path,
     ({ params, query }, reply) => {
@@ -286,6 +315,27 @@ function registerLeagueScope(
       );
       if (!team) return reply.code(404).send({ error: 'team-not-found' });
       return reply.header('cache-control', 'no-store').send(team);
+    },
+  );
+  app.get<{ Params: MemberParams; Querystring: { season?: string; phase?: string } }>(
+    `${path}/teams/:id/timeline`,
+    ({ params, query }, reply) => {
+      const number = Number(query.season);
+      const phase = query.phase ?? 'regular';
+      if (
+        !Number.isSafeInteger(number) ||
+        number < 1 ||
+        (phase !== 'regular' && phase !== 'postseason')
+      )
+        return reply.code(400).send({ error: 'Choose a season and competition.' });
+      const data = readTeamTimeline(
+        database,
+        params.leagueId ?? 'continental',
+        params.id,
+        number,
+        phase,
+      );
+      return data ?? reply.code(404).send({ error: 'team-season-not-found' });
     },
   );
   app.get<{ Params: MemberParams }>(`${path}/teams/:id/performance`, ({ params }, reply) => {
@@ -353,6 +403,16 @@ function registerLeagueScope(
               )
             : null,
         );
+    },
+  );
+  app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(
+    `${path}/win-timeline`,
+    ({ params, query }, reply) => {
+      const season = readSeason(database, params.leagueId, seasonSelector(query.season));
+      if (!season) return reply.code(404).send({ error: 'league-not-found' });
+      return reply
+        .header('cache-control', 'no-store')
+        .send(readLeagueWinTimeline(database, season.id));
     },
   );
   app.get<{ Params: LeagueParams; Querystring: SeasonQuery }>(
@@ -493,6 +553,7 @@ function registerLeagueScope(
         return reply.header('cache-control', 'no-store').send({
           ...readAllStarGame(database, params.id, after),
           ...starContext,
+          allStar: true,
           fieldInactiveDelayMs: reads.fieldDelayMs(leagueId),
         });
       const context = scheduledGameContext(database, params.id, leagueId);
@@ -536,7 +597,6 @@ function storedAdminModifiers(database: DatabaseSync, id: string) {
       game.fixture,
       events.map(({ event }) => JSON.parse(event) as GameEvent),
     );
-    if (!game.fixture.oppositionReports) return modifiers;
     const snapshot =
       stored.status === 'final'
         ? (JSON.parse(stored.snapshot) as Extract<
@@ -544,7 +604,18 @@ function storedAdminModifiers(database: DatabaseSync, id: string) {
             { status: 'final' }
           >)
         : undefined;
-    return { ...modifiers, opposition: adminOpposition(game.fixture, snapshot?.result) };
+    return {
+      ...modifiers,
+      ...(game.fixture.umpire && {
+        umpire: {
+          frozen: game.fixture.umpire,
+          arguments: snapshot?.result.umpireArguments,
+        },
+      }),
+      ...(game.fixture.oppositionReports && {
+        opposition: adminOpposition(game.fixture, snapshot?.result),
+      }),
+    };
   } catch {
     return undefined;
   }

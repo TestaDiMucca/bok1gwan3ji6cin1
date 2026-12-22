@@ -1,4 +1,6 @@
+import { regenerateTeamArsenals } from '#server/application/management/players/generation/arsenals';
 import type { DatabaseSync } from 'node:sqlite';
+import { renameUmpire, saveUmpireAssignment } from '#server/baseball/umpires/management';
 import { saveManagedManager } from '#server/application/management/managers/editor';
 import { saveCoach, createManagedCoach, assignCoach } from '#server/baseball/coaching/editor';
 import {
@@ -19,7 +21,11 @@ import {
 import { addSetupPlayer } from '#server/application/management/players/team-setup';
 import { requestPlayerRetirement } from '#server/application/management/players/retirement';
 import { saveBulkPlayers } from '#server/application/management/players/bulk-player-draft';
-import { saveDraft, addDraftDivision, publishDraft } from '#server/application/management/leagues/drafts';
+import {
+  saveDraft,
+  addDraftDivision,
+  publishDraft,
+} from '#server/application/management/leagues/drafts';
 import { checkPublicationPreview } from '#server/application/management/publication/preview';
 import {
   savePlayer,
@@ -67,6 +73,8 @@ import {
 } from '#server/application/management/playback-settings';
 
 interface EntityResults {
+  'umpire-assign': ReturnType<typeof saveUmpireAssignment>;
+  'umpire-rename': ReturnType<typeof renameUmpire>;
   coach: ReturnType<typeof saveCoach>;
   'coach-create': ReturnType<typeof createManagedCoach>;
   'coach-assign': ReturnType<typeof assignCoach>;
@@ -116,6 +124,7 @@ interface EntityResults {
   'player-abilities': ReturnType<typeof rerollManagedPlayerAbilities>;
   roster: ReturnType<typeof reorderRoster>;
   'team-abilities': ReturnType<typeof rerollManagedTeamAbilities>;
+  'team-arsenals': ReturnType<typeof regenerateTeamArsenals>;
   'team-quirks': ReturnType<typeof rerollManagedTeamQuirks>;
   'replace-player': ReturnType<typeof replacePlayer>;
 }
@@ -216,10 +225,27 @@ function editBusiness(
   );
 }
 
+function editSponsorship(
+  db: DatabaseSync,
+  cityId: string,
+  command: Extract<EntityCrud, { teamId: string }>,
+) {
+  if (!db.prepare('SELECT 1 FROM teams WHERE id=? AND city_id=?').get(command.teamId, cityId))
+    missing('Club not found in this city.');
+  if (command.kind === 'sponsorship')
+    return saveSponsorshipOverride(db, command.teamId, command.input, Date.now());
+  clearSponsorshipOverride(db, command.teamId, Number(object(command.input).ordinal));
+}
+
 export function applyEntityCrud(db: DatabaseSync, command: EntityCrud): unknown {
   const { id, input, actor } = command;
   const log = (action: string, subject = id) => activity(db, actor, action, subject);
   switch (command.kind) {
+    case 'world-playback-settings': {
+      const result = savePlaybackSettings(db, input as Parameters<typeof savePlaybackSettings>[1]);
+      log('Updated playback settings', 'World');
+      return result;
+    }
     case 'coach': {
       const result = saveCoach(db, id, input);
       log('Edited coach');
@@ -275,12 +301,7 @@ export function applyEntityCrud(db: DatabaseSync, command: EntityCrud): unknown 
       return editBusiness(db, id, command);
     case 'sponsorship':
     case 'sponsorship-delete':
-      if (!db.prepare('SELECT 1 FROM teams WHERE id=? AND city_id=?').get(command.teamId, id))
-        missing('Club not found in this city.');
-      if (command.kind === 'sponsorship')
-        return saveSponsorshipOverride(db, command.teamId, input, Date.now());
-      clearSponsorshipOverride(db, command.teamId, Number(object(input).ordinal));
-      return;
+      return editSponsorship(db, id, command);
 
     default:
       return applyClubCrud(db, command);
@@ -291,9 +312,14 @@ function applyClubCrud(db: DatabaseSync, command: EntityCrud): unknown {
   const { id, input, actor } = command;
   const log = (action: string, subject = id) => activity(db, actor, action, subject);
   switch (command.kind) {
-    case 'world-playback-settings': {
-      const result = savePlaybackSettings(db, input as Parameters<typeof savePlaybackSettings>[1]);
-      log('Updated playback settings', 'World');
+    case 'umpire-rename': {
+      const result = renameUmpire(db, id, input);
+      log('Edited umpire chief');
+      return result;
+    }
+    case 'umpire-assign': {
+      const result = saveUmpireAssignment(db, id, input);
+      log('Changed umpire assignment');
       return result;
     }
     case 'league-playback-settings': {
@@ -430,6 +456,11 @@ function applyRosterCrud(db: DatabaseSync, command: EntityCrud): unknown {
   const { id, input, actor } = command;
   const log = (action: string, subject = id) => activity(db, actor, action, subject);
   switch (command.kind) {
+    case 'team-arsenals': {
+      const result = regenerateTeamArsenals(db, id, input);
+      if (object(input).preview !== true) log('Regenerated team pitch arsenals');
+      return result;
+    }
     case 'team-abilities':
     case 'team-quirks': {
       const result =

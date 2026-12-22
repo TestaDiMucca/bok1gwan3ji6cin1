@@ -1,3 +1,4 @@
+import { readPlayerVisualStats } from '#server/baseball/statistics/public/visual-stats';
 import type { FastifyInstance } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import {
@@ -129,6 +130,10 @@ export function registerPlayers(app: FastifyInstance, db: DatabaseSync) {
   app.get<{ Params: { id: string } }>('/api/players/:id', (request, reply) => {
     const player = readWorldPlayer(db, request.params.id);
     return player ?? reply.code(404).send({ error: 'Player not found.' });
+  });
+  app.get<{ Params: { id: string } }>('/api/players/:id/visual-stats', (request, reply) => {
+    const result = readPlayerVisualStats(db, request.params.id);
+    return result ?? reply.code(404).send({ error: 'Player not found.' });
   });
   app.get<{ Params: { id: string } }>('/api/players/:id/contracts', (request, reply) => {
     const contracts = readPublicPlayerContracts(db, request.params.id);

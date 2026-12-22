@@ -13,6 +13,64 @@ import {
   unsignedPlayer,
 } from '#server/application/management/players/player-directory';
 import { generationLocales } from '#models/generation-locales';
+import { defaultLetterLogo } from './letter-logo.ts';
+import { managedLeague } from '#server/application/management/leagues/drafts';
+import {
+  managedTeam,
+  saveManagedLeague,
+  saveManagedTeam,
+} from '#server/application/management/leagues/clubs';
+
+it('uses the first custom logo in the active season without changing later edits or completed seasons', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 81, preset: 'short' });
+  const season = 'continental-1';
+  const teamId = 'north-1';
+  const letter = defaultLetterLogo(db, 'North');
+  db.prepare('UPDATE teams SET logo_id=? WHERE id=?').run(letter, teamId);
+  db.prepare('UPDATE season_club_branding SET logo_id=? WHERE season_id=? AND team_id=?').run(
+    letter,
+    season,
+    teamId,
+  );
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#369"/></svg>';
+  const first = stageArtwork(db, { kind: 'logo', svg }).id;
+  const second = stageArtwork(db, { kind: 'logo', svg }).id;
+  const leagueSnapshot = () =>
+    db.prepare('SELECT logo_id FROM season_league_branding WHERE season_id=?').get(season)?.logo_id;
+  const teamSnapshot = () =>
+    db
+      .prepare('SELECT logo_id FROM season_club_branding WHERE season_id=? AND team_id=?')
+      .get(season, teamId)?.logo_id;
+
+  let league = managedLeague(db, 'continental');
+  let team = managedTeam(db, teamId);
+  league = saveManagedLeague(db, league.id, { ...league, logoId: first });
+  team = saveManagedTeam(db, teamId, { ...team, logoId: first });
+  expect([leagueSnapshot(), teamSnapshot()]).toEqual([first, first]);
+
+  saveManagedLeague(db, league.id, { ...league, logoId: second });
+  saveManagedTeam(db, teamId, { ...team, logoId: second });
+  expect([leagueSnapshot(), teamSnapshot()]).toEqual([first, first]);
+
+  db.prepare('UPDATE leagues SET logo_id=NULL WHERE id=?').run(league.id);
+  db.prepare('UPDATE teams SET logo_id=NULL WHERE id=?').run(teamId);
+  db.prepare('UPDATE season_league_branding SET logo_id=NULL WHERE season_id=?').run(season);
+  db.prepare('UPDATE season_club_branding SET logo_id=NULL WHERE season_id=? AND team_id=?').run(
+    season,
+    teamId,
+  );
+  db.prepare("INSERT INTO season_playoffs(season_id,seeds,champion_team_id) VALUES(?,'[]',?)").run(
+    season,
+    teamId,
+  );
+  league = managedLeague(db, league.id);
+  team = managedTeam(db, teamId);
+  saveManagedLeague(db, league.id, { ...league, logoId: first });
+  saveManagedTeam(db, teamId, { ...team, logoId: first });
+  expect([leagueSnapshot(), teamSnapshot()]).toEqual([null, null]);
+});
 
 const logo =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#369"/></svg>';

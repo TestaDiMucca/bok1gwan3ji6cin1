@@ -244,7 +244,8 @@ it('compares seeded season boundaries with development on and off and safely ret
       expect(receipts.all(season)).toHaveLength(0);
       db.exec('DROP TRIGGER fail_development');
       const firstChange = onReceipts.find(
-        (row) => row.outcome === 'added' || row.outcome === 'removed',
+        (row) =>
+          row.outcome === 'added' || row.outcome === 'removed' || row.outcome === 'converted',
       )!;
       const later = onReceipts.at(-1)!;
       db.exec(`CREATE TEMP TABLE stale_development(first_id TEXT,target_id TEXT);

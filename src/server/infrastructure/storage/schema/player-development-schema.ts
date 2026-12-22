@@ -20,3 +20,18 @@ export const playerDevelopmentSchema = `
     PRIMARY KEY(season_id,player_id)
   ) STRICT;
 `;
+
+export const playerDevelopmentConversionSchema = `
+  CREATE TABLE player_development_receipts_next (
+    season_id TEXT NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+    player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    outcome TEXT NOT NULL CHECK(outcome IN ('added','removed','converted','unchanged','skipped')),
+    before_positions TEXT NOT NULL CHECK(json_valid(before_positions)),
+    after_positions TEXT NOT NULL CHECK(json_valid(after_positions)),
+    evidence TEXT NOT NULL CHECK(json_valid(evidence)),
+    PRIMARY KEY(season_id,player_id)
+  ) STRICT;
+  INSERT INTO player_development_receipts_next SELECT * FROM player_development_receipts;
+  DROP TABLE player_development_receipts;
+  ALTER TABLE player_development_receipts_next RENAME TO player_development_receipts;
+`;

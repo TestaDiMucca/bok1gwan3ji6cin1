@@ -11,7 +11,11 @@ import { initialFinancialPolicy } from '#data/offseason/financial-policy';
 import { saveFrontOfficePolicy } from './repository.ts';
 import { complete, fixture } from '#server/baseball/offseason/market/tests/market-fixture';
 import { applyOffseasonWrite } from '#server/baseball/offseason/market/repository';
-import { medicalReserveCount } from '#server/baseball/players/medical-reserves';
+import {
+  medicalReserveCount,
+  registerMedicalReserve,
+} from '#server/baseball/players/medical-reserves';
+import { farmCallupCandidates } from '#server/baseball/farms/assignments/callups';
 import { legacyRepairPolicyBlocks } from './repair.ts';
 import { needsWork } from './runner.ts';
 
@@ -439,6 +443,22 @@ it('allows a generated medical overflow slot on an active automatic farm', () =>
       .get(farmTeamId),
   ).toMatchObject({ slot: 14, employer: 'north-1', outcome: 'generated', injuredPlayerId });
   expect(medicalReserveCount(db, farmTeamId, 'batter')).toBe(1);
+  const reserve = db
+    .prepare('SELECT player_id,operation_key FROM medical_roster_reserves WHERE team_id=?')
+    .get(farmTeamId)!;
+  db.prepare('DELETE FROM player_injuries WHERE club_id=?').run(farmTeamId);
+  const candidates = farmCallupCandidates(db, 'north-1', 'batter', 14, Date.now());
+  expect(candidates.map(({ playerId }) => playerId)).not.toContain(reserve.player_id);
+  expect(() =>
+    registerMedicalReserve(db, {
+      playerId: String(reserve.player_id),
+      teamId: 'north-1',
+      role: 'batter',
+      injuredPlayerId,
+      operationKey: `${reserve.operation_key}/different`,
+      now: Date.now(),
+    }),
+  ).toThrow('This player is already assigned as a medical reserve.');
 });
 
 it('keeps a medical reserve slot after the paired injury recovers', () => {

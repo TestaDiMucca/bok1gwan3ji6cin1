@@ -29,6 +29,7 @@ export type WriteOperation =
   | { readonly seasonCoachStart: { readonly seasonIds: readonly string[]; readonly now: number } }
   | {
       readonly statsGameId: string;
+      readonly visual?: import('#models/visual-stats').VisualEvidence;
       readonly situational?: import('#server/baseball/statistics/summaries/situational').SituationalStats;
       readonly notables?: NotableGameTracking;
     }
@@ -36,6 +37,19 @@ export type WriteOperation =
       readonly statsSituational: {
         readonly gameId: string;
         readonly totals?: import('#server/baseball/statistics/summaries/situational').SituationalStats;
+      };
+    }
+  | {
+      readonly statsVisual: {
+        readonly gameId: string;
+        readonly evidence?: import('#models/visual-stats').VisualEvidence;
+      };
+    }
+  | {
+      readonly catchUpPrepare: {
+        readonly leagueId: string;
+        readonly seasonId: string;
+        readonly instant: number;
       };
     }
   | { readonly statsBackfill: number }
@@ -69,6 +83,7 @@ export type WriteOperation =
   | { readonly scrub: ScrubWrite }
   | { readonly allStarRetry: string }
   | { readonly cityEconomy: { readonly now: number } }
+  | { readonly parkMaintenance: { readonly now: number } }
   | { readonly civicExchange: import('#server/world/civic/templates').CivicExchange }
   | { readonly refreshRail: true }
   | { readonly farmProvisioning: { readonly now: number } }
@@ -102,6 +117,7 @@ export function createWriteQueue(filename: string) {
     { filename },
   );
   const pending: WriteRequest[] = [];
+  const waiting: WriteRequest[] = [];
   let active: WriteRequest[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   let failure: Error | undefined;
@@ -111,6 +127,7 @@ export function createWriteQueue(filename: string) {
     timer = undefined;
     if (failure || active.length || pending.length === 0) return;
     active = pending.splice(0, 6);
+    while (waiting.length && pending.length < 32) pending.push(waiting.shift()!);
     try {
       worker.send(active.map(({ statements }) => statements));
     } catch (error) {
@@ -121,7 +138,8 @@ export function createWriteQueue(filename: string) {
   function fail(error: Error) {
     failure ??= error;
     clearTimeout(timer);
-    for (const request of [...active, ...pending.splice(0)]) request.reject(error);
+    for (const request of [...active, ...pending.splice(0), ...waiting.splice(0)])
+      request.reject(error);
     active = [];
   }
 
@@ -139,16 +157,21 @@ export function createWriteQueue(filename: string) {
     if (!closed) fail(error);
   });
 
-  function writeResult(statements: readonly WriteOperation[]): Promise<unknown> {
+  function writeResult(
+    statements: readonly WriteOperation[],
+    waitForCapacity = false,
+  ): Promise<unknown> {
     if (failure || closed) return Promise.reject(failure ?? new Error('SQLite writer is closed.'));
     if (!statements.length) return Promise.resolve(undefined);
-    // Reject before admission so the caller can safely retry the command.
-    if (pending.length >= 32)
+    // Interactive callers can retry a rejection before admission. Background workers can wait.
+    if (pending.length >= 32 && !waitForCapacity)
       return Promise.reject(
         new ManagementError(503, 'The world write queue is busy. Try again shortly.'),
       );
     return new Promise((resolve, reject) => {
-      pending.push({ statements, resolve, reject });
+      const request = { statements, resolve, reject };
+      if (pending.length >= 32) waiting.push(request);
+      else pending.push(request);
       if (!timer && !active.length) timer = setTimeout(flush, 10);
     });
   }

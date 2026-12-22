@@ -23,7 +23,7 @@ import { postgameReviewWrites } from './postgame.ts';
 import { freezeGame } from './freeze-game.ts';
 import { readPark } from '#server/world/cities/parks/repository';
 
-it('freezes v24 for new seasons and preserves pinned and explicit older profiles', () => {
+it('freezes the current profile for new games and preserves pinned and explicit older profiles', () => {
   using db = openLeagueDatabase();
   initializeLeague(db, { seed: 24, preset: 'short' });
   const season = readSeason(db)!;
@@ -44,8 +44,12 @@ it('freezes v24 for new seasons and preserves pinned and explicit older profiles
   const seasons = new Map([[season.id, season]]);
   const current = freezeGame(db, seasons, fixture, Number(game.slate));
   expect(current.trackGrandSlams).toBe(true);
-  expect(current.tuningProfile).toBe('standard-v24');
+  expect(current.tuningProfile).toBe('standard-v28');
   expect(current.tuning.v3?.wallPhysics).toBe(true);
+  expect(current.fixture.parkContext?.layout).toBeDefined();
+  const legacyPark = freezeGame(db, seasons, fixture, Number(game.slate), 'standard-v24');
+  expect(legacyPark.fixture.parkContext?.layout).toBeUndefined();
+  expect(legacyPark.fixture.parkContext?.surface).toBeUndefined();
   db.exec("UPDATE seasons SET rules=json_set(rules,'$.defensiveAlignment','standard')");
   const standard = readSeason(db)!;
   const restricted = freezeGame(

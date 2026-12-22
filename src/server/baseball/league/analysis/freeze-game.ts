@@ -1,3 +1,4 @@
+import { freezeUmpire } from '#server/baseball/umpires/selection';
 import { pendingExpiryPlayers } from '#server/baseball/offseason/market/expiry';
 import { freezeCivicSupport } from '#server/world/civic/game-support';
 import { freezeQuirkContext } from './quirk-context.ts';
@@ -119,6 +120,7 @@ export function freezeGame(...args: Parameters<typeof freezeInputs>): FrozenGame
       fixture: {
         ...inputs.fixture,
         ...(discipline?.context && { discipline: discipline.context }),
+        ...frozenGameUmpire(database, fixture, inputs, args[6] ?? Date.now()),
       },
       ...(discipline && { disciplineService: discipline.service }),
       honorContext: {
@@ -139,6 +141,17 @@ export function freezeGame(...args: Parameters<typeof freezeInputs>): FrozenGame
     if (database.isTransaction) database.exec('ROLLBACK');
     throw error;
   }
+}
+
+function frozenGameUmpire(
+  db: DatabaseSync,
+  game: AnalysisFixture,
+  inputs: FrozenGame,
+  cutoff: number,
+) {
+  return inputs.tuning.umpire
+    ? { umpire: freezeUmpire(db, game.id, game.seasonId, cutoff, inputs.fixture) }
+    : {};
 }
 
 function freezeInputs(
@@ -233,7 +246,7 @@ function freezeInputs(
     return { ...club, roster: { ...club.roster, team: { ...club.roster.team, coaching } } };
   };
   const awayInput = inputs(away, fixture.awaySeasonId ?? season.id);
-  const parkContext = frozenParkContext(database, home.team.parkId);
+  const parkContext = frozenParkContext(database, home.team.parkId, tuning.parkLayout === 1);
   const homeInput = { ...inputs(home, season.id), parkContext };
   const base = leagueGameInputs({
     away: awayInput,
@@ -393,6 +406,7 @@ function momentumRoster(
 export function frozenParkContext(
   database: DatabaseSync,
   parkId?: string | null,
+  enhanced = true,
 ): FrozenParkContext | undefined {
   const park = parkId ? readPark(database, parkId) : undefined;
   const city = park ? readCity(database, park.cityId) : undefined;
@@ -407,8 +421,15 @@ export function frozenParkContext(
     tier: park.tier,
     wallDistances: { ...park.wallDistances },
     ...(park.wallHeights && { wallHeights: { ...park.wallHeights } }),
+    ...(enhanced && park.layout && { layout: structuredClone(park.layout) }),
+    ...(enhanced && park.surface && { surface: { ...park.surface } }),
     ...(park.groundRules && { groundRules: park.groundRules.map((rule) => ({ ...rule })) }),
-    quirks: park.quirks.map((quirk) => ({ ...quirk })),
+    quirks: [
+      ...park.quirks.map((quirk) => ({ ...quirk })),
+      ...(!enhanced && park.layout?.legacyLumpy
+        ? [{ key: 'lumpyGrass' as const, strength: 1 }]
+        : []),
+    ],
     policy: {
       ...parkEffectPolicy,
       neutralWalls: { ...parkEffectPolicy.neutralWalls },

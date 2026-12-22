@@ -1,4 +1,8 @@
-import { isMandatoryManagerChange, managerMoveCredits } from '#server/baseball/league/managers/move-credits';
+import { spectatorSnapshot } from '#server/baseball/simulation/games/spectator-fixture';
+import {
+  isMandatoryManagerChange,
+  managerMoveCredits,
+} from '#server/baseball/league/managers/move-credits';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ExhibitionSnapshot, ExhibitionUpdate } from '#models/exhibition';
 import type {
@@ -67,15 +71,16 @@ export function readGameUpdate(
     lifecycle: stored.stage === 'warming' || stored.stage === 'wrapping' ? stored.stage : undefined,
   } as Checkpoint;
   return {
-    snapshot:
+    snapshot: spectatorSnapshot(
       snapshot.status === 'final' &&
-      !snapshot.result.away.details &&
-      typeof stored.home_runs_by_batter === 'string'
+        !snapshot.result.away.details &&
+        typeof stored.home_runs_by_batter === 'string'
         ? {
             ...snapshot,
             result: addLegacyPitchingHomers(snapshot.result, stored.home_runs_by_batter),
           }
         : snapshot,
+    ),
     fieldResumeInMs:
       stored.stage === 'wrapping'
         ? undefined
@@ -145,6 +150,7 @@ export function checkpointWrites(
   notables?: NotableGameTracking,
   deferFinal = false,
   situational?: import('#server/baseball/statistics/summaries/situational').SituationalStats,
+  visual?: import('#models/visual-stats').VisualEvidence,
 ): WriteOperation[] {
   const writes: WriteOperation[] = [
     {
@@ -165,7 +171,7 @@ export function checkpointWrites(
     writes.push(resultWrite(id, snapshot.result, now, decisions, snapshot), scoutingWrite(id), {
       readinessGameId: id,
     });
-    writes.push({ statsGameId: id, situational, notables });
+    writes.push({ statsGameId: id, situational, notables, visual });
     if (notables) writes.push(...notableGameWrites(id, notables));
   }
   for (const { injuries = [] } of events) {

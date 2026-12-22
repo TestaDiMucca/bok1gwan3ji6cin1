@@ -46,13 +46,14 @@ export function developmentEvidence(db: DatabaseSync, season: string) {
     )
     .all(season);
   const inputs = seasonScoutingInputs(db, season);
-  const evaluations = new Map(evaluateScouting(inputs).map((e) => [e.playerId, e.public.total]));
+  const evaluations = new Map(evaluateScouting(inputs).map((e) => [e.playerId, e.public]));
   const totals = new Map(inputs.map((p) => [p.playerId, p.totals]));
   return assignments.flatMap((row) => {
     const id = String(row.id);
     const profile = JSON.parse(String(row.player)) as import('#models/exhibition').LineupPlayer;
     const stats = totals.get(id);
-    const grade = evaluations.get(id);
+    const evaluation = evaluations.get(id);
+    const grade = evaluation?.total;
     if (
       !stats ||
       (profile.position !== 'DH' && !fieldingPositions.some((p) => p === profile.position)) ||
@@ -65,6 +66,10 @@ export function developmentEvidence(db: DatabaseSync, season: string) {
       plateAppearances: stats.batting?.plateAppearances ?? 0,
       fieldingComplete: stats.fieldingAvailability === 'recorded',
       outs,
+      designatedHitterStarts: stats.fielding
+        .filter((line) => line.position === 'DH')
+        .reduce((sum, line) => sum + line.starts, 0),
+      battingGrade: evaluation?.batting.status === 'ready' ? evaluation.batting.grade : undefined,
     };
     return [
       {

@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { readLeagueReroll } from '#server/application/management/leagues/reroll/state';
 import { CheckpointMismatchError } from '#errors/custom-errors';
 import { confirmedCatchUpCutoff } from '#server/baseball/league/catch-up';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -32,6 +33,7 @@ export type SimulationLimit =
   | { readonly kind: 'through-now'; readonly instant: number };
 
 interface FastForwardOptions {
+  readonly writer?: ReturnType<typeof createWriteQueue>;
   readonly leagueId: string;
   readonly limit: SimulationLimit;
   readonly signal: AbortSignal;
@@ -45,6 +47,9 @@ interface FastForwardOptions {
   readonly transformFrozenGame?: SlateRuntime['transformFrozenGame'];
   readonly onGamesCompleted?: SlateRuntime['onGamesCompleted'];
   readonly onWriteTime?: (milliseconds: number) => void;
+  readonly maxSlate?: number;
+  readonly postseasonThroughSlates?: Readonly<Record<string, number>>;
+  readonly frontiers?: Readonly<Record<string, { slate: number; slots: readonly number[] }>>;
 }
 
 export function startSlateRunner(
@@ -55,6 +60,7 @@ export function startSlateRunner(
   sharedWriter?: ReturnType<typeof createWriteQueue>,
   onInfo: (fields: Record<string, unknown>, message: string) => void = () => {},
   onCheckpointMismatch?: (error: CheckpointMismatchError) => void,
+  runCatchUp?: (season: StoredSeason, cutoff: number, signal: AbortSignal) => Promise<void>,
 ) {
   const abort = new AbortController();
   const writer = sharedWriter ?? createWriteQueue(filename);
@@ -86,9 +92,9 @@ export function startSlateRunner(
       );
       const byId = new Map(seasons.map((season) => [season.id, season]));
       for (const first of seasons) {
-        if (claimed.has(first.id)) continue;
+        if (claimed.has(first.id) || readLeagueReroll(database, first.leagueId)) continue;
         const group = regularGroup(first, byId);
-        if (!group) continue;
+        if (!group || group.some((season) => readLeagueReroll(database, season.leagueId))) continue;
         for (const season of group) claimed.add(season.id);
         const controller = new AbortController();
         const signal = AbortSignal.any([abort.signal, controller.signal]);
@@ -147,13 +153,18 @@ export function startSlateRunner(
     await prepareClocks(runtime, seasons);
     const cutoff = confirmedCatchUpCutoff(database, seasons);
     if (cutoff !== undefined) {
-      const accelerated = { ...runtime, pitchMs: 0, fastForward: { throughTime: cutoff } };
-      if (await runRegularSeason(accelerated, seasons, 0))
-        for (const season of seasons) await runPostseason(accelerated, season, 0);
+      if (runCatchUp) {
+        await runCatchUp(seasons[0], cutoff, runtime.signal);
+      } else {
+        const accelerated = { ...runtime, pitchMs: 0, fastForward: { throughTime: cutoff } };
+        if (await runRegularSeason(accelerated, seasons, 0))
+          for (const season of seasons) await runPostseason(accelerated, season, 0);
+        if (runtime.signal.aborted) return;
+        await runtime.writer.write([
+          { publication: { kind: 'finish-catch-up', seasonIds: seasons.map((s) => s.id) } },
+        ]);
+      }
       if (runtime.signal.aborted) return;
-      await runtime.writer.write([
-        { publication: { kind: 'finish-catch-up', seasonIds: seasons.map((s) => s.id) } },
-      ]);
     }
     const completed = await runRegularSeason(runtime, seasons, pacing.slatePauseMs);
     if (completed) {
@@ -211,9 +222,16 @@ export async function fastForwardLeague(
   const group = regularGroup(selected, new Map(seasons.map((season) => [season.id, season])));
   if (!group) throw new Error(`${selected.leagueName} is missing its paired season.`);
   validateSimulationLimit(database, selected, limit);
-  const finals = database.prepare('SELECT count(*) AS count FROM league_game_results');
-  const start = Number(finals.get()?.count);
-  const queue = createWriteQueue(filename);
+  const seasonIds = group.map(({ id }) => id);
+  const placeholders = seasonIds.map(() => '?').join(',');
+  const finals = database.prepare(`
+    SELECT count(*) AS count FROM league_game_results r
+    JOIN scheduled_games g ON g.id=r.game_id
+    WHERE g.season_id IN (${placeholders}) OR g.away_season_id IN (${placeholders})
+  `);
+  const countFinals = () => Number(finals.get(...seasonIds, ...seasonIds)?.count);
+  const start = countFinals();
+  const queue = options.writer ?? createWriteQueue(filename);
   const writer = options.onWriteTime
     ? {
         ...queue,
@@ -242,23 +260,33 @@ export async function fastForwardLeague(
     transformFrozenGame: options.transformFrozenGame,
     onGamesCompleted: options.onGamesCompleted,
     leaguePacing: options.leaguePacing,
-    fastForward: { throughTime: limit.kind === 'through-now' ? limit.instant : undefined },
+    fastForward: {
+      throughTime: limit.kind === 'through-now' ? limit.instant : undefined,
+      frontiers: options.frontiers,
+    },
     wait: (ms) => sleep(ms, undefined, { signal }),
   };
   try {
     await prepareClocks(runtime, group);
-    const cutoff = 'slate' in limit ? limit.slate : undefined;
+    const cutoff = 'slate' in limit ? limit.slate : options.maxSlate;
     const regularComplete = await runRegularSeason(runtime, group, slatePauseMs, cutoff);
     if (regularComplete && limit.kind !== 'through-slate')
       await Promise.all(
-        group.map((season) => runPostseason(runtime, season, slatePauseMs, cutoff)),
+        group.map((season) =>
+          runPostseason(
+            runtime,
+            season,
+            slatePauseMs,
+            options.postseasonThroughSlates?.[season.id] ?? cutoff,
+          ),
+        ),
       );
   } catch (error) {
     if (!signal.aborted || !(error instanceof Error) || error.name !== 'AbortError') throw error;
   } finally {
-    await writer.close();
+    if (!options.writer) await queue.close();
   }
-  return Number(finals.get()?.count) - start;
+  return countFinals() - start;
 }
 
 function regularGroup(

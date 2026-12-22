@@ -1,3 +1,4 @@
+import { publicSeasonValues } from '#server/baseball/statistics/public/public-values';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Player, Position } from '#models/exhibition';
 import type { LeagueLeadersResponse } from '#models/league/league-stats';
@@ -34,6 +35,7 @@ export function createLeaderboardReader(database: DatabaseSync) {
 
 function readSummarizedPlayers(db: DatabaseSync, seasonId: string) {
   const totals = rosterSeasonSummaries(db, seasonId);
+  const publicValues = publicSeasonValues(db, seasonId);
   // A traded player may have several credited clubs. Prefer the latest credited membership.
   // Replace migration-era neutral snapshots with the team's current logo and colors.
   const rows = db
@@ -92,6 +94,8 @@ function readSummarizedPlayers(db: DatabaseSync, seasonId: string) {
         primaryColor: row.primaryColor as string | undefined,
         secondaryColor: row.secondaryColor as string | undefined,
       },
+      opsPlus: publicValues.get(String(row.id))?.value.opsPlus ?? null,
+      opsPlusProvisional: publicValues.get(String(row.id))?.value.provisional,
       batting: lines?.batting ?? (row.role === 'batter' ? emptyBatting : null),
       pitching: lines?.pitching ?? (row.role === 'pitcher' ? emptyPitching : null),
     };

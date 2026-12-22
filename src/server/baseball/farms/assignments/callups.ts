@@ -1,4 +1,7 @@
-import { farmStarterRested, effectiveRoleRating } from '#server/baseball/farms/decisions/repository';
+import {
+  farmStarterRested,
+  effectiveRoleRating,
+} from '#server/baseball/farms/decisions/repository';
 import { readInjuredList } from '#server/baseball/league/workload/injured-list';
 import type { FarmMoveInput } from '#models/farms';
 import type { DatabaseSync } from 'node:sqlite';
@@ -27,6 +30,7 @@ export function farmCallupCandidates(
        JOIN teams source ON source.id=m.team_id JOIN teams destination ON destination.id=?
        WHERE m.team_id IN (${sourceTeams.map(() => '?').join(',')}) AND p.role=? AND p.retired=0
          AND EXISTS(SELECT 1 FROM player_contracts c WHERE c.player_id=p.id AND c.status='active')
+         AND NOT EXISTS(SELECT 1 FROM medical_roster_reserves r WHERE r.player_id=p.id)
        ORDER BY p.id`,
     )
     .all(parentTeamId, ...sourceTeams, role) as Array<{

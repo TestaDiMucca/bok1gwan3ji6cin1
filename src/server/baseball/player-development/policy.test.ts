@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { hasParticipation, positionDecision, type PositionEvidence } from './policy.ts';
+import {
+  canBecomeDh,
+  hasParticipation,
+  positionDecision,
+  type PositionEvidence,
+} from './policy.ts';
 
 const evidence = (overrides: Partial<PositionEvidence> = {}): PositionEvidence => ({
   plateAppearances: 20,
@@ -15,6 +20,46 @@ const shortstop = {
 } as const;
 
 describe('position development', () => {
+  it('moves a qualified, regularly used DH away from an unused fielding role', () => {
+    const dh = evidence({
+      designatedHitterStarts: 20,
+      battingGrade: 'C',
+      outs: { SS: 12, DH: 0 },
+    });
+    expect(canBecomeDh(dh)).toBe(true);
+    expect(positionDecision(shortstop, dh, 42, 's', 'p', true, 0)).toEqual({
+      outcome: 'converted',
+      positions: {
+        position: 'DH',
+        trainedPositions: ['2B', '3B', 'C', 'SS'],
+        secondaryPositions: ['2B', '3B', 'C', 'SS'],
+      },
+    });
+    expect(positionDecision(shortstop, dh, 42, 's', 'p', false, 0)).toBeUndefined();
+    const catcher = positionDecision(
+      { position: 'C', throws: 'right' },
+      dh,
+      42,
+      's',
+      'catcher',
+      true,
+      0,
+    );
+    expect(catcher?.positions).toEqual({
+      position: 'DH',
+      trainedPositions: ['C'],
+      secondaryPositions: ['C'],
+    });
+    for (const change of [
+      { designatedHitterStarts: 19 },
+      { battingGrade: 'D' as const },
+      { battingGrade: undefined },
+      { fieldingComplete: false },
+      { outs: { SS: 54 } },
+    ])
+      expect(canBecomeDh({ ...dh, ...change })).toBe(false);
+  });
+
   it('requires either minimum ordinary participation threshold', () => {
     expect(hasParticipation(evidence({ plateAppearances: 19, outs: { SS: 161, DH: 500 } }))).toBe(
       false,

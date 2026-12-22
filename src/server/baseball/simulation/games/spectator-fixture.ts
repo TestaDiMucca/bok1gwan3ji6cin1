@@ -11,16 +11,22 @@ export function spectatorSnapshot(snapshot: ExhibitionSnapshot): ExhibitionSnaps
   if (visible.status !== 'final') return visible;
   const result = { ...visible.result };
   delete result.oppositionEvidence;
+  delete result.umpireArguments;
   return { ...visible, result };
 }
 
 /** Keep private frozen analysis out of spectator snapshots. */
 export function spectatorFixture(fixture: ExhibitionFixture): ExhibitionFixture {
   const visible = { ...fixture };
+  if (fixture.umpire) {
+    visible.umpireChief = fixture.umpire.chief;
+    if (fixture.umpire.crewId) visible.umpireChiefId = fixture.umpire.crewId;
+  }
   delete visible.gameModifier;
   delete visible.differentiation;
   delete visible.differentiationPolicy;
   delete visible.discipline;
+  delete visible.umpire;
   delete visible.oppositionReports;
   return { ...visible, away: spectatorClub(fixture.away), home: spectatorClub(fixture.home) };
 }

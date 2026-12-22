@@ -30,6 +30,25 @@ function refresh(db: DatabaseSync, target: Target) {
   }
 }
 
+/** Restore current streaks from retained games after a season reset. */
+export function rebuildLeagueExtraStreaks(db: DatabaseSync, league: string) {
+  db.prepare('DELETE FROM stats_current_extra_streaks WHERE league_id=?').run(league);
+  const targets = db
+    .prepare(
+      `SELECT DISTINCT s.league_id,o.phase,o.player_id,'reaching' AS metric
+    FROM league_game_streak_metrics o JOIN seasons s ON s.id=o.season_id
+    WHERE s.league_id=? AND o.metric='reaching'
+    UNION SELECT DISTINCT s.league_id,o.phase,o.pitcher_id,'scoreless'
+    FROM league_pitching_streak_observations o JOIN seasons s ON s.id=o.season_id
+    WHERE s.league_id=?
+    UNION SELECT DISTINCT s.league_id,o.phase,o.player_id,'quality'
+    FROM league_game_streak_metrics o JOIN seasons s ON s.id=o.season_id
+    WHERE s.league_id=? AND o.metric='quality'`,
+    )
+    .all(league, league, league);
+  for (const target of targets) refresh(db, target as Target);
+}
+
 export function refreshGameExtraStreaks(db: DatabaseSync, gameId: string) {
   const targets = db
     .prepare(

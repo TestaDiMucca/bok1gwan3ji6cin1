@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
 import { parseStatsQuery } from './query.ts';
-import { createStatsReader } from './reader.ts';
+import { createStatsReader, readStatsCohort } from './reader.ts';
 import { readRecordLeaders } from '#server/baseball/records/store';
 import type { RecordResponse, RecordTier } from '#models/records';
 import { isLeagueEcosystem } from '#models/league/ecosystem';
@@ -30,6 +30,11 @@ export function registerStats(app: FastifyInstance, db: DatabaseSync) {
         : { status: 'preparing' };
       return reply.header('cache-control', 'no-store').send(response);
     },
+  );
+  app.get<{ Querystring: Record<string, unknown> }>('/api/stats/cohort', (request, reply) =>
+    reply
+      .header('cache-control', 'no-store')
+      .send(readStatsCohort(db, parseStatsQuery(request.query))),
   );
   app.get<{ Querystring: Record<string, unknown> }>('/api/stats', (request, reply) =>
     reply.header('cache-control', 'no-store').send(read(parseStatsQuery(request.query))),

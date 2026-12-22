@@ -3,7 +3,10 @@ import { resetContractCredits } from '#server/baseball/offseason/finance/mainten
 import { resetOffseason } from '#server/baseball/offseason/windows/maintenance';
 import { resetAwards } from '#server/baseball/awards/modifiers';
 import { resetPlayerDevelopment } from '#server/baseball/player-development/repository';
-import { captureBranding, restoreBranding } from '#server/application/management/artwork/preserve-artwork';
+import {
+  captureBranding,
+  restoreBranding,
+} from '#server/application/management/artwork/preserve-artwork';
 import type { DatabaseSync } from 'node:sqlite';
 import { currentSeasonEngine } from '#data/simulation/season-engine';
 import { leaguePresets, type SeasonPreset } from '#models/league/league';
@@ -14,6 +17,8 @@ import { readClock } from '#server/baseball/league/clock-repository';
 import { resetRecords } from '#server/baseball/records/store';
 import { honorClock } from '#server/baseball/honors/clock';
 import { resetDiscipline } from '#server/baseball/discipline/reset';
+import { resetFarmDecisionReceipts } from '#server/baseball/farms/decisions/reset';
+import { rebuildLeagueExtraStreaks } from '#server/baseball/league/streaks/current-extra';
 import {
   fastForwardLeague,
   type LeaguePacing,
@@ -43,8 +48,10 @@ export async function resetCurrentSeasonsAndReplay(
   return reset;
 }
 
-export function resetCurrentSeasons(db: DatabaseSync, now: number) {
-  const seasons = readCurrentSeasons(db).filter(({ schedulePublished }) => schedulePublished);
+export function resetCurrentSeasons(db: DatabaseSync, now: number, scope?: readonly string[]) {
+  const seasons = readCurrentSeasons(db).filter(
+    ({ schedulePublished, id }) => schedulePublished && (!scope || scope.includes(id)),
+  );
   if (seasons.length === 0) conflict('There are no published seasons to reset.');
   const ids = seasons.map(({ id }) => id);
   if (seasons.some(({ partnerSeasonId }) => partnerSeasonId && !ids.includes(partnerSeasonId))) {
@@ -56,20 +63,59 @@ export function resetCurrentSeasons(db: DatabaseSync, now: number) {
   const games = `SELECT id FROM scheduled_games WHERE season_id IN (${placeholders}) OR away_season_id IN (${placeholders})`;
   const { engine, scorerVersion, tuningProfile } = currentSeasonEngine;
   return inTransaction(db, () => {
+    db.prepare(
+      'DELETE FROM umpire_round_pools WHERE season_id IN (SELECT value FROM json_each(?))',
+    ).run(JSON.stringify(ids));
     resetDiscipline(db, ids);
     resetRecords(db);
-    db.exec(
-      "UPDATE season_publication_requests SET state='cancelled',revision=revision+1 WHERE state IN ('queued','failed','catching-up'); UPDATE season_publication_targets SET active=0 WHERE request_id IN (SELECT id FROM season_publication_requests WHERE state='cancelled'); DELETE FROM league_catch_up;",
-    );
+    if (scope) {
+      db.prepare(
+        'DELETE FROM honor_scouting_reports WHERE season_id IN (SELECT value FROM json_each(?))',
+      ).run(JSON.stringify(ids));
+      db.prepare(
+        'DELETE FROM honor_season_completions WHERE season_id IN (SELECT value FROM json_each(?))',
+      ).run(JSON.stringify(ids));
+      db.prepare(
+        'DELETE FROM league_catch_up WHERE season_id IN (SELECT value FROM json_each(?))',
+      ).run(JSON.stringify(ids));
+      db.prepare(
+        `DELETE FROM headline_announcements WHERE id IN (
+        SELECT 'opening:' || value FROM json_each(?))`,
+      ).run(JSON.stringify(ids));
+      db.prepare(
+        "DELETE FROM headlines WHERE kind<>'seasonPublished' AND season_id IN (SELECT value FROM json_each(?))",
+      ).run(JSON.stringify(ids));
+      db.prepare(
+        'DELETE FROM headline_milestones WHERE season_id IN (SELECT value FROM json_each(?))',
+      ).run(JSON.stringify(ids));
+      db.prepare(
+        `DELETE FROM league_game_metric_boundaries WHERE league_id IN
+        (SELECT league_id FROM seasons WHERE id IN (SELECT value FROM json_each(?)) AND number<=league_game_metric_boundaries.season_number)`,
+      ).run(JSON.stringify(ids));
+      db.prepare(
+        `DELETE FROM league_streak_boundaries WHERE league_id IN
+        (SELECT league_id FROM seasons WHERE id IN (SELECT value FROM json_each(?)) AND number<=league_streak_boundaries.season_number)`,
+      ).run(JSON.stringify(ids));
+    } else
+      db.exec(
+        "UPDATE season_publication_requests SET state='cancelled',revision=revision+1 WHERE state IN ('queued','failed','catching-up'); UPDATE season_publication_targets SET active=0 WHERE request_id IN (SELECT id FROM season_publication_requests WHERE state='cancelled'); DELETE FROM league_catch_up;",
+      );
     db.prepare(`DELETE FROM manager_strategy_receipts WHERE game_id IN (${games})`).run(
       ...ids,
       ...ids,
     );
-    resetContractCredits(db, ids);
+    if (scope) {
+      resetFarmDecisionReceipts(db, ids);
+      db.prepare(`DELETE FROM in_season_roster_repairs WHERE game_id IN (${games})`).run(
+        ...ids,
+        ...ids,
+      );
+    }
+    resetContractCredits(db, ids, Boolean(scope));
     resetAwards(db, ids);
-    resetPlayerDevelopment(db, ids);
+    resetPlayerDevelopment(db, ids, Boolean(scope));
     db.prepare(`DELETE FROM all_star_games WHERE season_id IN (${placeholders})`).run(...ids);
-    resetOffseason(db, ids, now);
+    resetOffseason(db, ids, now, Boolean(scope));
     db.prepare(
       `DELETE FROM scouting_jobs WHERE season_id IN (${placeholders}) OR EXISTS(
       SELECT 1 FROM json_each(scouting_jobs.inputs,'$.gameIds') j WHERE j.value IN (${games})
@@ -77,10 +123,16 @@ export function resetCurrentSeasons(db: DatabaseSync, now: number) {
     ).run(...ids, ...ids, ...ids);
     db.prepare(`DELETE FROM scouting_evaluations WHERE season_id IN (${placeholders})`).run(...ids);
     for (const table of [
+      'visual_player_stats',
       'stats_player_totals',
       'stats_team_totals',
       'stats_positions',
       'stats_fielding_totals',
+      'park_team_stats',
+      'park_player_stats',
+      'park_pitcher_stats',
+      'public_role_stats',
+      'public_field_coverage',
       'manager_stats',
       'manager_working_plans',
     ])
@@ -91,10 +143,18 @@ export function resetCurrentSeasons(db: DatabaseSync, now: number) {
     db.prepare(`DELETE FROM scouting_refreshes WHERE season_id IN (${placeholders})`).run(...ids);
     db.prepare(`DELETE FROM notable_plays WHERE game_id IN (${games})`).run(...ids, ...ids);
     db.prepare(`DELETE FROM notable_game_tracking WHERE game_id IN (${games})`).run(...ids, ...ids);
-    db.prepare(
-      `DELETE FROM player_injuries WHERE originating_game_id IN (${games}) OR club_id IN (
-      SELECT team_id FROM season_clubs WHERE season_id IN (${placeholders}))`,
-    ).run(...ids, ...ids, ...ids);
+    if (scope) {
+      // Injuries without a game have no season timestamp and may predate this season.
+      db.prepare(`DELETE FROM player_injuries WHERE originating_game_id IN (${games})`).run(
+        ...ids,
+        ...ids,
+      );
+    } else {
+      db.prepare(
+        `DELETE FROM player_injuries WHERE originating_game_id IN (${games}) OR club_id IN (
+        SELECT team_id FROM season_clubs WHERE season_id IN (${placeholders}))`,
+      ).run(...ids, ...ids, ...ids);
+    }
     for (const table of ['league_game_events', 'league_game_results', 'league_game_runs']) {
       db.prepare(`DELETE FROM ${table} WHERE game_id IN (${games})`).run(...ids, ...ids);
     }
@@ -108,6 +168,7 @@ export function resetCurrentSeasons(db: DatabaseSync, now: number) {
       `UPDATE seasons SET engine=?, scorer_version=?, tuning_profile=?, started_at=NULL,
       published_at=CASE WHEN scheduling_mode='constant' THEN ? ELSE published_at END WHERE id IN (${placeholders})`,
     ).run(engine, scorerVersion, tuningProfile, now, ...ids);
+    if (scope) for (const { leagueId } of seasons) rebuildLeagueExtraStreaks(db, leagueId);
     return seasons.length;
   });
 }

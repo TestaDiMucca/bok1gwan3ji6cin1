@@ -1,3 +1,4 @@
+import { ensureUmpirePool } from '#server/baseball/umpires/crews';
 import { rosterSeasonSummaries } from '#server/baseball/league/stats/roster-summary';
 import { standingForDivision } from '#server/baseball/league/stats/team-performance';
 import { originGenerator } from '#server/baseball/players/origin/origin';
@@ -831,6 +832,7 @@ function insertLeague(database: DatabaseSync, league: LeagueSeed, stableCityIds 
       league.accent ?? 'forest',
       league.accent === 'coast' ? '#285d83' : '#295444',
     );
+  ensureUmpirePool(database, league.id);
   database
     .prepare(
       `

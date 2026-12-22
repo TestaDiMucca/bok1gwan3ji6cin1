@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { FrozenDiscipline, Tactic } from '#models/discipline';
 import type { LeagueClass } from '#models/league/classification';
 import { disciplinePolicy } from '#data/simulation/discipline-policy';
+import { disciplineCooldownGames } from '#data/simulation/discipline-penalties';
 import { effectiveManager } from './interims.ts';
 
 export interface DisciplineService {
@@ -50,7 +51,10 @@ function clubActors(db: DatabaseSync, clubs: readonly Club[], enabled: boolean) 
 function readHistory(db: DatabaseSync, actors: readonly Actor[]): History {
   const history = db
     .prepare(
-      `SELECT * FROM discipline_cases
+      `SELECT c.*, (SELECT count(*) FROM discipline_cases p WHERE p.actor_kind=c.actor_kind
+        AND p.actor_id=c.actor_id AND p.tactic=c.tactic
+        AND (p.confirmed_at<c.confirmed_at OR (p.confirmed_at=c.confirmed_at AND p.id<=c.id))) AS offense
+    FROM discipline_cases c
     WHERE actor_id IN (SELECT value FROM json_each(?)) AND (served<games OR checks<15) ORDER BY confirmed_at,id`,
     )
     .all(JSON.stringify(actors.map(({ id }) => id)));
@@ -97,27 +101,33 @@ function serviceFor(actors: readonly Actor[], history: History) {
 }
 
 function playerInputs(db: DatabaseSync, rows: Record<string, unknown>[], history: History) {
-  const counts = new Map(
-    db
-      .prepare(
-        `SELECT actor_id,count(*) AS n FROM discipline_cases
-    WHERE actor_kind='player' AND actor_id IN (SELECT value FROM json_each(?)) GROUP BY actor_id`,
-      )
-      .all(JSON.stringify(rows.map((row) => row.player_id)))
-      .map((row) => [String(row.actor_id), Number(row.n)]),
-  );
   const players: Record<string, FrozenDiscipline['players'][string]> = {};
   for (const row of rows) {
     const id = String(row.player_id);
     const cases = actorHistory(history, { id, kind: 'player' });
     const quirks = row.quirks ? (JSON.parse(String(row.quirks)) as { key: string }[]) : [];
     const positive = quirks.some(({ key }) => ['leader', 'loyal', 'lockerRoomCoach'].includes(key));
+    const cooldown: Partial<Record<Tactic, number>> = {};
+    for (const row of cases) {
+      if (row.checks == null) continue;
+      const baseDuration =
+        disciplineCooldownGames[
+          Math.min(disciplineCooldownGames.length - 1, Math.max(0, Number(row.offense) - 1))
+        ];
+      // Positive clubhouse traits extend the return period within the 15-game check window.
+      const duration = positive ? Math.min(15, baseDuration * 2) : baseDuration;
+      const tactic = String(row.tactic) as Tactic;
+      // A player gradually returns to their usual rate as eligible games pass.
+      const factor = Math.min(1, Number(row.checks) / duration);
+      cooldown[tactic] = Math.min(cooldown[tactic] ?? 1, factor);
+    }
     players[id] = {
       tactics: row.tactics ? (JSON.parse(String(row.tactics)) as Tactic[]) : [],
       checked: cases
         .filter((r) => r.checks != null && Number(r.checks) < 15)
         .map((r) => String(r.tactic) as Tactic),
-      repeatFactor: positive && counts.get(id) ? (counts.get(id)! > 1 ? 0 : 0.25) : 1,
+      repeatFactor: 1,
+      cooldown,
     };
   }
   return players;

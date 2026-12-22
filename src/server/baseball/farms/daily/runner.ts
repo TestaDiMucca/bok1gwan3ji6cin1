@@ -34,7 +34,24 @@ export function startFarmDailyRunner(
   const wait = (ms: number) =>
     pacing.wait ? pacing.wait(ms, abort.signal) : sleep(ms, undefined, { signal: abort.signal });
   let failed = false;
-  const done = run();
+  let batch: { date: string; games: number } | undefined;
+  const done = run().finally(() => stopBatch('shutdown'));
+
+  function stopBatch(reason: 'completed' | 'shutdown') {
+    if (!batch) return;
+    onInfo({ job: 'farm-games', event: 'stopped', ...batch, reason }, 'Farm games batch stopped.');
+    batch = undefined;
+  }
+
+  async function playBatchGame(date: string, gameId: string) {
+    if (!batch) {
+      batch = { date, games: 0 };
+      onInfo({ job: 'farm-games', event: 'started', date }, 'Farm games batch started.');
+    }
+    await play(gameId);
+    if (!abort.signal.aborted) batch.games++;
+    failed = false;
+  }
 
   async function run() {
     try {
@@ -44,16 +61,20 @@ export function startFarmDailyRunner(
       return;
     }
     while (!abort.signal.aborted) {
+      let gameId: string | undefined;
       try {
         const day = pendingFarmDay(db);
+        if (batch && (day?.date !== batch.date || day.status !== 'playing')) stopBatch('completed');
         if (day) {
           if (day.status === 'preparing') {
             await writer.write([{ farmDaily: { kind: 'prepare', now: pacing.now() } }]);
             continue;
           }
           const game = day.games[0];
-          if (game) await play(game.gameId);
-          else await wait(250);
+          if (game) {
+            gameId = game.gameId;
+            await playBatchGame(day.date, gameId);
+          } else await wait(250);
           continue;
         }
         const slot = pendingFarmSlot(db, pacing.now());
@@ -66,7 +87,14 @@ export function startFarmDailyRunner(
       } catch (error) {
         if (abort.signal.aborted) return;
         failed = true;
-        onError(error);
+        onError(
+          gameId && batch
+            ? new Error(
+                `Farm games batch ${batch.date} failed on ${gameId}: ${error instanceof Error ? error.message : String(error)}`,
+                { cause: error },
+              )
+            : error,
+        );
         try {
           await wait(5_000);
         } catch {
@@ -94,10 +122,6 @@ export function startFarmDailyRunner(
     }
     if (!matchesLiveCheckpoint(playback.snapshot() as FarmSnapshot, stored.snapshot))
       throw new Error(`Farm game ${gameId} does not match its saved checkpoint.`);
-    onInfo(
-      { job: 'farm-game', event: cursor ? 'resumed' : 'started', gameId, cursor },
-      cursor ? 'Farm game resumed.' : 'Farm game started.',
-    );
     while (!abort.signal.aborted && playback.snapshot().status === 'playing') {
       const previous = cursor;
       const events = [];
@@ -142,8 +166,6 @@ export function startFarmDailyRunner(
       await writer.write(writes);
       await yieldLoop();
     }
-    if (!abort.signal.aborted && playback.snapshot().status === 'final')
-      onInfo({ job: 'farm-game', event: 'completed', gameId, cursor }, 'Farm game completed.');
   }
 
   return {

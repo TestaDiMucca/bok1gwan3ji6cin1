@@ -1,3 +1,6 @@
+import { prepareCatchUp } from '#server/baseball/league/catch-up';
+import { rollupVisual } from '#server/baseball/statistics/summaries/visual-rollup';
+import { recordUmpireAudit } from '#server/baseball/umpires/scorecard';
 import {
   recordPlaybackPause,
   resumePlaybackTiming,
@@ -8,7 +11,10 @@ import { advanceCivicVisits } from '#server/world/civic/travel';
 import { advanceCivicPopulation } from '#server/world/civic/lifecycle';
 import { applyCivicExchange } from '#server/world/civic/templates';
 import { recordInjuryExposure } from '#server/baseball/players/time/injury';
-import { finishCareerIntents, finishManagerRetirements } from '#server/baseball/players/time/career';
+import {
+  finishCareerIntents,
+  finishManagerRetirements,
+} from '#server/baseball/players/time/career';
 import { updateCivicFavorites } from '#server/world/civic/favorites';
 import { refreshPlayerCivicFavorites } from '#server/world/civic/player-favorites';
 import { finishPendingPlayerRetirements } from '#server/application/management/players/retirement';
@@ -81,6 +87,7 @@ import { isSqliteBusy } from './sqlite-errors.ts';
 import { retryBackgroundJob } from '#server/infrastructure/background/retry';
 import { applyWorldCrud } from '#server/application/management/world/crud';
 import { applyEntityCrud } from '#server/application/management/world/entity-crud';
+import { processParkMaintenance } from '#server/world/cities/parks/maintenance';
 import { processCityEconomyYear } from '#server/world/city-economy/annual';
 import { processWorldTime } from '#server/baseball/players/time/clock';
 import { recordHonorGame } from '#server/baseball/honors/evidence';
@@ -304,22 +311,32 @@ function writeDailyWork(statement: WriteOperation): boolean {
 
 type ResultWrite = Extract<
   WriteOperation,
+  | { catchUpPrepare: unknown }
   | { worldCrud: unknown }
   | { entityCrud: unknown }
   | { playbackTiming: unknown }
   | { compactMarketHistory: true }
+  | { parkMaintenance: unknown }
 >;
 
 function isResultWrite(statement: WriteOperation): statement is ResultWrite {
   return (
+    'catchUpPrepare' in statement ||
     'worldCrud' in statement ||
     'entityCrud' in statement ||
     'playbackTiming' in statement ||
-    'compactMarketHistory' in statement
+    'compactMarketHistory' in statement ||
+    'parkMaintenance' in statement
   );
 }
 
 function applyResultWrite(statement: ResultWrite): unknown {
+  if ('catchUpPrepare' in statement) {
+    const { leagueId, seasonId, instant } = statement.catchUpPrepare;
+    return prepareCatchUp(database, leagueId, seasonId, instant);
+  }
+  if ('parkMaintenance' in statement)
+    return processParkMaintenance(database, statement.parkMaintenance.now);
   if ('worldCrud' in statement) return applyWorldCrud(database, statement.worldCrud);
   if ('entityCrud' in statement) return applyEntityCrud(database, statement.entityCrud);
   if ('compactMarketHistory' in statement) return compactMarketHistory(database);
@@ -338,9 +355,12 @@ function queueFarmDecision(
   decision: Extract<WriteOperation, { farmDecision: unknown }>['farmDecision'],
   finalDecisions: FinalDecision[],
 ) {
-  if (decision.phase === 'prepare')
+  if (decision.phase === 'prepare') {
+    while (processParkMaintenance(database, decision.now)) {
+      // Finish pending annual batches before freezing the farm game.
+    }
     applyFarmDecision(database, decision.sourceGameId, decision.now, 'prepare');
-  else finalDecisions.push(decision);
+  } else finalDecisions.push(decision);
 }
 
 /** Finish every request in the batch before changing any roster. */
@@ -376,6 +396,7 @@ function writeFarmFinal(
   rollupPitchingMilestones(database, gameId);
   rollupSituational(database, gameId, situational);
   applyGameReadiness(database, gameId);
+  recordUmpireAudit(database, gameId, now);
   finalizeFarmGame(database, gameId, now);
   queueInSeasonRepairs(database, gameId, now);
   finishPendingPlayerRetirements(database, now);
@@ -404,6 +425,7 @@ function writeMaintenance(
     finishCareerIntents(database, statement.cityEconomy.now);
     finishManagerRetirements(database);
     finishCoachRetirements(database);
+    processParkMaintenance(database, statement.cityEconomy.now);
     processCityEconomyYear(database, statement.cityEconomy.now);
     advanceCivicPopulation(database, statement.cityEconomy.now);
     advanceCivicVisits(database, statement.cityEconomy.now);
@@ -499,6 +521,15 @@ function writeStatistics(
   { statsGameId: string } | { statsSituational: unknown } | { statsBackfill: number }
 > {
   if ('statsGameId' in statement) {
+    recordUmpireAudit(
+      database,
+      statement.statsGameId,
+      Number(
+        database
+          .prepare('SELECT completed_at FROM league_game_results WHERE game_id=?')
+          .get(statement.statsGameId)?.completed_at ?? Date.now(),
+      ),
+    );
     recordInjuryExposure(database, statement.statsGameId);
     closeAwardRosterBoundary(database, statement.statsGameId);
     advanceAwardClocks(database, statement.statsGameId);
@@ -513,6 +544,7 @@ function writeStatistics(
     rollupPitchingMilestones(database, statement.statsGameId, statement.notables);
     rollupManagerGame(database, statement.statsGameId);
     recordCoachCredits(database, statement.statsGameId);
+    if (statement.visual) rollupVisual(database, statement.statsGameId, statement.visual);
     if (statement.situational)
       rollupSituational(database, statement.statsGameId, statement.situational);
     gameHeadlines(database, statement.statsGameId, statement.notables);
@@ -528,6 +560,10 @@ function writeStatistics(
     );
     finishManagerRetirements(database);
     prepareAllStarsForGame(database, statement.statsGameId);
+    return true;
+  }
+  if ('statsVisual' in statement) {
+    rollupVisual(database, statement.statsVisual.gameId, statement.statsVisual.evidence);
     return true;
   }
   if ('statsSituational' in statement) {

@@ -15,12 +15,7 @@ export function parseStatsQuery(input: Record<string, unknown>): StatsQuery {
     ['hitting', 'pitching', 'fielding'] as const,
     'hitting',
   );
-  const columns =
-    discipline === 'hitting'
-      ? hittingStats
-      : discipline === 'pitching'
-        ? pitchingStats
-        : fieldingStats;
+  const columns = sortColumns(view, discipline, input.phase);
   const positions = String(input.positions ?? '')
     .split(',')
     .filter(Boolean);
@@ -65,6 +60,29 @@ export function parseStatsQuery(input: Record<string, unknown>): StatsQuery {
     page: whole(input.page ?? 1, 1, 1000000),
     limit: limit as StatsQuery['limit'],
   };
+}
+function sortColumns(
+  view: StatsQuery['view'],
+  discipline: StatsQuery['discipline'],
+  phase: unknown,
+) {
+  const publicMetrics =
+    view === 'players' && (phase === undefined || phase === 'regular')
+      ? discipline === 'hitting'
+        ? (['opsPlus', 'war'] as const)
+        : discipline === 'pitching'
+          ? (['eraPlus', 'war'] as const)
+          : (['war'] as const)
+      : [];
+  const columns = [
+    ...(discipline === 'hitting'
+      ? hittingStats
+      : discipline === 'pitching'
+        ? pitchingStats
+        : fieldingStats),
+    ...publicMetrics,
+  ];
+  return columns;
 }
 function choice<T extends string>(value: unknown, options: readonly T[], fallback: T): T {
   if (value === undefined) return fallback;

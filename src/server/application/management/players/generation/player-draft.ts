@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Position } from '#models/exhibition';
+import type { ClubStyle } from '#models/league/league';
 import type { ManagedPlayer, PlayerDraft, WorldSettings } from '#models/management';
 import {
   defaultMeasurements,
@@ -24,6 +25,8 @@ export function generatePlayerDraft(
     readonly position?: Position;
     readonly utilityMultiplier?: number;
     readonly ecosystem?: import('#models/league/ecosystem').LeagueEcosystem;
+    readonly style?: ClubStyle;
+    readonly originFor?: ReturnType<typeof originGenerator>;
   } = {},
 ): PlayerDraft {
   const id = options.id ?? randomUUID();
@@ -34,8 +37,9 @@ export function generatePlayerDraft(
     seed,
     role,
     ecosystem: options.ecosystem,
+    style: options.style,
     ...(options.position && { position: options.position }),
-    originFor: db ? originGenerator(db, seed) : undefined,
+    originFor: options.originFor ?? (db ? originGenerator(db, seed) : undefined),
     ...(options.id && { secondaryTrainingKey: appearanceKey }),
     ...(options.utilityMultiplier && { utilityMultiplier: options.utilityMultiplier }),
   });
@@ -69,8 +73,12 @@ export function writeRerolledPlayer(db: DatabaseSync, player: ManagedPlayer): vo
   refreshPlayerDirectoryKeys(db, player.id, player.role, profile);
 }
 
-export function writeRerolledAbilities(db: DatabaseSync, player: ManagedPlayer): void {
-  const generated = rerolledProfile(db, player);
+export function writeRerolledAbilities(
+  db: DatabaseSync,
+  player: ManagedPlayer,
+  options: RerollOptions = {},
+): void {
+  const generated = rerolledProfile(db, player, options);
   const profile = { ...player.profile };
   const fields = [
     'traits',
@@ -124,8 +132,17 @@ export function writeRerolledQuirks(db: DatabaseSync, player: ManagedPlayer): vo
   );
 }
 
-function rerolledProfile(db: DatabaseSync, player: ManagedPlayer) {
-  return generatePlayerDraft(readWorldSettings(db, true), player.role, db, {
+type RerollOptions = {
+  seed?: number;
+  style?: ClubStyle;
+  world?: WorldSettings;
+  originFor?: ReturnType<typeof originGenerator>;
+};
+
+function rerolledProfile(db: DatabaseSync, player: ManagedPlayer, options: RerollOptions = {}) {
+  const { world, ...generation } = options;
+  return generatePlayerDraft(world ?? readWorldSettings(db, true), player.role, db, {
+    ...generation,
     id: player.id,
     ecosystem: player.eligibleEcosystems?.length === 1 ? player.eligibleEcosystems[0] : undefined,
     ...(player.role === 'batter' &&

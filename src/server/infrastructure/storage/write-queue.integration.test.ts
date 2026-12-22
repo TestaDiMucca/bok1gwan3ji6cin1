@@ -143,3 +143,24 @@ it('rejects excess writes before admission', async () => {
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+it('admits background writes in order when the queue is full', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'baseball-queue-wait-'));
+  const filename = join(directory, 'test.sqlite');
+  const db = new DatabaseSync(filename);
+  db.exec('CREATE TABLE probe(n INTEGER)');
+  const queue = createWriteQueue(filename);
+  try {
+    const requests = Array.from({ length: 45 }, (_, n) =>
+      queue.writeResult([{ sql: 'INSERT INTO probe VALUES(?)', values: [n] }], true),
+    );
+    await Promise.all(requests);
+    expect(db.prepare('SELECT n FROM probe ORDER BY rowid').all()).toEqual(
+      Array.from({ length: 45 }, (_, n) => ({ n })),
+    );
+  } finally {
+    await queue.close();
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

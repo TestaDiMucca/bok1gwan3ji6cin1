@@ -1,4 +1,5 @@
 import { fillPortraitDefaults } from '#server/application/management/portraits';
+import { ensureUmpirePool } from '#server/baseball/umpires/crews';
 import { farmClassBelow, farmRosterPolicy } from '#data/farm-policy';
 import type { LeagueClass } from '#models/league/classification';
 import type { PlayerOrigin } from '#models/birthplace';
@@ -423,7 +424,9 @@ function provisionFarmBatch(
       seed,
       style: state.style as Parameters<typeof generateRoster>[0]['style'],
       originFor: () => origin,
-      ecosystem: destinationEcosystem(db, parentTeamId),
+      ecosystem: db.prepare("SELECT 1 FROM sqlite_schema WHERE name='team_ecosystems'").get()
+        ? destinationEcosystem(db, parentTeamId)
+        : 'men',
     });
     const players = [
       ...roster.lineup.map((player, index) => ({
@@ -507,6 +510,7 @@ function createFarmPool(db: DatabaseSync, leagueClass: LeagueClass) {
     `INSERT OR IGNORE INTO leagues(id,name,accent,color,classification,motto,class_locked,archived,competition_kind)
      VALUES(?,?,'forest','#295444',?,'',1,1,'farm')`,
   ).run(leagueId, `${leagueClass[0].toUpperCase()}${leagueClass.slice(1)} Farm Pool`, leagueClass);
+  ensureUmpirePool(db, leagueId);
   db.prepare('INSERT OR IGNORE INTO divisions(id,league_id,name,ordinal) VALUES(?,?,?,1)').run(
     divisionId,
     leagueId,

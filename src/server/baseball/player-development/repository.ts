@@ -3,7 +3,7 @@ import { playerDevelopmentPolicy } from '#data/player-development';
 import { hasFrozenRoster } from '#server/baseball/league/game/roster-lock';
 import { developmentEvidence } from './evidence.ts';
 import { permitsPositionRemoval } from './coverage.ts';
-import { hasParticipation, positionDecision, type Positions } from './policy.ts';
+import { canBecomeDh, hasParticipation, positionDecision, type Positions } from './policy.ts';
 
 const positionKeys = ['position', 'secondaryPositions', 'trainedPositions'] as const;
 
@@ -19,6 +19,10 @@ function withPositions<T extends Positions>(player: T, positions: Positions): T 
   const next = { ...player };
   for (const key of positionKeys) delete (next as Partial<Positions>)[key];
   return { ...next, ...positions };
+}
+
+function requiresCoverageCheck(decision: ReturnType<typeof positionDecision>) {
+  return decision?.outcome === 'removed' || decision?.outcome === 'converted';
 }
 
 /** Review a completed ordinary season in the offseason writer transaction. */
@@ -49,12 +53,12 @@ export function developPlayers(db: DatabaseSync, season: string, now: number) {
     if (
       prior.get(season, id) ||
       !hasParticipation(evidence) ||
-      (!demotion && grade !== 'D' && grade !== 'F')
+      (!demotion && grade !== 'D' && grade !== 'F' && !canBecomeDh(evidence))
     )
       continue;
     const before = positionsOf(profile);
     let after = before;
-    let outcome: 'added' | 'removed' | 'unchanged' | 'skipped' = 'unchanged';
+    let outcome: 'added' | 'removed' | 'converted' | 'unchanged' | 'skipped' = 'unchanged';
     const latest = current.get(id);
     if (
       !latest ||
@@ -67,7 +71,7 @@ export function developPlayers(db: DatabaseSync, season: string, now: number) {
       const player = { ...before, throws };
       let decision = positionDecision(player, evidence, Number(source.seed), season, id);
       if (
-        decision?.outcome === 'removed' &&
+        requiresCoverageCheck(decision) &&
         !permitsPositionRemoval(db, team, id, decision.positions, now)
       )
         decision = positionDecision(player, evidence, Number(source.seed), season, id, false);
@@ -98,15 +102,31 @@ export function developPlayers(db: DatabaseSync, season: string, now: number) {
 }
 
 /** Restore only positions still equal to the recorded result of this season. */
-export function resetPlayerDevelopment(db: DatabaseSync, seasons: readonly string[]) {
+export function resetPlayerDevelopment(
+  db: DatabaseSync,
+  seasons: readonly string[],
+  scoped = false,
+) {
   if (!seasons.length) return;
   const rows = db
     .prepare(
       `SELECT player_id,before_positions,after_positions FROM player_development_receipts
-    WHERE season_id IN (SELECT value FROM json_each(?)) AND outcome IN ('added','removed')`,
+    WHERE season_id IN (SELECT value FROM json_each(?)) AND outcome IN ('added','removed','converted')`,
     )
     .all(JSON.stringify(seasons));
   for (const row of rows) {
+    if (
+      scoped &&
+      !db
+        .prepare(
+          `SELECT 1 FROM player_memberships m JOIN season_clubs c
+      ON c.team_id=m.team_id OR EXISTS(SELECT 1 FROM club_farm_links f
+        WHERE f.parent_team_id=c.team_id AND f.farm_team_id=m.team_id AND f.kind='automatic' AND f.active=1)
+      WHERE m.player_id=? AND m.ended_at IS NULL AND c.season_id IN (SELECT value FROM json_each(?))`,
+        )
+        .get(row.player_id, JSON.stringify(seasons))
+    )
+      continue;
     const current = db.prepare('SELECT player,revision FROM players WHERE id=?').get(row.player_id);
     if (!current) continue;
     const player = JSON.parse(String(current.player)) as Positions;

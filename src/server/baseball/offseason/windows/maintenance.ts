@@ -3,8 +3,29 @@ import { marketPolicy } from '#data/offseason/market-policy';
 import { resetTradeRounds } from '#server/baseball/offseason/trades/waivers';
 
 /** A reset invalidates in-flight world snapshots; committed contracts keep their history. */
-export function resetOffseason(db: DatabaseSync, seasons: readonly string[], now: number) {
+export function resetOffseason(
+  db: DatabaseSync,
+  seasons: readonly string[],
+  now: number,
+  scoped = false,
+) {
   resetTradeRounds(db, seasons, now);
+  if (scoped) {
+    const ids = JSON.stringify(seasons);
+    db.prepare(
+      `UPDATE club_budgets SET revision=revision+1 WHERE team_id IN (
+      SELECT o.team_id FROM offseason_offers o JOIN offseason_proposals p ON p.id=o.id
+      JOIN season_clubs c ON c.team_id=o.team_id WHERE o.status='live'
+      AND c.season_id IN (SELECT value FROM json_each(?)))`,
+    ).run(ids);
+    db.prepare(
+      `UPDATE offseason_offers SET status='withdrawn',revision=revision+1 WHERE status='live'
+      AND id IN (SELECT p.id FROM offseason_proposals p JOIN season_clubs c ON c.team_id=p.team_id
+      WHERE c.season_id IN (SELECT value FROM json_each(?)))`,
+    ).run(ids);
+    for (const id of seasons) db.prepare('DELETE FROM offseason_windows WHERE season_id=?').run(id);
+    return;
+  }
   db.exec(`UPDATE club_budgets SET revision=revision+1 WHERE team_id IN (
       SELECT o.team_id FROM offseason_offers o JOIN offseason_proposals p ON p.id=o.id WHERE o.status='live');
     UPDATE offseason_offers SET status='withdrawn',revision=revision+1 WHERE status='live' AND id IN (SELECT id FROM offseason_proposals);

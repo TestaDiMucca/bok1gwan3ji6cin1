@@ -1,3 +1,4 @@
+import { ensureUmpirePool } from '#server/baseball/umpires/crews';
 import { hostTimeZone } from '#server/world/lifecycle/host-time-zone';
 import { defaultLetterLogo } from '#server/application/management/artwork/letter-logo';
 import { isLetterLogo } from '#helpers/letter-logo';
@@ -47,6 +48,7 @@ import { isEligibleIsles } from '#helpers/league-season-eligibility';
 import { readClosure } from '#server/application/management/closures';
 import { parseEcosystem, validateLeagueEcosystem } from '#server/baseball/players/ecosystems';
 import { ensurePresident } from '#server/baseball/league/governance/profiles';
+import { replaceDefaultSeasonLogo } from '#server/baseball/league/history/season-branding';
 
 const clubQuery = `SELECT t.id,t.name,t.abbreviation,coalesce(p.name,'') AS park,t.park_id AS parkId,p.revision AS parkRevision,
   t.city_id AS cityId,t.primary_color AS primaryColor,
@@ -145,6 +147,7 @@ export function createManagedLeague(db: DatabaseSync, input: unknown) {
     db.prepare(
       'INSERT INTO leagues(id,name,accent,color,classification,motto,ecosystem) VALUES (?,?,?,?,?,?,?)',
     ).run(id, name, generated.accent ?? 'forest', leagueColor, classification, motto, ecosystem);
+    ensureUmpirePool(db, id);
     ensurePresident(db, id);
     const initial = readDraft(db, id);
     const cities = leagueCities(
@@ -293,6 +296,7 @@ export function saveManagedLeague(db: DatabaseSync, id: string, input: unknown) 
       ecosystem,
       id,
     );
+    replaceDefaultSeasonLogo(db, { kind: 'league', id }, league.logoId, logo);
     return managedLeague(db, id);
   });
 }
@@ -538,6 +542,7 @@ export function saveManagedTeam(db: DatabaseSync, id: string, input: unknown) {
       parseMotto(row.motto, club.motto),
       id,
     );
+    replaceDefaultSeasonLogo(db, { kind: 'team', id }, club.logoId, logo);
     return managedTeam(db, id);
   });
 }

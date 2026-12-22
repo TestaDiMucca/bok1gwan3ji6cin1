@@ -36,9 +36,20 @@ export function registerMedicalReserve(
   },
 ) {
   const prior = db
-    .prepare('SELECT operation_key FROM medical_roster_reserves WHERE player_id=?')
+    .prepare(
+      'SELECT operation_key,team_id,role,injured_player_id FROM medical_roster_reserves WHERE player_id=?',
+    )
     .get(input.playerId);
-  if (prior?.operation_key === input.operationKey) return;
+  if (prior) {
+    if (
+      prior.operation_key === input.operationKey &&
+      prior.team_id === input.teamId &&
+      prior.role === input.role &&
+      prior.injured_player_id === input.injuredPlayerId
+    )
+      return;
+    conflict('This player is already assigned as a medical reserve.');
+  }
   const receipt = db
     .prepare(
       `SELECT 1 FROM offseason_repair_receipts WHERE operation_key=? AND player_id=? AND team_id=?

@@ -88,7 +88,12 @@ export const fieldingStats = [
   'catcherCsPct',
 ] as const;
 export type StatsMetric =
-  (typeof hittingStats)[number] | (typeof pitchingStats)[number] | (typeof fieldingStats)[number];
+  | 'opsPlus'
+  | 'eraPlus'
+  | 'war'
+  | (typeof hittingStats)[number]
+  | (typeof pitchingStats)[number]
+  | (typeof fieldingStats)[number];
 export interface StatsQuery {
   readonly ecosystem?: import('./league/ecosystem.ts').LeagueEcosystem;
   readonly view: 'players' | 'teams';
@@ -123,6 +128,8 @@ interface StatsRowBase {
   readonly id: string;
   readonly name: string;
   readonly rank: number | null;
+  readonly publicProvisional?: boolean;
+  readonly eraPlusProvisional?: boolean;
   readonly values: Readonly<Record<string, number | null>>;
   readonly affiliations: readonly StatsAffiliation[];
 }

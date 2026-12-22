@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Tactic, TacticUse } from '#models/discipline';
 import type { FrozenGame } from '#server/baseball/simulation/games/playback';
 import { randomFor } from '#helpers/generation/selection';
+import { disciplinePenaltyRange } from '#data/simulation/discipline-penalties';
 import {
   gameLink,
   playerLink,
@@ -11,35 +12,7 @@ import {
 
 type ActorKind = 'player' | 'manager' | 'coach';
 
-const penalties = {
-  equipment: [
-    [2, 6],
-    [6, 15],
-    [15, 30],
-  ],
-  signs: [
-    [4, 12],
-    [12, 30],
-    [30, 60],
-  ],
-  peds: [
-    [20, 60],
-    [60, 120],
-    [120, 162],
-  ],
-} as const;
-
-export function penaltyRange(
-  tactic: Tactic,
-  prior: number,
-  scheduled: number,
-): readonly [number, number] {
-  const ranges =
-    penalties[tactic === 'signStealing' ? 'signs' : tactic === 'peds' ? 'peds' : 'equipment'];
-  const range = ranges[Math.min(2, Math.max(0, prior))];
-  const scale = (n: number) => Math.max(1, Math.ceil((n * Math.max(1, scheduled)) / 162));
-  return [scale(range[0]), scale(range[1])];
-}
+export const penaltyRange = disciplinePenaltyRange;
 
 export function priorCases(
   db: DatabaseSync,

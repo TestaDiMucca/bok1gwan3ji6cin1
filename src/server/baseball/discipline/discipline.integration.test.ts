@@ -3,7 +3,10 @@ import { gamePlayers } from '#helpers/game-players';
 import { openLeagueDatabase, inTransaction } from '#server/infrastructure/storage/database';
 import { initializeLeague, readSeason } from '#server/baseball/league/repository';
 import { freezeGame } from '#server/baseball/league/analysis/freeze-game';
-import { clubManagerOptions, readSeasonManager } from '#server/baseball/league/managers/assignments';
+import {
+  clubManagerOptions,
+  readSeasonManager,
+} from '#server/baseball/league/managers/assignments';
 import { fillSeasonCoaches, seasonCoaches } from '#server/baseball/coaching/staff';
 import { createLeaguePlayback } from '#server/baseball/league/running/league-playback';
 import { resultWrite, startGameWrite } from '#server/baseball/league/history/game-checkpoints';
@@ -354,6 +357,13 @@ it('serves overlapping cases in order, checks for 15 games, and resets their rec
   for (const [index, game] of clubGames.slice(1).entries()) {
     const input = freeze(game);
     const service = input.disciplineService?.filter(({ actorId }) => actorId === actor) ?? [];
+    const cooldown = input.fixture.discipline?.players[actor]?.cooldown;
+    if (index === 1) expect(cooldown).toMatchObject({ pineTar: 0, batDoctoring: 0 });
+    if (index === 2) {
+      expect(cooldown?.pineTar).toBeGreaterThan(0);
+      expect(cooldown?.pineTar).toBeLessThan(1);
+    }
+    if (index === 16) expect(cooldown).toEqual({});
     if (index < 1) expect(service.map(({ kind }) => kind)).toEqual(['suspension']);
     else if (index < 16) expect(service.map(({ kind }) => kind)).toEqual(['check', 'check']);
     else expect(service).toEqual([]);

@@ -69,16 +69,23 @@ describe('league seeding', () => {
       );
       for (const { repertoire, quirks } of [...rotation, ...bullpen]) {
         expect(new Set(repertoire.map(({ kind }) => kind)).size).toBe(repertoire.length);
+        expect(repertoire.length).toBeGreaterThanOrEqual(2);
+        expect(repertoire.length).toBeLessThanOrEqual(5);
+        expect(repertoire.every(({ velocity }) => velocity >= 45 && velocity <= 105)).toBe(true);
         if (quirks?.some(({ key }) => key === 'kbSpecialist')) {
           expect(repertoire[0].kind).toBe('knuckleball');
           expect(repertoire[1].kind).toBe('fastball');
-          expect(repertoire.length).toBeGreaterThanOrEqual(2);
-          expect(repertoire.length).toBeLessThanOrEqual(3);
         } else {
-          expect(repertoire[0].kind).toBe('fastball');
-          expect(repertoire).toHaveLength(3);
+          expect(['fastball', 'sinker', 'cutter', 'knuckleball']).toContain(repertoire[0].kind);
           expect(
-            repertoire.slice(1).every(({ velocity }) => velocity < repertoire[0].velocity),
+            repertoire.every(
+              ({ usage, quality }) =>
+                usage !== undefined &&
+                usage > 0 &&
+                quality !== undefined &&
+                quality >= -1 &&
+                quality <= 1,
+            ),
           ).toBe(true);
         }
       }

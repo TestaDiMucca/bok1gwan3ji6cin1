@@ -1,3 +1,4 @@
+import { financialOutlook } from '#server/baseball/offseason/finance/outlook';
 import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
 import type { HostPlayback } from '#server/baseball/league/running/host-playback';
@@ -18,6 +19,12 @@ import { readManagedCohesion } from '#server/baseball/cohesion/roster';
 
 export function registerOffseason(app: FastifyInstance, db: DatabaseSync, host: HostPlayback) {
   registerCommissionerContracts(app, db, host);
+  app.get<{ Params: { id: string } }>('/api/manage/teams/:id/financial-outlook', (req) => {
+    requireSession(db, req);
+    if (!db.prepare('SELECT 1 FROM teams WHERE id=?').get(req.params.id))
+      missing('Club not found.');
+    return financialOutlook(db, req.params.id);
+  });
   const path = '/api/manage/leagues/:id/offseason';
   app.get<{ Params: { id: string } }>('/api/manage/leagues/:id/market-reports', (req) => {
     requireSession(db, req, true);

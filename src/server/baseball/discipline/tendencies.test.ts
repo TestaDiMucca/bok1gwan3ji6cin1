@@ -25,9 +25,10 @@ it('generates stable role-eligible tendencies more often for low baseline player
 });
 
 it('scales each penalty bound and escalates by prior cases', () => {
-  expect(penaltyRange('spitball', 0, 40)).toEqual([1, 2]);
-  expect(penaltyRange('signStealing', 1, 162)).toEqual([12, 30]);
-  expect(penaltyRange('peds', 8, 162)).toEqual([120, 162]);
+  expect(penaltyRange('spitball', 0, 40)).toEqual([1, 3]);
+  expect(penaltyRange('signStealing', 1, 162)).toEqual([30, 60]);
+  expect(penaltyRange('peds', 8, 162)).toEqual([162, 162]);
+  expect(penaltyRange('spitball', 2, 6)).toEqual([4, 4]);
   expect(penaltyRange('peds', 0, 1)).toEqual([1, 1]);
 });
 

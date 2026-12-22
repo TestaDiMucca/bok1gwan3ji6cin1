@@ -1,4 +1,4 @@
-import { farmDecisionPolicy } from '#data/farm-policy';
+import { farmDecisionPolicy, farmRosterPolicy } from '#data/farm-policy';
 import { leagueTuningProfiles } from '#data/simulation/league-tuning';
 import { currentSeasonEngine } from '#data/simulation/season-engine';
 import type { FarmDecision, FarmDecisionOption } from './evaluator.ts';
@@ -475,14 +475,22 @@ function positionFit(player: RosterPlayer, target: string) {
     : 0;
 }
 
+// Medical replacements belong to their injury and cannot exchange ordinary roster slots.
 function roster(db: DatabaseSync, teamId: string): RosterPlayer[] {
   return db
     .prepare(
       `SELECT p.id,p.role,p.revision,m.slot,p.retired,p.player AS profile
        FROM player_memberships m JOIN players p ON p.id=m.player_id
-       WHERE m.team_id=? AND m.ended_at IS NULL ORDER BY m.role,m.slot,p.id`,
+       WHERE m.team_id=? AND m.ended_at IS NULL
+         AND m.slot<=CASE m.role WHEN 'batter' THEN ? ELSE ? END
+         AND NOT EXISTS (SELECT 1 FROM medical_roster_reserves r WHERE r.player_id=p.id)
+       ORDER BY m.role,m.slot,p.id`,
     )
-    .all(teamId) as unknown as RosterPlayer[];
+    .all(
+      teamId,
+      farmRosterPolicy.targets.batter,
+      farmRosterPolicy.targets.pitcher,
+    ) as unknown as RosterPlayer[];
 }
 
 function playerPosition(player: RosterPlayer) {

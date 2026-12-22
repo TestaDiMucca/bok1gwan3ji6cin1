@@ -9,6 +9,7 @@ import {
   generateSecondaryPositions,
 } from '#data/generation/secondary-positions';
 import { playerGeneration } from '#data/generation/player-tuning';
+import { positionTendencies, type PositionTendencies } from '#data/generation/position-tendencies';
 import type { PersonalNamePools } from '#helpers/generation/names';
 import { randomFor, randomInteger, sampleDistinct } from '#helpers/generation/selection';
 import type { Random } from '#helpers/random';
@@ -24,6 +25,7 @@ import type {
   PitchRepertoire,
   PlayerTraits,
 } from '#models/player-profile';
+import { generatePitchArsenal, type ArsenalRole } from './pitch-arsenals.ts';
 import { rosterPlayerName } from './localized-player-names.ts';
 
 const leftThrowingPositions = new Set<Position>(rosterGeneration.leftThrowingPositions);
@@ -87,10 +89,7 @@ export function generateRoster({
         position,
         seed,
         names,
-        {
-          contact: (emphasis.batting.contact ?? 0) + (slot < 2 ? 0.14 : 0),
-          power: (emphasis.batting.power ?? 0) + (slot >= 2 && slot <= 4 ? 0.18 : 0),
-        },
+        emphasis.batting,
         quirkRatings,
         originFor,
         1,
@@ -113,6 +112,8 @@ export function generateRoster({
       originFor,
       twoWayChance,
       ecosystem,
+      undefined,
+      'starter',
     ),
   );
   return {
@@ -176,6 +177,9 @@ export function generateReserves({
       return {
         ...player,
         throws,
+        ...(throws !== player.throws && player.twoWay?.role === 'pitcher'
+          ? twoWayPitching(seed, player.id, twoWayChance, throws)
+          : {}),
         secondaryPositions: [...new Set([...secondaryPositions, ...catcherTraining, ...utility])],
       };
     },
@@ -192,6 +196,8 @@ export function generateReserves({
       originFor,
       twoWayChance,
       ecosystem,
+      undefined,
+      'relief',
     ),
   );
   return { bench, bullpen };
@@ -207,6 +213,7 @@ export function generateDraftPlayer({
   utilityMultiplier = 1,
   ecosystem,
   locale,
+  style,
 }: {
   id: string;
   seed: number;
@@ -217,9 +224,21 @@ export function generateDraftPlayer({
   utilityMultiplier?: number;
   ecosystem?: LeagueEcosystem;
   locale?: string;
+  style?: ClubStyle;
 }) {
   if (role === 'pitcher')
-    return pitcher(id, seed, undefined, {}, false, true, originFor, undefined, ecosystem, locale);
+    return pitcher(
+      id,
+      seed,
+      undefined,
+      style ? clubStyles[style].pitching : {},
+      false,
+      true,
+      originFor,
+      undefined,
+      ecosystem,
+      locale,
+    );
   const assignment = randomFor(seed, `${id}/draft-position`);
   const preferred =
     position ??
@@ -234,7 +253,7 @@ export function generateDraftPlayer({
       preferred,
       seed,
       undefined,
-      {},
+      style ? clubStyles[style].batting : {},
       true,
       originFor,
       utilityMultiplier,
@@ -300,7 +319,8 @@ function batter(
   const origin = originFor?.(id);
   const random = randomFor(seed, id);
   const battingHand = random();
-  const { traits, fieldingProfile } = playerAbilities(seed, id, position === 'C');
+  const tendencies: PositionTendencies = positionTendencies[position];
+  const { traits, fieldingProfile } = playerAbilities(seed, id, position === 'C', tendencies);
   const age = playerAge(seed, id);
   const gender = generatedGender(seed, id, ecosystem);
   const name = rosterPlayerName(
@@ -333,11 +353,14 @@ function batter(
       ...(trainedPositions && { trainedPositions, secondaryPositions: trainedPositions }),
       traits,
       fieldingProfile,
-      ...twoWayPitching(seed, id, twoWayChance),
+      ...twoWayPitching(seed, id, twoWayChance, leftHanded ? 'left' : 'right'),
       battingProfile: {
-        contact: drawRating(random, ratings.contact ?? 0),
+        contact: drawRating(random, (ratings.contact ?? 0) + (tendencies.contact ?? 0)),
         zoneCoverage: independentRating(seed, id, 'zone-coverage'),
-        power: drawRating(random, (ratings.power ?? 0) + 0.15 * traits.strength),
+        power: drawRating(
+          random,
+          (ratings.power ?? 0) + (tendencies.power ?? 0) + 0.15 * traits.strength,
+        ),
         boxSetup: drawPace(randomFor(seed, `${id}/timing`), 0.25),
       },
     },
@@ -393,6 +416,7 @@ function pitcher(
   twoWayChance?: number,
   ecosystem?: LeagueEcosystem,
   locale?: string,
+  arsenalRole: ArsenalRole = 'neutral',
 ): LeaguePitcher {
   const origin = originFor?.(id);
   const random = randomFor(seed, id);
@@ -400,6 +424,7 @@ function pitcher(
   const timing = randomFor(seed, `${id}/timing`);
   const twoWay = twoWayBatting(seed, id, leftHanded, twoWayChance);
   const gender = generatedGender(seed, id, ecosystem);
+  let pitchingProfile: PitcherProfile;
   return generatedQuirkEffects(
     {
       id,
@@ -425,7 +450,7 @@ function pitcher(
         bats: twoWay.twoWay.bats,
         battingProfile: twoWay.twoWay.battingProfile,
       }),
-      pitchingProfile: {
+      pitchingProfile: (pitchingProfile = {
         whiff: drawRating(random, ratings.whiff ?? 0),
         groundBallTendency: drawRating(random, ratings.groundBallTendency ?? 0),
         command: independentRating(seed, id, 'command'),
@@ -433,8 +458,14 @@ function pitcher(
         stamina: independentRating(seed, id, 'stamina'),
         pitchPace: drawPace(timing, 1),
         stretchPace: drawPace(timing, 0.2),
-      },
-      repertoire: generateRepertoire(random, randomFor(seed, `${id}/pitch-variety`)),
+      }),
+      repertoire: generatePitchArsenal(
+        seed,
+        id,
+        arsenalRole,
+        pitchingProfile,
+        leftHanded ? 'left' : 'right',
+      ),
     },
     seed,
     'pitcher',
@@ -448,12 +479,23 @@ function twoWayPitching(
   seed: number,
   id: string,
   chance: number = playerGeneration.twoWayChance,
+  hand: 'left' | 'right' = 'right',
 ): Pick<LeagueBatter, 'twoWay'> {
   const random = randomFor(seed, `${id}/two-way-pitching`);
   if (random() >= chance) return {};
-  const [first, ...rest] = generateRepertoire(
-    random,
-    randomFor(seed, `${id}/two-way-pitch-variety`),
+  const pitchingProfile = {
+    command: drawRating(random, -0.35),
+    whiff: drawRating(random, -0.35),
+    groundBallTendency: drawRating(random, 0),
+    delivery: drawRating(random, -0.2),
+    stamina: drawRating(random, -0.3),
+  };
+  const [first, ...rest] = generatePitchArsenal(
+    seed,
+    `${id}/two-way`,
+    'neutral',
+    pitchingProfile,
+    hand,
   );
   const weaker = (pitch: typeof first) => ({ ...pitch, velocity: pitch.velocity - 5 });
   const repertoire: PitchRepertoire = [weaker(first), ...rest.map(weaker)];
@@ -461,13 +503,7 @@ function twoWayPitching(
     twoWay: {
       role: 'pitcher',
       repertoire,
-      pitchingProfile: {
-        command: drawRating(random, -0.35),
-        whiff: drawRating(random, -0.35),
-        groundBallTendency: drawRating(random, 0),
-        delivery: drawRating(random, -0.2),
-        stamina: drawRating(random, -0.3),
-      },
+      pitchingProfile,
     },
   };
 }
@@ -513,11 +549,27 @@ export function generatePlayerTraits(seed: number, id: string): Required<PlayerT
   };
 }
 
-function playerAbilities(seed: number, id: string, catcher: boolean) {
-  const traits = generatePlayerTraits(seed, id);
+function playerAbilities(
+  seed: number,
+  id: string,
+  catcher: boolean,
+  tendencies: PositionTendencies = {},
+) {
+  const base = generatePlayerTraits(seed, id);
+  const shift = (value: number, offset = 0) =>
+    Math.max(-1, Math.min(1, Math.round((value + offset) * 100) / 100));
+  const traits = {
+    ...base,
+    strength: shift(base.strength, tendencies.strength),
+    speed: shift(base.speed, tendencies.speed),
+    reads: shift(base.reads, tendencies.reads),
+  };
   const fieldingProfile: FieldingProfile = {
-    handling: independentRating(seed, id, 'handling'),
-    arm: drawRating(randomFor(seed, `${id}/ratings/arm`), 0.15 * traits.strength),
+    handling: drawRating(randomFor(seed, `${id}/ratings/handling`), tendencies.handling ?? 0),
+    arm: drawRating(
+      randomFor(seed, `${id}/ratings/arm`),
+      0.15 * traits.strength + (tendencies.arm ?? 0),
+    ),
     ...(catcher ? { exchange: independentRating(seed, id, 'exchange') } : {}),
   };
   return { traits, fieldingProfile };

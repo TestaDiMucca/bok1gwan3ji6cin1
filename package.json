@@ -53,6 +53,7 @@
     "dev:simulate": "node --conditions=source src/server/baseball/league/commands/simulate-season.ts",
     "dev:calibrate": "node --conditions=source src/server/baseball/league/calibration/tool/cli.ts",
     "calibrate": "node --conditions=source src/server/baseball/league/calibration/tool/cli.ts",
+    "calibrate:park": "node --conditions=source scripts/calibrate-park-surface.ts",
     "calibrate:fielding": "node --conditions=source scripts/calibrate-fielding-reference.ts",
     "compare:coaching": "node --conditions=source src/server/baseball/coaching/compare.ts",
     "calibrate:time": "node --conditions=source src/server/baseball/players/time/calibration.ts",

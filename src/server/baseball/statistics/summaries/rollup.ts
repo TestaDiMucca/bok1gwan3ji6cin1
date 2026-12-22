@@ -1,3 +1,4 @@
+import { recordParkEvidence, backfillParkEvidence } from '../public/park-evidence.ts';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { ExhibitionFixture } from '#models/exhibition';
 import { minimumNoHitterOuts } from '#models/league/playing-rules';
@@ -58,6 +59,7 @@ export function rollupGame(db: DatabaseSync, gameId: string): boolean {
       Number(row.completed_at),
     );
   rollupFielding(db, gameId);
+  recordParkEvidence(db, gameId);
   if (row.phase === 'regular' && row.competition_kind === 'ordinary') {
     refreshTeamForm(db, String(row.away_season_id ?? row.season_id), String(row.away_team_id));
     refreshTeamForm(db, String(row.season_id), String(row.home_team_id));
@@ -433,6 +435,7 @@ export function backfill(db: DatabaseSync, limit = 50) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 50)
     throw new RangeError('Statistics backfill limit must be between 1 and 50.');
   const work = () => {
+    backfillParkEvidence(db, limit);
     const rows = db
       .prepare(
         `SELECT r.game_id FROM league_game_results r

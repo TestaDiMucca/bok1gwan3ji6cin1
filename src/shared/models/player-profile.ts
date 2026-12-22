@@ -37,6 +37,8 @@ export interface PitchOffering {
   readonly kind: PitchKind;
   readonly velocity: number;
   readonly usage?: number;
+  /** Relative movement and deception from -1 to 1. Omission is neutral. */
+  readonly quality?: number;
 }
 
 export type PitchRepertoire = readonly [PitchOffering, ...PitchOffering[]];

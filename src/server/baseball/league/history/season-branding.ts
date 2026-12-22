@@ -1,5 +1,34 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { ClubUniform } from '#models/artwork';
+import { isLetterLogo } from '#helpers/letter-logo';
+
+// Only the first custom logo replaces the default in the active season snapshot.
+export function replaceDefaultSeasonLogo(
+  db: DatabaseSync,
+  owner: { kind: 'league' | 'team'; id: string },
+  previous: string | null,
+  next: string | null,
+) {
+  if ((previous && !isLetterLogo(previous)) || !next || isLetterLogo(next)) return;
+  const activeSeason = `SELECT s.id FROM seasons s
+    WHERE s.schedule_published=1
+      AND s.number=(SELECT max(current.number) FROM seasons current
+        WHERE current.league_id=s.league_id AND current.schedule_published=1)
+      AND NOT EXISTS (SELECT 1 FROM season_playoffs p
+        WHERE p.season_id=s.id AND p.champion_team_id IS NOT NULL)`;
+  const defaultLogo = "(logo_id IS NULL OR logo_id GLOB 'default-letter-[a-z]')";
+  if (owner.kind === 'league') {
+    db.prepare(
+      `UPDATE season_league_branding SET logo_id=? WHERE ${defaultLogo}
+      AND season_id IN (${activeSeason} AND s.league_id=?)`,
+    ).run(next, owner.id);
+  } else {
+    db.prepare(
+      `UPDATE season_club_branding SET logo_id=? WHERE team_id=? AND ${defaultLogo}
+      AND season_id IN (${activeSeason})`,
+    ).run(next, owner.id);
+  }
+}
 
 export function freezeSeasonBranding(db: DatabaseSync, seasonId: string) {
   db.prepare(

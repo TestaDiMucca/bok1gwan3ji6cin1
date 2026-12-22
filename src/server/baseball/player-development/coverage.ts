@@ -15,12 +15,15 @@ export function permitsPositionRemoval(
   positions: Positions,
   now: number,
 ) {
+  if (positions.position === 'P') return false;
+  const position = positions.position;
   const roster = readTeamRoster(db, team);
   if (!roster) return false;
   const project = (p: LeagueBatter) => ({
     ...p,
     superUtilityActive: false,
     ...(p.id === player && {
+      position,
       secondaryPositions: positions.secondaryPositions,
       trainedPositions: positions.trainedPositions,
     }),

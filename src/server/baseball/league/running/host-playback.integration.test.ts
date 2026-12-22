@@ -7,6 +7,51 @@ import { openLeagueDatabase } from '#server/infrastructure/storage/database';
 import { initializeLeague } from '#server/baseball/league/repository';
 import { createHostPlayback } from './host-playback.ts';
 
+it('resumes unrelated leagues during maintenance without starting a pending re-roll', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'baseball-reroll-resume-leagues-'));
+  const db = openLeagueDatabase(directory);
+  let host: ReturnType<typeof createHostPlayback> | undefined;
+  try {
+    initializeLeague(db, { seed: 81, preset: 'short' });
+    initializeLeague(db, { seed: 82, preset: 'short', league: 'coastal' });
+    db.exec(`INSERT INTO league_rerolls(id,league_ids,targets,seed,state,created_at,replay_clock)
+      VALUES('pending','["continental"]','[]',1,'replaying',0,0)`);
+    const errors: unknown[] = [];
+    host = createHostPlayback(
+      db,
+      directory,
+      {
+        pitchMs: 2000,
+        slatePauseMs: 30000,
+        now: () => 0,
+        wait: (ms, signal) => sleep(Math.min(ms, 5), undefined, { signal }),
+      },
+      1500,
+      (error) => errors.push(error),
+    );
+    const count = (season: string) =>
+      Number(
+        db
+          .prepare(
+            `SELECT count(*) AS n FROM league_game_runs r
+      JOIN scheduled_games g ON g.id=r.game_id WHERE g.season_id=?`,
+          )
+          .get(season)?.n,
+      );
+    await host.exclusive(async () => {
+      host!.resumeLeaguesDuringMaintenance();
+      await vi.waitFor(() => expect(count('coastal-1')).toBeGreaterThan(0), { timeout: 5000 });
+      expect(count('continental-1')).toBe(0);
+      db.exec("DELETE FROM league_rerolls WHERE id='pending'");
+    });
+    expect(errors).toEqual([]);
+  } finally {
+    await host?.close();
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 15000);
+
 it('resets and replays current-season progress after a checkpoint mismatch', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-checkpoint-recovery-'));
   let host: ReturnType<typeof createHostPlayback> | undefined;

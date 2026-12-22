@@ -156,6 +156,66 @@ it('defers an injury swap that would leave the farm without a healthy catcher', 
   expect(JSON.parse(String(receipt.payload))).toMatchObject({ deferredReason: expect.any(String) });
 });
 
+it('keeps medical overflow players out of ordinary farm swaps', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 48, preset: 'short' });
+  inTransaction(db, () => {
+    while (provisionPendingDefaultFarms(db, { farmLimit: 10, playerBatchSize: 25 })) {
+      /* fixture population */
+    }
+  });
+  const { parent, farm } = db
+    .prepare(
+      'SELECT parent_team_id AS parent,farm_team_id AS farm FROM club_farm_links WHERE active=1 LIMIT 1',
+    )
+    .get() as { parent: string; farm: string };
+  const catcher = db.prepare(
+    "SELECT id FROM club_roster WHERE team_id=? AND role='batter' AND json_extract(player,'$.position')='C' ORDER BY id LIMIT 1",
+  );
+  const injured = String(catcher.get(parent)?.id);
+  const reserve = String(catcher.get(farm)?.id);
+  const other = String(
+    db
+      .prepare(
+        "SELECT id FROM club_roster WHERE team_id=? AND role='batter' AND json_extract(player,'$.position')<>'C' LIMIT 1",
+      )
+      .get(farm)?.id,
+  );
+  for (const [team, player] of [
+    [parent, injured],
+    [farm, other],
+  ])
+    db.prepare(
+      'INSERT INTO player_injuries(club_id,player_id,originating_game_id,after_completed,games_out) VALUES(?,?,NULL,0,12)',
+    ).run(team, player);
+  db.prepare('UPDATE player_memberships SET slot=14 WHERE player_id=? AND ended_at IS NULL').run(
+    reserve,
+  );
+  db.prepare(
+    `INSERT INTO offseason_repair_receipts(operation_key,need_key,season_id,team_id,role,outcome,player_id,actor,reason,payload,completed_at)
+     SELECT 'medical-test','medical-test',id,?,'batter','generated',?,'test','test','{}',0 FROM seasons LIMIT 1`,
+  ).run(farm, reserve);
+  db.prepare(
+    "INSERT INTO medical_roster_reserves(player_id,team_id,role,injured_player_id,operation_key,created_at) VALUES(?,?,'batter',?,'medical-test',0)",
+  ).run(reserve, farm, other);
+  const source = String(
+    db
+      .prepare('SELECT id FROM scheduled_games WHERE home_team_id=? OR away_team_id=? LIMIT 1')
+      .get(parent, parent)?.id,
+  );
+  inTransaction(db, () =>
+    applyFarmDecision(db, source, Date.parse('2026-06-01T22:00:00Z'), 'prepare'),
+  );
+  expect(
+    db
+      .prepare('SELECT team_id,slot FROM player_memberships WHERE player_id=? AND ended_at IS NULL')
+      .get(reserve),
+  ).toEqual({ team_id: farm, slot: 14 });
+  expect(
+    db.prepare('SELECT 1 FROM medical_roster_reserves WHERE player_id=?').get(reserve),
+  ).toBeTruthy();
+});
+
 it('swaps a healthy catcher into an injured catcher slot without changing contracts', () => {
   using db = openLeagueDatabase();
   initializeLeague(db, { seed: 48, preset: 'short' });

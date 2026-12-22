@@ -1,3 +1,6 @@
+import { registerUmpires } from './umpires.ts';
+import { registerLeagueReroll } from './league-reroll.ts';
+import { readLeagueReroll } from '#server/application/management/leagues/reroll/state';
 import { registerCivicEconomyManagement } from '#server/web/routes/cities/civic-economy-management';
 import { registerCivicManagement } from '#server/web/routes/cities/civic-management';
 import { registerCityEconomyManagement } from '#server/world/city-economy/management';
@@ -99,6 +102,7 @@ export function registerManagement(
     registerCivicManagement(scope, db, host);
     registerCivicEconomyManagement(scope, db, host);
     registerLeagues(scope, db, host);
+    registerLeagueReroll(scope, db, host);
     registerOffseason(scope, db, host);
     registerPublicationRoutes(scope, db, host);
     registerClubs(scope, db, host);
@@ -106,6 +110,7 @@ export function registerManagement(
     registerPlayerTimeManagement(scope, db, host);
     registerManagerManagement(scope, db, host);
     registerCoachManagement(scope, db, host);
+    registerUmpires(scope, db, host);
     registerGovernance(scope, db, host);
   });
 }
@@ -248,6 +253,7 @@ function registerLeagues(app: FastifyInstance, db: DatabaseSync, host: HostPlayb
     const { id } = req.params;
     return {
       league: managedLeague(db, id),
+      reroll: readLeagueReroll(db, id),
       draft: readDraft(db, id),
       pairingIssue: pairingIssue(db, id),
       clubs: managedTeams(db, id),
@@ -418,6 +424,15 @@ function registerClubs(app: FastifyInstance, db: DatabaseSync, host: HostPlaybac
       input: req.body,
     });
     return reply.code(201).send(player);
+  });
+  app.post<{ Params: Params }>(`${path}/players/arsenals`, async (req) => {
+    const { account } = requireSession(db, req);
+    return host.writeEntityCrud({
+      kind: 'team-arsenals',
+      actor: account.username,
+      id: req.params.id,
+      input: req.body,
+    });
   });
   app.post<{ Params: Params }>(`${path}/players/reroll-abilities`, async (req) => {
     const { account } = requireSession(db, req);

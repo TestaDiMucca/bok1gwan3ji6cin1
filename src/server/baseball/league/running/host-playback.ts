@@ -35,7 +35,7 @@ import {
 } from '#server/application/management/playback-settings';
 import { startSlateRunner, type LeaguePacing } from './slate-runner.ts';
 
-import { resetCurrentSeasonsAndReplay } from '#server/application/management/world/world-maintenance';
+import { runAdminTask } from '#server/infrastructure/workers/admin-runner';
 import { runDefaultFarmProvisioningBatch } from '#server/baseball/farms/provisioning/default-farms';
 import { startFarmDailyRunner } from '#server/baseball/farms/daily/runner';
 import { applyFarmDailyWrite, type FarmDailyWrite } from '#server/baseball/farms/daily/repository';
@@ -186,10 +186,7 @@ export function createHostPlayback(
           'Checkpoint recovery scheduled.',
         );
         checkpointRecovery = exclusive(() =>
-          resetCurrentSeasonsAndReplay(database, resolve(directory, 'world.sqlite'), now(), {
-            slatePauseMs: settings.roundPauseMs,
-            leaguePacing: (id) => effectiveLeaguePlayback(database, id, settings),
-          }),
+          runAdminTask({ kind: 'reset', directory, settings, now: now() }),
         )
           .then(() => undefined)
           .catch((recoveryError: unknown) => {
@@ -198,6 +195,22 @@ export function createHostPlayback(
           .finally(() => {
             checkpointRecovery = undefined;
           });
+      },
+      async (season, cutoff, signal) => {
+        await runAdminTask(
+          {
+            kind: 'catch-up',
+            directory,
+            settings,
+            leagueId: season.leagueId,
+            seasonId: season.id,
+            cutoff,
+            simulationNow: now(),
+          },
+          undefined,
+          signal,
+          writer,
+        );
       },
     );
   }
@@ -243,7 +256,7 @@ export function createHostPlayback(
     } finally {
       settings = readPlaybackSettings(database, defaults);
       stats = startStatsBackfill(database, writer, onError, onInfo);
-      runner = start();
+      runner ??= start();
       busy = false;
       startScrub();
       startFarm();
@@ -400,6 +413,9 @@ export function createHostPlayback(
     pauseWorld,
     resumeWorld,
     exclusive,
+    resumeLeaguesDuringMaintenance: () => {
+      if (busy && !runner) runner = start();
+    },
     pause: (seasonId: string) => runner?.pause(seasonId),
     failed: (id: string) => runner?.failed(id) ?? false,
     close: async () => {

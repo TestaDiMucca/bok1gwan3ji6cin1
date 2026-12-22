@@ -19,6 +19,46 @@ import type { GameEvent } from '#models/game-result';
 import { applyFarmDailyWrite } from './repository.ts';
 import { startFarmDailyRunner } from './runner.ts';
 
+it('logs one start and stop for all games in a farm day', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'baseball-farm-batch-'));
+  const db = openLeagueDatabase(directory);
+  const writer = createWriteQueue(join(directory, 'world.sqlite'));
+  const errors: unknown[] = [];
+  const logs: Record<string, unknown>[] = [];
+  const now = Date.parse('2026-06-01T20:00:00Z');
+  let runner: ReturnType<typeof startFarmDailyRunner> | undefined;
+  try {
+    prepareFarmDay(db, 49, now);
+    const games = Number(
+      db
+        .prepare(
+          "SELECT count(DISTINCT game_id) AS n FROM farm_day_teams WHERE local_date='2026-06-01' AND bye=0",
+        )
+        .get()?.n,
+    );
+    expect(games).toBeGreaterThan(1);
+    runner = startFarmDailyRunner(
+      db,
+      writer,
+      { now: () => now, wait: (ms, signal) => waitForFarmRunner(ms, signal) },
+      'UTC',
+      (error) => errors.push(error),
+      (fields) => logs.push(fields),
+    );
+    await vi.waitFor(() => expect(logs).toHaveLength(2), { timeout: 30_000 });
+    expect(logs).toEqual([
+      { job: 'farm-games', event: 'started', date: '2026-06-01' },
+      { job: 'farm-games', event: 'stopped', date: '2026-06-01', games, reason: 'completed' },
+    ]);
+    expect(errors).toEqual([]);
+  } finally {
+    await runner?.close();
+    await writer.close();
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 it('runs and commits a farm final through the shared playback and writer path', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'baseball-farm-runner-'));
   const db = openLeagueDatabase(directory);

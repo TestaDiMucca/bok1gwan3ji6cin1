@@ -19,7 +19,7 @@ import {
 import { fastForwardLeague } from '#server/baseball/league/running/slate-runner';
 import { openLeagueDatabase } from '#server/infrastructure/storage/database';
 import type { LightMyRequestResponse } from 'fastify';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { buildApp } from '#server/app';
 import type {
   EditorSession,
@@ -39,6 +39,7 @@ import { resetCurrentSeasonsAndReplay } from '#server/application/management/wor
 import { readClock } from '#server/baseball/league/clock-repository';
 import { managedTeam } from '#server/application/management/leagues/clubs';
 import { managedPlayers } from '#server/application/management/players/rosters';
+import { readDraft } from '#server/application/management/leagues/drafts';
 
 const origin = 'http://localhost:3000';
 const root = '/api/manage';
@@ -1328,3 +1329,118 @@ it('returns field details for an invalid civic range without saving it', async (
     world.civicMin,
   );
 });
+
+it('confirms and backs up a league re-roll through the editor route', async () => {
+  worldDirectory = mkdtempSync(join(tmpdir(), 'baseball-reroll-route-'));
+  const session = await admin(worldDirectory);
+  using db = openLeagueDatabase(worldDirectory);
+  initializeLeague(db, { seed: 81, preset: 'short' });
+  const path = `${root}/leagues/continental`;
+  const editor = await call('GET', path, undefined, session);
+  expect(editor.statusCode).toBe(200);
+  const revision = editor.json<DraftRead>().league.revision;
+  const before = db.prepare("SELECT player FROM players WHERE id='north-1-b1'").get()?.player;
+  expect((await call('POST', `${path}/reroll`, { revision }, session)).statusCode).toBe(400);
+  const response = await call(
+    'POST',
+    `${path}/reroll`,
+    { revision, confirmation: 'REROLL' },
+    session,
+  );
+  expect(response.statusCode, response.body).toBe(202);
+  expect(response.json().state).toBe('running');
+  expect((await call('GET', `${root}/session`, undefined, session)).statusCode).toBe(200);
+  await vi.waitFor(
+    async () => {
+      const status = await call('GET', `${path}/reroll`, undefined, session);
+      expect(status.statusCode).toBe(200);
+      expect(status.json()).toMatchObject({
+        state: 'complete',
+        backup: expect.stringMatching(/^world-.*\.sqlite$/),
+      });
+    },
+    { timeout: 120_000, interval: 200 },
+  );
+  expect(db.prepare("SELECT player FROM players WHERE id='north-1-b1'").get()?.player).not.toBe(
+    before,
+  );
+  expect((await call('GET', path, undefined, session)).json().reroll).toBeNull();
+}, 120_000);
+
+it('re-rolls an unpublished league without backing up or resetting seasons', async () => {
+  worldDirectory = mkdtempSync(join(tmpdir(), 'baseball-draft-reroll-'));
+  const session = await admin(worldDirectory);
+  using db = openLeagueDatabase(worldDirectory);
+  initializeLeague(db, { seed: 81, preset: 'short' });
+  const league = await createLeague(session, 'continental', 'Draft League');
+  const partnerResponse = await call(
+    'POST',
+    `${root}/leagues`,
+    {
+      name: 'Draft Partner',
+      template: 'coastal',
+      seed: 25,
+      partnerLeagueId: league.id,
+      partnerRevision: readDraft(db, league.id).revision,
+    },
+    session,
+  );
+  expect(partnerResponse.statusCode, partnerResponse.body).toBe(201);
+  const partner = partnerResponse.json<ManagedLeague>();
+  const draft = readDraft(db, league.id);
+  const team = draft.draft.divisions.flatMap(({ teams }) => teams)[0]!;
+  const partnerTeam = readDraft(db, partner.id).draft.divisions.flatMap(({ teams }) => teams)[0]!;
+  const partnerPlayer = () =>
+    db
+      .prepare(
+        `SELECT p.player FROM players p JOIN player_memberships m ON m.player_id=p.id
+        WHERE m.team_id=? AND m.ended_at IS NULL ORDER BY p.id LIMIT 1`,
+      )
+      .get(partnerTeam.id)?.player;
+  const player = () =>
+    db
+      .prepare(
+        `SELECT p.player FROM players p JOIN player_memberships m ON m.player_id=p.id
+        WHERE m.team_id=? AND m.ended_at IS NULL ORDER BY p.id LIMIT 1`,
+      )
+      .get(team.id)?.player;
+  const manager = () =>
+    db.prepare('SELECT quirks,traits FROM managers WHERE id=?').get(team.managerId!);
+  const seasonData = () => ({
+    seasons: db.prepare('SELECT * FROM seasons ORDER BY id').all(),
+    schedule: db.prepare('SELECT * FROM scheduled_games ORDER BY id').all(),
+    results: db.prepare('SELECT * FROM league_game_results ORDER BY game_id').all(),
+    clock: db.prepare('SELECT * FROM league_clock ORDER BY season_id').all(),
+  });
+  const before = {
+    player: player(),
+    partnerPlayer: partnerPlayer(),
+    manager: manager(),
+    seasonData: seasonData(),
+  };
+  expect(before.player).toBeDefined();
+  expect(before.partnerPlayer).toBeDefined();
+  expect(before.manager).toBeDefined();
+  const path = `${root}/leagues/${league.id}/reroll`;
+  const response = await call(
+    'POST',
+    path,
+    { revision: league.revision, confirmation: 'REROLL' },
+    session,
+  );
+  expect(response.statusCode, response.body).toBe(202);
+  await vi.waitFor(
+    async () => {
+      const status = (await call('GET', path, undefined, session)).json();
+      expect(status.state, status.error).toBe('complete');
+      expect(status.backup).toBeUndefined();
+    },
+    { timeout: 120_000, interval: 200 },
+  );
+  expect(player()).not.toBe(before.player);
+  expect(partnerPlayer()).not.toBe(before.partnerPlayer);
+  expect(manager()).not.toEqual(before.manager);
+  expect(seasonData()).toEqual(before.seasonData);
+  expect(readDraft(db, league.id)).toEqual(draft);
+  expect(db.prepare('SELECT count(*) AS n FROM league_rerolls').get()?.n).toBe(0);
+}, 120_000);

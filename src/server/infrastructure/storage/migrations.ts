@@ -1,3 +1,11 @@
+import { visualStatsSchema } from './schema/visual-stats-schema.ts';
+import {
+  publicStatsSchema,
+  repairParkPlayerTeamScope,
+  repairPublicStatsSchema,
+} from '#server/infrastructure/storage/schema/public-stats-schema';
+import { umpireSchema } from '#server/infrastructure/storage/schema/umpire-schema';
+import { parkLayoutSchema } from '#server/infrastructure/storage/schema/park-layout-schema';
 import { parkGroundRulesSchema } from '#server/infrastructure/storage/schema/park-ground-rules-schema';
 import { ecosystemSchema } from '#server/infrastructure/storage/schema/ecosystem-schema';
 import { migratePresidents } from '#server/baseball/league/governance/profiles';
@@ -19,7 +27,10 @@ import {
   cityEconomySchema,
   expandCityBusinessSectors,
 } from '#server/infrastructure/storage/schema/city-economy-schema';
-import { playerDevelopmentSchema } from '#server/infrastructure/storage/schema/player-development-schema';
+import {
+  playerDevelopmentConversionSchema,
+  playerDevelopmentSchema,
+} from '#server/infrastructure/storage/schema/player-development-schema';
 import { tradeSchema } from '#server/baseball/offseason/trades/schema';
 import { tradeSeasonSchema } from '#server/infrastructure/storage/schema/trade-season-schema';
 import {
@@ -685,7 +696,29 @@ export const migrations = [
   ecosystemSchema,
   migratePresidents,
   `CREATE INDEX IF NOT EXISTS season_clubs_by_team ON season_clubs(team_id,season_id);`,
+  parkLayoutSchema,
+  playerDevelopmentConversionSchema,
+  `CREATE TABLE league_rerolls (
+    id TEXT PRIMARY KEY, league_ids TEXT NOT NULL CHECK(json_valid(league_ids)),
+    targets TEXT NOT NULL CHECK(json_valid(targets)), seed INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('replaying','failed','complete')),
+    error TEXT, created_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX pending_league_rerolls ON league_rerolls(created_at) WHERE state<>'complete';`,
+  migrateLeagueRerollClock,
+  umpireSchema,
+  publicStatsSchema,
+  repairPublicStatsSchema,
+  repairParkPlayerTeamScope,
+  visualStatsSchema,
 ] as const;
+
+export function migrateLeagueRerollClock(database: DatabaseSync) {
+  const columns = database.prepare('PRAGMA table_info(league_rerolls)').all();
+  if (columns.some(({ name }) => name === 'replay_clock')) return;
+  database.exec(`ALTER TABLE league_rerolls ADD COLUMN replay_clock INTEGER NOT NULL DEFAULT 0;
+    UPDATE league_rerolls SET replay_clock=created_at;`);
+}
 
 function migratePlayerGender(database: DatabaseSync): void {
   // Some worlds applied this migration before time progression was added.

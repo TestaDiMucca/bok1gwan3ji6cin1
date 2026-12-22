@@ -79,6 +79,8 @@ export interface PlayerSeasonStats {
   readonly position?: Position | 'P';
   readonly traits?: PlayerTraits;
   readonly team: LeagueTeamSummary;
+  readonly opsPlus?: number | null;
+  readonly opsPlusProvisional?: boolean;
   readonly batting: SeasonBatting | null;
   readonly pitching: SeasonPitching | null;
 }
@@ -137,6 +139,7 @@ export interface CareerTotals {
 }
 
 export interface CareerSeasonStats extends CareerTotals {
+  readonly publicValue?: import('../public-value.ts').PublicValue;
   readonly seasonId: string;
   readonly season: SeasonLabel;
   readonly team: LeagueTeamSummary;
@@ -187,6 +190,14 @@ export interface PlayerCareerStats extends Omit<PlayerSeasonStats, 'batting' | '
   readonly seasons: readonly CareerSeasonStats[];
   readonly totals: Readonly<Record<GamePhase, CareerTotals>>;
   readonly farm?: FarmCareerStats;
+  readonly publicValue?: import('../public-value.ts').PublicValue;
+  readonly publicSeasons?: readonly {
+    seasonId: string;
+    season: SeasonLabel;
+    leagueId: string;
+    leagueName?: string;
+    value: import('../public-value.ts').PublicValue;
+  }[];
 }
 
 export interface PlayerBiography {

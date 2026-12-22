@@ -1,3 +1,4 @@
+import { createVisualTracker } from '#server/baseball/statistics/summaries/visual-evidence';
 import { createSituationalTracker } from '#server/baseball/statistics/summaries/situational';
 import { postgameReviewWrites } from '#server/baseball/league/analysis/postgame';
 import type { BattingSide } from '#models/game-result';
@@ -28,6 +29,10 @@ export function createLeaguePlayback(
   });
   const scorer = createPitchingDecisionScorer(frozen.fixture);
   const situational = createSituationalTracker();
+  const visual = createVisualTracker({
+    away: frozen.fixture.away.startingPitcher.id,
+    home: frozen.fixture.home.startingPitcher.id,
+  });
 
   function advance() {
     const before = playback.snapshot();
@@ -48,6 +53,7 @@ export function createLeaguePlayback(
           : undefined;
       scorer.record(event, before.position, after.position, earned, walkOwner);
       situational.record(event, before.position, after.position);
+      visual.record(event);
     }
     return event;
   }
@@ -61,6 +67,7 @@ export function createLeaguePlayback(
     ...playback,
     advance,
     pitchingDecisions,
+    visualStats: () => (playback.snapshot().status === 'final' ? visual.finish() : undefined),
     situationalStats: () => {
       const snapshot = playback.snapshot();
       return snapshot.status === 'final' ? situational.finish(snapshot.result) : undefined;

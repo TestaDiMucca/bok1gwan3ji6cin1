@@ -1,3 +1,4 @@
+import { ensureUmpirePool } from '#server/baseball/umpires/crews';
 import { ensurePresident } from '#server/baseball/league/governance/profiles';
 import { hostTimeZone } from '#server/world/lifecycle/host-time-zone';
 import { defaultLetterLogo } from '#server/application/management/artwork/letter-logo';
@@ -318,6 +319,7 @@ export function completeCreation(db: DatabaseSync, draftId: string, input: unkno
       config.ecosystem ?? 'men',
     );
     ensurePresident(db, id);
+    ensureUmpirePool(db, id);
     const divisions = config.divisions.map((division, index) => {
       const divisionId = randomUUID();
       db.prepare('INSERT INTO divisions(id,league_id,name,ordinal) VALUES(?,?,?,?)').run(

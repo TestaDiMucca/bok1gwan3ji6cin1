@@ -1,3 +1,8 @@
+import {
+  publicSeasonValues,
+  combinePublicValues,
+  unavailablePublicValue,
+} from '#server/baseball/statistics/public/public-values';
 import { readSnapshot } from '#server/infrastructure/storage/database';
 import { readScoutingReport } from '#server/baseball/league/scouting/repository';
 import { playerBiography } from '#server/baseball/players/biography/projection';
@@ -170,6 +175,11 @@ function playerCareer(
     ...entry.context,
     ...entry.totals.read(),
     ...summaryTotals(entry.statistics.read(), entry.totals.read(), entry.missingRecord),
+    ...(entry.context.phase === 'regular' && {
+      publicValue: publicSeasonValues(database, entry.context.seasonId, entry.context.team.id).get(
+        playerId,
+      )?.value,
+    }),
   }));
   const requested = seasons.find(
     ({ team, season }) => team.leagueId === leagueId && season.number === number,
@@ -177,8 +187,34 @@ function playerCareer(
   const team = requested?.team ?? profileTeam(database, identity.team, leagueId, number);
   const evaluation = playerScouting(database, leagueId, playerId, number);
   const farm = readFarmCareer(database, playerId);
+  const regularSeasons = [
+    ...new Set(seasons.filter((s) => s.phase === 'regular').map((s) => s.seasonId)),
+  ];
+  const publicEntries = regularSeasons.map(
+    (id) => publicSeasonValues(database, id).get(playerId) ?? unavailablePublicValue(),
+  );
+  const leagueNameQuery = database.prepare('SELECT name FROM leagues WHERE id=?');
+  const leagueNames = new Map<string, string | undefined>();
+  const publicSeasons = regularSeasons.map((id, index) => {
+    const row = seasons.find((s) => s.seasonId === id && s.phase === 'regular')!;
+    const leagueId =
+      row.team.leagueId ??
+      String(database.prepare('SELECT league_id FROM seasons WHERE id=?').get(id)?.league_id ?? '');
+    if (!leagueNames.has(leagueId)) {
+      const name = leagueNameQuery.get(leagueId)?.name;
+      leagueNames.set(leagueId, typeof name === 'string' ? name : undefined);
+    }
+    return {
+      seasonId: id,
+      season: row.season,
+      leagueId,
+      leagueName: leagueNames.get(leagueId),
+      value: publicEntries[index].value,
+    };
+  });
   return {
     ...identity,
+    ...(publicEntries.length && { publicValue: combinePublicValues(publicEntries), publicSeasons }),
     team,
     leagueName: teamLeagueName(database, team, leagueId),
     seasons,

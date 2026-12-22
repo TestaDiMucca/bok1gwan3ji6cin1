@@ -1,3 +1,8 @@
+import { rollupVisual } from './visual-rollup.ts';
+import { visualStatsSchema } from '#server/infrastructure/storage/schema/visual-stats-schema';
+import { emptyVisualLine } from './visual-merge.ts';
+import { readPlayerVisualStats } from '../public/visual-stats.ts';
+import { backfillParkEvidence } from '../public/park-evidence.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
 import { exhibitionFixture } from '#fixtures/exhibition';
@@ -8,7 +13,16 @@ import type {
   PlateAppearanceEvent,
 } from '#models/game-result';
 import { createScorecard } from '#simulation/scoring/score-game';
-import { openLeagueDatabase, inTransaction } from '#server/infrastructure/storage/database';
+import {
+  openLeagueDatabase,
+  inTransaction,
+  applyMigrations,
+} from '#server/infrastructure/storage/database';
+import { migrations } from '#server/infrastructure/storage/migrations';
+import {
+  repairParkPlayerTeamScope,
+  repairPublicStatsSchema,
+} from '#server/infrastructure/storage/schema/public-stats-schema';
 import { initializeLeague } from '#server/baseball/league/repository';
 import { backfill, rollupGame, rollupPitchingMilestones } from './rollup.ts';
 import { rollupSituational } from './situational-rollup.ts';
@@ -759,4 +773,200 @@ it('backfills games finished for a reliever whose only recorded action was a bal
     .prepare('SELECT pitching FROM stats_player_totals WHERE player_id=?')
     .get('balk-reliever')!;
   expect(JSON.parse(String(row.pitching))).toMatchObject({ gf: 1 });
+});
+
+it('records frozen park evidence once and rebuilds it in bounded batches', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 24, preset: 'short' });
+  const game = source(db);
+  const park = { id: 'frozen-park', revision: 7 };
+  db.prepare(
+    "UPDATE league_game_runs SET inputs=json_set(inputs,'$.fixture.parkContext',json(?)) WHERE game_id=?",
+  ).run(JSON.stringify(park), game.id);
+  inTransaction(db, () => {
+    rollupGame(db, game.id);
+    expect(rollupGame(db, game.id)).toBe(false);
+  });
+  expect(
+    db.prepare('SELECT park_id,revision FROM park_stats_receipts WHERE game_id=?').get(game.id),
+  ).toMatchObject({ park_id: 'frozen-park', revision: 7 });
+  const before = db.prepare('SELECT * FROM park_team_stats ORDER BY season_id,team_id').all();
+  expect(before.length).toBe(2);
+  db.exec(
+    'DELETE FROM park_team_stats; DELETE FROM park_player_stats; DELETE FROM public_role_stats; DELETE FROM park_stats_receipts;',
+  );
+  backfill(db, 1);
+  expect(db.prepare('SELECT * FROM park_team_stats ORDER BY season_id,team_id').all()).toEqual(
+    before,
+  );
+});
+
+it('marks results without a frozen fixture as unknown during park backfill', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 24, preset: 'short' });
+  const game = source(db);
+  db.prepare('UPDATE league_game_runs SET inputs=? WHERE game_id=?').run('{"engine":8}', game.id);
+  inTransaction(db, () => backfillParkEvidence(db, 1));
+  expect(
+    db.prepare('SELECT park_id,revision FROM park_stats_receipts WHERE game_id=?').get(game.id),
+  ).toMatchObject({ park_id: null, revision: null });
+  expect(db.prepare('SELECT count(*) AS n FROM park_team_stats').get()?.n).toBe(0);
+});
+
+it('repairs an already-versioned public stats schema and rebuilds only derived evidence', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 24, preset: 'short' });
+  const game = source(db);
+  db.prepare(
+    "UPDATE league_game_runs SET inputs=json_set(inputs,'$.fixture.parkContext',json(?)) WHERE game_id=?",
+  ).run(JSON.stringify({ id: 'frozen-park', revision: 7 }), game.id);
+  inTransaction(db, () => rollupGame(db, game.id));
+  const before = db.prepare('SELECT * FROM park_team_stats ORDER BY season_id,team_id').all();
+  db.exec(`DROP TABLE public_field_coverage; DROP TABLE public_role_stats; DROP TABLE park_pitcher_stats;
+    PRAGMA user_version=${migrations.indexOf(repairPublicStatsSchema)};`);
+  applyMigrations(db);
+  expect(
+    db.prepare('SELECT count(*) AS n FROM league_game_results WHERE game_id=?').get(game.id)?.n,
+  ).toBe(1);
+  expect(db.prepare('SELECT count(*) AS n FROM park_stats_receipts').get()?.n).toBe(0);
+  inTransaction(db, () => backfillParkEvidence(db, 1));
+  expect(db.prepare('SELECT * FROM park_team_stats ORDER BY season_id,team_id').all()).toEqual(
+    before,
+  );
+  expect(db.prepare('SELECT count(*) AS n FROM park_pitcher_stats').get()?.n).toBeGreaterThan(0);
+  applyMigrations(db);
+  expect(db.prepare('SELECT count(*) AS n FROM park_stats_receipts').get()?.n).toBe(1);
+});
+
+it('rebuilds legacy park player splits with a club key before backfill', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 24, preset: 'short' });
+  const game = source(db);
+  db.prepare(
+    "UPDATE league_game_runs SET inputs=json_set(inputs,'$.fixture.parkContext',json(?)) WHERE game_id=?",
+  ).run(JSON.stringify({ id: 'frozen-park', revision: 7 }), game.id);
+  inTransaction(db, () => rollupGame(db, game.id));
+  const before = db.prepare('SELECT * FROM park_player_stats ORDER BY team_id,player_id').all();
+  expect(before.length).toBeGreaterThan(0);
+  db.exec(`ALTER TABLE park_player_stats RENAME TO old_park_player_stats;
+    CREATE TABLE park_player_stats (
+      season_id TEXT NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+      park_id TEXT NOT NULL, revision INTEGER NOT NULL, player_id TEXT NOT NULL,
+      batting TEXT NOT NULL, missing TEXT NOT NULL,
+      PRIMARY KEY(season_id,park_id,revision,player_id)
+    ) STRICT;
+    INSERT INTO park_player_stats SELECT season_id,park_id,revision,player_id,batting,missing
+      FROM old_park_player_stats;
+    DROP TABLE old_park_player_stats;
+    PRAGMA user_version=${migrations.indexOf(repairParkPlayerTeamScope)};`);
+  applyMigrations(db);
+  expect(
+    db.prepare('SELECT count(*) AS n FROM league_game_results WHERE game_id=?').get(game.id)?.n,
+  ).toBe(1);
+  expect(db.prepare('SELECT count(*) AS n FROM park_stats_receipts').get()?.n).toBe(0);
+  inTransaction(db, () => backfillParkEvidence(db, 1));
+  expect(db.prepare('SELECT * FROM park_player_stats ORDER BY team_id,player_id').all()).toEqual(
+    before,
+  );
+  applyMigrations(db);
+  expect(db.prepare('SELECT count(*) AS n FROM park_stats_receipts').get()?.n).toBe(1);
+});
+
+it('stores visual evidence once for a final and rejects hidden player reads', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 81, preset: 'short' });
+  const { id, game } = source(db);
+  const player = String(
+    db.prepare('SELECT id FROM players WHERE public_known=1 LIMIT 1').get()!.id,
+  );
+  const line = emptyVisualLine();
+  line.pitches.fastball = { count: 2, velocityCount: 2, velocitySum: 184, intentional: 0 };
+  const evidence = { away: { [player]: line }, home: {} };
+  inTransaction(db, () => {
+    rollupVisual(db, id, evidence);
+    rollupVisual(db, id, evidence);
+  });
+  const rows = db
+    .prepare('SELECT line FROM visual_player_stats WHERE season_id=?')
+    .all(String(game.away_season_id ?? game.season_id));
+  expect(rows).toHaveLength(1);
+  expect(JSON.parse(String(rows[0].line)).pitches.fastball.count).toBe(2);
+  expect(readPlayerVisualStats(db, player)?.scopes[0].line.pitches.fastball?.count).toBe(2);
+  expect(readPlayerVisualStats(db, 'not-public')).toBeNull();
+});
+
+it('assigns shared-game visual evidence to each club season', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 81, preset: 'short' });
+  initializeLeague(db, { seed: 81, preset: 'short', league: 'coastal' });
+  const { id, game } = source(db);
+  const other = db
+    .prepare(
+      `SELECT s.id,c.team_id FROM seasons s JOIN leagues l ON l.id=s.league_id
+     JOIN season_clubs c ON c.season_id=s.id
+     WHERE s.id<>? AND l.competition_kind='ordinary' AND c.team_id<>?
+     ORDER BY s.id,c.team_id LIMIT 1`,
+    )
+    .get(game.season_id, game.home_team_id)!;
+  db.prepare(
+    'UPDATE scheduled_games SET away_season_id=?,away_team_id=?,away_slot=1 WHERE id=?',
+  ).run(other.id, other.team_id, id);
+  const line = emptyVisualLine();
+  line.hits.single = { count: 1, bins: { '9:5': 1 } };
+  inTransaction(db, () =>
+    rollupVisual(db, id, { away: { hitter: line }, home: { pitcher: line } }),
+  );
+  expect(
+    db.prepare('SELECT season_id,team_id FROM visual_player_stats ORDER BY player_id').all(),
+  ).toEqual([
+    { season_id: other.id, team_id: other.team_id },
+    { season_id: game.season_id, team_id: game.home_team_id },
+  ]);
+  db.prepare('DELETE FROM league_game_results WHERE game_id=?').run(id);
+  expect(
+    db.prepare('SELECT count(*) AS n FROM visual_stats_receipts WHERE game_id=?').get(id)?.n,
+  ).toBe(0);
+});
+
+it('upgrades a world without visual tables while preserving game results', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 81, preset: 'short' });
+  const { id } = source(db);
+  db.exec(`DROP TABLE visual_stats_receipts; DROP TABLE visual_player_stats;
+    PRAGMA user_version=${migrations.indexOf(visualStatsSchema)};`);
+  applyMigrations(db);
+  expect(db.prepare('SELECT 1 FROM league_game_results WHERE game_id=?').get(id)).toBeDefined();
+  expect(db.prepare('SELECT count(*) AS n FROM visual_player_stats').get()?.n).toBe(0);
+  expect(db.prepare('SELECT count(*) AS n FROM visual_stats_receipts').get()?.n).toBe(0);
+});
+
+it('combines visual evidence and hit totals across a traded player’s club stints', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 81, preset: 'short' });
+  const player = String(
+    db.prepare('SELECT id FROM players WHERE public_known=1 LIMIT 1').get()!.id,
+  );
+  const teams = db
+    .prepare('SELECT team_id FROM season_clubs WHERE season_id=? ORDER BY team_id LIMIT 2')
+    .all('continental-1');
+  for (const { team_id: team } of teams) {
+    const line = emptyVisualLine();
+    line.hits.single = { count: 1, bins: { '9:5': 1 } };
+    db.prepare("INSERT INTO visual_player_stats VALUES(?,'regular',?,?,1,?)").run(
+      'continental-1',
+      team,
+      player,
+      JSON.stringify(line),
+    );
+    db.prepare("INSERT INTO stats_player_totals VALUES(?,'regular',?,?,?,'{}','{}','{}')").run(
+      'continental-1',
+      team,
+      player,
+      JSON.stringify({ h: 1, doubles: 0, triples: 0, hr: 0 }),
+    );
+  }
+  const scopes = readPlayerVisualStats(db, player)!.scopes;
+  expect(scopes).toHaveLength(1);
+  expect(scopes[0].line.hits.single).toEqual({ count: 2, bins: { '9:5': 2 } });
+  expect(scopes[0].totalHits.single).toBe(2);
 });

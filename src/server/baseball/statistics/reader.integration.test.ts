@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { openLeagueDatabase } from '#server/infrastructure/storage/database';
 import { initializeLeague } from '#server/baseball/league/repository';
-import { createStatsReader } from './reader.ts';
+import { createStatsReader, readStatsCohort } from './reader.ts';
 import { parseStatsQuery } from './query.ts';
 
 function fixture() {
@@ -387,4 +387,19 @@ it('returns stored pitching milestones and marks backfilled historical milestone
     nh: 1,
     pg: 1,
   });
+});
+
+it('reads the entire qualified league cohort and combines traded players', () => {
+  const f = fixture();
+  using db = f.db;
+  for (let i = 0; i < 30; i++)
+    f.player(`qualified-${i}`, f.teams[0], { pa: 40, ab: 35, h: 10, bb: 5, hbp: 0, sf: 0, tb: 16 });
+  f.player('traded', f.teams[0], { pa: 20, ab: 18, h: 6, bb: 2, hbp: 0, sf: 0, tb: 9 });
+  f.player('traded', f.teams[1], { pa: 20, ab: 18, h: 6, bb: 2, hbp: 0, sf: 0, tb: 9 });
+  f.player('unqualified', f.teams[0], { pa: 2, ab: 2, h: 1, bb: 0, hbp: 0, sf: 0, tb: 1 });
+  const cohort = readStatsCohort(db, parseStatsQuery({ league: 'continental', season: '1' }));
+  expect(cohort.ready).toBe(true);
+  expect(cohort.players).toHaveLength(31);
+  expect(cohort.players.find(p => p.id === 'traded')?.opportunities).toBe(40);
+  expect(cohort.players.some(p => p.id === 'unqualified')).toBe(false);
 });

@@ -156,7 +156,11 @@ function clubClosureAudit(db: DatabaseSync, teamId: string) {
   };
 }
 
-export function resetContractCredits(db: DatabaseSync, seasonIds: readonly string[]) {
+export function resetContractCredits(
+  db: DatabaseSync,
+  seasonIds: readonly string[],
+  scoped = false,
+) {
   for (const id of seasonIds) {
     // A transferred segment has already allocated its remaining units. Keep its
     // committed credits so a reset cannot recreate guarantees on another club.
@@ -173,5 +177,12 @@ export function resetContractCredits(db: DatabaseSync, seasonIds: readonly strin
       'UPDATE released_salary_obligations SET credited_season_id=NULL WHERE credited_season_id=?',
     ).run(id);
   }
-  db.exec('DELETE FROM offseason_player_snapshots; DELETE FROM player_workload_carry');
+  if (!scoped) db.exec('DELETE FROM offseason_player_snapshots; DELETE FROM player_workload_carry');
+  else {
+    const ids = JSON.stringify(seasonIds);
+    const clubs =
+      'SELECT team_id FROM season_clubs WHERE season_id IN (SELECT value FROM json_each(?))';
+    db.prepare(`DELETE FROM offseason_player_snapshots WHERE team_id IN (${clubs})`).run(ids);
+    db.prepare(`DELETE FROM player_workload_carry WHERE club_id IN (${clubs})`).run(ids);
+  }
 }

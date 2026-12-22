@@ -314,6 +314,17 @@ export function budgetProjectionForOffer(
   seasons: number,
 ): OfferBudgetProjection[] {
   const currentOrdinal = signingOrdinal(db, teamId);
+  return readBudgetProjection(db, teamId, startOrdinal, seasons, currentOrdinal);
+}
+
+/** Read the same funding estimates without advancing the club clock. */
+export function readBudgetProjection(
+  db: DatabaseSync,
+  teamId: string,
+  startOrdinal: number,
+  seasons: number,
+  currentOrdinal: number,
+): OfferBudgetProjection[] {
   const current = readClubSeasonAllocation(db, teamId, currentOrdinal);
   const currentBudget =
     current?.annualBudget ??
@@ -494,7 +505,7 @@ function sourceContext(db: DatabaseSync, teamId: string) {
   };
 }
 
-function readPriorOfferProjections(db: DatabaseSync, teamId: string) {
+export function readPriorOfferProjections(db: DatabaseSync, teamId: string) {
   const projections = new Map<number, OfferBudgetProjection>();
   const rows = db
     .prepare(

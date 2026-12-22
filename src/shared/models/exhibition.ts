@@ -190,6 +190,9 @@ export interface ExhibitionTeam extends ClubUniform {
 }
 
 export interface ExhibitionFixture {
+  readonly umpire?: import('./umpire.ts').FrozenUmpire;
+  readonly umpireChief?: string;
+  readonly umpireChiefId?: string;
   /** Reports are keyed by the batting side and frozen before the first pitch. */
   readonly oppositionReports?: Partial<
     Record<BattingSide, import('./opposition-report.ts').OppositionReport>

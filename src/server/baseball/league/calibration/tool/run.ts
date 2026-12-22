@@ -3,9 +3,13 @@ import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { leagueTuningProfiles } from '#data/simulation/league-tuning';
 import { createPlayback, type FrozenGame } from '#server/baseball/simulation/games/playback';
-import { freezeGame } from '#server/baseball/league/analysis/freeze-game';
+import { freezeGame, frozenParkContext } from '#server/baseball/league/analysis/freeze-game';
 import { managerMoveCredits } from '#server/baseball/league/managers/move-credits';
-import { initializeLeague, readCurrentSeasons, readSeason } from '#server/baseball/league/repository';
+import {
+  initializeLeague,
+  readCurrentSeasons,
+  readSeason,
+} from '#server/baseball/league/repository';
 import { regularScheduleLength } from '#server/baseball/league/scheduling/schedule-repository';
 import { fastForwardLeague } from '#server/baseball/league/running/slate-runner';
 import { inTransaction, openLeagueDatabase } from '#server/infrastructure/storage/database';
@@ -236,10 +240,13 @@ function screenGames(
       differentiation,
       Date.UTC(2025, 2, 27),
     );
+    const tuning = leagueTuningProfiles[run.profile];
+    const park = frozenParkContext(db, opening.fixture.parkContext?.id, tuning.parkLayout === 1);
     const inputs = {
       ...opening,
+      fixture: { ...opening.fixture, ...(park && { parkContext: park }) },
       tuningProfile: run.profile,
-      tuning: leagueTuningProfiles[run.profile],
+      tuning,
     };
     const frozen = transform ? transform(inputs) : inputs;
     const tracker = createCalibrationGameTracker(frozen, config.pitchDiagnostics);

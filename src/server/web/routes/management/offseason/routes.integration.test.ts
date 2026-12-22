@@ -29,6 +29,8 @@ it('requires editor authentication and revisions for queued controls and exposes
     app = buildApp({ dataDirectory: directory });
     const path = '/api/manage/leagues/continental/offseason';
     expect((await app.inject(path)).statusCode).toBe(401);
+    const outlookPath = '/api/manage/teams/north-1/financial-outlook';
+    expect((await app.inject(outlookPath)).statusCode).toBe(401);
     const headers = { host: 'localhost:3000', origin: 'http://localhost:3000' };
     const login = await app.inject({
       method: 'POST',
@@ -42,6 +44,9 @@ it('requires editor authentication and revisions for queued controls and exposes
       cookie: String(login.headers['set-cookie']).split(';')[0],
       'x-csrf-token': login.json().csrf,
     };
+    const outlook = await app.inject({ url: outlookPath, headers: auth });
+    expect(outlook.statusCode).toBe(200);
+    expect(outlook.json().rows).toHaveLength(5);
     const get = await app.inject({ url: path, headers: auth });
     expect(get.json()).toMatchObject({ phase: 'renewing', paused: true, round: 0 });
     const bad = await app.inject({

@@ -1,7 +1,10 @@
 import { MessageChannel, Worker, workerData, type MessagePort } from 'node:worker_threads';
 import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { restoreWriteError, serializeWriteError } from '#server/infrastructure/storage/write-errors';
+import {
+  restoreWriteError,
+  serializeWriteError,
+} from '#server/infrastructure/storage/write-errors';
 import { ManagementError } from '#errors/custom-errors';
 
 interface ChannelData<T> {
@@ -89,19 +92,48 @@ export function acceptWorkerChannel<T>() {
 }
 
 /** Run one task and release the worker after its reply or failure. */
-export async function runWorkerTask<T>(entry: URL, input: unknown): Promise<T> {
+export async function runWorkerTask<T, P = never>(
+  entry: URL,
+  input: unknown,
+  onProgress?: (progress: P) => void,
+  signal?: AbortSignal,
+  onCall?: (input: unknown) => Promise<unknown>,
+): Promise<T> {
+  signal?.throwIfAborted();
   const worker = openWorkerChannel(entry, input);
+  const cancel = () => worker.send({ cancel: true });
+  signal?.addEventListener('abort', cancel, { once: true });
   try {
     return await new Promise<T>((resolve, reject) => {
       worker.onFailure(reject);
-      worker.onceMessage((reply: WorkerReply<T>) => {
-        if (reply.ok) resolve(reply.value);
-        else {
-          reject(restoreWriteError(reply.error));
-        }
-      });
+      worker.onMessage(
+        (reply: WorkerReply<T> | { progress: P } | { callId: number; input: unknown }) => {
+          if ('callId' in reply) {
+            void (async () => {
+              let result: WorkerReply<unknown>;
+              try {
+                if (!onCall) throw new Error('Worker calls are unavailable.');
+                result = { ok: true, value: await onCall(reply.input) };
+              } catch (error) {
+                result = { ok: false, error: serializeWriteError(error) };
+              }
+              worker.send({ callId: reply.callId, result });
+            })().catch(reject);
+            return;
+          }
+          if ('progress' in reply) {
+            onProgress?.(reply.progress);
+            return;
+          }
+          if (reply.ok) resolve(reply.value);
+          else {
+            reject(restoreWriteError(reply.error));
+          }
+        },
+      );
     });
   } finally {
+    signal?.removeEventListener('abort', cancel);
     await worker.close();
   }
 }

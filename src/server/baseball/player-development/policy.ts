@@ -6,12 +6,15 @@ import {
 } from '#data/generation/secondary-positions';
 import { randomFor } from '#helpers/generation/selection';
 import { weightedChoice } from '#helpers/random';
+import type { ScoutingGrade } from '#models/scouting';
 
 export type Positions = Pick<LineupPlayer, 'position' | 'secondaryPositions' | 'trainedPositions'>;
 export interface PositionEvidence {
   readonly plateAppearances: number;
   readonly fieldingComplete: boolean;
   readonly outs: Readonly<Partial<Record<Position | 'P', number>>>;
+  readonly designatedHitterStarts?: number;
+  readonly battingGrade?: ScoutingGrade;
 }
 
 export function hasParticipation(evidence: PositionEvidence) {
@@ -22,6 +25,22 @@ export function hasParticipation(evidence: PositionEvidence) {
         (sum, [p, outs]) => sum + (p === 'P' || p === 'DH' ? 0 : (outs ?? 0)),
         0,
       ) >= policy.minimumDefensiveOuts)
+  );
+}
+
+/** Use sustained DH deployment and a qualified bat before retiring a fielding role. */
+export function canBecomeDh(evidence: PositionEvidence) {
+  const defensiveOuts = Object.entries(evidence.outs).reduce(
+    (sum, [position, outs]) => sum + (position === 'DH' || position === 'P' ? 0 : (outs ?? 0)),
+    0,
+  );
+  return (
+    evidence.fieldingComplete &&
+    (evidence.designatedHitterStarts ?? 0) >= policy.minimumDhStarts &&
+    defensiveOuts < policy.retainedPositionOuts &&
+    (evidence.battingGrade === 'A' ||
+      evidence.battingGrade === 'B' ||
+      evidence.battingGrade === 'C')
   );
 }
 
@@ -43,7 +62,10 @@ export function positionDecision(
     ),
   );
   if (primary !== 'DH') trained.add(primary);
-  const draw = (key: string) => randomFor(seed, `${policy.version}/${season}/${id}/${key}`)();
+  const draw = (key: string) => randomFor(seed, `${policy.randomStream}/${season}/${id}/${key}`)();
+  if (allowRemoval && primary !== 'DH' && canBecomeDh(evidence)) {
+    return { outcome: 'converted' as const, positions: positionFields('DH', trained) };
+  }
   const unused = [...trained]
     .filter(
       (p) =>

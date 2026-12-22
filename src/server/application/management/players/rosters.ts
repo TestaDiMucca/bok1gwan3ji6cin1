@@ -23,7 +23,7 @@ import {
 import { recordTemporaryEvent } from '#server/world/temporary-events/repository';
 import { rosterMoveMetadata } from '#server/baseball/players/roster-movement';
 import { refreshPlayerDirectoryKeys } from '#server/baseball/players/directory-index';
-import { pitchTypes } from '#models/pitch-types';
+import { pitchTypes, pitchVelocityBounds, type PitchKind } from '#models/pitch-types';
 import { rosterPromotionHeadline } from '#server/world/news/roster-headlines';
 import { readTactics, saveTactics } from '#server/baseball/discipline/tendencies';
 import { disciplineHistory } from '#server/baseball/discipline/history';
@@ -152,34 +152,40 @@ function ratings(input: Record<string, unknown>) {
   );
 }
 
-function repertoire(input: unknown) {
-  if (!Array.isArray(input) || input.length < 1 || input.length > 4)
-    invalid('Give a pitcher one to four pitches.');
+function repertoire(input: unknown, previous?: unknown) {
+  if (!Array.isArray(input) || input.length < 1 || input.length > 5)
+    invalid('Give a pitcher one to five pitches.');
   const pitches = input.map((value) => {
     const pitch = object(value);
+    const kind = option(pitch.kind, Object.keys(pitchTypes), 'pitch') as PitchKind;
+    const [minimum, maximum] = pitchVelocityBounds(kind);
+    const legacy =
+      Array.isArray(previous) &&
+      previous.some(
+        (old: unknown) =>
+          typeof old === 'object' &&
+          old !== null &&
+          'kind' in old &&
+          'velocity' in old &&
+          old.kind === kind &&
+          old.velocity === pitch.velocity,
+      );
     return {
-      kind: option(pitch.kind, Object.keys(pitchTypes), 'pitch'),
-      velocity: numeric(pitch.velocity, 'Pitch velocity', 45, 105),
-      ...(pitch.usage == null ? {} : { usage: numeric(pitch.usage, 'Pitch usage', 0.01, 1) }),
+      kind,
+      velocity: numeric(
+        pitch.velocity,
+        'Pitch velocity',
+        legacy ? 45 : minimum,
+        legacy ? 105 : maximum,
+      ),
+      ...(pitch.usage == null ? {} : { usage: numeric(pitch.usage, 'Pitch usage', 0, 1) }),
+      ...(pitch.quality == null ? {} : { quality: numeric(pitch.quality, 'Pitch quality', -1, 1) }),
     };
   });
-  if (pitches[0].kind === 'knuckleball') {
-    if (
-      pitches.length < 2 ||
-      pitches.length > 3 ||
-      pitches[1].kind !== 'fastball' ||
-      new Set(pitches.map(({ kind }) => kind)).size !== pitches.length
-    )
-      invalid('Use a primary knuckleball, a fastball and at most one other pitch.');
-    return pitches;
-  }
-  const fastball = pitches[0];
-  if (
-    fastball.kind !== 'fastball' ||
-    new Set(pitches.map(({ kind }) => kind)).size !== pitches.length ||
-    pitches.slice(1).some(({ velocity }) => velocity >= fastball.velocity)
-  )
-    invalid('Start with a fastball and give each slower pitch a distinct type.');
+  if (new Set(pitches.map(({ kind }) => kind)).size !== pitches.length)
+    invalid('Use distinct pitch types.');
+  if (pitches.some(({ kind }) => kind === 'knuckleball') && pitches.length > 3)
+    invalid('Use a knuckleball and at most two other pitches.');
   return pitches;
 }
 
@@ -198,14 +204,14 @@ function defense(input: Record<string, unknown>) {
   };
 }
 
-function twoWaySkill(value: unknown, role: ManagedPlayer['role']) {
+function twoWaySkill(value: unknown, role: ManagedPlayer['role'], previous?: unknown) {
   if (value == null) return undefined;
   const skill = object(value);
   if (role === 'batter' && skill.role === 'pitcher') {
     const profiles = ratings({ pitchingProfile: skill.pitchingProfile });
     return {
       role: 'pitcher',
-      repertoire: repertoire(skill.repertoire),
+      repertoire: repertoire(skill.repertoire, previous && object(previous).repertoire),
       pitchingProfile: profiles.pitchingProfile,
     };
   }
@@ -226,7 +232,7 @@ export function hasValidTwoWay(value: unknown, role: ManagedPlayer['role']) {
   try {
     const skill = object(value);
     object(role === 'pitcher' ? skill.battingProfile : skill.pitchingProfile);
-    return twoWaySkill(skill, role) !== undefined;
+    return twoWaySkill(skill, role, skill) !== undefined;
   } catch {
     return false;
   }
@@ -262,8 +268,10 @@ export function validatePlayerProfile(
     locale:
       typeof previous.locale === 'string' ? previous.locale : portraitLocale(id, profile.locale),
     portrait: validatedArtwork(db, profile.portrait, previous.portrait),
-    twoWay: twoWaySkill(profile.twoWay ?? previous.twoWay, role),
-    ...(role === 'pitcher' ? { repertoire: repertoire(profile.repertoire) } : defense(profile)),
+    twoWay: twoWaySkill(profile.twoWay ?? previous.twoWay, role, previous.twoWay),
+    ...(role === 'pitcher'
+      ? { repertoire: repertoire(profile.repertoire, previous.repertoire) }
+      : defense(profile)),
   };
 }
 

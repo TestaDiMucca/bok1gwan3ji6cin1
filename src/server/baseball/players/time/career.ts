@@ -9,8 +9,12 @@ import { hasFrozenRoster } from '#server/baseball/league/game/roster-lock';
 import { tryRetireClubPlayer } from '#server/application/management/players/retirement';
 import { managedPlayers, reorderRoster } from '#server/application/management/players/rosters';
 import { managedTeam } from '#server/application/management/leagues/clubs';
-import { effectiveRoleRating, farmStarterRested } from '#server/baseball/farms/decisions/repository';
+import {
+  effectiveRoleRating,
+  farmStarterRested,
+} from '#server/baseball/farms/decisions/repository';
 import { readInjuredList } from '#server/baseball/league/workload/injured-list';
+import { readSpecialistCareerProtection } from './knuckleball-career.ts';
 
 export function retirementRate(age: number) {
   return age < 28 ? 0 : age < 32 ? 0.005 : age < 36 ? 0.02 : age < 40 ? 0.08 : 0.2;
@@ -61,7 +65,8 @@ export function reviewPlayerYear(db: DatabaseSync, id: string, age: number, year
   const injuryReview =
     Number(exposure.total) >= 40 && Number(exposure.missed) / Number(exposure.total) > 0.2;
   const role = age >= 28 ? roleEvidence(db, id, year, row.role === 'pitcher') : 0;
-  const chance = playerRetirementChance(age, ability, role);
+  const protection = row.role === 'pitcher' ? readSpecialistCareerProtection(db, base, year) : 0;
+  const chance = playerRetirementChance(age, ability, role) * (1 - protection);
   const retire = randomFor(0, `career/retirement/${id}/${year}`)() < chance;
   const reason = retire ? 'age' : injuryReview ? 'injury-review' : 'unchanged';
   db.prepare("INSERT INTO career_year_reviews VALUES('player',?,?,?)").run(id, year, reason);

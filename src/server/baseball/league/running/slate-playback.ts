@@ -35,6 +35,7 @@ export interface GameObserver {
 
 interface FixtureRow {
   id: string;
+  slot: number;
   seasonId: string;
   awaySeasonId: string | null;
   homeId: string;
@@ -77,7 +78,10 @@ export interface SlateRuntime {
   transformFrozenGame?: (frozen: FrozenGame) => FrozenGame;
   onGamesCompleted?: (count: number) => void;
   bootTime: number;
-  fastForward?: { readonly throughTime?: number };
+  fastForward?: {
+    readonly throughTime?: number;
+    readonly frontiers?: Readonly<Record<string, { slate: number; slots: readonly number[] }>>;
+  };
   restStart?: string | null;
   restEnd?: string | null;
 }
@@ -90,10 +94,10 @@ export async function playCalendarSlate(
   const { database, now, wait, writer, signal, fastForward } = runtime;
   const bySeason = new Map(seasons.map((season) => [season.id, season]));
   const ids = [...bySeason.keys()];
-  const fixtures = database
+  const publishedFixtures = database
     .prepare(
       `
-    SELECT g.id, g.season_id AS seasonId, g.away_season_id AS awaySeasonId, g.home_team_id AS homeId, g.away_team_id AS awayId,
+    SELECT g.id, g.slot, g.season_id AS seasonId, g.away_season_id AS awaySeasonId, g.home_team_id AS homeId, g.away_team_id AS awayId,
            g.scheduled_at AS scheduledAt, g.phase, r.cursor, r.status
     FROM scheduled_games g LEFT JOIN league_game_runs r ON r.game_id = g.id
     WHERE g.slate = ? AND g.season_id IN (${ids.map(() => '?').join(', ')})
@@ -101,7 +105,12 @@ export async function playCalendarSlate(
   `,
     )
     .all(slate, ...ids) as unknown as FixtureRow[];
-  if (!fixtures.length) throw new Error(`No games were published for slate ${slate}.`);
+  if (!publishedFixtures.length) throw new Error(`No games were published for slate ${slate}.`);
+  const fixtures = publishedFixtures.filter(({ seasonId, slot }) => {
+    const frontier = fastForward?.frontiers?.[seasonId];
+    return !frontier || frontier.slate !== slate || frontier.slots.includes(slot);
+  });
+  const limited = fixtures.length < publishedFixtures.length;
 
   const incomplete = fixtures.filter(({ status }) => status !== 'final');
   const startDelays = constantPlayStartDelays(fixtures, bySeason, runtime);
@@ -185,7 +194,7 @@ export async function playCalendarSlate(
       await wait(active.length ? Math.min(500, delay) : delay);
     }
   }
-  return !signal.aborted && !deferred;
+  return !signal.aborted && !deferred && !limited;
 }
 
 function constantPlayStartDelays(
@@ -227,6 +236,11 @@ async function openGames(
   checkRestoreCancellation(runtime.signal);
   if (!fixtures.length) return [];
   const { database, writer, pitchMs } = runtime;
+  // Close due years on the writer before freezing new games. Each request is bounded.
+  if (fixtures.some(({ id }) => !readStoredGame(database, id)))
+    while (await writer.writeResult([{ parkMaintenance: { now } }])) {
+      checkRestoreCancellation(runtime.signal);
+    }
   await prepareGameStaff(runtime, fixtures, seasons, slate, now);
   checkRestoreCancellation(runtime.signal);
   const pitchBySeason = new Map(
@@ -348,6 +362,7 @@ async function saveOpenedGames(
             {
               statsGameId: game.id,
               situational: game.playback.situationalStats(),
+              visual: game.playback.visualStats(),
               notables: game.playback.notablePlays()!,
             },
             ...notableGameWrites(game.id, game.playback.notablePlays()!),
@@ -434,6 +449,7 @@ function advanceDueGame(
         game.playback.notablePlays(),
         false,
         game.playback.situationalStats(),
+        game.playback.visualStats(),
       ),
       ...game.playback.reviewWrites(game.id),
       ...(game.observer?.finish() ?? []),
@@ -498,6 +514,7 @@ function advanceDueGame(
       game.playback.notablePlays(),
       false,
       game.playback.situationalStats(),
+      game.playback.visualStats(),
     ),
     ...(game.closed ? game.playback.reviewWrites(game.id) : []),
     ...(game.closed ? (game.observer?.finish() ?? []) : []),
