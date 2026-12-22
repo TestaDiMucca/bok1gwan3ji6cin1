@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+<title id="title">Baseball diamond league emblem</title>
+<g stroke="#263f55" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"><circle cx="128" cy="128" r="101" fill="#f5efdf"/><circle cx="128" cy="128" r="84" fill="#74a887"/><path fill="#e4c58d" d="M128 56 200 128 128 200 56 128z"/><path fill="#f7f3e8" d="m128 83 45 45-45 45-45-45z"/><path fill="#263f55" stroke="none" d="m128 72 8 8-8 8-8-8zm48 48 8 8-8 8-8-8zm-96 0 8 8-8 8-8-8zm40 53h16v11l-8 6-8-6z"/><circle cx="128" cy="128" r="10" fill="#c4554d"/></g>
+</svg>
