@@ -6,7 +6,13 @@ import { useManagementRead, useManagementWrite } from '#hooks/use-management';
 import type { CommissionerContractOptions, CommissionerContractPlayer } from '#models/offseason';
 import { frontOfficeManagementCopy as copy } from '#copy/en/front-office';
 
-export function CommissionerContractSection({ teamId }: { teamId: string }) {
+export function CommissionerContractSection({
+  teamId,
+  onChanged,
+}: {
+  teamId: string;
+  onChanged?: () => void;
+}) {
   const path = `/api/manage/teams/${encodeURIComponent(teamId)}/contracts`;
   const read = useManagementRead<CommissionerContractOptions>(path);
   return (
@@ -20,7 +26,10 @@ export function CommissionerContractSection({ teamId }: { teamId: string }) {
           key={read.data.teamRevision}
           path={path}
           data={read.data}
-          refresh={read.refresh}
+          refresh={() => {
+            read.refresh();
+            onChanged?.();
+          }}
         />
       ) : (
         <ReadStatus error={read.error} retry={read.refresh} />

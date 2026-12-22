@@ -8,6 +8,18 @@
 .management-panel {
   min-inline-size: 0;
 }
+.financial-outlook {
+  display: grid;
+  gap: var(--space-sm);
+}
+.financial-outlook > :is(h2, h3) {
+  margin: 0;
+}
+.financial-outlook-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+}
 .time-details {
   min-inline-size: 0;
   max-inline-size: 100%;
@@ -613,20 +625,6 @@
   display: block;
 }
 
-.map-location-fields {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: var(--space-sm);
-  margin-block: var(--space-sm);
-}
-.map-location-fields label {
-  display: grid;
-  gap: var(--space-xs);
-}
-.map-location-fields input {
-  max-inline-size: 8rem;
-}
 .field-error {
   color: var(--stat-negative);
   font-size: var(--font-size-sm);

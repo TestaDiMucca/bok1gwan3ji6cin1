@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { FormPanel, SaveStatus } from '#components/management/forms';
 import { useEditorNavigation } from '#components/management/editors/editor-dialog';
-import { ControlRow, SelectField } from '#components/ui/controls';
+import { ControlRow, SelectField, SwitchField } from '#components/ui/controls';
 import { InterestSelect } from '#components/cities/interest-select';
 import { AccordionGroup, AccordionSection } from '#components/ui/accordion';
 import { PortraitEditorLayout } from '#components/management/artwork/portrait-editor-layout';
@@ -93,24 +93,6 @@ export function CivicEditor({
     >
       <AccordionGroup defaultOpen={[editorCopy.identity]}>
         <AccordionSection title={editorCopy.identity}>
-          <ControlRow>
-            <label className="checkbox-field">
-              <input
-                type="checkbox"
-                checked={draft.starred}
-                onChange={(event) => change({ starred: event.target.checked })}
-              />
-              {copy.starred}
-            </label>
-            <label className="checkbox-field">
-              <input
-                type="checkbox"
-                checked={draft.locked}
-                onChange={(event) => change({ locked: event.target.checked })}
-              />
-              {copy.locked}
-            </label>
-          </ControlRow>
           <ControlRow className="management-wide">
             <label>
               {copy.name}
@@ -145,16 +127,28 @@ export function CivicEditor({
               ))}
             </SelectField>
           </ControlRow>
-          <div className="management-dropdown-field">
-            <span>{copy.interests}</span>
-            <InterestSelect
-              interests={interests}
-              label={copy.interests}
-              maxSelected={4}
-              value={draft.interests}
-              change={(next) => change({ interests: next })}
+          <ControlRow>
+            <SwitchField
+              checked={draft.starred}
+              label={copy.starred}
+              onChange={(starred) => change({ starred })}
             />
-          </div>
+            <SwitchField
+              checked={draft.locked}
+              label={copy.locked}
+              onChange={(locked) => change({ locked })}
+            />
+            <div className="ui-select-field">
+              <span>{copy.interests}</span>
+              <InterestSelect
+                interests={interests}
+                label={copy.interests}
+                maxSelected={4}
+                value={draft.interests}
+                change={(next) => change({ interests: next })}
+              />
+            </div>
+          </ControlRow>
         </AccordionSection>
         <AccordionSection title={editorCopy.artwork}>
           <PortraitEditorLayout
@@ -217,36 +211,42 @@ export function CivicEditor({
               selected={palette}
               change={(outfitPalette) => change({ portrait: { ...draft.portrait, outfitPalette } })}
             />
-            <button
-              type="button"
-              onClick={() =>
-                change({
-                  portrait: {
-                    ...draft.portrait,
-                    outfitPalette: generateCivicOutfitPalette(Math.random, palette),
-                  },
-                })
-              }
-            >
-              {copy.randomizeOutfitColors}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const base = generatePortrait(nonPlayerCatalogs[pool], Math.random, draft.portrait);
-                change({
-                  portrait: {
-                    ...draft.portrait,
-                    ...base,
-                    cap: draft.portrait.cap,
-                    jersey: draft.portrait.jersey,
-                    outfitAccessory: draft.portrait.outfitAccessory,
-                  },
-                });
-              }}
-            >
-              {portraitCopy.randomize}
-            </button>
+            <ControlRow>
+              <button
+                type="button"
+                onClick={() =>
+                  change({
+                    portrait: {
+                      ...draft.portrait,
+                      outfitPalette: generateCivicOutfitPalette(Math.random, palette),
+                    },
+                  })
+                }
+              >
+                {copy.randomizeOutfitColors}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const base = generatePortrait(
+                    nonPlayerCatalogs[pool],
+                    Math.random,
+                    draft.portrait,
+                  );
+                  change({
+                    portrait: {
+                      ...draft.portrait,
+                      ...base,
+                      cap: draft.portrait.cap,
+                      jersey: draft.portrait.jersey,
+                      outfitAccessory: draft.portrait.outfitAccessory,
+                    },
+                  });
+                }}
+              >
+                {portraitCopy.randomize}
+              </button>
+            </ControlRow>
           </PortraitEditorLayout>
         </AccordionSection>
       </AccordionGroup>

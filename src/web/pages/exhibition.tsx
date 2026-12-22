@@ -53,6 +53,11 @@ export function ExhibitionPage({ game }: { game?: SavedGameRoute }) {
           admin={admin}
         />
       )}
+      {admin && (view.adminModifiers?.opposition || view.gamePreview?.adminOpposition) && (
+        <OppositionReport
+          reports={view.adminModifiers?.opposition ?? view.gamePreview?.adminOpposition ?? []}
+        />
+      )}
     </PageLayout>
   );
 }
@@ -67,8 +72,8 @@ function GameIntro({
   admin: boolean;
 }) {
   const {
-    exhibition,
     adminModifiers,
+    exhibition,
     phase,
     seasonNumber,
     leagueLogo,
@@ -90,11 +95,6 @@ function GameIntro({
       />
       {connectionError && <ConnectionOverlay />}
       {!exhibition && gamePreview && <LeagueGamePreview preview={gamePreview} />}
-      {admin && (gamePreview?.adminOpposition || adminModifiers?.opposition) && (
-        <OppositionReport
-          reports={adminModifiers?.opposition ?? gamePreview?.adminOpposition ?? []}
-        />
-      )}
       {!exhibition && !gamePreview && !connectionError && (
         <GamePlaceholder saved={Boolean(game)} missing={missing} scheduled={scheduled} />
       )}
@@ -130,6 +130,7 @@ function ExhibitionBody({
     resetError,
     reset,
     historyAvailable,
+    allStar,
   } = view;
   return (
     <>
@@ -155,6 +156,7 @@ function ExhibitionBody({
         fieldNotices={fieldNotices}
         onFieldNoticeExpire={expireFieldNotice}
         historyAvailable={historyAvailable}
+        hideTeamLink={allStar}
         league={game?.source === 'league' ? game : undefined}
         hideLineups={hideWaitingLineups(game, exhibition, setup)}
         fixtureMatchup={!game && setup.state.status === 'ready' && !setup.state.value.away}
@@ -428,6 +430,7 @@ export function ExhibitionContent({
   worldPlayers,
   hideLineups = false,
   fixtureMatchup = false,
+  hideTeamLink = false,
 }: {
   exhibition: ExhibitionSnapshot;
   adminModifiers?: import('#models/game-modifiers').AdminGameModifiers;
@@ -442,6 +445,7 @@ export function ExhibitionContent({
   worldPlayers?: boolean;
   hideLineups?: boolean;
   fixtureMatchup?: boolean;
+  hideTeamLink?: boolean;
 }) {
   if (isWarming(exhibition))
     return (
@@ -461,6 +465,7 @@ export function ExhibitionContent({
       <ForfeitedGame
         exhibition={exhibition}
         league={league}
+        hideTeamLink={hideTeamLink}
         historyAvailable={historyAvailable}
         adminModifiers={adminModifiers}
       />
@@ -473,6 +478,7 @@ export function ExhibitionContent({
           exhibition={exhibition}
           league={league}
           worldPlayers={worldPlayers}
+          hideTeamLink={hideTeamLink}
           adminModifiers={adminModifiers}
         />
       </>
@@ -499,6 +505,7 @@ export function ExhibitionContent({
             exhibition={exhibition}
             league={league}
             worldPlayers={worldPlayers}
+            hideTeamLink={hideTeamLink}
             adminModifiers={adminModifiers}
           />
           {exhibition.status === 'playing' ? (
@@ -553,12 +560,14 @@ function ForfeitedGame({
   league,
   historyAvailable,
   adminModifiers,
+  hideTeamLink,
 }: {
   exhibition: Extract<ExhibitionSnapshot, { status: 'final' }>;
   league?: Pick<SavedGameRoute, 'leagueId'>;
   worldPlayers?: boolean;
   historyAvailable: boolean;
   adminModifiers?: import('#models/game-modifiers').AdminGameModifiers;
+  hideTeamLink?: boolean;
 }) {
   const { result } = exhibition;
   const forfeit = result.forfeit!;
@@ -574,7 +583,12 @@ function ForfeitedGame({
         </p>
       </section>
       {forfeit.countsStats && (
-        <BoxScore exhibition={exhibition} league={league} adminModifiers={adminModifiers} />
+        <BoxScore
+          exhibition={exhibition}
+          league={league}
+          adminModifiers={adminModifiers}
+          hideTeamLink={hideTeamLink}
+        />
       )}
       {forfeit.stage === 'inGame' &&
         (historyAvailable ? (

@@ -15,6 +15,7 @@ export interface SavedGameRoute {
 }
 
 export type SavedGameUpdate = Omit<ExhibitionUpdate, 'snapshot'> & {
+  readonly allStar?: boolean;
   readonly snapshot: ExhibitionUpdate['snapshot'] | null;
   readonly phase?: GamePhase;
   readonly seasonNumber?: number;

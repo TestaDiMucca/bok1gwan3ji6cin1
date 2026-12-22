@@ -51,3 +51,24 @@ export const frontOfficeManagementCopy = {
   noRosterSlots: 'No roster slots are available.',
   noReleaseCandidates: 'No reserve contracts can be released.',
 };
+
+export const financialOutlookCopy = {
+  title: 'Financial outlook',
+  ordinal: 'Club season',
+  funding: 'Funding',
+  source: 'Funding source',
+  active: 'Active salary',
+  released: 'Released obligations',
+  reserved: 'Live offer reservations',
+  available: 'Available spending',
+  income: 'Recorded income',
+  tickets: 'Ticket receipts',
+  sponsorship: 'Sponsorship funding',
+  frozen: 'Frozen',
+  priorProjection: 'Projected from prior offer',
+  currentBudget: 'Projected from current budget',
+  missing: 'No funding estimate available',
+  budget: 'Club budget',
+  contracts: 'Contract actions',
+  units: 'Funding units',
+};

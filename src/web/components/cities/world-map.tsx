@@ -1,6 +1,6 @@
 import '#styles/controls/world-map.css';
 import type { WorldMapData } from '#models/world-map';
-import { useState, type MouseEvent, type ReactNode } from 'react';
+import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { decorativeLand, land, mapHeight, mapWidth, onLand } from '#helpers/world-map';
 import type { WorldCity } from '#models/management';
 import { managementCopy as copy } from '#copy/en/management';
@@ -12,6 +12,102 @@ const markerRadius = { topLevel: 6, lowerLevel: 5, moonLevel: 4, hometownOnly: 3
 
 function mapRole(interactive: boolean) {
   return interactive ? 'group' : 'img';
+}
+
+function mapTabIndex(placement: boolean, zoomable: boolean, zoom: number) {
+  return placement || (zoomable && zoom > 1) ? 0 : undefined;
+}
+
+type MapPoint = { x: number; y: number };
+type PlacePoint = (x: number, y: number, anchor: { left: number; top: number }) => void;
+const mapDirections: Record<string, readonly [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
+function keyboardPlacement(
+  event: KeyboardEvent<SVGSVGElement>,
+  point: MapPoint,
+  move: (point: MapPoint) => void,
+  place: PlacePoint,
+  polygons: WorldMapData['land'] | undefined,
+  invalid?: () => void,
+) {
+  const direction = mapDirections[event.key];
+  if (direction) {
+    event.preventDefault();
+    const step = event.shiftKey ? 10 : 1;
+    move({
+      x: Math.max(0, Math.min(mapWidth, point.x + direction[0] * step)),
+      y: Math.max(0, Math.min(mapHeight, point.y + direction[1] * step)),
+    });
+  } else if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    if (!onLand(point.x, point.y, polygons)) return invalid?.();
+    const svg = event.currentTarget;
+    const frame = svg.parentElement?.getBoundingClientRect();
+    const matrix = svg.getScreenCTM();
+    if (frame && matrix) {
+      const screen = new DOMPoint(point.x, point.y).matrixTransform(matrix);
+      place(point.x, point.y, {
+        left: ((screen.x - frame.left) / frame.width) * 100,
+        top: ((screen.y - frame.top) / frame.height) * 100,
+      });
+    }
+  }
+}
+
+function mapKeyboardHandler({
+  place,
+  cursor,
+  move,
+  polygons,
+  invalid,
+  zoomable,
+  zoomKey,
+}: {
+  place?: PlacePoint;
+  cursor?: MapPoint;
+  move: (point: MapPoint) => void;
+  polygons?: WorldMapData['land'];
+  invalid?: () => void;
+  zoomable: boolean;
+  zoomKey: (event: KeyboardEvent<SVGSVGElement>) => void;
+}) {
+  return (event: KeyboardEvent<SVGSVGElement>) => {
+    if (event.target !== event.currentTarget) return;
+    if (place) {
+      keyboardPlacement(
+        event,
+        cursor ?? { x: mapWidth / 2, y: mapHeight / 2 },
+        move,
+        place,
+        polygons,
+        invalid,
+      );
+    }
+    if (zoomable) zoomKey(event);
+  };
+}
+
+function usePlacementKeyboard(
+  place: PlacePoint | undefined,
+  polygons: WorldMapData['land'] | undefined,
+  invalid: (() => void) | undefined,
+  zoomable: boolean,
+  zoomKey: (event: KeyboardEvent<SVGSVGElement>) => void,
+) {
+  const [cursor, move] = useState<MapPoint>();
+  return {
+    onKeyDown: mapKeyboardHandler({ place, cursor, move, polygons, invalid, zoomable, zoomKey }),
+    description: place ? copy.mapPlacementKeys : undefined,
+    marker:
+      place && cursor ? (
+        <circle className="world-map-city" data-selected="true" cx={cursor.x} cy={cursor.y} r={6} />
+      ) : null,
+  };
 }
 
 export function WorldMap<
@@ -48,6 +144,7 @@ export function WorldMap<
   const viewport = useMapViewport();
   const { zoom, x, y } = viewport.view;
   const scale = zoomable ? zoom : 1;
+  const placement = usePlacementKeyboard(place, map?.land, invalid, zoomable, viewport.key);
   const [hoverTooltip, setHoverTooltip] = useState<{
     cityId: string;
     content: ReactNode;
@@ -103,7 +200,7 @@ export function WorldMap<
         data-zoomable={zoomable}
         data-zoomed={scale > 1}
         data-panning={viewport.panning}
-        tabIndex={zoomable && zoom > 1 ? 0 : undefined}
+        tabIndex={mapTabIndex(Boolean(place), zoomable, zoom)}
         onPointerDown={zoomable ? viewport.down : undefined}
         onPointerMove={
           zoomable
@@ -122,7 +219,7 @@ export function WorldMap<
               }
             : undefined
         }
-        onKeyDown={zoomable ? viewport.key : undefined}
+        onKeyDown={placement.onKeyDown}
         onClickCapture={(event) => {
           if (viewport.consumeClick()) {
             event.stopPropagation();
@@ -131,6 +228,7 @@ export function WorldMap<
         data-placement={Boolean(place)}
         role={mapRole(Boolean(place || select))}
         aria-label={copy.geography}
+        aria-description={placement.description}
         onClick={mapClick}
       >
         {map ? (
@@ -212,6 +310,7 @@ export function WorldMap<
           </g>
         ))}
         {foreground}
+        {placement.marker}
         {previewPoint && (
           <circle
             className="world-map-city"

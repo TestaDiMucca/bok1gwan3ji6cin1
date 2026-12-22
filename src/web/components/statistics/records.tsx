@@ -173,13 +173,15 @@ function RecordRow({ entry }: { entry: RecordLeader }) {
     <tr>
       <th scope="row">{copy.recordKinds[kind]}</th>
       <td>
-        {subject.type !== 'player' && (
-          <IdentityMark
-            kind={subject.type === 'team' ? 'club' : 'league'}
-            identity={entry.identity}
-          />
-        )}
-        <Link to={href}>{subject.name}</Link>
+        <span className="stats-record-holder">
+          {subject.type !== 'player' && (
+            <IdentityMark
+              kind={subject.type === 'team' ? 'club' : 'league'}
+              identity={entry.identity}
+            />
+          )}
+          <Link to={href}>{subject.name}</Link>
+        </span>
         {(kind.startsWith('team') ||
           Object.values(recordGroups.playerSeason).includes(
             kind as (typeof recordGroups.playerSeason)[number],

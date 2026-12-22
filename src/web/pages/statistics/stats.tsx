@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { CohortChart } from '#components/statistics/cohort-chart';
+import { useDisplayPreference } from '#hooks/use-display-preference';
 import { PageLayout, PageHeader } from '#components/layout/page';
 import { TabBlock } from '#components/layout/tab-block';
 import { SelectField } from '#components/ui/controls';
 import { StatsFilters } from '#components/statistics/filters';
-import { StatisticsTable } from '#components/statistics/table';
+import { isExtraStatsSort, StatisticsTable } from '#components/statistics/table';
 import { useStatistics } from '#hooks/use-statistics';
 import { statsCopy as copy } from '#copy/en/statistics';
 import '#styles/statistics.css';
@@ -14,11 +15,17 @@ import { useSearchParams } from 'react-router';
 import { Records } from '#components/statistics/records';
 
 export function StatsPage() {
-  const [extra, setExtra] = useState(false);
   const [params] = useSearchParams();
   const records = params.get('view') === 'records';
   const stats = useStatistics();
   const { data, query, update } = stats;
+  const [extraMode, setExtraMode] = useDisplayPreference(
+    'stats-extra',
+    ['off', 'on'] as const,
+    isExtraStatsSort(query.discipline, query.sort) ? 'on' : 'off',
+  );
+  const extra = extraMode === 'on' || isExtraStatsSort(query.discipline, query.sort);
+  const setExtra = (enabled: boolean) => setExtraMode(enabled ? 'on' : 'off');
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / query.limit));
   const content = (
     <>
@@ -98,9 +105,22 @@ export function StatsPage() {
         update={update}
         reset={stats.reset}
         extra={extra}
-        setExtra={setExtra}
+        setExtra={(enabled) => {
+          setExtra(enabled);
+          if (!enabled && isExtraStatsSort(query.discipline, query.sort))
+            update({
+              sort:
+                query.discipline === 'hitting'
+                  ? 'hr'
+                  : query.discipline === 'pitching'
+                    ? 'so'
+                    : 'fpct',
+              direction: 'desc',
+            });
+        }}
       />
       {discipline}
+      <CohortChart query={query} />
     </>
   );
   return (
@@ -113,7 +133,18 @@ export function StatsPage() {
         variant="underline"
         label={copy.view}
         selected={records ? 'records' : query.view}
-        updateQuery={(next) => {
+        updateQuery={(next, view) => {
+          if (view === 'teams' && ['opsPlus', 'eraPlus', 'war'].includes(next.get('sort') ?? '')) {
+            next.set(
+              'sort',
+              query.discipline === 'hitting'
+                ? 'hr'
+                : query.discipline === 'pitching'
+                  ? 'so'
+                  : 'fpct',
+            );
+            next.set('direction', 'desc');
+          }
           next.delete('page');
         }}
         tabs={[

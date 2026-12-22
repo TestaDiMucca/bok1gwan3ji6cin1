@@ -6,7 +6,13 @@ import { useManagementRead, useManagementWrite } from '#hooks/use-management';
 import type { ClubBudgetManagement } from '#models/offseason';
 import { frontOfficeManagementCopy as copy } from '#copy/en/front-office';
 
-export function ClubBudgetSection({ teamId }: { teamId: string }) {
+export function ClubBudgetSection({
+  teamId,
+  onChanged,
+}: {
+  teamId: string;
+  onChanged?: () => void;
+}) {
   const path = `/api/manage/teams/${encodeURIComponent(teamId)}/budget`;
   const read = useManagementRead<ClubBudgetManagement>(path);
   const data = read.data;
@@ -50,7 +56,15 @@ export function ClubBudgetSection({ teamId }: { teamId: string }) {
       }
     >
       {data ? (
-        <BudgetEditor key={data.revision} path={path} data={data} refresh={read.refresh} />
+        <BudgetEditor
+          key={data.revision}
+          path={path}
+          data={data}
+          refresh={() => {
+            read.refresh();
+            onChanged?.();
+          }}
+        />
       ) : (
         <ReadStatus error={read.error} retry={read.refresh} />
       )}

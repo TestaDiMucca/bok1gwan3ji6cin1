@@ -67,6 +67,69 @@ function renderCareer() {
   );
 }
 
+it('shows the league name in player value rows without exposing its id', () => {
+  vi.mocked(usePlayerGameLog).mockReturnValue({
+    result: { status: 'loading' },
+    retry: vi.fn(),
+    replace: vi.fn(),
+    current: true,
+  });
+  const leagueId = '93de685d-9346-4000-9000-000000000000';
+  const value = {
+    opsPlus: null,
+    eraPlus: null,
+    eraPlusProvisional: false,
+    provisional: false,
+    war: {
+      batting: 1.4,
+      pitching: null,
+      fielding: null,
+      position: null,
+      total: 1.4,
+      version: 'v1',
+    },
+  };
+  const withValue: PlayerCareerStats = {
+    ...player,
+    publicSeasons: [
+      {
+        seasonId: 's1',
+        season: { number: 1, name: "Dec '26 Season", abbreviation: 'DEC26' },
+        leagueId,
+        leagueName: 'Northern League',
+        value,
+      },
+    ],
+    publicValue: value,
+  };
+  const markup = renderToStaticMarkup(
+    createElement(MemoryRouter, null, createElement(PlayerCareer, { player: withValue })),
+  );
+  expect(markup).toContain('Northern League');
+  expect(markup).not.toContain(leagueId);
+});
+
+it('places player value immediately after the scouting report', () => {
+  vi.mocked(usePlayerGameLog).mockReturnValue({
+    result: { status: 'loading' },
+    retry: vi.fn(),
+    replace: vi.fn(),
+    current: true,
+  });
+  const markup = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(PlayerCareer, { player, scoutingReport: <h3>Scouting report</h3> }),
+    ),
+  );
+  const report = markup.indexOf('Scouting report');
+  const value = markup.indexOf('Player value');
+  expect(report).toBeGreaterThan(-1);
+  expect(value).toBeGreaterThan(report);
+  expect(markup.slice(report, value)).toContain('player-value-panel');
+});
+
 beforeEach(() => {
   vi.mocked(usePlayerGameLog).mockReset();
 });

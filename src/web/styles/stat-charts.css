@@ -1,0 +1,384 @@
+.stat-chart {
+  margin: var(--space-lg) 0 0;
+  padding: var(--space-lg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+  min-inline-size: 0;
+}
+.stat-chart svg {
+  display: block;
+  width: 100%;
+  max-block-size: 24rem;
+  overflow: visible;
+}
+.stat-chart svg text {
+  fill: var(--foreground);
+  /* SVG labels scale with the view box. */
+  font-size: 13px;
+}
+.chart-axis,
+.chart-reference {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+.chart-reference {
+  stroke-dasharray: 4 4;
+}
+.chart-line {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2;
+}
+.chart-mark {
+  fill: var(--primary);
+  stroke: var(--background);
+  stroke-width: 1;
+}
+.series-chart-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-lg);
+  margin-block-start: var(--space-sm);
+}
+.series-chart-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.series-chart-key i {
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  border-radius: 50%;
+}
+.stat-chart figcaption {
+  margin-block-start: var(--space-sm);
+  font-weight: 600;
+}
+.chart-plot {
+  position: relative;
+  min-inline-size: 0;
+  aspect-ratio: 488 / 188;
+}
+.chart-plot svg {
+  width: 100%;
+  height: 100%;
+  max-block-size: none;
+}
+.chart-empty {
+  display: grid;
+  place-items: center;
+  color: var(--muted-foreground);
+  text-align: center;
+}
+.chart-hover {
+  position: absolute;
+  inset-block-end: 15%;
+  transform: translateX(-50%);
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  box-shadow: 0 2px 8px var(--overlay-shadow);
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 1;
+  font-size: var(--font-size-sm);
+}
+.chart-opponent {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.league-win-chart {
+  padding: var(--space-xl);
+}
+.chart-hover[data-edge='start'] {
+  transform: none;
+}
+.chart-hover[data-edge='end'] {
+  transform: translateX(-100%);
+}
+.visual-stat-section {
+  display: grid;
+  gap: var(--space-lg);
+  min-inline-size: 0;
+}
+.visual-stat-section > * {
+  min-inline-size: 0;
+}
+.visual-stat-section .stat-chart {
+  margin: 0;
+}
+.visual-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+  gap: var(--space-lg);
+  align-items: start;
+}
+.team-timeline .visual-stat-grid {
+  align-items: stretch;
+}
+.team-timeline .stat-chart {
+  display: flex;
+  flex-direction: column;
+}
+.team-timeline .stat-chart figcaption {
+  margin-block-start: auto;
+  padding-block-start: var(--space-sm);
+}
+.visual-stat-section .season-stats {
+  min-inline-size: 100%;
+}
+.visual-stat-section .ui-control {
+  max-inline-size: 100%;
+}
+.chart-select {
+  background: transparent;
+  border: 0;
+  color: var(--primary);
+  font: inherit;
+  cursor: pointer;
+  padding: var(--space-xs);
+}
+.chart-select[aria-pressed='true'],
+.chart-selected .chart-mark {
+  stroke: var(--foreground);
+  stroke-width: 2;
+  font-weight: 700;
+}
+.visual-stat-section tr[data-selected] {
+  background: var(--accent);
+}
+.chart-note {
+  color: var(--muted-foreground);
+  font-size: var(--font-size-sm);
+  margin-block: var(--space-sm) 0;
+}
+.visual-stat-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-md);
+}
+.park-factors-panel > .visual-stat-section {
+  margin-block: var(--space-lg);
+}
+.chart-bar {
+  fill: var(--muted-foreground);
+  opacity: 0.65;
+}
+.chart-indicator {
+  stroke: var(--primary);
+  stroke-width: 3;
+}
+.chart-indicator-1 {
+  stroke: var(--foreground);
+  stroke-dasharray: 4 3;
+}
+.chart-leader {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  fill: none;
+}
+.stat-chart [role='button'] {
+  cursor: pointer;
+}
+.stat-chart [role='button']:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.stat-chart svg {
+  max-inline-size: 40rem;
+  margin-inline: auto;
+}
+.stats-page .tab-block-panel > .visual-stat-section {
+  margin-block-start: var(--space-lg);
+}
+.cohort-toggle {
+  justify-self: start;
+}
+.chart-selected text {
+  font-weight: 700;
+}
+.visual-stat-section .table-scroll .season-stats th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--background);
+  box-shadow: 1px 0 var(--border);
+}
+
+.trend-chart {
+  container-type: inline-size;
+}
+
+.player-chart-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(8rem, 0.36fr);
+  align-items: center;
+  gap: var(--space-lg);
+}
+.player-visuals > .league-panel {
+  container-type: inline-size;
+}
+@media (min-width: 64rem) {
+  .league-sections.player-visuals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+  .player-visuals > .league-panel {
+    display: flex;
+    flex-direction: column;
+  }
+  .player-visuals > .league-panel > .visual-stat-section {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+  }
+  .player-visuals .player-chart-layout {
+    flex: 1;
+    align-items: stretch;
+  }
+  .player-visuals .player-chart {
+    display: grid;
+    align-items: center;
+  }
+  .player-visuals .player-chart-key {
+    align-content: center;
+  }
+  .player-visuals > .league-panel:only-child {
+    grid-column: 1 / -1;
+  }
+  .player-visuals .player-chart svg {
+    max-inline-size: 20rem;
+  }
+}
+@container (max-width: 32rem) {
+  .player-chart-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-sm);
+  }
+  .player-chart-key {
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  }
+}
+.player-chart {
+  padding: var(--space-md);
+}
+.player-chart svg {
+  max-inline-size: 28rem;
+}
+.player-chart svg text {
+  paint-order: stroke;
+  stroke: var(--background);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.player-chart-surface {
+  fill: var(--accent);
+  stroke: var(--border-strong);
+}
+.player-chart-infield {
+  fill: var(--muted);
+  stroke: var(--border-strong);
+}
+.player-chart-plate {
+  fill: var(--foreground);
+}
+.player-chart-key {
+  display: grid;
+  gap: var(--space-xs);
+}
+.player-chart-key-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  text-align: start;
+  color: var(--foreground);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: var(--space-sm);
+  font: inherit;
+  cursor: pointer;
+}
+.player-chart-key-item:hover,
+.player-chart-key-item[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent-border);
+}
+.player-chart-key-item small {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: var(--font-size-sm);
+}
+/* Chart colors identify the same category in the key and the drawing. */
+.pitch-color-fastball,
+.hit-color-homeRun {
+  --series-color: #d63c72;
+}
+.pitch-color-slider,
+.hit-color-double {
+  --series-color: #8064d8;
+}
+.pitch-color-curveball,
+.hit-color-triple {
+  --series-color: #d69a1b;
+}
+.pitch-color-changeup {
+  --series-color: #159bb0;
+}
+.pitch-color-knuckleball {
+  --series-color: #8c69a9;
+}
+.pitch-color-sinker {
+  --series-color: #29965f;
+}
+.pitch-color-cutter {
+  --series-color: #b46343;
+}
+.pitch-color-sweeper {
+  --series-color: #578bc9;
+}
+.pitch-color-eephus {
+  --series-color: #8a8a55;
+}
+.hit-color-single {
+  --series-color: #e46d24;
+}
+.pitch-region {
+  fill: var(--series-color);
+  fill-opacity: 0.3;
+  stroke: var(--series-color);
+  stroke-width: 1.5;
+}
+.hit-mark {
+  fill: var(--series-color);
+  stroke: var(--foreground);
+  stroke-width: 0.8;
+}
+.player-chart-swatch {
+  flex: 0 0 auto;
+  inline-size: var(--space-lg);
+  block-size: var(--space-lg);
+  border-radius: 50%;
+  background: var(--series-color);
+  border: 1px solid var(--foreground);
+}
+@media (max-width: 40rem) {
+  .player-chart-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-sm);
+  }
+  .player-chart-key {
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  }
+}
+@container (max-width: 24rem) {
+  .trend-chart svg text {
+    font-size: 18px;
+  }
+}

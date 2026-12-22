@@ -1,3 +1,6 @@
+import { ManageUmpirePage, ManageUmpiresPage } from '#pages/manage/umpires';
+import { ParkPage } from '#pages/directory/park';
+import { ManageParkPage } from '#pages/manage/manage-park';
 import { CityEconomyPage } from '#pages/directory/city-economy';
 import { StatsPage } from '#pages/statistics/stats';
 import { ScrubPage } from '#pages/scrub/scrub';
@@ -9,6 +12,7 @@ import { WorldPlayerPage } from '#pages/directory/player';
 
 import { ManagerPage } from '#pages/directory/manager';
 import { CoachPage } from '#pages/directory/coach';
+import { UmpirePage } from '#pages/directory/umpire';
 
 import { lazy, StrictMode, Suspense, useEffect } from 'react';
 import {
@@ -177,6 +181,7 @@ function App() {
             <Route path="/teams/:id" element={<TeamPage />} />
             <Route path="/managers/:id" element={<ManagerPage />} />
             <Route path="/coaches/:id" element={<CoachPage />} />
+            <Route path="/umpires/:id" element={<UmpirePage />} />
             <Route path="/players" element={<PlayersPage />} />
             <Route path="/player/:id" element={<WorldPlayerPage />} />
             <Route path="/players/:id" element={<ProfileRedirect kind="player" />} />
@@ -188,6 +193,7 @@ function App() {
               element={<ProfileRedirect kind="player" />}
             />
             <Route path="/cities/:id" element={<CityPage />} />
+            <Route path="/parks/:id" element={<ParkPage />} />
             <Route path="/civic/:id" element={<CivicPage />} />
             <Route path="/cities/:id/economy" element={<CityEconomyPage />} />
             <Route path="/exhibition/portraits" element={<PortraitPreviewPage />} />
@@ -202,6 +208,7 @@ function App() {
               <Route path="/manage/characters/civic" element={<ManageCivicPage />} />
               <Route path="/manage/farms" element={<ManageFarmsPage />} />
               <Route path="/manage/world/cities/:id" element={<ManageCityPage />} />
+              <Route path="/manage/world/cities/:id/parks/:parkId" element={<ManageParkPage />} />
               <Route path="/admin" element={<InstallationAdminPage />} />
               <Route path="/manage/world/settings" element={<Navigate to="/admin" replace />} />
               {import.meta.env.DEV && (
@@ -211,6 +218,8 @@ function App() {
               <Route path="/manage/managers/:id" element={<ManageManagerPage />} />
               <Route path="/manage/coaches" element={<ManageCoachesPage />} />
               <Route path="/manage/characters/presidents" element={<ManagePresidentsPage />} />
+              <Route path="/manage/characters/umpires" element={<ManageUmpiresPage />} />
+              <Route path="/manage/characters/umpires/:id" element={<ManageUmpirePage />} />
               <Route path="/manage/coaches/:id" element={<ManageCoachPage />} />
               <Route path="/admin/accounts" element={<AccountsPage />} />
             </Route>
@@ -305,6 +314,7 @@ function leagueRoute(path: string, search: string): LeagueRoute {
   }
   if (path === '/league/standings') return { kind: 'standings' };
   if (path === '/league/leaders') return { kind: 'leaders' };
+  if (path === '/league/other') return { kind: 'other' };
   const player = /^\/league\/players\/([^/]+)$/.exec(path);
   if (player) return { kind: 'player', playerId: player[1] };
   if (path === '/league/teams') return { kind: 'teams' };

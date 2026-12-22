@@ -81,6 +81,7 @@ export const statsCopy = {
   hideNoStats: 'Hide no stats',
   reset: 'Reset filters',
   extraStats: 'Extra stats',
+  provisional: 'Provisional',
   loading: 'Loading statistics…',
   preparing: 'Preparing statistics…',
   error: 'Statistics could not be loaded.',
@@ -141,6 +142,8 @@ export const statsCopy = {
     obp: ['OBP', 'On-base percentage'],
     slg: ['SLG', 'Slugging percentage'],
     ops: ['OPS', 'On-base plus slugging'],
+    opsPlus: ['OPS+', 'Park-adjusted on-base plus slugging'],
+    war: ['WAR', 'Wins above replacement'],
     gs: ['GS', 'Games started'],
     w: ['W', 'Wins'],
     l: ['L', 'Losses'],
@@ -156,6 +159,10 @@ export const statsCopy = {
     wp: ['WP', 'Wild pitches'],
     bk: ['BK', 'Balks'],
     era: ['ERA', 'Earned run average'],
+    eraPlus: [
+      'ERA+',
+      'Park-adjusted earned run average, where 100 is league average and higher is better',
+    ],
     whip: ['WHIP', 'Walks and hits per inning pitched'],
   },
 } as const;

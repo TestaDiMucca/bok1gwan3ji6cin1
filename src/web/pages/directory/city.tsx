@@ -27,6 +27,7 @@ import { CityHostBadge } from '#components/cities/city-host-badge';
 import { CityBusinessList } from '#components/cities/city-business-list';
 import { useCityBusinessRegeneration } from '#components/cities/city-regenerate';
 import { AccordionGroup, AccordionSection } from '#components/ui/accordion';
+import { CityParkList } from '#components/cities/parks/list';
 export function CityPage() {
   const { id = '' } = useParams();
   const { hash } = useLocation();
@@ -180,33 +181,10 @@ function CityContent({
           </section>
           <section className="city-establishment-group">
             <h3>{copy.parks}</h3>
-            {parks.length ? (
-              <ul className="city-detail-cards city-park-list">
-                {parks.map((park) => (
-                  <li key={park.id}>
-                    <strong>{park.name}</strong>
-                    <span>{copy.parkCapacityDetail(park.capacity)}</span>
-                    <span>{copy.parkTierDetail(copy.parkTiers[park.tier])}</span>
-                    <span>
-                      {copy.parkWallsDetail(
-                        park.wallDistances.leftField,
-                        park.wallDistances.centerField,
-                        park.wallDistances.rightField,
-                      )}
-                    </span>
-                    {park.quirks.length > 0 && (
-                      <ul aria-label={copy.parkQuirks}>
-                        {park.quirks.map(({ key }) => (
-                          <li key={key}>{copy.parkQuirkNames[key]}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>{copy.noParks}</p>
-            )}
+            <CityParkList
+              parks={parks}
+              linkTo={(park) => `/parks/${encodeURIComponent(park.id)}`}
+            />
           </section>
           <section className="city-establishment-group">
             <h3>

@@ -254,6 +254,47 @@ test('character creation uses editor dialogs for presidents, coaches and civic f
   }
 });
 
+test('civic profile editor uses shared controls and saves changes', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    await page.goto(`${world.url}/manage/characters/civic`);
+    await page.getByRole('button', { name: 'Create civic figure' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Create civic figure' });
+    await dialog.getByLabel('Name', { exact: true }).fill('Civic UI Test');
+    await dialog.getByRole('button', { name: 'Create civic figure' }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole('link', { name: /Civic UI Test/ }).click();
+    const bio = page.locator('.player-bio[aria-label="Profile"]');
+    await expect(bio).toContainText('Hometown');
+    await expect(bio).toHaveCSS('display', 'grid');
+    await page.getByRole('button', { name: 'Edit Profile' }).click();
+    const edit = page.getByRole('dialog', { name: 'Profile' });
+    const starred = edit.getByRole('switch', { name: 'Starred' });
+    await starred.click();
+    await expect(starred).toHaveAttribute('aria-checked', 'true');
+    await edit.getByRole('button', { name: /Interests/ }).click();
+    await expect(page.getByRole('menu')).toBeVisible();
+    await page.getByRole('menuitemcheckbox').first().click();
+    await page.getByRole('menuitemcheckbox').first().focus();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await edit.getByRole('button', { name: 'Artwork' }).click();
+    await expect(edit.getByText('Generate outfit colors')).toBeVisible();
+    await expect(edit.locator('.portrait-stage')).toBeVisible();
+    await edit.getByRole('button', { name: 'Save changes' }).click();
+    await expect(edit).toHaveCount(0);
+    await page.getByRole('button', { name: 'Edit Profile' }).click();
+    await expect(page.getByRole('switch', { name: 'Starred' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  } finally {
+    await world.close();
+  }
+});
+
 test('bulk drafting opens directly and preserves edits after a failed save', async ({ page }) => {
   const world = await fixture(page);
   try {
@@ -485,6 +526,44 @@ test('normal league management exposes playback overrides with baseline inherita
         )
         .get(),
     ).toMatchObject({ league_pitch_ms: null, round_pause_ms: null });
+  } finally {
+    await world.close();
+  }
+});
+
+test('confirms a league re-roll from the general section', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    const player = () =>
+      world.db.prepare("SELECT player FROM players WHERE id='north-1-b1'").get()?.player;
+    const before = player();
+    await page.goto(`${world.url}/manage/leagues/continental`);
+    const action = page.getByRole('button', { name: 'Re-roll league', exact: true });
+    await action.click();
+    const dialog = page.getByRole('dialog', { name: 'Re-roll league' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(action).toBeFocused();
+    expect(player()).toBe(before);
+    let showProgress = false;
+    await page.route('**/api/manage/leagues/continental/reroll', async (route) => {
+      if (route.request().method() === 'POST') {
+        showProgress = true;
+        await route.continue();
+      } else if (showProgress) {
+        await route.fulfill({ json: { state: 'running', stage: 'replaying', completed: 12 } });
+      } else {
+        await route.continue();
+      }
+    });
+    await action.click();
+    await dialog.getByRole('button', { name: 'Re-roll league', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: '12 games replayed' })).toBeVisible();
+    showProgress = false;
+    await expect.poll(player).not.toBe(before);
+    await expect(page.getByText('League re-roll completed.')).toBeVisible({ timeout: 15000 });
   } finally {
     await world.close();
   }

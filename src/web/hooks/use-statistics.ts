@@ -24,6 +24,16 @@ export function useStatistics() {
         if (value === '') next.delete(key);
         else next.set(key, value);
       }
+      if (
+        changes.phase === 'postseason' &&
+        ['opsPlus', 'eraPlus', 'war'].includes(next.get('sort') ?? '')
+      ) {
+        next.set(
+          'sort',
+          query.discipline === 'hitting' ? 'hr' : query.discipline === 'pitching' ? 'so' : 'fpct',
+        );
+        next.set('direction', 'desc');
+      }
       if (resetPage) next.delete('page');
       return next;
     });

@@ -18,7 +18,11 @@ export default defineConfig({
       ],
     },
   ],
-  resolve: { conditions: ['source', ...defaultClientConditions] },
+  resolve: {
+    conditions: ['source', ...defaultClientConditions],
+    // Nested menus and dialogs must share the same dismissal-layer context.
+    dedupe: ['@radix-ui/react-dismissable-layer'],
+  },
   server: {
     host: '127.0.0.1',
     port: 5173,

@@ -1,0 +1,15 @@
+.opposition-report {
+  margin-block-start: var(--space-layout);
+}
+
+.opposition-report > h2 {
+  margin: 0 0 var(--space-md);
+}
+
+.opposition-report > details + details {
+  margin-block-start: var(--space-sm);
+}
+
+.opposition-report .table-scroll {
+  margin-block-start: var(--space-sm);
+}

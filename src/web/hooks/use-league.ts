@@ -15,6 +15,7 @@ import {
   readPlayerCareer,
   readPlayerGameLog,
   readStandings,
+  readLeagueWinTimeline,
 } from '#api/league';
 import type { GamePhase, ScheduleView } from '#models/league/league';
 import { LeagueArchive, useLeagueId } from './use-league-scope.ts';
@@ -108,6 +109,10 @@ export function useLeaguePlayoffs() {
 
 export function useStandings() {
   return useScopedRead(readStandings, 2000);
+}
+
+export function useLeagueWinTimeline() {
+  return useScopedRead(readLeagueWinTimeline, 15000);
 }
 
 export function useLeaders(enabled = true) {

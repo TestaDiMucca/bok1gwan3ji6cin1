@@ -1,6 +1,7 @@
 import type { DirectoryLeague, TeamFilterLeague } from '#models/league/team-directory';
 import { worldFetch } from './world-scope.ts';
 import type { ManagerProfile } from '#models/league/manager';
+import type { PublicUmpireProfile } from '#models/umpire';
 import type {
   LeagueDirectoryEntry,
   LeagueOverview,
@@ -239,4 +240,44 @@ export function readLeagueTeamForm(
 
 export function readManager(id: string, signal: AbortSignal): Promise<ManagerProfile | null> {
   return read(`/api/managers/${encodeURIComponent(id)}`, signal);
+}
+
+export function readUmpire(id: string, signal: AbortSignal): Promise<PublicUmpireProfile | null> {
+  return read(`/api/umpires/${encodeURIComponent(id)}`, signal);
+}
+
+export async function readTeamTimeline(
+  league: string | undefined,
+  team: string,
+  season: number,
+  phase: 'regular' | 'postseason',
+  signal: AbortSignal,
+) {
+  const query = new URLSearchParams({ season: String(season), phase });
+  const response = await worldFetch(
+    leagueApiPath(league, `/teams/${encodeURIComponent(team)}/timeline`) + '?' + query,
+    { signal },
+  );
+  if (!response.ok) throw new Error('Timeline could not be loaded.');
+  return response.json() as Promise<
+    {
+      game: number;
+      scored: number;
+      allowed: number;
+      margin: number;
+      opponent?: import('#models/league/league').LeagueTeamSummary;
+    }[]
+  >;
+}
+
+export function readLeagueWinTimeline(
+  league: string | undefined,
+  signal: AbortSignal,
+  season?: string,
+) {
+  return read<{ teamId: string; game: number; wins: number }[]>(
+    leagueApiPath(league, '/win-timeline'),
+    signal,
+    season,
+  );
 }

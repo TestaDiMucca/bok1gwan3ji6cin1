@@ -40,7 +40,6 @@ import { CityHostBadge } from '#components/cities/city-host-badge';
 import { TabBlock } from '#components/layout/tab-block';
 import { CivicPortrait } from '#components/civic/civic-portrait';
 import { useUrlTab } from '#hooks/use-url-tab';
-import { mapWidth, mapHeight, onLand } from '#helpers/world-map';
 
 type WorldData = Pick<WorldSettings, 'name' | 'timeZone'> &
   Partial<WorldSettings> & {
@@ -372,30 +371,6 @@ function WorldEditor({ world, refresh }: { world: WorldData; refresh: () => void
             />
           )}
         </RegionFilter>
-        <form
-          className="map-location-fields"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const fields = new FormData(event.currentTarget);
-            const x = Number(fields.get('x'));
-            const y = Number(fields.get('y'));
-            if (!onLand(x, y, world.map?.land)) {
-              setPlacementInvalid(true);
-              return;
-            }
-            chooseMapPoint(x, y, { left: (x / mapWidth) * 100, top: (y / mapHeight) * 100 });
-          }}
-        >
-          <label>
-            {copy.mapX}
-            <input name="x" type="number" min={0} max={mapWidth} step={1} required />
-          </label>
-          <label>
-            {copy.mapY}
-            <input name="y" type="number" min={0} max={mapHeight} step={1} required />
-          </label>
-          <button type="submit">{copy.chooseLocation}</button>
-        </form>
         <WorldMap
           cities={cities}
           map={world.map}

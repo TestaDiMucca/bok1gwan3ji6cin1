@@ -34,6 +34,7 @@ export function useExhibition(game?: SavedGameRoute) {
   const [exhibition, setExhibition] = useState<ExhibitionSnapshot | null>(null);
   const [adminModifiers, setAdminModifiers] = useState<AdminGameModifiers>();
   const [phase, setPhase] = useState<GamePhase>();
+  const [allStar, setAllStar] = useState(false);
   const [seasonNumber, setSeasonNumber] = useState<number>();
   const [leagueLogo, setLeagueLogo] = useState<SavedGameUpdateLogo>();
   const [gamePreview, setGamePreview] = useState<SavedGameUpdate['preview']>();
@@ -89,6 +90,7 @@ export function useExhibition(game?: SavedGameRoute) {
       fieldInactiveDelayMs: delayMs,
       fieldResumeInMs: resumeInMs,
       phase,
+      allStar,
       seasonNumber,
       logoId,
       accent,
@@ -137,6 +139,7 @@ export function useExhibition(game?: SavedGameRoute) {
       setFieldResume(resumeInMs);
       setFieldInactiveDelayMs(delayMs ?? 2_000);
       setPhase(phase);
+      setAllStar(Boolean(allStar));
       setSeasonNumber(seasonNumber);
       setLeagueLogo({ logoId, accent, color });
       if (preview) setGamePreview(preview);
@@ -260,6 +263,7 @@ export function useExhibition(game?: SavedGameRoute) {
     exhibition,
     adminModifiers,
     phase,
+    allStar,
     seasonNumber,
     leagueLogo,
     gamePreview,

@@ -119,3 +119,8 @@
     animation: none;
   }
 }
+.umpire-pitch-plot {
+  display: block;
+  width: min(100%, 18rem);
+  margin-block: 0.75rem;
+}

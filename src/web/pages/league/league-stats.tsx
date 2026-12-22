@@ -28,6 +28,7 @@ import type { LeagueDivision, LeagueOverview } from '#models/league/league';
 import { LoadingStatus } from '#components/ui/loading-status';
 import { EntityAdminTitle } from '#components/management/entity-admin-menu';
 import { fullStatsHref } from '#components/statistics/links';
+import { LeagueWinChart } from '#components/league/league-win-chart';
 export { fullStatsHref } from '#components/statistics/links';
 
 export function StandingsContent({ switchingSeason }: { switchingSeason: boolean }) {
@@ -64,7 +65,10 @@ export function StandingsContent({ switchingSeason }: { switchingSeason: boolean
         <LoadingStatus>{copy.loadingStats}</LoadingStatus>
       )}
       {!switchingSeason && result.status === 'ready' && form.result.status === 'ready' && (
-        <StandingsTables divisions={divisions} formByTeam={formByTeam} wildCard={wildCard} />
+        <>
+          <StandingsTables divisions={divisions} formByTeam={formByTeam} wildCard={wildCard} />
+          {!wildCard && <LeagueWinChart divisions={divisions} />}
+        </>
       )}
     </>
   );
@@ -251,11 +255,16 @@ export function PlayerContent({
         </div>
       </BreadcrumbPageHeader>
       <div className="league-sections">
-        <PlayerCareer key={player.id} player={player} />
-        <ScoutingReport
-          traits={player.traits}
-          grade={player.scoutingGrade}
-          report={player.scouting}
+        <PlayerCareer
+          key={player.id}
+          player={player}
+          scoutingReport={
+            <ScoutingReport
+              traits={player.traits}
+              grade={player.scoutingGrade}
+              report={player.scouting}
+            />
+          }
         />
         <PlayerQuirks quirks={player.quirks} />
       </div>

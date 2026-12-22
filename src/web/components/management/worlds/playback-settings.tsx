@@ -83,7 +83,6 @@ function PlaybackForm({
       title={copy.playback}
       formRef={ref}
       hideActions={Boolean(worldSave)}
-      note={copy.playbackHelp}
       submit={(fields) => void save(fields)}
       change={() => changed(true)}
       status={<SaveStatus {...form} />}
@@ -92,6 +91,7 @@ function PlaybackForm({
       {pacingFields.map((key) => (
         <PlaybackDelayField key={key} field={key} value={settings[key]} />
       ))}
+      <h3 className="management-wide">{copy.restWindow}</h3>
       <label>
         {copy.restStart}
         <input

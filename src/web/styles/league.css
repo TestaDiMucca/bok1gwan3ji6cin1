@@ -831,6 +831,19 @@
 .season-stats {
   font-variant-numeric: tabular-nums;
 }
+.player-career {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
+}
+.player-value-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-sm);
+}
+.player-value-panel > h3 {
+  margin: 0;
+}
 .season-stats thead,
 .season-stats td {
   white-space: nowrap;

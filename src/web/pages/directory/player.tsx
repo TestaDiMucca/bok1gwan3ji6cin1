@@ -1,3 +1,4 @@
+import { PlayerVisuals } from '#components/statistics/player-visuals';
 import { EcosystemIcon } from '#components/league/ecosystem-icon';
 import { PollingNotice } from '#components/league/polling-notice';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -64,22 +65,28 @@ function PlayerContent({ player }: { player: WorldPlayer }) {
     [player.id],
   );
   const contractRead = usePollingRead(readContracts, 30000, true);
+  const scoutingReport = (
+    <ScoutingReport
+      hasLeague={Boolean(player.team?.leagueId)}
+      traits={player.traits}
+      grade={player.career?.scoutingGrade}
+      report={player.career?.scouting}
+    />
+  );
   return (
     <>
       <WorldPlayerHeading player={player} />
       <div className="league-sections">
         {player.careerLink && <LaterCareer career={player.careerLink} />}
         {player.career && (player.career.seasons.length || player.career.farm?.seasons.length) ? (
-          <PlayerCareer key={player.id} player={player.career} />
+          <PlayerCareer key={player.id} player={player.career} scoutingReport={scoutingReport} />
         ) : (
-          <p>{copy.noGames}</p>
+          <>
+            <p>{copy.noGames}</p>
+            {scoutingReport}
+          </>
         )}
-        <ScoutingReport
-          hasLeague={Boolean(player.team?.leagueId)}
-          traits={player.traits}
-          grade={player.career?.scoutingGrade}
-          report={player.career?.scouting}
-        />
+        {player.career && <PlayerVisuals playerId={player.id} throws={player.biography.throws} />}
         <PlayerQuirks quirks={player.quirks} />
         {Boolean(player.favoriteCivicFigures?.length) && (
           <section className="league-panel" aria-labelledby="player-civic-favorites">

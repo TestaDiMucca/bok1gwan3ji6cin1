@@ -1,3 +1,5 @@
+import { TeamArsenalSetup } from '#components/management/player/team-arsenal-setup';
+import { ClubFinancialOutlook } from '#components/management/financial-outlook';
 import { isLetterLogo } from '#helpers/letter-logo';
 import { useDebouncedValue } from '#hooks/use-debounced-value';
 import { TeamManagerSection } from '#components/management/managers/team-manager-section';
@@ -117,6 +119,8 @@ export function ManageTeamPage() {
   const { id } = useParams();
   const read = useManagementRead<TeamEditorData>(`/api/manage/teams/${id}`, true);
   const changes = useFormChanges();
+  const [financeRevision, setFinanceRevision] = useState(0);
+  const refreshFinance = () => setFinanceRevision((n) => n + 1);
   const data = read.data;
   const quirks = useTeamQuirksAction(id ?? '', data?.team.revision ?? 0, read.refresh);
   const trail = [{ href: '/manage/teams', label: copy.teams }];
@@ -240,11 +244,26 @@ export function ManageTeamPage() {
             disabled={read.refreshing || Boolean(read.error)}
             refresh={read.refresh}
           />
-          <ClubBudgetSection teamId={data.team.id} />
-          <CommissionerContractSection teamId={data.team.id} />
+          <div id="club-budget">
+            <ClubBudgetSection teamId={data.team.id} onChanged={refreshFinance} />
+          </div>
+          <ClubFinancialOutlook key={`${data.team.id}/${financeRevision}`} teamId={data.team.id} />
+          <div id="contract-actions">
+            <CommissionerContractSection teamId={data.team.id} onChanged={refreshFinance} />
+          </div>
           <FarmAssignments teamId={data.team.id} />
           <section className="league-panel management-panel">
             <h2>{copy.players}</h2>
+            <div className="management-wide management-inline">
+              <EditorSection
+                inline
+                title={copy.pitchArsenals}
+                action={copy.pitchArsenals}
+                disabled={read.refreshing || Boolean(read.error)}
+              >
+                <TeamArsenalSetup team={data.team} players={data.players} refresh={read.refresh} />
+              </EditorSection>
+            </div>
             <RosterModifiers ids={data.players.map(({ id }) => id)}>
               <ul className="management-list">
                 {data.players.map((player) => (

@@ -1,3 +1,7 @@
+import { CareerTrend } from '#components/statistics/career-trend';
+import { useDisplayPreference } from '#hooks/use-display-preference';
+import { visualCopy } from '#copy/en/visual-stats';
+import { ProvisionalMark } from '#components/statistics/provisional';
 import { useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useUrlTab } from '#hooks/use-url-tab';
@@ -35,6 +39,23 @@ import { rate, StatTable } from './league-stats.tsx';
 type Category = 'batting' | 'fielding' | 'pitching';
 type CareerScope = GamePhase | 'farm';
 
+function useCareerScope(player: PlayerCareerStats) {
+  const [query, setQuery] = useSearchParams();
+  const requested = query.get('careerPhase');
+  let scope: CareerScope = 'regular';
+  if (requested === 'postseason' && player.totals.postseason) scope = 'postseason';
+  if (requested === 'farm' && player.farm) scope = 'farm';
+  function change(value: CareerScope) {
+    setQuery((previous) => {
+      const next = new URLSearchParams(previous);
+      if (value === 'regular') next.delete('careerPhase');
+      else next.set('careerPhase', value);
+      return next;
+    });
+  }
+  return { scope, change, season: query.get('season') ?? undefined };
+}
+
 const battingColumns = [
   'team',
   'games',
@@ -67,6 +88,7 @@ const extraBattingColumns = [
   'plateAppearances',
   'atBats',
   'ops',
+  'opsPlus',
   'leftOnBase',
   'rispAverage',
   'groundedIntoDoublePlay',
@@ -80,6 +102,7 @@ const extraPitchingColumns = [
   'games',
   'inningsPitched',
   'era',
+  'eraPlus',
   'whip',
   'wildPitches',
   'gamesFinished',
@@ -171,12 +194,29 @@ const extraFieldingColumns = [
   'catcherCaughtStealingPct',
 ] as const;
 
-export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
-  const [query] = useSearchParams();
-  const [extra, setExtra] = useState(false);
-  const [phase, selectPhase] = useState<GamePhase>('regular');
-  const [scope, selectScope] = useState<CareerScope>('regular');
+export function PlayerCareer({
+  player,
+  scoutingReport,
+}: {
+  player: PlayerCareerStats;
+  scoutingReport?: ReactNode;
+}) {
+  const { scope, change: changeScope, season } = useCareerScope(player);
+  const [extraMode, updateExtra] = useDisplayPreference(
+    'career-extra',
+    ['off', 'on'] as const,
+    'off',
+  );
+  const extra = extraMode === 'on';
+  const setExtra = (enabled: boolean) => updateExtra(enabled ? 'on' : 'off');
+  const [display, setDisplay] = useDisplayPreference(
+    'career-display',
+    ['table', 'chart'] as const,
+    'table',
+  );
+  const phase: GamePhase = scope === 'postseason' ? 'postseason' : 'regular';
   const farm = scope === 'farm';
+  const publicTotal = scope === 'regular' ? player.publicValue : undefined;
   const rows = farm
     ? (player.farm?.seasons ?? [])
     : player.seasons.filter((row) => row.phase === scope);
@@ -204,7 +244,15 @@ export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
       id: 'batting',
       label: copy.battingStats,
       disabled: !available.batting,
-      content: <BattingHistory rows={rows} total={total.batting} extra={extra} farm={farm} />,
+      content: (
+        <BattingHistory
+          rows={rows}
+          total={total.batting}
+          extra={extra}
+          farm={farm}
+          publicTotal={publicTotal}
+        />
+      ),
     },
     {
       id: 'fielding',
@@ -216,7 +264,15 @@ export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
       id: 'pitching',
       label: copy.pitchingStats,
       disabled: !available.pitching,
-      content: <PitchingHistory rows={rows} total={total} extra={extra} farm={farm} />,
+      content: (
+        <PitchingHistory
+          rows={rows}
+          total={total}
+          extra={extra}
+          farm={farm}
+          publicTotal={publicTotal}
+        />
+      ),
     },
   ] as const;
   const selectedTab = tabs.find((tab) => tab.id === selected);
@@ -237,10 +293,7 @@ export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
             <SegmentedFilter
               label={copy.seasonScope}
               value={scope}
-              change={(value) => {
-                selectScope(value);
-                if (value !== 'farm') selectPhase(value);
-              }}
+              change={changeScope}
               options={[
                 { value: 'regular', label: copy.regularSeason },
                 {
@@ -262,16 +315,74 @@ export function PlayerCareer({ player }: { player: PlayerCareerStats }) {
             />
           </div>
         </div>
-        {selectedTab?.content ?? <p>{copy.noStats}</p>}
+        <CareerDisplay
+          selected={selected}
+          scope={scope}
+          display={display}
+          setDisplay={setDisplay}
+          player={player}
+          rows={rows}
+        >
+          {selectedTab?.content ?? <p>{copy.noStats}</p>}
+        </CareerDisplay>
       </section>
+      {scoutingReport}
+      <PlayerValueTable player={player} scope={scope} />
       <PlayerGameLog
         leagueId={player.team.leagueId}
         playerId={player.id}
         phase={phase}
-        season={query.get('season') ?? undefined}
+        season={season}
         initialDiscipline={player.position === 'P' ? 'pitching' : 'hitting'}
       />
     </div>
+  );
+}
+
+function CareerDisplay({
+  selected,
+  scope,
+  display,
+  setDisplay,
+  player,
+  rows,
+  children,
+}: {
+  selected?: Category;
+  scope: CareerScope;
+  display: 'table' | 'chart';
+  setDisplay: (value: 'table' | 'chart') => void;
+  player: PlayerCareerStats;
+  rows: readonly CareerSeasonStats[];
+  children: ReactNode;
+}) {
+  const chartAvailable = Boolean(
+    selected && scope !== 'farm' && !(selected === 'fielding' && scope === 'postseason'),
+  );
+  return (
+    <>
+      {chartAvailable && (
+        <SegmentedFilter
+          label={visualCopy.chart}
+          value={display}
+          change={setDisplay}
+          options={[
+            { value: 'table', label: visualCopy.table },
+            { value: 'chart', label: visualCopy.chart },
+          ]}
+        />
+      )}
+      {chartAvailable && selected && display === 'chart' ? (
+        <CareerTrend
+          player={player}
+          rows={rows}
+          category={selected}
+          regular={scope === 'regular'}
+        />
+      ) : (
+        children
+      )}
+    </>
   );
 }
 
@@ -548,11 +659,13 @@ function BattingHistory({
   total,
   extra,
   farm,
+  publicTotal,
 }: {
   rows: readonly CareerSeasonStats[];
   total: CareerTotals['batting'];
   extra: boolean;
   farm: boolean;
+  publicTotal?: import('#models/public-value').PublicValue;
 }) {
   return (
     <StatTable
@@ -565,7 +678,7 @@ function BattingHistory({
           ? [
               <tr key={`${row.seasonId}/${row.team.id}`}>
                 <SeasonCells row={row} />
-                <BattingCells line={row.batting} extra={extra} />
+                <BattingCells line={row.batting} extra={extra} publicValue={row.publicValue} />
               </tr>,
             ]
           : [],
@@ -573,7 +686,7 @@ function BattingHistory({
       {total ? (
         <tr>
           <SeasonCells farm={farm} />
-          <BattingCells line={total} extra={extra} />
+          <BattingCells line={total} extra={extra} publicValue={publicTotal} />
         </tr>
       ) : (
         <EmptyRow columns={(extra ? extraBattingColumns : battingColumns).length} />
@@ -582,13 +695,29 @@ function BattingHistory({
   );
 }
 
-function BattingCells({ line: b, extra }: { line: CareerBatting; extra: boolean }) {
+function BattingCells({
+  line: b,
+  extra,
+  publicValue,
+}: {
+  line: CareerBatting;
+  extra: boolean;
+  publicValue?: import('#models/public-value').PublicValue;
+}) {
   if (extra)
     return cells([
       b.games,
       b.plateAppearances,
       b.atBats,
       rate(onBasePlusSlugging(b, b.totalBases)),
+      publicValue?.opsPlus == null ? (
+        '–'
+      ) : (
+        <span>
+          {Math.round(publicValue.opsPlus)}
+          {publicValue.provisional && <ProvisionalMark />}
+        </span>
+      ),
       b.leftOnBase,
       rate(b.rispHits != null && b.rispAtBats ? b.rispHits / b.rispAtBats : null),
       b.groundedIntoDoublePlay,
@@ -629,11 +758,13 @@ function PitchingHistory({
   total,
   extra,
   farm,
+  publicTotal,
 }: {
   rows: readonly CareerSeasonStats[];
   total: CareerTotals;
   extra: boolean;
   farm: boolean;
+  publicTotal?: import('#models/public-value').PublicValue;
 }) {
   return (
     <StatTable
@@ -646,7 +777,12 @@ function PitchingHistory({
           ? [
               <tr key={`${row.seasonId}/${row.team.id}`}>
                 <SeasonCells row={row} />
-                <PitchingCells line={row.pitching} record={row.pitchingRecord} extra={extra} />
+                <PitchingCells
+                  line={row.pitching}
+                  record={row.pitchingRecord}
+                  extra={extra}
+                  publicValue={row.publicValue}
+                />
               </tr>,
             ]
           : [],
@@ -654,7 +790,12 @@ function PitchingHistory({
       {total.pitching ? (
         <tr>
           <SeasonCells farm={farm} />
-          <PitchingCells line={total.pitching} record={total.pitchingRecord} extra={extra} />
+          <PitchingCells
+            line={total.pitching}
+            record={total.pitchingRecord}
+            extra={extra}
+            publicValue={publicTotal}
+          />
         </tr>
       ) : (
         <EmptyRow columns={(extra ? extraPitchingColumns : pitchingColumns).length} />
@@ -667,16 +808,24 @@ function PitchingCells({
   line: p,
   record,
   extra,
+  publicValue,
 }: {
   extra: boolean;
   line: NonNullable<CareerTotals['pitching']>;
   record?: CareerTotals['pitchingRecord'];
+  publicValue?: import('#models/public-value').PublicValue;
 }) {
   if (extra)
     return cells([
       p.appearances,
       formatInnings(p.outs),
       earnedRunAverage(p)?.toFixed(2),
+      publicValue?.eraPlus == null ? null : (
+        <>
+          {Math.round(publicValue.eraPlus)}
+          {publicValue.eraPlusProvisional && <ProvisionalMark />}
+        </>
+      ),
       whip(p)?.toFixed(2),
       p.wildPitches,
       p.gamesFinished,
@@ -866,4 +1015,71 @@ function SeasonCells({
 
 function cells(values: readonly ReactNode[]) {
   return values.map((value, index) => <td key={index}>{value ?? '–'}</td>);
+}
+
+function PlayerValueTable({ player, scope }: { player: PlayerCareerStats; scope: CareerScope }) {
+  if (scope === 'farm') return null;
+  if (scope === 'postseason')
+    return (
+      <section className="league-panel player-value-panel">
+        <h3>{copy.playerValue}</h3>
+        <p>{copy.warUnavailable}</p>
+      </section>
+    );
+  const value = scope === 'regular' ? player.publicValue : undefined;
+  const rows = scope === 'regular' ? (player.publicSeasons ?? []) : [];
+  const format = (n: number | null | undefined) => (n == null ? '–' : n.toFixed(1));
+  const cells = (v: typeof value) =>
+    [v?.war.batting, v?.war.pitching, v?.war.fielding, v?.war.position, v?.war.total].map(
+      (n, i) => <td key={i}>{format(n)}</td>,
+    );
+  return (
+    <section className="league-panel player-value-panel">
+      <h3>{copy.playerValue}</h3>
+      {value?.incompatibleWarVersions && (
+        <p>
+          {copy.warIncompatible}: {value.incompatibleWarVersions.join(', ')}
+        </p>
+      )}
+      <div className="table-scroll" role="region" aria-label={copy.playerValue} tabIndex={0}>
+        <table className="season-stats" aria-label={copy.playerValue}>
+          <thead>
+            <tr>
+              {[
+                copy.seasonColumn,
+                copy.warBatting,
+                copy.warPitching,
+                copy.warFielding,
+                copy.warPosition,
+                copy.war,
+              ].map((label) => (
+                <th key={label} scope="col">
+                  {label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.seasonId}>
+                <th scope="row">
+                  {r.season.name || copy.namedSeason(r.season.number)}
+                  {r.leagueName && ` · ${r.leagueName}`}
+                </th>
+                {cells(r.value)}
+              </tr>
+            ))}
+            <tr>
+              <th scope="row">{copy.careerStats}</th>
+              {cells(value)}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <details>
+        <summary>{copy.warMethod}</summary>
+        <p>{copy.warMethodText}</p>
+      </details>
+    </section>
+  );
 }

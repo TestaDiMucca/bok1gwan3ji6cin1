@@ -11,6 +11,7 @@ import { EditorSection } from '#components/management/editors/editor-section';
 import { Notify } from '#components/ui/notify';
 import { CivicEditor } from '#components/civic/civic-editor';
 import { CivicPortrait } from '#components/civic/civic-portrait';
+import { ProfileBio } from '#components/layout/profile-bio';
 import { managementCopy } from '#copy/en/management';
 import { civicCopy as copy } from '#copy/en/civic';
 import { useManagementRead } from '#hooks/use-management';
@@ -144,41 +145,28 @@ function FigureDetails({
         title={copy.profile}
         disabled={disabled}
         summary={
-          <div className="civic-profile">
-            <CivicPortrait
-              recipe={current.portrait}
-              gender={current.gender}
-              label={copy.portrait}
+          <div className="player-profile-summary-row">
+            <div className="player-profile-portrait">
+              <CivicPortrait
+                recipe={current.portrait}
+                gender={current.gender}
+                label={copy.portrait}
+              />
+            </div>
+            <ProfileBio
+              label={copy.profile}
+              affiliation={[[copy.hometown, <CityLink city={current.hometown} />]]}
+              fields={[
+                [copy.currentCity, <CityLink city={current.currentCity} />],
+                [copy.influence, current.influence],
+                [copy.gender, copy.genders[current.gender]],
+                [
+                  copy.profileInterests,
+                  current.interests.map((id) => names.get(id) ?? id).join(', ') || copy.noInterests,
+                ],
+              ]}
+              compact={[copy.influence, copy.gender]}
             />
-            <dl>
-              <div>
-                <dt>{copy.influence}</dt>
-                <dd>{current.influence}</dd>
-              </div>
-              <div>
-                <dt>{copy.gender}</dt>
-                <dd>{copy.genders[current.gender]}</dd>
-              </div>
-              <div>
-                <dt>{copy.hometown}</dt>
-                <dd>
-                  <CityLink city={current.hometown} />
-                </dd>
-              </div>
-              <div>
-                <dt>{copy.currentCity}</dt>
-                <dd>
-                  <CityLink city={current.currentCity} />
-                </dd>
-              </div>
-              <div>
-                <dt>{copy.profileInterests}</dt>
-                <dd>
-                  {current.interests.map((id) => names.get(id) ?? id).join(', ') ||
-                    copy.noInterests}
-                </dd>
-              </div>
-            </dl>
           </div>
         }
       >

@@ -42,6 +42,7 @@ import { AwardHistory } from '#components/league/award-history';
 import { Headlines } from '#components/news/headlines';
 import { headlinesCopy } from '#copy/en/headlines';
 import { useTeamQuirksAction } from '#components/management/player/team-quirks-action';
+import { UmpireSeasonScorecards } from '#components/league/umpire-scorecards';
 
 export type LeagueRoute =
   | { kind: 'overview' }
@@ -50,6 +51,7 @@ export type LeagueRoute =
   | ScheduleRoute
   | { kind: 'standings' }
   | { kind: 'leaders' }
+  | { kind: 'other' }
   | { kind: 'player'; playerId: string };
 
 export function LeaguePage({ route }: { route: LeagueRoute }) {
@@ -145,6 +147,11 @@ function LeaguePanels({
         </p>
       )}
       {route.kind === 'overview' && <LeagueHome league={league} />}
+      {route.kind === 'other' && (
+        <div className="league-sections">
+          <UmpireSeasonScorecards leagueId={league.id} season={league.season.number} />
+        </div>
+      )}
       {route.kind === 'teams' && (
         <div className="league-sections">
           <LeagueTeams divisions={league.divisions} />
@@ -505,7 +512,7 @@ function TeamPageHeader({
                   detail.team.location
                 )}
                 {copy.venueSeparator}
-                {detail.park}
+                <TeamParkLink id={detail.team.parkId} name={detail.park} />
               </span>
             </p>
           </div>
@@ -562,4 +569,8 @@ function leaguePanelPath(route: LeagueRoute) {
     : route.kind === 'team' || route.kind === 'player'
       ? '/teams'
       : `/${route.kind}`;
+}
+
+function TeamParkLink({ id, name }: { id?: string | null; name: string }) {
+  return id ? <Link to={`/parks/${encodeURIComponent(id)}`}>{name}</Link> : <>{name}</>;
 }

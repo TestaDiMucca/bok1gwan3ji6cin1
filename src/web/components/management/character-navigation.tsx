@@ -14,7 +14,7 @@ export function civicFigurePath(id: string) {
 export function CharacterManagementNavigation({
   active,
 }: {
-  active: 'players' | 'managers' | 'coaches' | 'civic' | 'presidents';
+  active: 'players' | 'managers' | 'coaches' | 'civic' | 'presidents' | 'umpires';
 }) {
   const { session } = useEditorSession();
   const admin = session?.account.role === 'admin';
@@ -24,6 +24,7 @@ export function CharacterManagementNavigation({
       ? [
           { id: 'managers', label: managementCopy.managers, to: '/manage/managers' },
           { id: 'coaches', label: coachCopy.coaches, to: '/manage/coaches' },
+          { id: 'umpires', label: 'Umpires', to: '/manage/characters/umpires' },
           { id: 'civic', label: civicCopy.title, to: civicDirectoryPath },
           {
             id: 'presidents',

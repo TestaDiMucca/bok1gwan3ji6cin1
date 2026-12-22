@@ -1,3 +1,5 @@
+import { LeagueUmpireAssignments } from '#components/management/umpire-assignments';
+import { LeagueReroll } from '#components/management/editors/league-reroll';
 import { LeaguePlaybackEditor } from '#components/management/league-playback-settings';
 import { OffseasonControls } from '#components/management/editors/offseason-controls';
 import { MarketReports } from '#components/management/editors/market-reports';
@@ -98,6 +100,7 @@ export function ManageLeaguesPage() {
 }
 
 type LeagueEditorData = {
+  reroll: { id: string; state: string } | null;
   league: ManagedLeague;
   draft: { revision: number; draft: SeasonDraft };
   clubs: ManagedTeam[];
@@ -161,17 +164,25 @@ function LeagueEditor({ id }: { id: string }) {
                 </div>
               </div>
             )}
-            {data.league.season && !data.league.archived && (
-              <div className="management-actions">
-                <ClosureAction
-                  target="league"
-                  id={id}
-                  revision={data.league.revision}
-                  closure={data.league.closure}
-                  refresh={read.refresh}
-                />
-              </div>
-            )}
+            <LeagueReroll
+              id={id}
+              revision={data.league.revision}
+              locked={locked}
+              dirty={changes.blocked}
+              archived={Boolean(data.league.archived)}
+              refresh={read.refresh}
+              actions={
+                data.league.season && !data.league.archived ? (
+                  <ClosureAction
+                    target="league"
+                    id={id}
+                    revision={data.league.revision}
+                    closure={data.league.closure}
+                    refresh={read.refresh}
+                  />
+                ) : undefined
+              }
+            />
           </section>
           <EditorSection
             title={copy.leagueSettings}
@@ -197,6 +208,7 @@ function LeagueEditor({ id }: { id: string }) {
             />
           </EditorSection>
           <LeagueGovernance leagueId={id} />
+          <LeagueUmpireAssignments leagueId={id} archived={Boolean(data.league.archived)} />
           {!data.league.archived && <OffseasonControls leagueId={id} refresh={read.refresh} />}
           <MarketReports leagueId={id} />
           <SeasonDraftForm

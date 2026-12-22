@@ -1,0 +1,37 @@
+:is(
+  .park-boundary-wall,
+  .park-boundary-fence,
+  .field-physical-wall,
+  .field-fence
+)[data-park-material] {
+  stroke: var(--park-material, var(--field-wall));
+}
+
+[data-park-material='wood'] {
+  --park-material: #b17c4f;
+}
+[data-park-material='masonry'] {
+  --park-material: #ae5949;
+}
+[data-park-material='padding'] {
+  --park-material: #476e92;
+}
+[data-park-material='ivy'] {
+  --park-material: #263f28;
+}
+
+[data-park-family='wooden'] .park-stands {
+  stroke-width: 4;
+  stroke-dasharray: 14 5;
+}
+[data-park-family='jewelBox'] .park-stands {
+  stroke-width: 7;
+  stroke-dasharray: 25 4;
+}
+[data-park-family='multipurpose'] .park-stands {
+  stroke-width: 11;
+}
+[data-park-family='contemporary'] .park-stands {
+  stroke-width: 9;
+  stroke-dasharray: 38 8;
+}

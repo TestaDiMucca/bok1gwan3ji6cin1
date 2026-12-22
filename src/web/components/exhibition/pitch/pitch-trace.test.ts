@@ -5,6 +5,18 @@ import { pitchTrace, taperedPitchPath } from './pitch-trace.ts';
 
 const kinds = Object.keys(pitchTypes) as PitchKind[];
 
+it('illustrates recorded knuckleball flutter without moving the endpoints', () => {
+  const pitch = { kind: 'knuckleball', x: 0, y: 0, velocity: 75 } as const;
+  const old = pitchTrace(pitch, 'right');
+  const good = pitchTrace({ ...pitch, knuckleballQuality: 1 }, 'right');
+  const poor = pitchTrace({ ...pitch, knuckleballQuality: 0 }, 'right');
+  expect(good.start).toEqual(old.start);
+  expect(good.end).toEqual(old.end);
+  expect(taperedPitchPath(good, true)).not.toBe(taperedPitchPath(poor, true));
+  expect(taperedPitchPath(good, true)).toContain(' C');
+  expect(taperedPitchPath(old, true)).toContain(' Q');
+});
+
 describe('strike-zone pitch traces', () => {
   it.each(kinds)('keeps %s paths in the chart, mirrored, and on the recorded endpoint', (kind) => {
     for (const x of [-1.9, -0.5, 0, 0.5, 1.9]) {

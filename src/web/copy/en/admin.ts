@@ -7,8 +7,7 @@ export const adminCopy = {
   confirmClubColors: 'Replace the current colors of every club?',
   updatedClubColors: (count: number) => `Regenerated colors for ${count} clubs.`,
   playback: 'Playback settings',
-  playbackHelp:
-    'Delays are in seconds. Warmup defaults to 10 seconds and allows 5–60 seconds. Other fields show their limits. Rest hours apply to constant-play leagues.',
+  restWindow: 'Rest window',
   restStart: 'Rest starts (local)',
   restEnd: 'Rest ends (local)',
   restTimeline: (zone: string) => `Daily rest window · ${zone}`,

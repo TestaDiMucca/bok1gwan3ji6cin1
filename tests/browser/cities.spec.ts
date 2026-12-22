@@ -83,7 +83,9 @@ async function fixture() {
   };
 }
 
-test('city detail cards list parks and the city editor can update a park', async ({ page }) => {
+test('city detail cards list parks and the city editor can update a park', async ({
+  page,
+}, info) => {
   const world = await fixture();
   const park = world.parks[0];
   try {
@@ -104,25 +106,73 @@ test('city detail cards list parks and the city editor can update a park', async
 
     const parkManager = page.locator('.city-park-manager');
     await expect(parkManager.getByLabel('Capacity', { exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: `Edit ${park.name}`, exact: true }).click();
-    const parkDialog = page.getByRole('dialog', { name: park.name, exact: true });
-    const parkForm = parkDialog.locator('form');
-    if (!park.teams?.length) throw new Error('The fixture park must have an assigned team.');
+    await page.getByRole('link', { name: park.name, exact: true }).click();
+    await expect(page).toHaveURL(
+      world.url +
+        '/worlds/default/manage/world/cities/' +
+        world.city.id +
+        '/parks/' +
+        encodeURIComponent(park.id),
+    );
+    const parkForm = page.locator('form');
     await expect(parkForm.getByRole('button', { name: 'Delete park' })).toBeDisabled();
-    await expect(
-      parkDialog.getByRole('img', { name: park.teams[0].name, exact: true }),
-    ).toBeVisible();
+    const affectedClub = page.locator('.city-park-affected-teams').getByRole('link').first();
+    await expect(affectedClub).toBeVisible();
+    await expect(affectedClub.locator('.player-league-icon')).toBeVisible();
     await parkForm.getByLabel('Capacity', { exact: true }).fill('15000');
-    await parkForm.getByRole('combobox').first().selectOption('spacious');
+    const preset = parkForm.getByRole('combobox', { name: 'Wall preset' });
+    const architecture = parkForm.getByRole('combobox', { name: 'Architecture' });
+    const angledWall = parkForm.getByRole('checkbox', { name: 'Angled outfield wall' });
+    const preview = page.getByRole('img', { name: 'Field preview' });
+    const distances = page.locator('.park-diagram figcaption');
+    await architecture.selectOption('custom');
+    await preset.selectOption('standard');
+    await angledWall.check();
+    await expect(preset).toHaveValue('custom');
+    await preset.selectOption('uniform');
+    await expect(angledWall).not.toBeChecked();
+    await expect(distances).toContainText('LF 400 ft · CF 400 ft · RF 400 ft');
+    await preview.screenshot({ path: info.outputPath('uniform-outfield.png') });
+
+    await architecture.selectOption('jewelBox');
+    await parkForm.getByRole('button', { name: 'Apply layout preset' }).click();
+    await expect(angledWall).toBeChecked();
+    await preview.screenshot({ path: info.outputPath('jewel-box-outfield.png') });
+    await preset.selectOption('standard');
+    await expect(angledWall).not.toBeChecked();
+    await expect(distances).toContainText('LF 330 ft · CF 400 ft · RF 330 ft');
+    await preview.screenshot({ path: info.outputPath('standard-outfield.png') });
+
+    await architecture.selectOption('multipurpose');
+    await preset.selectOption('spacious');
+    await parkForm.getByRole('button', { name: 'Regenerate layout' }).click();
+    await expect(preset).toHaveValue('spacious');
+    await expect(angledWall).not.toBeChecked();
+    await preview.screenshot({ path: info.outputPath('multipurpose-outfield.png') });
     await parkForm.getByLabel('Domed park', { exact: true }).check();
+    await expect(page.locator('.park-roof')).toBeVisible();
+    await parkForm.getByRole('combobox', { name: 'Backdrop', exact: true }).selectOption('trees');
+    await expect(page.locator('.park-diagram-trees')).toBeVisible();
     const saved = page.waitForResponse(
       (response) =>
         response.request().method() === 'PUT' &&
         response.url().includes(`/manage/world/cities/${world.city.id}/parks/`),
     );
-    await parkDialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
     expect((await saved).ok()).toBe(true);
-    await expect(parkDialog).toHaveCount(0);
+    await page.goto(`${world.url}/worlds/default/cities/${world.city.id}`);
+    await page.getByRole('link', { name: park.name, exact: true }).click();
+    await expect(page.getByRole('heading', { name: park.name, exact: true })).toBeVisible();
+    await expect(page.locator('.park-club-list').getByRole('link').first()).toBeVisible();
+    await expect(page.locator('.park-diagram-trees')).toBeVisible();
+    await expect(page.locator('.park-roof')).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 800 });
+    await expect(page.getByRole('img', { name: 'Field preview' })).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`${world.url}/worlds/default/manage/world/cities/${world.city.id}`);
 
     await page.getByRole('button', { name: 'Add park', exact: true }).click();
     const createDialog = page.getByRole('dialog', { name: 'Add park', exact: true });
@@ -134,9 +184,7 @@ test('city detail cards list parks and the city editor can update a park', async
     );
     await createDialog.getByRole('button', { name: 'Add park', exact: true }).click();
     expect((await created).ok()).toBe(true);
-    await expect(
-      page.getByRole('button', { name: 'Edit Community Field', exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Community Field', exact: true })).toBeVisible();
 
     const detail = await (
       await page.request.get(`${world.url}/api/worlds/default/cities/${world.city.id}`)
@@ -739,10 +787,11 @@ test('city placement and relocation work with the keyboard', async ({ page }) =>
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await page.getByLabel('New password').fill('keyboard map test password');
     await page.getByRole('button', { name: 'Save changes', exact: true }).click();
-    await page.getByLabel('Map X coordinate').fill('200');
-    await page.getByLabel('Map Y coordinate').fill('180');
-    const choose = page.getByRole('button', { name: 'Choose location' });
+    await expect(page.getByLabel('Map X coordinate')).toHaveCount(0);
+    const choose = page.getByRole('group', { name: 'World map' });
     await choose.focus();
+    for (let i = 0; i < 28; i++) await choose.press('Shift+ArrowLeft');
+    for (let i = 0; i < 6; i++) await choose.press('Shift+ArrowUp');
     await page.keyboard.press('Enter');
     const actions = page.getByRole('dialog', { name: 'Map location actions' });
     await expect(actions).toBeVisible();

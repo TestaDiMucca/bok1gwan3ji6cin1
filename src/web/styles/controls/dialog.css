@@ -93,7 +93,7 @@
   gap: var(--space-xs);
   align-items: center;
 }
-.editor-summary dl {
+.editor-summary dl:not(.player-bio) {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-sm) var(--space-lg);

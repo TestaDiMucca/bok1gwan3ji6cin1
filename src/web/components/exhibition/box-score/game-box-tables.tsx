@@ -1,4 +1,4 @@
-import { ManagerBox } from './manager-box.tsx';
+import { ManagerBox, UmpireBox } from './manager-box.tsx';
 import { PlayerPreview } from '#components/players/player-preview';
 import { gamePlayerCard } from '#components/players/game-player-card';
 import { PortraitAppearance } from '#components/portraits/appearance';
@@ -59,6 +59,8 @@ interface BoxTeamProps {
   playerHref?: (playerId: string) => string;
   showReserves?: boolean;
   managerContext?: { leagueId?: string };
+  umpireChief?: string;
+  umpireChiefId?: string;
   notesContext?: BoxNoteContext;
   adminModifiers?: AdminGameModifiers;
   side: 'away' | 'home';
@@ -81,6 +83,7 @@ export function TeamBoxTables(props: BoxTeamProps) {
         />
       )}
       <ManagerBox team={props.team} context={props.managerContext} />
+      {props.umpireChief && <UmpireBox chief={props.umpireChief} id={props.umpireChiefId} />}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { StatsAffiliations } from './affiliations.tsx';
+import { ProvisionalMark } from './provisional.tsx';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { Link } from 'react-router';
 import { PlayerPreview } from '#components/players/player-preview';
@@ -26,6 +27,13 @@ const extraPitchingStats = [
   'bbPer9',
 ] as const;
 
+export function isExtraStatsSort(discipline: StatsQuery['discipline'], sort: StatsMetric) {
+  if (sort === 'war' || sort === 'opsPlus' || sort === 'eraPlus') return true;
+  if (discipline === 'hitting') return (hittingStats.slice(-7) as readonly string[]).includes(sort);
+  if (discipline === 'pitching') return (extraPitchingStats as readonly string[]).includes(sort);
+  return (fieldingStats.slice(7) as readonly string[]).includes(sort);
+}
+
 export function StatisticsTable({
   data,
   query,
@@ -47,28 +55,50 @@ export function StatisticsTable({
   const columns: readonly StatsMetric[] =
     query.discipline === 'fielding'
       ? extra
-        ? fieldingStats.filter((key) =>
-            [
-              'g',
-              'defOuts',
-              'oaa',
-              'rf',
-              'rf9',
-              'pb',
-              'catcherSb',
-              'catcherCs',
-              'catcherCsPct',
-            ].includes(key),
-          )
+        ? [
+            ...fieldingStats.filter((key) =>
+              [
+                'g',
+                'defOuts',
+                'oaa',
+                'rf',
+                'rf9',
+                'pb',
+                'catcherSb',
+                'catcherCs',
+                'catcherCsPct',
+              ].includes(key),
+            ),
+            ...(query.view === 'players' && query.phase === 'regular' ? ['war' as const] : []),
+          ]
         : fieldingStats.slice(0, 7)
       : extra
         ? query.discipline === 'hitting'
-          ? ['g', 'pa', 'ab', 'ops', 'lob', 'rispAvg', 'gidp', 'ph', 'sh', 'sf', 'tb']
+          ? [
+              'g',
+              'pa',
+              'ab',
+              'ops',
+              ...(query.view === 'players' && query.phase === 'regular'
+                ? ['opsPlus' as const, 'war' as const]
+                : []),
+              'lob',
+              'rispAvg',
+              'gidp',
+              'ph',
+              'sh',
+              'sf',
+              'tb',
+            ]
           : [
               'g',
               'outs',
               'era',
+              ...(query.view === 'players' && query.phase === 'regular'
+                ? ['eraPlus' as const]
+                : []),
               'whip',
+              ...(query.view === 'players' && query.phase === 'regular' ? ['war' as const] : []),
               'wp',
               'gf',
               'pPerPa',
@@ -186,6 +216,9 @@ export function StatisticsTable({
               {columns.map((key) => (
                 <td key={key} data-sorted={query.sort === key || undefined}>
                   {formatStat(key, row.values[key] ?? null)}
+                  {((key === 'opsPlus' && row.publicProvisional) ||
+                    (key === 'eraPlus' && row.eraPlusProvisional)) &&
+                    row.values[key] != null && <ProvisionalMark />}
                 </td>
               ))}
             </tr>
@@ -197,6 +230,8 @@ export function StatisticsTable({
 }
 function formatStat(key: StatsMetric, value: number | null) {
   if (value === null) return '–';
+  if (key === 'opsPlus' || key === 'eraPlus') return String(Math.round(value));
+  if (key === 'war') return value.toFixed(1);
   if (key === 'outs' || key === 'defOuts') return formatInnings(value);
   if (key === 'catcherCsPct') return `${(value * 100).toFixed(1)}%`;
   if (key === 'fpct') return value.toFixed(3).replace(/^0\./, '.');

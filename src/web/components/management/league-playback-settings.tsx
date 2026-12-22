@@ -157,6 +157,7 @@ export function LeaguePlaybackSettings({
       ))}
       {(constant ?? league.constant) && (
         <>
+          <h3 className="management-wide">{copy.restWindow}</h3>
           <label>
             <input
               type="checkbox"

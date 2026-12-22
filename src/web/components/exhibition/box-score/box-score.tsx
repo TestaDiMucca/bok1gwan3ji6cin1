@@ -18,14 +18,23 @@ interface BoxScoreProps {
   league?: { leagueId?: string };
   worldPlayers?: boolean;
   adminModifiers?: AdminGameModifiers;
+  hideTeamLink?: boolean;
 }
 
 const sides = ['away', 'home'] as const;
 
-export function BoxScore({ exhibition, league, worldPlayers, adminModifiers }: BoxScoreProps) {
+export function BoxScore({
+  exhibition,
+  league,
+  worldPlayers,
+  adminModifiers,
+  hideTeamLink,
+}: BoxScoreProps) {
   const { position } = exhibition;
   const live = exhibition.status === 'playing';
   const scores = live ? exhibition.boxScore : exhibition.result;
+  const umpireChief = exhibition.umpireChief ?? exhibition.umpire?.chief;
+  const umpireChiefId = exhibition.umpireChiefId ?? exhibition.umpire?.crewId ?? undefined;
   const [team] = useUrlTab<string>('team', undefined);
   const [, setSearchParams] = useSearchParams();
   const half = `${position.inning}/${position.batting}`;
@@ -71,6 +80,7 @@ export function BoxScore({ exhibition, league, worldPlayers, adminModifiers }: B
         urlKey="team"
         selected={exhibition[selected].id}
         trailingControls={
+          !hideTeamLink &&
           (league || exhibition[selected].leagueId) && (
             <Link
               className="ui-control box-score-team-link"
@@ -93,6 +103,8 @@ export function BoxScore({ exhibition, league, worldPlayers, adminModifiers }: B
                 modifierInning={live ? position.inning : 1}
                 civicBoostInning={live ? position.inning : undefined}
                 team={exhibition[id]}
+                umpireChief={umpireChief}
+                umpireChiefId={umpireChiefId}
                 managerContext={
                   league || exhibition[id].leagueId
                     ? { leagueId: exhibition[id].leagueId ?? league?.leagueId }

@@ -201,6 +201,7 @@ export const exhibitionCopy = {
 
 export const scoreCopy = {
   manager: (team: string) => `Manager · ${team}`,
+  umpireCrewChief: 'Umpire crew chief',
   loadingManager: 'Loading manager…',
   managerError: 'The manager could not be loaded.',
   noManager: 'No manager assigned.',

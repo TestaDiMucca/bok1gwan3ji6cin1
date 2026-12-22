@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import '#styles/league.css';
 
 type BioField = readonly [string, ReactNode];
 

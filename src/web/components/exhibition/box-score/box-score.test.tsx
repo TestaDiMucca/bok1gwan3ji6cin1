@@ -13,6 +13,27 @@ vi.mock('#components/portraits/appearance', () => ({
 }));
 vi.mock('#components/players/player-preview', () => ({ PlayerPreview: () => null }));
 
+it('hides the club link for all-star box scores', () => {
+  const snapshot = createPlayback({
+    fixture: exhibitionFixture,
+    pitchers: exhibitionPitching,
+    tuning: exhibitionTuning,
+    engine: 1,
+  }).snapshot();
+  const render = (hideTeamLink: boolean) =>
+    renderToStaticMarkup(
+      <MemoryRouter>
+        <BoxScore
+          exhibition={snapshot}
+          league={{ leagueId: 'continental' }}
+          hideTeamLink={hideTeamLink}
+        />
+      </MemoryRouter>,
+    );
+  expect(render(false)).toContain('Go to team');
+  expect(render(true)).not.toContain('Go to team');
+});
+
 it('shows a targeted game modifier beside only the selected player', () => {
   const snapshot = createPlayback({
     fixture: exhibitionFixture,
@@ -55,6 +76,24 @@ it('selects the requested club and ignores unrelated team IDs', () => {
   expect(selected(render(exhibitionFixture.home.id), exhibitionFixture.home.name)).toBe(true);
   expect(selected(render(exhibitionFixture.away.id), exhibitionFixture.away.name)).toBe(true);
   expect(selected(render('unknown'), exhibitionFixture.away.name)).toBe(true);
+});
+
+it('shows the umpire crew chief beneath the manager when available', () => {
+  const snapshot = createPlayback({
+    fixture: { ...exhibitionFixture, umpireChief: 'Jordan Lee', umpireChiefId: 'league/umpire/1' },
+    pitchers: exhibitionPitching,
+    tuning: exhibitionTuning,
+    engine: 1,
+  }).snapshot();
+  const markup = renderToStaticMarkup(
+    <MemoryRouter>
+      <BoxScore exhibition={snapshot} />
+    </MemoryRouter>,
+  );
+  expect(markup).toContain('Umpire crew chief');
+  expect(markup).toContain('Jordan Lee');
+  expect(markup).toContain('href="/umpires/league%2Fumpire%2F1"');
+  expect(markup.indexOf('Umpire crew chief')).toBeGreaterThan(markup.indexOf('Manager ·'));
 });
 
 it('shows final pitcher decisions and season records beside their names', () => {

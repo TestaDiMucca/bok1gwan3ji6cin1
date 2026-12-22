@@ -701,3 +701,79 @@ for (const first of ['identity', 'roster'] as const) {
     }
   });
 }
+
+for (const mode of ['light', 'dark'] as const) {
+  test(`pitch arsenals preview and confirm in ${mode} mode`, async ({ page }) => {
+    const world = await fixture(page);
+    try {
+      await page.setViewportSize(
+        mode === 'light' ? { width: 1440, height: 900 } : { width: 390, height: 844 },
+      );
+      await page.evaluate((value) => localStorage.setItem('the-baseball.color-mode', value), mode);
+      await page.goto(`${world.url}/manage/teams/north-1`);
+      await expect(page.locator('html')).toHaveAttribute('data-color-mode', mode);
+      await page.getByRole('button', { name: 'Pitch arsenals', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Pitch arsenals' });
+      await expect(dialog).toBeVisible();
+      const pitcher = dialog
+        .getByRole('group', { name: 'Select pitchers' })
+        .getByRole('checkbox')
+        .first();
+      await pitcher.focus();
+      await page.keyboard.press('Space');
+      await dialog.getByLabel('Replace existing pitches and values').check();
+      await dialog.getByRole('button', { name: 'Preview arsenals' }).click();
+      await expect(dialog.getByRole('list')).toBeVisible();
+      await expect(dialog.getByText(/Pitch quality/).first()).toBeVisible();
+      page.once('dialog', (confirmation) => void confirmation.dismiss());
+      await dialog.getByRole('button', { name: 'Apply arsenals' }).click();
+      await expect(dialog.getByRole('list')).toBeVisible();
+      page.once('dialog', (confirmation) => void confirmation.accept());
+      const saved = page.waitForResponse(
+        (response) =>
+          response.url().endsWith('/players/arsenals') && response.request().method() === 'POST',
+      );
+      await dialog.getByRole('button', { name: 'Apply arsenals' }).click();
+      expect((await saved).ok()).toBe(true);
+      await expect(dialog.getByRole('list')).toHaveCount(0);
+    } finally {
+      await world.close();
+    }
+  });
+}
+
+test('pitch quality editing can clear optional values', async ({ page }) => {
+  const world = await fixture(page);
+  try {
+    const team = (await (
+      await page.request.get(`${world.url}/api/manage/teams/north-1`)
+    ).json()) as {
+      players: { id: string; role: string }[];
+    };
+    const pitcher = team.players.find(({ role }) => role === 'pitcher')!;
+    await page.goto(`${world.url}/manage/teams/north-1/players/${pitcher.id}`);
+    await page.getByRole('button', { name: 'Edit Skills and traits' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Skills and traits' });
+    await dialog.getByRole('button', { name: 'Options' }).click();
+    const repertoire = dialog.getByRole('group', { name: 'Pitch repertoire' });
+    const quality = repertoire.getByLabel('Pitch quality').first();
+    const usage = repertoire.getByLabel('Usage weight').first();
+    await quality.fill('0.75');
+    await usage.fill('');
+    const saved = page.waitForResponse(
+      (response) =>
+        response.url().endsWith(`/players/${pitcher.id}`) && response.request().method() === 'PUT',
+    );
+    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    expect((await saved).ok()).toBe(true);
+    const data = (await (
+      await page.request.get(`${world.url}/api/manage/teams/north-1/players/${pitcher.id}`)
+    ).json()) as {
+      player: { profile: { repertoire: { quality?: number; usage?: number }[] } };
+    };
+    expect(data.player.profile.repertoire[0].quality).toBe(0.75);
+    expect(data.player.profile.repertoire[0].usage).toBeUndefined();
+  } finally {
+    await world.close();
+  }
+});

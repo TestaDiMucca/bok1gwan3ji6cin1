@@ -27,10 +27,17 @@ export function AccordionGroup({
     </Accordion.Root>
   );
 }
-export function AccordionSection({ title, children }: { title: string; children: ReactNode }) {
-  const id = title;
+export function AccordionSection({
+  title,
+  value = title,
+  children,
+}: {
+  title: string;
+  value?: string;
+  children: ReactNode;
+}) {
   return (
-    <Accordion.Item value={id} className="ui-accordion-item" data-accordion-section={title}>
+    <Accordion.Item value={value} className="ui-accordion-item" data-accordion-section={value}>
       <Accordion.Header>
         <Accordion.Trigger>
           {title}

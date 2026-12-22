@@ -15,6 +15,9 @@
 - Keep complete English messages, accessible labels and interpolation in `copy/en/`. Keep names and domain codes in models.
 - Do not place explanatory text inline with controls or sections. Put necessary explanations for confusing or nuanced settings in a keyboard accessible tooltip. Keep labels, values, errors and status messages visible.
 - Use semantic CSS properties from `styles/tokens.css` for colors, typography, spacing and radii. Reuse shared focus styles. Keep component geometry local. Use existing spacing tokens and the approved 2, 3, 4, 6, 8 scale; avoid arbitrary colors and spacing.
+- Use the same identity, list and card components for the same entities across public and management views. Keep hidden entities out of visible lists and selectors.
+- Group related fields under clear headings. Align adjacent controls and actions, and leave consistent space between sections. Use compact fact layouts for labels and values.
+- Make diagrams reflect the underlying data and use a consistent projection and visual key across previews and live views.
 - Show brief status such as Saved or Deleted in deduplicated nonblocking toasts with polite announcements. Keep actionable errors and persistent status beside the affected content; important errors remain until resolved or dismissed.
 - Use a modal for decisions that require a response. Manage focus, Escape handling where appropriate, and focus restoration. Portaled menus, popovers and tooltips must remain visible outside scrolling containers.
 - Keep routine polling updates within the relevant view. Bound work per update, cancel stale requests, and clean up timers/listeners. Run heavy computation on the server or a Web Worker.
@@ -25,5 +28,12 @@
 Keep site and league navigation distinct. Put the current slate and season state on the league home page. Use dedicated destinations for detailed schedules, rosters and statistics; add links when destinations are usable. Reuse league panels, active-link styles and tables.
 
 Verify key flows with keyboard input and at narrow/wide public widths or desktop management widths. Give charts and fields descriptive labels and readable equivalents for essential information. Keep rendering separate from rules/scoring. Use [ui-consistency](../../.agents/skills/ui-consistency/SKILL.md) for new pages, substantial components and UI audits.
+
+### Route and style review
+
+- Before changing a route, select a comparable page and identify its [shared controls](components/ui/controls.tsx), [layout patterns](components/layout/tab-block.tsx) and [tokens](styles/tokens.css).
+- Check loading, empty, error, refreshed and ready states where applicable. Keep section gaps and component padding consistent with the comparison page.
+- Inspect the rendered route at narrow and wide public widths or desktop management widths. Check both color modes, keyboard focus and local table overflow.
+- Record the route, viewport, theme and evidence in the work pack. Fix visible defects before marking the pack complete.
 
 References: [Radix primitives](https://www.radix-ui.com/primitives), [modal dialogs](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/), [alerts](https://www.w3.org/WAI/ARIA/apg/patterns/alert/), [animation performance](https://web.dev/articles/animations-and-performance), [reduced motion](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/%40media/prefers-reduced-motion).

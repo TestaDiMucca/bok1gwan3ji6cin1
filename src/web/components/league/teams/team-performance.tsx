@@ -1,3 +1,4 @@
+import { TeamTimeline } from './team-timeline.tsx';
 import { useCallback } from 'react';
 import { readTeamPerformance } from '#api/league';
 import { useLeagueId } from '#hooks/use-league-scope';
@@ -188,6 +189,7 @@ function PerformanceSections({
           ))}
         </div>
       )}
+      <TeamTimeline team={identity.id} seasons={seasons} />
       {performance.statsReady && farm && (
         <section className="league-panel">
           <h2>{copy.farm}</h2>

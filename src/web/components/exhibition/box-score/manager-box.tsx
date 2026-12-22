@@ -4,6 +4,7 @@ import { useBoxManager } from '#hooks/use-box-manager';
 import { ReadError } from '#components/league/read-error';
 import { scoreCopy as copy } from '#copy/en/exhibition';
 import { LoadingStatus } from '#components/ui/loading-status';
+import { Link } from 'react-router';
 
 export function ManagerBox({
   team,
@@ -40,6 +41,25 @@ export function ManagerBox({
                 ) : (
                   <span>{copy.noManager}</span>
                 )}
+              </th>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function UmpireBox({ chief, id }: { chief: string; id?: string }) {
+  return (
+    <div className="team-stats">
+      <div className="table-scroll">
+        <table className="game-box-table manager-box">
+          <caption>{copy.umpireCrewChief}</caption>
+          <tbody>
+            <tr>
+              <th scope="row">
+                {id ? <Link to={`/umpires/${encodeURIComponent(id)}`}>{chief}</Link> : chief}
               </th>
             </tr>
           </tbody>

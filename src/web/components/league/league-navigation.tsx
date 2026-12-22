@@ -10,13 +10,14 @@ const links = [
   ['schedule', '/schedule', copy.schedule],
   ['standings', '/standings', copy.standings],
   ['leaders', '/leaders', copy.leaders],
+  ['other', '/other', copy.other],
 ] as const;
 
 export function LeagueNavigation({
   active,
   hasSchedule,
 }: {
-  active: 'overview' | 'teams' | 'schedule' | 'standings' | 'leaders';
+  active: 'overview' | 'teams' | 'schedule' | 'standings' | 'leaders' | 'other';
   hasSchedule: boolean;
 }) {
   const leagueId = useLeagueId();

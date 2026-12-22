@@ -1,3 +1,4 @@
+import { ProvisionalMark } from '#components/statistics/provisional';
 import { Link } from 'react-router';
 import { teamPath } from '#api/league-path';
 import { useLeagueId } from '#hooks/use-league-scope';
@@ -23,6 +24,7 @@ type Stat =
   | 'average'
   | 'onBase'
   | 'ops'
+  | 'opsPlus'
   | 'hits'
   | 'homeRuns'
   | 'runsBattedIn'
@@ -58,6 +60,18 @@ function pitchingRate(read: (line: SeasonPitching) => number | null): PlayerValu
 }
 
 const batting: readonly Category[] = [
+  {
+    stat: 'opsPlus',
+    read: (p, games) =>
+      p.batting &&
+      (games === undefined ||
+        (p.batting.plateAppearances != null &&
+          p.batting.plateAppearances >= requiredBattingAppearances(games)))
+        ? (p.opsPlus ?? null)
+        : null,
+    format: (n) => String(Math.round(n)),
+    qualified: true,
+  },
   { stat: 'average', read: battingRate(battingAverage), format: rate, qualified: true },
   { stat: 'onBase', read: battingRate(onBasePercentage), format: rate, qualified: true },
   {
@@ -102,7 +116,9 @@ export function LeagueLeaders({
   discipline: 'batting' | 'pitching';
   teamRows: boolean;
 }) {
-  const categories = discipline === 'pitching' ? pitching : batting;
+  const categories = (discipline === 'pitching' ? pitching : batting).filter(
+    (c) => !teamRows || c.stat !== 'opsPlus',
+  );
   return (
     <>
       {!teamRows && (
@@ -165,7 +181,17 @@ function LeaderTable({
   ];
   return (
     <section className={eraUnavailable ? 'league-panel unavailable-stat' : 'league-panel'}>
-      <h3>{label}</h3>
+      <h3>
+        {stat === 'opsPlus' ? (
+          <Link
+            to={`/stats?discipline=hitting&pool=qualified&sort=opsPlus&view=players${leagueId ? `&league=${encodeURIComponent(leagueId)}` : ''}`}
+          >
+            {label}
+          </Link>
+        ) : (
+          label
+        )}
+      </h3>
       {rows.length === 0 ? (
         <p>{empty}</p>
       ) : (
@@ -194,7 +220,10 @@ function LeaderTable({
               </th>
               {showPosition && <td>{player.position ?? '–'}</td>}
               {volume && <td>{leaderVolume(player, volume)}</td>}
-              <td>{format(value)}</td>
+              <td>
+                {format(value)}
+                {stat === 'opsPlus' && player.opsPlusProvisional && <ProvisionalMark />}
+              </td>
             </tr>
           ))}
           {tie && (

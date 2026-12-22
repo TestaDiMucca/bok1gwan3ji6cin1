@@ -6,7 +6,7 @@ import { batterPositions, PlayerCoreFields } from './player-core-fields.tsx';
 import { traitRating, traitScale } from '#helpers/trait-scale';
 import { TraitRatingFields } from '#components/management/trait-rating-fields';
 import type { PlayerTraits } from '#models/player-profile';
-import { pitchTypes } from '#models/pitch-types';
+import { pitchTypes, pitchVelocityBounds } from '#models/pitch-types';
 import { managementCopy as copy } from '#copy/en/management';
 import type { ManagedPlayer, WorldCity } from '#models/management';
 const traitBounds = [traitScale.minimum, traitScale.maximum] as const;
@@ -30,7 +30,7 @@ export const groups = {
   },
 } as const;
 type PitchKind = keyof typeof copy.pitchKinds;
-export type PitchFields = { kind: PitchKind; velocity: number };
+export type PitchFields = { kind: PitchKind; velocity: number; usage?: number; quality?: number };
 
 export function IdentityFields({
   player,
@@ -196,25 +196,28 @@ export function PitchEditor({
   setPitches: (value: PitchFields[]) => void;
 }) {
   const kinds = Object.keys(copy.pitchKinds) as PitchKind[];
-  const available = kinds.find((kind) => !pitches.some((pitch) => pitch.kind === kind));
+  const available = kinds.find(
+    (kind) =>
+      !pitches.some((pitch) => pitch.kind === kind) &&
+      (kind !== 'knuckleball' || pitches.length < 3),
+  );
   function patch(index: number, update: Partial<PitchFields>) {
     setPitches(
       pitches.map((pitch, current) => (current === index ? { ...pitch, ...update } : pitch)),
     );
   }
   function velocityFor(kind: PitchKind) {
-    return Math.max(45, Math.min(pitchTypes[kind].referenceMph, pitches[0].velocity - 1));
+    return pitchTypes[kind].referenceMph;
   }
   return (
     <fieldset className="management-fields">
       <legend>{copy.repertoire}</legend>
-      {pitches.map(({ kind, velocity }, index) => (
+      {pitches.map(({ kind, velocity, usage, quality }, index) => (
         <fieldset key={index}>
           <legend>{copy.pitchKinds[kind]}</legend>
           <select
             aria-label={copy.repertoire}
             value={kind}
-            disabled={index === 0}
             onChange={(event) => {
               const next = event.target.value as PitchKind;
               patch(index, { kind: next, velocity: velocityFor(next) });
@@ -224,7 +227,11 @@ export function PitchEditor({
               <option
                 key={value}
                 value={value}
-                disabled={value !== kind && pitches.some((pitch) => pitch.kind === value)}
+                disabled={
+                  value !== kind &&
+                  (pitches.some((pitch) => pitch.kind === value) ||
+                    (value === 'knuckleball' && pitches.length > 3))
+                }
               >
                 {copy.pitchKinds[value]}
               </option>
@@ -235,13 +242,51 @@ export function PitchEditor({
             <input
               type="number"
               value={velocity}
-              min="45"
-              max="105"
+              min={
+                velocity < pitchVelocityBounds(kind)[0] || velocity > pitchVelocityBounds(kind)[1]
+                  ? 45
+                  : pitchVelocityBounds(kind)[0]
+              }
+              max={
+                velocity < pitchVelocityBounds(kind)[0] || velocity > pitchVelocityBounds(kind)[1]
+                  ? 105
+                  : pitchVelocityBounds(kind)[1]
+              }
               required
               onChange={(event) => patch(index, { velocity: Number(event.target.value) })}
             />
           </label>
-          {index > 0 && (
+          <label>
+            {copy.pitchUsage}
+            <input
+              type="number"
+              step="any"
+              min="0"
+              max="1"
+              value={usage ?? ''}
+              onChange={(event) =>
+                patch(index, {
+                  usage: event.target.value === '' ? undefined : Number(event.target.value),
+                })
+              }
+            />
+          </label>
+          <label>
+            {copy.pitchQuality}
+            <input
+              type="number"
+              step="any"
+              min="-1"
+              max="1"
+              value={quality ?? ''}
+              onChange={(event) =>
+                patch(index, {
+                  quality: event.target.value === '' ? undefined : Number(event.target.value),
+                })
+              }
+            />
+          </label>
+          {pitches.length > 1 && (
             <button
               type="button"
               onClick={() => setPitches(pitches.filter((_, at) => at !== index))}
@@ -251,16 +296,17 @@ export function PitchEditor({
           )}
         </fieldset>
       ))}
-      {available && pitches.length < (pitches[0].kind === 'knuckleball' ? 3 : 4) && (
-        <button
-          type="button"
-          onClick={() =>
-            setPitches([...pitches, { kind: available, velocity: velocityFor(available) }])
-          }
-        >
-          {copy.addPitch}
-        </button>
-      )}
+      {available &&
+        pitches.length < (pitches.some(({ kind }) => kind === 'knuckleball') ? 3 : 5) && (
+          <button
+            type="button"
+            onClick={() =>
+              setPitches([...pitches, { kind: available, velocity: velocityFor(available) }])
+            }
+          >
+            {copy.addPitch}
+          </button>
+        )}
     </fieldset>
   );
 }

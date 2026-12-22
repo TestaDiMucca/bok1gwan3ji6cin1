@@ -1,3 +1,9 @@
+export function readPlayerVisualStats(id: string, signal: AbortSignal) {
+  return read<import('#models/visual-stats').PlayerVisualStats>(
+    `/api/players/${encodeURIComponent(id)}/visual-stats`,
+    signal,
+  );
+}
 import { worldFetch } from './world-scope.ts';
 import type {
   PlayerCardData,

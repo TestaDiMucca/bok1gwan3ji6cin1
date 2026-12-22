@@ -1,10 +1,11 @@
 import type { AdminOppositionSummary } from '#models/opposition-report';
 import { oppositionCopy as copy } from '#copy/en/opposition';
+import '#styles/game/opposition-report.css';
 
 export function OppositionReport({ reports }: { reports: readonly AdminOppositionSummary[] }) {
   if (!reports.length) return null;
   return (
-    <section className="league-panel">
+    <section className="league-panel opposition-report">
       <h2>{copy.title}</h2>
       {reports.map((report) => (
         <details key={report.against}>
