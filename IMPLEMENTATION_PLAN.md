@@ -42,6 +42,9 @@ The slice plans own work-pack status, acceptance evidence and remaining work. Th
 | 29. Statistics visualization and UI        | Add statistical charts and improve UI consistency.                                  | [Slice 29](.slice-plans/29-statistics-visualization-and-ui.md)                                                                                                                                           |
 | 30. Pitch arsenals and judgment            | Vary pitch quality, selection and emergency pitching.                               | [Slice 30](.slice-plans/30-pitch-arsenals-and-judgment.md)                                                                                                                                               |
 | 31. Gameday improvements                   | Improve broadcasts, timelines, record history and Scrub games.                      | [Slice 31](.slice-plans/31-gameday-improvements.md)                                                                                                                                                      |
+| 32. World and team identity                | Add autonomous city events, city fanbases, earned rivalries and regional scenery.   | [Slice 32](.slice-plans/32-world-and-team-identity.md)                                                                                                                                                   |
+
+| 33. Club culture and leadership | Guide staffing, development and roster decisions through club presidents. | [Slice 33](.slice-plans/33-club-culture-and-leadership.md) |
 
 NOTE: Slice plans are not committed to the repo.
 
