@@ -7,6 +7,7 @@ import { randomFor } from '#helpers/generation/selection';
 import { chooseGameModifier } from '#simulation/differentiation/game-modifiers';
 import { leagueGameInputs, prepareStartingCard } from './game-inputs.ts';
 import { startingCard } from './starting-card.ts';
+import { emergencyStartingCard } from './emergency-card.ts';
 import type { StaffTuning } from '#simulation/models/manager-policy';
 import { createActiveClubs } from '#simulation/rules/substitutions/active-clubs';
 import { createScorecard } from '#simulation/scoring/score-game';
@@ -971,6 +972,19 @@ it('freezes the profile ground-ball tendency for an emergency position-player st
   const staff = input.tuning.staff as StaffTuning | undefined;
   expect(staff?.emergencyPositionPlayerGroundBallTendency).toBe(-0.4);
   expect(input.fixture.away.startingPitcher.pitchingProfile?.groundBallTendency).toBe(-0.4);
+});
+
+it('keeps the DH when an unavailable catcher leaves nine available hitters', () => {
+  const catcher = away.lineup.find(({ position }) => position === 'C')!;
+  const roster = {
+    ...away,
+    bench: [away.bench[0]],
+    injuredList: [{ ...catcher, gamesRemaining: 2 }],
+  };
+  const { club } = emergencyStartingCard(roster, 0, true, new Map());
+  expect(club.lineup).toHaveLength(9);
+  expect(club.lineup.some(({ position }) => position === 'DH')).toBe(true);
+  expect(club.lineup.some(({ position, id }) => position === 'P' || id === catcher.id)).toBe(false);
 });
 
 it('uses a legal emergency defensive assignment and lets only the short club decline the DH', () => {

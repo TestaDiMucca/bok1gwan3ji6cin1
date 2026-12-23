@@ -17,6 +17,7 @@ import { useLeagueId } from '#hooks/use-league-scope';
 import { RosterModifiers, RosterModifierBadge } from './roster-modifiers.tsx';
 import { fullStatsHref } from '#components/statistics/links';
 import { PlayerDisciplineProvider } from '#components/league/discipline-badge';
+import { SuspensionStatus } from '#components/players/player-status';
 
 export function LeagueRoster({ detail }: { detail: LeagueTeamDetail }) {
   const ids = [
@@ -26,6 +27,7 @@ export function LeagueRoster({ detail }: { detail: LeagueTeamDetail }) {
     ...detail.bullpen,
     ...(detail.farmAssignments ?? []).map(({ player }) => player),
     ...(detail.injuredList ?? []),
+    ...(detail.suspendedList ?? []),
   ].map((player) => player.id);
   return (
     <PlayerDisciplineProvider ids={ids}>
@@ -77,8 +79,42 @@ export function LeagueRoster({ detail }: { detail: LeagueTeamDetail }) {
                         <th scope="row">
                           <span className="league-roster-name">
                             <PlayerLink player={player} showNickname={false} />
+                            {player.suspended && <SuspensionStatus />}
                             <RosterModifierBadge id={player.id} />
                             <RosterMovement events={player.temporaryEvents} section="injuredList" />
+                          </span>
+                        </th>
+                        <td>
+                          {displayPositions([
+                            player.position ?? 'P',
+                            ...(player.secondaryPositions ?? []),
+                          ]).join(' / ')}
+                        </td>
+                        <td>{player.gamesRemaining}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            )}
+            {!!detail.suspendedList?.length && (
+              <section className="league-panel league-roster" aria-labelledby="suspended-list">
+                <h3 id="suspended-list">{copy.suspendedList}</h3>
+                <table aria-labelledby="suspended-list">
+                  <thead>
+                    <tr>
+                      <th scope="col">{copy.player}</th>
+                      <th scope="col">{copy.position}</th>
+                      <th scope="col">{copy.gamesRemaining}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.suspendedList.map((player) => (
+                      <tr key={player.id}>
+                        <th scope="row">
+                          <span className="league-roster-name">
+                            <PlayerLink player={player} showNickname={false} />
+                            <SuspensionStatus />
                           </span>
                         </th>
                         <td>

@@ -198,6 +198,7 @@ export interface LeagueTeamDetail {
   readonly bench: readonly LeagueBatter[];
   readonly bullpen: readonly LeaguePitcher[];
   readonly injuredList?: readonly ClubInjury[];
+  readonly suspendedList?: readonly ClubInjury[];
   readonly nextGames: readonly LeagueScheduledGame[];
   readonly recentResults: readonly LeagueScheduledGame[];
 }
@@ -215,6 +216,7 @@ export interface ClubInjury extends NamedPlayer {
   readonly position?: Position | 'P';
   readonly secondaryPositions?: readonly Position[];
   readonly gamesRemaining: number;
+  readonly suspended?: boolean;
 }
 
 export interface ScheduledPitchingDecisions {

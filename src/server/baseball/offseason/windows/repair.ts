@@ -16,7 +16,7 @@ import { initializeReadiness } from '#server/baseball/players/readiness/reposito
 import { assignContractPlayer } from '#server/baseball/offseason/finance/operations';
 import { assignFarmPlayer } from '#server/baseball/farms/assignments/movements';
 import { farmCallupCandidates } from '#server/baseball/farms/assignments/callups';
-import { readInjuredList } from '#server/baseball/league/workload/injured-list';
+import { unavailableClubPlayers } from '#server/baseball/discipline/unavailable';
 import { ManagementError } from '#errors/custom-errors';
 import { budgetForClubSeason } from '#server/baseball/offseason/finance/funding';
 import { readFrontOfficePolicy } from '#server/baseball/offseason/windows/repository';
@@ -212,7 +212,7 @@ function medicalDeficit(
   teamId: string,
   counts: ReadonlyMap<string, number>,
 ): RepairDeficit | undefined {
-  const injured = readInjuredList(db, teamId)
+  const injured = unavailableClubPlayers(db, teamId)
     .map(({ id }) => {
       const player = db
         .prepare('SELECT role,slot FROM club_roster WHERE team_id=? AND id=?')
@@ -656,7 +656,7 @@ function writeRepairReceipt(
       playerId,
       reasonOverride ??
         (deficit.injuredPlayerId
-          ? `Medical replacement for injured player ${deficit.injuredPlayerId}.`
+          ? `Temporary replacement for unavailable player ${deficit.injuredPlayerId}.`
           : 'Restore legal roster coverage.'),
       salary,
       overrun,
@@ -691,7 +691,7 @@ function hasPlayableCard(db: DatabaseSync, teamId: string, now: number) {
   const context = assignmentGameContext(db, teamId, now);
   try {
     const card = startingCard(
-      { ...roster, injuredList: readInjuredList(db, teamId) },
+      { ...roster, injuredList: unavailableClubPlayers(db, teamId) },
       0,
       context.dh,
       context.recent,

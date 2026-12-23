@@ -1,9 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { hasFrozenRoster } from '#server/baseball/league/game/roster-lock';
-import { readInjuredList } from '#server/baseball/league/workload/injured-list';
+import { unavailableClubPlayers } from '#server/baseball/discipline/unavailable';
 import { repairInSeasonRoster, needsInSeasonRepair } from './repair.ts';
 
-/** Queue injury needs after game results and farm decisions are recorded. */
+/** Queue availability needs after game results and farm decisions are recorded. */
 export function queueInSeasonRepairs(db: DatabaseSync, gameId: string, now = Date.now()) {
   const game = db
     .prepare('SELECT home_team_id,away_team_id FROM scheduled_games WHERE id=?')
@@ -14,7 +14,7 @@ export function queueInSeasonRepairs(db: DatabaseSync, gameId: string, now = Dat
       .prepare('SELECT parent_team_id FROM club_farm_links WHERE farm_team_id=? AND active=1')
       .get(id);
     const employer = parent ? String(parent.parent_team_id) : id;
-    if (!readInjuredList(db, id).length || !needsInSeasonRepair(db, id, now)) continue;
+    if (!unavailableClubPlayers(db, id).length || !needsInSeasonRepair(db, id, now)) continue;
     db.prepare(
       'INSERT OR IGNORE INTO in_season_roster_repairs(team_id,employer_id,game_id) VALUES(?,?,?)',
     ).run(id, employer, gameId);

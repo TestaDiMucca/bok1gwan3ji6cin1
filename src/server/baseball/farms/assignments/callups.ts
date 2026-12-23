@@ -2,7 +2,7 @@ import {
   farmStarterRested,
   effectiveRoleRating,
 } from '#server/baseball/farms/decisions/repository';
-import { readInjuredList } from '#server/baseball/league/workload/injured-list';
+import { unavailableClubPlayers } from '#server/baseball/discipline/unavailable';
 import type { FarmMoveInput } from '#models/farms';
 import type { DatabaseSync } from 'node:sqlite';
 import { farmRosterMoveProblem } from './legality.ts';
@@ -44,7 +44,7 @@ export function farmCallupCandidates(
     toRevision: number;
   }>;
   const injured = new Set(
-    sourceTeams.flatMap((teamId) => readInjuredList(db, teamId).map(({ id }) => id)),
+    sourceTeams.flatMap((teamId) => unavailableClubPlayers(db, teamId).map(({ id }) => id)),
   );
   return assigned
     .filter(

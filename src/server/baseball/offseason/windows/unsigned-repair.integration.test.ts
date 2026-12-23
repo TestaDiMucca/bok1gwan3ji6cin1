@@ -145,3 +145,39 @@ it('queues an injury after a game and signs a replacement during the season', ()
       .get(id),
   ).toMatchObject({ team_id: 'north-1' });
 });
+
+it('repairs a suspended catcher vacancy without treating the player as injured', () => {
+  using db = fixture();
+  db.prepare("UPDATE club_farm_links SET active=0 WHERE parent_team_id='north-1'").run();
+  const catchers = db
+    .prepare(
+      `SELECT id,player FROM club_roster WHERE team_id='north-1'
+    AND role='batter' AND json_extract(player,'$.position')='C' ORDER BY slot`,
+    )
+    .all();
+  const game = db
+    .prepare(
+      'SELECT id,season_id FROM scheduled_games WHERE home_team_id=? OR away_team_id=? LIMIT 1',
+    )
+    .get('north-1', 'north-1')!;
+  const suspend = db.prepare(`INSERT INTO discipline_cases
+    (id,game_id,actor_id,actor_kind,tactic,season_id,team_id,confirmed_at,games,evidence)
+    VALUES(?,?,?,'player','batDoctoring',?,'north-1',1,10,'{}')`);
+  for (const catcher of catchers)
+    suspend.run(String(catcher.id), game.id, catcher.id, game.season_id);
+  const id = unsignedBatter(db, 'Suspension');
+  db.prepare('UPDATE players SET player=? WHERE id=?').run(
+    JSON.stringify({ ...JSON.parse(String(catchers[0].player)), id }),
+    id,
+  );
+  inTransaction(db, () => queueInSeasonRepairs(db, String(game.id)));
+  inTransaction(db, () => processInSeasonRepair(db, Date.now()));
+  expect(
+    db
+      .prepare('SELECT team_id FROM player_memberships WHERE player_id=? AND ended_at IS NULL')
+      .get(id),
+  ).toMatchObject({ team_id: 'north-1' });
+  expect(
+    db.prepare("SELECT count(*) AS n FROM player_injuries WHERE club_id='north-1'").get()?.n,
+  ).toBe(0);
+});

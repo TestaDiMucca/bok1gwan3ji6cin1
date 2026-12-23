@@ -209,6 +209,7 @@ function writeDiscipline(statement: WriteOperation): boolean {
   }
   if ('disciplineGame' in statement) {
     recordDiscipline(database, statement.disciplineGame.gameId, statement.disciplineGame.uses);
+    queueInSeasonRepairs(database, statement.disciplineGame.gameId);
     return true;
   }
   return false;

@@ -66,6 +66,18 @@ it('links the primary lineup and rotation to team-filtered hitting and pitching 
   expect(farm).toContain('Farm assignments');
   expect(farm).toContain('/player/farm-player');
   expect(markup).not.toContain('Farm assignments');
+  const suspended = renderToStaticMarkup(
+    <MemoryRouter>
+      <LeagueScope.Provider value="coastal">
+        <LeagueRoster
+          detail={{ ...detail, suspendedList: [{ ...farmPlayer, gamesRemaining: 4 }] }}
+        />
+      </LeagueScope.Provider>
+    </MemoryRouter>,
+  );
+  expect(suspended).toContain('Suspended players');
+  expect(suspended).toContain('aria-label="Suspended"');
+  expect(suspended).toContain('/player/farm-player');
   const continuous = renderToStaticMarkup(
     <MemoryRouter>
       <LeagueScope.Provider value="coastal">

@@ -2,13 +2,33 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { LeagueBatter, LeaguePitcher, LeagueTeamDetail } from '#models/league/league';
 import { displayPlayerName } from '#server/baseball/players/display-name';
 import { readInjuredList } from '#server/baseball/league/workload/injured-list';
+import { suspendedClubPlayers } from '#server/baseball/discipline/suspensions';
 
 export function readTeamRosterHealth(db: DatabaseSync, teamId: string, historical: boolean) {
-  if (historical) return { farmAssignments: undefined, injuredList: [] };
+  if (historical)
+    return {
+      farmAssignments: undefined,
+      injuredList: [],
+      suspendedList: [],
+      suspendedIds: new Set<string>(),
+    };
   const farm = readFarmAssignments(db, teamId);
+  const injuredList = [...readInjuredList(db, teamId), ...farm.injuries];
+  const injured = new Set(injuredList.map(({ id }) => id));
+  const farmId = db
+    .prepare('SELECT farm_team_id FROM club_farm_links WHERE parent_team_id=? AND active=1')
+    .get(teamId)?.farm_team_id;
+  const suspendedPlayers = [
+    ...suspendedClubPlayers(db, teamId),
+    ...(farmId ? suspendedClubPlayers(db, String(farmId)) : []),
+  ];
+  const suspended = new Set(suspendedPlayers.map(({ id }) => id));
+  const suspendedList = suspendedPlayers.filter(({ id }) => !injured.has(id));
   return {
-    farmAssignments: farm.assignments,
-    injuredList: [...readInjuredList(db, teamId), ...farm.injuries],
+    farmAssignments: farm.assignments.filter(({ player }) => !suspended.has(player.id)),
+    injuredList,
+    suspendedList,
+    suspendedIds: suspended,
   };
 }
 

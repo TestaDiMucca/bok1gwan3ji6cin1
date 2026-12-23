@@ -46,6 +46,7 @@ export function unsignedRepairCandidates(
      AND NOT EXISTS(SELECT 1 FROM player_memberships m WHERE m.player_id=p.id AND m.ended_at IS NULL)
      AND NOT EXISTS(SELECT 1 FROM player_contracts c WHERE c.player_id=p.id AND c.status='active')
      AND NOT EXISTS(SELECT 1 FROM offseason_offers o WHERE o.player_id=p.id AND o.status='live')
+     AND NOT EXISTS(SELECT 1 FROM discipline_cases d WHERE d.actor_kind='player' AND d.actor_id=p.id AND d.served<d.games)
      AND NOT EXISTS(SELECT 1 FROM player_injuries i WHERE i.player_id=p.id
        AND i.after_completed+i.games_out > (SELECT count(*) FROM scheduled_games g
          JOIN league_game_results r ON r.game_id=g.id WHERE g.home_team_id=i.club_id OR g.away_team_id=i.club_id))

@@ -10,7 +10,7 @@ import {
   type OfferBudgetProjection,
   readOfferBudgetProjection,
 } from './funding.ts';
-import { readInjuredList } from '#server/baseball/league/workload/injured-list';
+import { unavailableClubPlayers } from '#server/baseball/discipline/unavailable';
 import { recordClubMarketActivity } from '#server/baseball/offseason/pool/report';
 
 export interface ContractTerms {
@@ -390,7 +390,7 @@ function hasRepairReceipt(
     .get(injuredPlayerId, assignedClub);
   return (
     injured?.role === receipt.role &&
-    readInjuredList(db, assignedClub).some(({ id }) => id === injuredPlayerId)
+    unavailableClubPlayers(db, assignedClub).some(({ id }) => id === injuredPlayerId)
   );
 }
 

@@ -19,6 +19,7 @@ import { displayPlayerName } from './display-name.ts';
 import { playerDirectoryConditions } from './directory-filters.ts';
 import { readPlayerCivicFavorites } from '#server/world/civic/player-favorites';
 import { disciplineHistory } from '#server/baseball/discipline/history';
+import { suspendedPlayerIds } from '#server/baseball/discipline/suspensions';
 
 const query = `SELECT p.id,p.role,p.player,p.retired,t.id AS assignmentTeamId,
   CASE WHEN l.competition_kind='farm' THEN pt.id ELSE t.id END AS clubId,
@@ -74,11 +75,10 @@ export function readPlayerDirectory(
 }
 
 function cards(db: DatabaseSync, rows: Row[]): PlayerCardData[] {
-  const injured = readInjuredPlayerIds(
-    db,
-    rows.map((row) => String(row.id)),
-  );
-  return rows.map((row) => card(row, injured.has(String(row.id))));
+  const ids = rows.map((row) => String(row.id));
+  const injured = readInjuredPlayerIds(db, ids);
+  const suspended = suspendedPlayerIds(db, ids);
+  return rows.map((row) => card(row, injured.has(String(row.id)), suspended.has(String(row.id))));
 }
 
 function club(row: Row): PlayerClub | undefined {
@@ -105,7 +105,7 @@ function club(row: Row): PlayerClub | undefined {
   };
 }
 
-function card(row: Row, injured = false): PlayerCardData {
+function card(row: Row, injured = false, suspended = false): PlayerCardData {
   const player = displayPlayerName(JSON.parse(String(row.player)) as Profile);
   const positions = [
     player.position ?? (row.role === 'pitcher' ? 'P' : ''),
@@ -125,6 +125,7 @@ function card(row: Row, injured = false): PlayerCardData {
     team: club(row),
     retired: Boolean(row.retired),
     ...(injured && { onInjuredList: true }),
+    ...(suspended && { suspended: true }),
   };
 }
 

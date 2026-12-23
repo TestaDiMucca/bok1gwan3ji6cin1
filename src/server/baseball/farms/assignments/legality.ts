@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { FarmMoveInput } from '#models/farms';
 import type { ClubInjury, LeagueBatter, LeaguePitcher } from '#models/league/league';
 import { readTeamRoster } from '#server/baseball/league/repository';
-import { readInjuredList } from '#server/baseball/league/workload/injured-list';
+import { unavailableClubPlayers } from '#server/baseball/discipline/unavailable';
 import { startingCard } from '#server/baseball/league/game/starting-card';
 import { StartingCardUnavailable } from '#errors/custom-errors';
 import { assignmentGameContext } from './game-context.ts';
@@ -23,7 +23,7 @@ export function farmRosterMoveProblem(
 ): string | null {
   const ids = [...new Set(moves.flatMap((move) => [move.fromTeamId, move.toTeamId]))];
   const rosters = new Map(ids.map((id) => [id, readTeamRoster(db, id)]));
-  const injuries = ids.flatMap((id) => readInjuredList(db, id));
+  const injuries = ids.flatMap((id) => unavailableClubPlayers(db, id));
   const contexts = new Map(ids.map((id) => [id, assignmentGameContext(db, id, now)]));
   const profiles = new Map<string, Person>(
     moves.map(({ playerId }) => {

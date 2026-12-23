@@ -14,6 +14,8 @@ export interface TacticPolicy {
   readonly effect: Readonly<Record<Tactic, number>>;
   readonly cap: number;
   readonly coordinationMultiplier: number;
+  /** Reduce further attempts in the same season when present. */
+  readonly repeatUseMultiplier?: number;
 }
 
 export interface FrozenDiscipline {

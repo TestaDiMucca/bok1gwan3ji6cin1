@@ -2,7 +2,7 @@ import type { Tactic, TacticPolicy } from '#models/discipline';
 import type { LeagueClass } from '#models/league/classification';
 
 // Lower tiers detect a smaller share of actual uses.
-const detection: Record<LeagueClass, number> = { moon: 0.12, earth: 0.28, sun: 0.48 };
+const detection: Record<LeagueClass, number> = { moon: 0.002, earth: 0.005, sun: 0.01 };
 
 export const disciplineUse: TacticPolicy['use'] = {
   // Coordination can help a batter recognize a pitch during an opportunity.
@@ -28,13 +28,15 @@ export function disciplinePolicy(tier: LeagueClass): TacticPolicy {
   return {
     version: 1,
     detection: detection[tier],
-    // Return checks raise the chance of confirming an actual use.
-    returnDetection: 0.3,
+    // Return checks modestly increase scrutiny after a suspension.
+    returnDetection: 0.015,
     use: { ...disciplineUse },
     effect: { ...effects },
     // Limit combined changes to one skill at each decision.
     cap: 0.25,
     // An encouraging manager increases opportunities for eligible batters.
     coordinationMultiplier: 1.6,
+    // Each suspension reduces subsequent attempts in the same season.
+    repeatUseMultiplier: 0.2,
   };
 }

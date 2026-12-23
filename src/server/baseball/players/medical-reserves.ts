@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { conflict } from '#server/application/management/errors';
-import { readInjuredList } from '#server/baseball/league/workload/injured-list';
+import { unavailableClubPlayers } from '#server/baseball/discipline/unavailable';
 
 export function medicalReserveCount(
   db: DatabaseSync,
@@ -56,13 +56,17 @@ export function registerMedicalReserve(
       AND role=? AND outcome IN ('generated','callup','signed') AND payload ->> '$.injuredPlayerId'=?`,
     )
     .get(input.operationKey, input.playerId, input.teamId, input.role, input.injuredPlayerId);
-  const injury = readInjuredList(db, input.teamId).some(({ id }) => id === input.injuredPlayerId);
+  const injury = unavailableClubPlayers(db, input.teamId).some(
+    ({ id }) => id === input.injuredPlayerId,
+  );
   const injuredRole = db
     .prepare('SELECT role FROM players WHERE id=?')
     .get(input.injuredPlayerId)?.role;
   const reserveRole = db.prepare('SELECT role FROM players WHERE id=?').get(input.playerId)?.role;
   if (!receipt || !injury || injuredRole !== input.role || reserveRole !== input.role)
-    conflict('A medical reserve requires a current injury and matching repair authorization.');
+    conflict(
+      'A reserve requires a currently unavailable player and matching repair authorization.',
+    );
   if (
     db
       .prepare(
@@ -71,7 +75,7 @@ export function registerMedicalReserve(
       )
       .get(input.teamId, input.injuredPlayerId)
   )
-    conflict('This injury already has a medical reserve.');
+    conflict('This unavailable player already has a reserve.');
   db.prepare(
     `INSERT INTO medical_roster_reserves(player_id,team_id,role,injured_player_id,operation_key,created_at)
      VALUES(?,?,?,?,?,?)`,

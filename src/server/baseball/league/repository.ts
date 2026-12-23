@@ -478,9 +478,17 @@ export function readTeam(
     coaches: teamCoaches(database, season.id, id),
     injuredList: health.injuredList.map((player) => ({
       ...player,
+      ...(health.suspendedIds.has(player.id) && { suspended: true }),
       ...playerTemporaryEventFields(temporaryEvents, player.id),
     })),
-    ...teamRosterLines(displayRoster, temporaryEvents, rosterMovements, seasonStats),
+    suspendedList: health.suspendedList,
+    ...teamRosterLines(
+      displayRoster,
+      temporaryEvents,
+      rosterMovements,
+      seasonStats,
+      health.suspendedIds,
+    ),
     ...(includeSchedule
       ? teamSchedule(database, season, id)
       : { nextGames: [], recentResults: [] }),
@@ -541,32 +549,41 @@ function teamRosterLines(
   temporaryEvents: ReturnType<typeof teamTemporaryEvents>,
   rosterMovements: Map<string, RosterMoveMetadata>,
   seasonStats: ReturnType<typeof rosterSeasonSummaries>,
+  suspended: ReadonlySet<string>,
 ) {
   return {
-    lineup: displayRoster.lineup.map((player) => ({
-      ...displayPlayerName(player),
-      ...playerTemporaryEventFields(temporaryEvents, player.id),
-      ...rosterMovementFields(rosterMovements, player.id),
-      seasonStats: seasonStats.get(player.id)?.batting,
-    })),
-    bench: displayRoster.bench.map((player) => ({
-      ...displayPlayerName(player),
-      ...playerTemporaryEventFields(temporaryEvents, player.id),
-      ...rosterMovementFields(rosterMovements, player.id),
-      seasonStats: seasonStats.get(player.id)?.batting,
-    })),
-    rotation: displayRoster.rotation.map((player) => ({
-      ...displayPlayerName(player),
-      ...playerTemporaryEventFields(temporaryEvents, player.id),
-      ...rosterMovementFields(rosterMovements, player.id),
-      seasonStats: seasonStats.get(player.id)?.pitching,
-    })),
-    bullpen: displayRoster.bullpen.map((player) => ({
-      ...displayPlayerName(player),
-      ...playerTemporaryEventFields(temporaryEvents, player.id),
-      ...rosterMovementFields(rosterMovements, player.id),
-      seasonStats: seasonStats.get(player.id)?.pitching,
-    })),
+    lineup: displayRoster.lineup
+      .filter(({ id }) => !suspended.has(id))
+      .map((player) => ({
+        ...displayPlayerName(player),
+        ...playerTemporaryEventFields(temporaryEvents, player.id),
+        ...rosterMovementFields(rosterMovements, player.id),
+        seasonStats: seasonStats.get(player.id)?.batting,
+      })),
+    bench: displayRoster.bench
+      .filter(({ id }) => !suspended.has(id))
+      .map((player) => ({
+        ...displayPlayerName(player),
+        ...playerTemporaryEventFields(temporaryEvents, player.id),
+        ...rosterMovementFields(rosterMovements, player.id),
+        seasonStats: seasonStats.get(player.id)?.batting,
+      })),
+    rotation: displayRoster.rotation
+      .filter(({ id }) => !suspended.has(id))
+      .map((player) => ({
+        ...displayPlayerName(player),
+        ...playerTemporaryEventFields(temporaryEvents, player.id),
+        ...rosterMovementFields(rosterMovements, player.id),
+        seasonStats: seasonStats.get(player.id)?.pitching,
+      })),
+    bullpen: displayRoster.bullpen
+      .filter(({ id }) => !suspended.has(id))
+      .map((player) => ({
+        ...displayPlayerName(player),
+        ...playerTemporaryEventFields(temporaryEvents, player.id),
+        ...rosterMovementFields(rosterMovements, player.id),
+        seasonStats: seasonStats.get(player.id)?.pitching,
+      })),
   };
 }
 

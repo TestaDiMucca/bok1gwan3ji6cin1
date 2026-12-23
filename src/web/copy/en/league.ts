@@ -243,6 +243,8 @@ export const leagueCopy = {
   },
   bench: 'Bench',
   injuredList: 'Injured List',
+  suspendedList: 'Suspended players',
+  suspension: 'Suspended',
   gamesRemaining: 'Games remaining',
   bullpen: 'Bullpen',
   player: 'Player',

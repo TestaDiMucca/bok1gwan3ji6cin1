@@ -2,6 +2,37 @@ import { expect, it } from 'vitest';
 import { openLeagueDatabase, inTransaction } from '#server/infrastructure/storage/database';
 import { initializeLeague, readTeam } from './repository.ts';
 import { ensureDefaultFarm } from '#server/baseball/farms/provisioning/default-farms';
+import { readPlayerCard } from '#server/baseball/players/directory';
+import { placeOnInjuredList } from '#server/baseball/league/workload/injured-list';
+
+it('shows active public suspensions separately from injuries and clears served suspensions', () => {
+  using db = openLeagueDatabase();
+  initializeLeague(db, { seed: 71, preset: 'short' });
+  const game = db
+    .prepare(
+      "SELECT id,season_id FROM scheduled_games WHERE home_team_id='north-1' OR away_team_id='north-1' LIMIT 1",
+    )
+    .get()!;
+  const insert =
+    db.prepare(`INSERT INTO discipline_cases(id,game_id,actor_id,actor_kind,tactic,season_id,team_id,confirmed_at,games,evidence)
+    VALUES(?,?,?,'player','peds',?,'north-1',1,5,'{}')`);
+  const suspended = 'north-1-b1';
+  const injured = 'north-1-b2';
+  insert.run('s1', game.id, suspended, game.season_id);
+  insert.run('s2', game.id, injured, game.season_id);
+  placeOnInjuredList(db, injured, 3);
+  const roster = readTeam(db, 'north-1')!;
+  expect(roster.suspendedList).toEqual([
+    expect.objectContaining({ id: suspended, gamesRemaining: 5 }),
+  ]);
+  expect(roster.injuredList?.map(({ id }) => id)).toContain(injured);
+  expect(roster.injuredList?.find(({ id }) => id === injured)?.suspended).toBe(true);
+  expect([...roster.lineup, ...roster.bench].map(({ id }) => id)).not.toContain(suspended);
+  expect(readPlayerCard(db, suspended)?.suspended).toBe(true);
+  db.prepare('UPDATE discipline_cases SET served=games WHERE id=?').run('s1');
+  expect(readPlayerCard(db, suspended)?.suspended).toBeUndefined();
+  expect(readTeam(db, 'north-1')?.suspendedList).toEqual([]);
+});
 
 it('shows only public active farm assignments on the parent roster', () => {
   using db = openLeagueDatabase();

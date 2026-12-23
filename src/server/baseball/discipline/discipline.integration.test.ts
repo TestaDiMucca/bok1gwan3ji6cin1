@@ -94,6 +94,10 @@ it('confirms recorded use once, serves only games frozen after confirmation, and
   expect(
     db.prepare('SELECT count(*) AS n FROM discipline_cases WHERE game_id=?').get(first.id)?.n,
   ).toBe(2);
+  expect(freeze(later[0]).fixture.discipline?.players[player].repeatFactor).toBe(
+    policy.repeatUseMultiplier,
+  );
+  expect(alreadyFrozen.fixture.discipline?.players[player].repeatFactor).toBe(1);
   expect(alreadyFrozen.disciplineService?.some(({ actorId }) => actorId === player)).toBe(false);
 
   const finish = (game: typeof first, input: typeof base, forfeit = false) => {

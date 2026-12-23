@@ -134,12 +134,25 @@
   overflow-wrap: anywhere;
 }
 .player-preview-tooltip {
+  inline-size: max-content;
   max-width: min(23rem, calc(100vw - 1.5rem));
   background: var(--card);
   color: var(--foreground);
   border: 1px solid var(--border);
   padding: 0;
   box-shadow: 0 0.3rem 1rem var(--overlay-shadow);
+}
+.player-preview-tooltip .player-summary-details {
+  flex: 1;
+}
+.player-preview-tooltip .player-card-name {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.player-preview-tooltip .player-card-name-part {
+  display: inline;
+  white-space: normal;
 }
 .player-preview-name {
   cursor: help;

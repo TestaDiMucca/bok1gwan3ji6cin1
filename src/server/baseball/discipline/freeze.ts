@@ -100,10 +100,31 @@ function serviceFor(actors: readonly Actor[], history: History) {
   return { service, unavailable };
 }
 
-function playerInputs(db: DatabaseSync, rows: Record<string, unknown>[], history: History) {
+function playerInputs(
+  db: DatabaseSync,
+  rows: Record<string, unknown>[],
+  history: History,
+  clubs: readonly Club[],
+  repeatUseMultiplier: number,
+) {
   const players: Record<string, FrozenDiscipline['players'][string]> = {};
+  const suspensions = new Map(
+    db
+      .prepare(
+        `SELECT actor_id,season_id,count(DISTINCT game_id) AS n FROM discipline_cases
+    WHERE actor_kind='player' AND actor_id IN (SELECT value FROM json_each(?))
+      AND season_id IN (SELECT value FROM json_each(?)) GROUP BY actor_id,season_id`,
+      )
+      .all(
+        JSON.stringify(rows.map(({ player_id }) => player_id)),
+        JSON.stringify(clubs.map(({ seasonId }) => seasonId)),
+      )
+      .map((row) => [JSON.stringify([row.actor_id, row.season_id]), Number(row.n)]),
+  );
   for (const row of rows) {
     const id = String(row.player_id);
+    const season = clubs.find(({ teamId }) => teamId === row.team_id)?.seasonId;
+    const prior = suspensions.get(JSON.stringify([id, season])) ?? 0;
     const cases = actorHistory(history, { id, kind: 'player' });
     const quirks = row.quirks ? (JSON.parse(String(row.quirks)) as { key: string }[]) : [];
     const positive = quirks.some(({ key }) => ['leader', 'loyal', 'lockerRoomCoach'].includes(key));
@@ -126,7 +147,7 @@ function playerInputs(db: DatabaseSync, rows: Record<string, unknown>[], history
       checked: cases
         .filter((r) => r.checks != null && Number(r.checks) < 15)
         .map((r) => String(r.tactic) as Tactic),
-      repeatFactor: 1,
+      repeatFactor: repeatUseMultiplier ** prior,
       cooldown,
     };
   }
@@ -141,7 +162,7 @@ export function freezeDiscipline(
 ) {
   const rows = db
     .prepare(
-      `SELECT d.player_id,d.tactics,json_extract(p.player,'$.quirks') AS quirks
+      `SELECT d.player_id,d.tactics,m.team_id,json_extract(p.player,'$.quirks') AS quirks
     FROM discipline_tendencies d JOIN players p ON p.id=d.player_id
     JOIN player_memberships m ON m.player_id=p.id
     WHERE m.team_id IN (SELECT value FROM json_each(?)) AND m.ended_at IS NULL`,
@@ -160,9 +181,14 @@ export function freezeDiscipline(
       ),
     };
   }
+  const policy = disciplinePolicy(tier);
   return {
     context: enabled
-      ? { policy: disciplinePolicy(tier), players: playerInputs(db, rows, history), managers }
+      ? {
+          policy,
+          players: playerInputs(db, rows, history, clubs, policy.repeatUseMultiplier ?? 1),
+          managers,
+        }
       : undefined,
     ...serviceFor(actors, history),
   };

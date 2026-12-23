@@ -48,13 +48,7 @@ export function emergencyStartingCard(
       }));
   const available = batters.filter(({ id }) => id !== starter?.id);
   const useDh = dh && available.length >= 9;
-  const positions = [
-    ...new Set([
-      ...roster.lineup.map(({ position }) => position),
-      ...defensivePositions,
-      'DH' as const,
-    ]),
-  ].filter((position) => useDh || position !== 'DH');
+  const positions: readonly Position[] = useDh ? [...defensivePositions, 'DH'] : defensivePositions;
   const defensiveArms: LineupPlayer[] = staff
     .slice(1)
     .map((pitcher) => ({ ...pitcher, position: 'P' }));
@@ -88,10 +82,12 @@ function assignPositions(
     for (const [mask, card] of [...orders]) {
       for (const [slot, position] of positions.entries()) {
         if (mask & (1 << slot)) continue;
+        if (position === 'DH' && player.position === 'P') continue;
         const unfamiliar = !canCover(player, position);
         const previous = preferred.findIndex(({ id }) => id === player.id);
         const cost =
           card.cost +
+          (player.position === 'P' ? 1000 : 0) +
           (unfamiliar ? 100 : Number(player.position !== position) * 10) +
           (previous < 0 ? 4 : Number(preferred[previous].position !== position));
         const next = mask | (1 << slot);

@@ -38,6 +38,7 @@ test('shows confirmed discipline publicly and keeps evidence and editing in mana
   try {
     const url = await app.listen({ port: 0, host: '127.0.0.1' });
     await page.goto(`${url}/player/${player.id}`);
+    await expect(page.locator('h1').getByRole('img', { name: 'Suspended' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Discipline' })).toBeVisible();
     await expect(page.getByRole('img', { name: 'Prohibited tactics' })).toHaveCount(0);
     expect(
@@ -49,7 +50,12 @@ test('shows confirmed discipline publicly and keeps evidence and editing in mana
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       390,
     );
+    await page.goto(`${url}/league/teams/${player.team_id}?tab=roster`);
+    const suspended = page.getByRole('table', { name: 'Suspended players' });
+    await expect(suspended).toBeVisible();
+    await expect(suspended.getByRole('img', { name: 'Suspended' })).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(suspended).toBeVisible();
     await page.goto(`${url}/manage/teams/${player.team_id}/players/${player.id}`);
     await page.getByLabel('Username').fill('admin');
     await page.getByLabel('Password', { exact: true }).fill('beisbol');

@@ -43,6 +43,7 @@ export interface PlayerCardData extends PlayerAppearance {
   readonly team?: PlayerClub;
   readonly retired?: boolean;
   readonly onInjuredList?: boolean;
+  readonly suspended?: boolean;
 }
 export interface WorldPlayer extends PlayerCardData {
   readonly disciplineHistory?: readonly import('./discipline-history.ts').DisciplineHistory[];

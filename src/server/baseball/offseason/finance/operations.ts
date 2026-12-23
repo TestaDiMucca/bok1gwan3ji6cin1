@@ -7,7 +7,7 @@ import { freezePlayerSnapshot } from '#server/baseball/offseason/snapshots/playe
 import { signingOrdinal, creditCompletedContracts } from './ordinals.ts';
 import { budgetProjectionForOffer } from './funding.ts';
 import { farmRosterPolicy } from '#data/farm-policy';
-import { readInjuredList } from '#server/baseball/league/workload/injured-list';
+import { unavailableClubPlayers } from '#server/baseball/discipline/unavailable';
 
 function atomic<T>(db: DatabaseSync, work: () => T): T {
   return db.isTransaction ? work() : inTransaction(db, work);
@@ -199,7 +199,7 @@ function hasMatchingMedicalReserve(
     )
     .get(reserve.injuredPlayerId, teamId, role);
   return Boolean(
-    injured && readInjuredList(db, teamId).some(({ id }) => id === reserve.injuredPlayerId),
+    injured && unavailableClubPlayers(db, teamId).some(({ id }) => id === reserve.injuredPlayerId),
   );
 }
 
